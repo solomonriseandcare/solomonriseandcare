@@ -1,0 +1,11 @@
+<%#
+  The period chips (brief 2.9): plain links, so they work without JavaScript; the
+  current one carries aria-current. Locals: ranges [{ key, label, current }].
+%>
+<nav class="range-chips" aria-label="Period">
+  <ul>
+    <% for (const r of ranges) { %>
+    <li><a class="range-chip" href="/admin/data?range=<%= r.key %>"<% if (r.current) { %> aria-current="true"<% } %>><%= r.label %></a></li>
+    <% } %>
+  </ul>
+</nav>

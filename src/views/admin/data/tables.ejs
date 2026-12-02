@@ -1,13 +1,15 @@
 <%#
-  Admin → Data (§9.14): every table in the system, grouped the way the admin's
+  Admin → Data → Tables (advanced, admins only; §9.14 and the overnight decision to
+  keep the generic editor under Data): every table in the system, grouped the way the admin's
   sidebar is, with how many rows each holds. The two hidden tables (sign-in sessions
   and file contents) are listed with the reason instead of a link, so nothing looks
   missing. Locals: groups [{ key, label, tables: [{ name, label, about, count,
   hidden, reason, href, canAdd }] }].
 %>
 <header class="page-header">
-  <h1 class="page-header__title">Data</h1>
-  <p class="page-header__lede">For fixes the usual screens can’t make; use those when you can. Changes here follow the same rules and are recorded in Activity history.</p>
+  <p class="page-header__back"><a href="/admin/data">← Data</a></p>
+  <h1 class="page-header__title">Tables</h1>
+  <p class="page-header__lede">For fixes the usual screens can’t make; use those when you can. Changes here follow the same rules and are recorded in Activity history. Use it for privacy deletions and the reference lists (kinds of inquiry, provinces…).</p>
 </header>
 
 <% for (const g of groups) { %>

@@ -1,0 +1,154 @@
+<%#
+  Data (brief 2.9), as the prototype's #a-data: period chips, four headline numbers,
+  six cards in two columns, then the spreadsheet downloads. Every chart is drawn on
+  the server with a one-line summary and a "Show the numbers" table; every figure has
+  a help line saying how it is counted (services/insights.js). Locals: ranges, win,
+  stats, data, inquiriesChart, entriesChart, viewsChart, sources, projectViews,
+  downloads, canTables, firstViewDay.
+%>
+<link rel="stylesheet" href="<%= asset('/css/admin-data.css') %>">
+<header class="page-header">
+  <h1 class="page-header__title">Data</h1>
+  <p class="page-header__lede">How SRCA’s work is going, in numbers. Choose a period.</p>
+</header>
+
+<%- include('_range', { ranges }) %>
+<p class="muted data-period"><%= win.label %>: <%= win.text %></p>
+
+<section class="data-stats" aria-label="This period at a glance">
+  <% for (const s of stats) { %><%- include('../../partials/admin/charts/stat', { label: s.label, value: s.value, change: s.change }) %><% } %>
+</section>
+
+<div class="ins-grid">
+  <section class="card data-card" aria-labelledby="ins-inq-title">
+    <h2 id="ins-inq-title" class="card__title data-card__title">Inquiries by <%= data.inquiries.unit %>, by kind</h2>
+    <% if (data.inquiries.total === 0) { %>
+      <p class="muted">No inquiries in this period.</p>
+    <% } else { %>
+      <%- include('../../partials/admin/charts/columns', { chart: inquiriesChart }) %>
+      <details class="data-more">
+        <summary>All kinds in this period</summary>
+        <div class="table-wrap">
+          <table class="table data-table">
+            <caption class="visually-hidden">Inquiries by kind, <%= win.short %></caption>
+            <thead><tr><th scope="col">Kind of inquiry</th><th scope="col" class="num">Inquiries</th></tr></thead>
+            <tbody>
+              <% for (const k of data.inquiries.byKind) { %><tr><th scope="row"><%= k.label %></th><td class="num"><%= k.count.toLocaleString('en-US') %></td></tr><% } %>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    <% } %>
+    <p class="field__help">Messages sent from the website’s forms, not counting suspected spam.</p>
+  </section>
+
+  <section class="card data-card" aria-labelledby="ins-reply-title">
+    <h2 id="ins-reply-title" class="card__title data-card__title">How fast the team replies</h2>
+    <% if (data.reply.averageDays === null) { %>
+      <p class="data-big">–</p>
+      <p class="muted">No inquiry in this period has a reply yet.</p>
+    <% } else { %>
+      <p class="data-big"><%= data.reply.averageDays.toLocaleString('en-US') %> working <%= data.reply.averageDays === 1 ? 'day' : 'days' %></p>
+      <p class="muted">average first reply<% if (data.reply.withinPct !== null) { %> · <%= data.reply.withinPct %>% within <%= data.reply.limitDays %> working days<% } %> (<%= data.reply.answered.toLocaleString('en-US') %> answered<% if (data.reply.pending) { %>, <%= data.reply.pending.toLocaleString('en-US') %> still in time<% } %>)</p>
+    <% } %>
+    <h3>Where inquiries come from</h3>
+    <% if (sources.length) { %>
+      <%- include('../../partials/admin/charts/bar-list', { rows: sources, caption: 'Where inquiries come from: the page whose form was sent', labelHead: 'Page', valueHead: 'Share' }) %>
+    <% } else { %>
+      <p class="muted">No inquiries in this period.</p>
+    <% } %>
+    <p class="field__help">Working days from when a message arrived to the team’s first reply. Messages not answered in <%= data.reply.limitDays %> working days count as late.</p>
+  </section>
+
+  <section class="card data-card" aria-labelledby="ins-ent-title">
+    <h2 id="ins-ent-title" class="card__title data-card__title">Field entries per <%= data.entries.unit %></h2>
+    <% if (data.entries.buckets.every((b) => b.received === 0)) { %>
+      <p class="muted">No field entries in this period.</p>
+    <% } else { %>
+      <%- include('../../partials/admin/charts/columns', { chart: entriesChart }) %>
+    <% } %>
+    <p class="field__help">Entries received from field staff. Approved: approved now. Sent back: sent back for changes at least once.</p>
+  </section>
+
+  <section class="card data-card" aria-labelledby="ins-workers-title">
+    <h2 id="ins-workers-title" class="card__title data-card__title">Field workers</h2>
+    <% if (data.workers.length) { %>
+    <div class="table-wrap">
+      <table class="table data-table">
+        <caption class="visually-hidden">Each field worker’s entries, <%= win.short %></caption>
+        <thead><tr><th scope="col">Worker</th><th scope="col" class="num">Entries</th><th scope="col" class="num">On time</th><th scope="col" class="num">Sent back</th></tr></thead>
+        <tbody>
+          <% for (const w of data.workers) { %>
+          <tr>
+            <th scope="row"><%= w.name %></th>
+            <td class="num"><%= w.entries.toLocaleString('en-US') %></td>
+            <td class="num"><% if (w.onTimePct === null) { %><span aria-hidden="true">–</span><span class="visually-hidden">Not measured</span><% } else { %><%= w.onTimePct %>%<% } %></td>
+            <td class="num"><%= w.sentBack.toLocaleString('en-US') %></td>
+          </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <% } else { %>
+      <p class="muted">No field staff and no entries in this period.</p>
+    <% } %>
+    <p class="field__help">On time: of the entries that answered a To do item, the share made on the phone on or before its last day. “–” means none answered a To do item.</p>
+  </section>
+
+  <section class="card data-card" aria-labelledby="ins-prog-title">
+    <h2 id="ins-prog-title" class="card__title data-card__title">Project progress</h2>
+    <p class="muted">Today, whatever the period.</p>
+    <% if (data.progress.length) { %>
+    <ul class="data-progress">
+      <% for (const p of data.progress) { const g = p.progress; %>
+      <li>
+        <a href="<%= p.href %>"><%= p.name %></a>
+        <% if (g && g.kind === 'goal') { %>
+        <progress class="progress" max="<%= g.max %>" value="<%= Math.min(g.value, g.max) %>" aria-label="<%= p.name %>: <%= g.label %>"></progress>
+        <span class="data-progress__meta"><%= g.label %><% if (g.pct !== null) { %> (<%= g.pct %>%)<% } %></span>
+        <% } else { %>
+        <span class="data-progress__meta"><%= g ? g.label : 'Ongoing' %><% if (g && g.lastUpdate) { %> · last update <%= g.lastUpdate %><% } %></span>
+        <% } %>
+      </li>
+      <% } %>
+    </ul>
+    <% } else { %>
+      <p class="muted">No active projects yet.</p>
+    <% } %>
+  </section>
+
+  <section class="card data-card" aria-labelledby="ins-web-title">
+    <h2 id="ins-web-title" class="card__title data-card__title">Website page views by <%= win.monthlyBucket %></h2>
+    <% if (data.views.total === 0) { %>
+      <p class="muted"><%= firstViewDay ? `No page views in this period. Counting started on ${firstViewDay}.` : 'No page views counted yet. They appear here as people open the website.' %></p>
+    <% } else { %>
+      <%- include('../../partials/admin/charts/columns', { chart: viewsChart }) %>
+      <h3>Most-viewed projects</h3>
+      <% if (projectViews.length) { %>
+        <%- include('../../partials/admin/charts/bar-list', { rows: projectViews, caption: 'Most-viewed project pages', labelHead: 'Project', valueHead: 'Views' }) %>
+      <% } else { %>
+        <p class="muted">No project page was opened in this period.</p>
+      <% } %>
+      <details class="data-more">
+        <summary>Every page in this period</summary>
+        <div class="table-wrap">
+          <table class="table data-table">
+            <caption class="visually-hidden">Page views by page, <%= win.short %></caption>
+            <thead><tr><th scope="col">Page</th><th scope="col">Address</th><th scope="col" class="num">Views</th></tr></thead>
+            <tbody>
+              <% for (const pg of data.views.pages) { %><tr><th scope="row"><%= pg.label %></th><td><%= pg.path %></td><td class="num"><%= pg.views.toLocaleString('en-US') %></td></tr><% } %>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    <% } %>
+    <p class="field__help">Counted by the site itself: no cookies, nothing about who visited. Search engines and signed-in staff aren’t counted.</p>
+  </section>
+</div>
+
+<%- include('_downloads', { downloads }) %>
+
+<% if (canTables) { %>
+<p class="data-advanced"><a href="/admin/data/tables">Tables: change any table directly (advanced)</a></p>
+<% } %>
+<script type="module" src="<%= asset('/js/admin/charts.js') %>"></script>

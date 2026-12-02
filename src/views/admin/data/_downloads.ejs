@@ -1,0 +1,22 @@
+<%#
+  "Download a spreadsheet" (brief 2.9, prototype #a-data): the four CSV files, each
+  only for someone allowed it (admins). Each link opens a confirmation page that says
+  how many rows the file will have. Locals: downloads [{ kind, title, description,
+  rangeNote, href }].
+%>
+<section class="card data-card data-downloads-card" id="downloads" aria-labelledby="downloads-title">
+  <h2 id="downloads-title" class="card__title data-card__title">Download a spreadsheet</h2>
+  <% if (downloads.length) { %>
+  <ul class="data-downloads">
+    <% for (const d of downloads) { %>
+    <li>
+      <span class="data-downloads__text"><b><%= d.title %></b><span class="muted"><%= d.description %> <%= d.rangeNote %></span></span>
+      <a class="button button--small" href="<%= d.href %>">Download CSV<span class="visually-hidden"> of <%= d.title.toLowerCase() %></span></a>
+    </li>
+    <% } %>
+  </ul>
+  <p class="field__help">Exact locations, GPS positions, who a story is about and suspected spam are never in these files.</p>
+  <% } else { %>
+  <p class="muted">Spreadsheet downloads are for admins.</p>
+  <% } %>
+</section>

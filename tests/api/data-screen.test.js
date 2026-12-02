@@ -11,7 +11,8 @@ import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie, csrfFrom } from '../helpers/auth.js';
 
-const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
+// The fixture is TEMPORARY until the foundation commit adds the Data tables (a no-op after).
+const { request, db } = await createTestApp({ files: ['seed-demo.sql', '../tests/fixtures/data-spending-tables.sql'] });
 const cms = await import('../../src/services/cms.js');
 await cms.syncRegistry();
 const { TABLES, TABLES_BY_NAME } = await import('../../src/admin/tables.js');
@@ -373,7 +374,9 @@ describe('who may use it (§4)', () => {
       await api(who, 'post', '/api/admin/data/provinces').send({ name: 'Nope' }).expect(403);
       await api(who, 'patch', `/api/admin/data/pillars/${fx.pillars[0]}`).send({ name: 'Nope' }).expect(403);
       await api(who, 'delete', `/api/admin/data/provinces/${fx.province}`).send({}).expect(403);
-      await get(who, '/admin/data').expect(403);
+      await get(who, '/admin/data/tables').expect(403);
+      // Data insights (brief 2.9) are for every staff member; the table editor is not.
+      await get(who, '/admin/data').expect(who === field ? 403 : 200);
       await get(who, '/admin/data/pillars').expect(403);
       await form(who, '/admin/data/provinces', { _csrf: who.csrf, name: 'Nope' }).expect(403);
     }
@@ -385,6 +388,8 @@ describe('who may use it (§4)', () => {
     await request.get('/api/admin/data/pillars').expect(401);
     const res = await request.get('/admin/data').expect(303);
     assert.match(res.headers.location, /^\/login/);
+    const tables = await request.get('/admin/data/tables').expect(303);
+    assert.match(tables.headers.location, /^\/login/);
   });
 
   test('a change without the CSRF token is refused', async () => {
@@ -1042,7 +1047,7 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
 
 describe('the screens, without JavaScript', () => {
   test('index lists every table with its row count', async () => {
-    const page = await get(admin, '/admin/data').expect(200);
+    const page = await get(admin, '/admin/data/tables').expect(200);
     const text = decode(page.text);
     for (const t of TABLES) assert.ok(text.includes(t.label), `index shows ${t.label}`);
     assert.match(text, /Sign-in sessions are hidden/);
