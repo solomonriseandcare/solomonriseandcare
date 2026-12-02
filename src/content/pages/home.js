@@ -9,6 +9,8 @@ const TOP = 'Top of page (map tour)';
 const TOUR = 'Map tour controls';
 
 const FIGURES = 'Headline figures';
+const FIGURE_HELP =
+  'Say what the number above counts. An admin chooses which indicator each figure shows (click the figure); if that changes, check these words still fit.';
 
 export const blocks = [
   {
@@ -83,48 +85,56 @@ export const blocks = [
   { key: 'home.outro.heading_one', page: PAGE, section: 'End of the map tour', label: 'Closing heading when there is one project', type: 'text', default: 'Rising together, caring forever', maxLength: 80, required: true, help: 'You can include {how_many}: it is filled in with "One".' },
   { key: 'home.outro.heading_none', page: PAGE, section: 'End of the map tour', label: 'Closing heading when no projects are published', type: 'text', default: 'No published projects yet', maxLength: 80, required: true },
   { key: 'home.outro.text', page: PAGE, section: 'End of the map tour', label: 'Closing text at the end of the tour', type: 'text', default: 'School fees, clean water, safe homes, and first jobs, one family at a time. Help the next family rise.', maxLength: 240, required: true },
-  { key: 'home.outro.text_example', page: PAGE, section: 'End of the map tour', label: 'Closing text while example projects are shown', type: 'text', default: 'These are example projects, not real SRCA work. Locations are kept at area level only.', maxLength: 240, required: true },
+  { key: 'home.outro.text_example', page: PAGE, section: 'End of the map tour', label: 'Closing text while only example projects are shown', type: 'text', default: 'These are example projects, not real SRCA work. Locations are kept at area level only.', maxLength: 240, required: true },
+  // Final polish D7 (Julian: example projects "always on the live site"): example
+  // projects show beside SRCA's own, each with its Example badge, so the end of the tour
+  // says what the badge means.
+  { key: 'home.outro.example_note', page: PAGE, section: 'End of the map tour', label: 'Note at the end of the tour while example projects are shown beside SRCA’s own', type: 'text', default: 'Projects marked Example are samples, not real SRCA work.', maxLength: 160, required: true },
   // §7.12 rule 8. The destinations are fixed in the template; only the words change.
   { key: 'home.outro.get_involved', page: PAGE, section: 'End of the map tour', label: 'Main button at the end of the tour (goes to Get involved)', type: 'text', default: 'Get involved', maxLength: 40, required: true },
   { key: 'home.outro.see_projects', page: PAGE, section: 'End of the map tour', label: 'Button that goes to the projects on Our impact', type: 'text', default: 'See all projects', maxLength: 40, required: true },
   { key: 'home.outro.back', page: PAGE, section: 'End of the map tour', label: 'Button that goes back to the start of the tour', type: 'text', default: 'Back to the start', maxLength: 40, required: true },
 
   // The section shows Our impact's three headline figures; their words are edited there.
-  // The three headline figures, one per area of work (keyFigures in
-  // src/routes/public.js), shown on Home and in Our impact's header (above its results
-  // table), so they keep impact.figures.* names; one wording serves both pages.
+  // The three headline figures (keyFigures in src/routes/public.js), shown on Home and in
+  // Our impact's header, so they keep impact.figures.* names; one wording serves both
+  // pages. Final polish R32 (Julian: "they should be able to select what they want to
+  // show from all the indicators that are tracked"): an admin chooses each figure's
+  // indicator (the key_figures setting), so the slots keep their first ids
+  // (education, water, jobs) but the labels say only which figure they are. The date
+  // line under each figure is the shared impact.results.as_of (impact.js).
   {
     key: 'impact.figures.education',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the education figure',
+    label: 'Words under figure 1',
     type: 'text',
     default: 'Children kept in school',
     maxLength: 40,
     required: true,
-    help: 'The number is the approved “people served” figure from education projects.',
+    help: FIGURE_HELP,
   },
   {
     key: 'impact.figures.water',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the clean water figure',
+    label: 'Words under figure 2',
     type: 'text',
     default: 'Wash stations built for families',
     maxLength: 40,
     required: true,
-    help: 'The number is the approved “Wash stations built” figure.',
+    help: FIGURE_HELP,
   },
   {
     key: 'impact.figures.jobs',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the jobs figure',
+    label: 'Words under figure 3',
     type: 'text',
     default: 'Local jobs created',
     maxLength: 40,
     required: true,
-    help: 'The number is the approved “Local employees” figure.',
+    help: FIGURE_HELP,
   },
   { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the three headline figures', type: 'text', default: 'What we’ve achieved so far', maxLength: 90, required: true },
   { key: 'home.results.more_link', page: PAGE, section: 'Results', label: 'Link to the Our impact page', type: 'link', default: { label: 'See our impact', href: '/about/impact' }, maxLength: 40, required: true },

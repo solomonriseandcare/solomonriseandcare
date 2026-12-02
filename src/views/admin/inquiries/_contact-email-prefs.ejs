@@ -1,0 +1,9 @@
+<%#
+  A contact's email preferences in the Contacts side panel (final polish R12, R15),
+  included by _contact.ejs above the history with the panel's own locals (c, perms,
+  fmt, query, csrfToken). Renders nothing until the email lane fills it: per person
+  "Gets news: Yes (ticked the box on {date}) / Yes (spoken yes recorded by {staff} on
+  {date}) / No", Record a spoken yes, Stop news, Record an unsubscribe request, and each
+  "Follows {project} since {date} [Stop]" (crm.edit; routes in
+  src/routes/admin/inquiries-email-prefs.js).
+-%>

@@ -1,0 +1,8 @@
+<%#
+  Open Graph and Twitter card tags (final polish R41), in the <head> of every public
+  page (layouts/public.ejs; never the bare layout or staff pages). Renders nothing until
+  the web lane fills it: og:title, og:description, og:image (the page's cover, else the
+  current 1200×630 flyer, else /brand/v1/share-link.png, absolute from
+  config.publicOrigin), og:url, og:type and twitter:card = summary_large_image, all
+  escaped CMS text. The share page's words are in src/content/pages/share.js.
+-%>

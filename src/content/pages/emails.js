@@ -32,6 +32,7 @@
 /**
  * @typedef {object} EmailTemplate
  * @property {string} key          used by sendEmail({ templateKey })
+ * @property {EmailCategory} category which unsubscribe line and headers it gets (below)
  * @property {string} label        plain name on the Emails screen
  * @property {string} sentTo       who receives it, in plain words
  * @property {Record<string, EmailToken>} tokens
@@ -39,12 +40,33 @@
  * @property {string} body         default message
  */
 
+// Email categories (final polish, design D5). Every template has one; it decides the
+// line after the footer and whether the email carries List-Unsubscribe headers:
+//   news             the quarterly report: one-click unsubscribe link and headers
+//   project_updates  updates on a project the person asked to follow: the same, and the
+//                    link can stop that project or everything
+//   automatic        public automatic emails (thank-you replies, university receipts):
+//                    the same
+//   service          emails about the person's own University board application: sent
+//                    even after "stop all"; the line says to reply to stop them
+//   staff            staff alerts: a link that turns off that one alert, and Settings
+//   personal         a typed reply from staff: "Stop automatic emails from SRCA", never
+//                    blocking a person's reply
+//   account          invites and security alerts: no unsubscribe; the line says why
+// The link and the headers are built in code (src/services/email.js); the CMS blocks
+// (UNSUBSCRIBE_LINES below) hold only the words around the link.
+/** @typedef {'news'|'project_updates'|'automatic'|'service'|'staff'|'personal'|'account'} EmailCategory */
+export const EMAIL_CATEGORIES = Object.freeze(['news', 'project_updates', 'automatic', 'service', 'staff', 'personal', 'account']);
+/** Categories whose emails carry a one-click unsubscribe link and List-Unsubscribe headers. */
+export const ONE_CLICK_CATEGORIES = Object.freeze(['news', 'project_updates', 'automatic']);
+
 const LINK = { label: 'the link', url: true };
 
 /** @type {EmailTemplate[]} Every §13 template, in the order the Emails screen lists them. */
 export const templates = [
   {
     key: 'inquiry_auto_reply',
+    category: 'automatic',
     label: 'Thank-you reply to a form',
     sentTo: 'the person who sent a form on the website',
     tokens: { name: { label: 'their name' } },
@@ -57,6 +79,7 @@ export const templates = [
   },
   {
     key: 'inquiry_notification',
+    category: 'staff',
     label: 'New inquiry for staff',
     sentTo: 'the team inbox and staff who get new-inquiry emails',
     tokens: { inquiry_type: { label: 'kind of inquiry' }, link: LINK },
@@ -74,6 +97,7 @@ export const templates = [
     // dates), but its wording is the owner's: see DIGEST_LINES below. The counts are
     // separate tokens so the subject can mention them.
     key: 'overdue_digest',
+    category: 'staff',
     label: 'Weekly summary (to staff)',
     sentTo: 'staff who get the weekly summary, on Mondays, when something is waiting',
     tokens: {
@@ -96,6 +120,7 @@ export const templates = [
     // them). No link token: a reply is a personal
     // message, and the person answers it from their own mail program.
     key: 'crm_reply',
+    category: 'personal',
     label: 'Reply from staff',
     sentTo: 'someone who contacted SRCA, when staff reply from Inquiries',
     tokens: {
@@ -109,6 +134,7 @@ export const templates = [
   },
   {
     key: 'staff_invite',
+    category: 'account',
     label: 'Team invite',
     sentTo: 'a new team member',
     tokens: {
@@ -127,6 +153,7 @@ export const templates = [
   },
   {
     key: 'applicant_confirmation',
+    category: 'automatic',
     label: 'University application received',
     sentTo: 'the lead contact of a university team that applied',
     tokens: { name: { label: 'their name' }, problem: { label: 'the open problem they applied for' }, link: LINK },
@@ -140,6 +167,7 @@ export const templates = [
   },
   {
     key: 'submission_confirmation',
+    category: 'automatic',
     label: 'University submission received',
     sentTo: 'the lead contact of a university team that submitted finished work on a problem with no funding',
     tokens: { name: { label: 'their name' }, problem: { label: 'the open problem they worked on' }, link: LINK },
@@ -153,6 +181,7 @@ export const templates = [
   },
   {
     key: 'applicant_decision',
+    category: 'service',
     label: 'Decision on a university application',
     sentTo: 'the lead contact of a university team',
     tokens: {
@@ -171,6 +200,7 @@ export const templates = [
   },
   {
     key: 'milestone_report_due',
+    category: 'service',
     label: 'Progress report due',
     sentTo: 'the lead contact of a funded university team',
     tokens: {
@@ -189,6 +219,7 @@ export const templates = [
   },
   {
     key: 'progress_report_reviewed',
+    category: 'service',
     label: 'Progress report reviewed',
     sentTo: 'the lead contact of a funded university team',
     tokens: {
@@ -207,6 +238,7 @@ export const templates = [
   },
   {
     key: 'portal_link',
+    category: 'service',
     label: 'New link to an application page',
     sentTo: 'a university applicant who asked for a new link',
     tokens: { name: { label: 'their name' }, link: LINK },
@@ -224,6 +256,7 @@ export const templates = [
   // the signature's signer.
   {
     key: 'field_help_notification',
+    category: 'staff',
     label: 'Field app help message (to staff)',
     sentTo: 'the team inbox and staff who get field app help emails',
     tokens: { name: { label: 'the field worker' }, link: LINK },
@@ -237,6 +270,7 @@ export const templates = [
   },
   {
     key: 'field_help_reply',
+    category: 'personal',
     label: 'Reply to a field app help message',
     sentTo: 'a field worker who used Contact us in the field app, when staff reply',
     tokens: {
@@ -248,6 +282,7 @@ export const templates = [
   },
   {
     key: 'entries_to_review',
+    category: 'staff',
     label: 'Field entries to review (to staff)',
     sentTo: 'staff who get entries-to-review emails, at most one every 15 minutes',
     tokens: { count: { label: 'how many new entries are waiting' }, link: LINK },
@@ -260,6 +295,7 @@ export const templates = [
   },
   {
     key: 'application_notification',
+    category: 'staff',
     label: 'New university application (to staff)',
     sentTo: 'the team inbox and staff who get university board emails',
     tokens: {
@@ -280,6 +316,7 @@ export const templates = [
   // per account per day, or again after the account signs in and is guessed at again.
   {
     key: 'sign_in_alert',
+    category: 'account',
     label: 'Many wrong passwords for one account (to admins)',
     sentTo: 'every active admin, at most once a day for each account (again if it signs in and the guessing starts over)',
     tokens: {
@@ -295,6 +332,127 @@ export const templates = [
       'Until {name} signs in again, their password only works from places they have signed in from before. If they cannot sign in, send them a new invite from Team, which also sets a new password:\n{link}',
       'Activity shows when the tries happened.',
     ].join('\n\n'),
+  },
+  // Final polish R27: security alerts on a lockout (too many wrong passwords or sign-in
+  // codes) and on a wrong sign-in code after the right password, to the account's owner
+  // and to every admin. Category account: never suppressed, at most 3 an hour per
+  // account (src/services/emailCaps.js). {reason} is filled with the template's own
+  // word_password / word_code block (SECURITY_REASON_WORDS below).
+  {
+    key: 'lockout_alert',
+    category: 'account',
+    label: 'Your account is locked (security alert to the person)',
+    sentTo: 'a staff member whose account was locked after too many wrong passwords or sign-in codes',
+    tokens: {
+      name: { label: 'their name' },
+      reason: { label: 'what was wrong: wrong passwords or wrong sign-in codes' },
+      until: { label: 'when the account unlocks by itself' },
+      link: LINK,
+    },
+    subject: 'Security alert: your SRCA staff account is locked for now',
+    body: [
+      'Hello {name},',
+      'Your SRCA staff account was locked after too many {reason}. It unlocks by itself at {until}, or an admin can unlock it sooner.',
+      'If this was you, wait until then and sign in again:\n{link}',
+      'If it wasn’t you, someone may be trying to get into your account. Tell an admin straight away, and change your password in Settings → Your account once you are signed in.',
+    ].join('\n\n'),
+  },
+  {
+    key: 'lockout_alert_admin',
+    category: 'account',
+    label: 'An account is locked (security alert to admins)',
+    sentTo: 'every active admin, when a staff account is locked after too many wrong passwords or sign-in codes',
+    tokens: {
+      name: { label: 'the account’s name' },
+      reason: { label: 'what was wrong: wrong passwords or wrong sign-in codes' },
+      until: { label: 'when the account unlocks by itself' },
+      link: LINK,
+    },
+    subject: 'Security alert: {name}’s account is locked',
+    body: [
+      'Hello,',
+      '{name}’s SRCA staff account was locked after too many {reason}. It unlocks by itself at {until}.',
+      'If {name} was the one trying, you can unlock it now from Team:\n{link}',
+      'If not, someone may be trying to get into the account. Activity shows when the tries happened.',
+    ].join('\n\n'),
+  },
+  {
+    key: 'wrong_code_alert',
+    category: 'account',
+    label: 'A wrong sign-in code after the right password (security alert to the person)',
+    sentTo: 'a staff member, when someone typed their password correctly and then a wrong sign-in code',
+    tokens: {
+      name: { label: 'their name' },
+      when: { label: 'when it happened' },
+      link: LINK,
+    },
+    subject: 'Security alert: a wrong sign-in code for your SRCA account',
+    body: [
+      'Hello {name},',
+      'Someone typed the right password for your SRCA staff account, then a wrong sign-in code ({when}).',
+      'If this was you, there is nothing to do.',
+      'If it wasn’t you, someone knows your password. Change it now and tell an admin:\n{link}',
+    ].join('\n\n'),
+  },
+  {
+    key: 'wrong_code_alert_admin',
+    category: 'account',
+    label: 'A wrong sign-in code after the right password (security alert to admins)',
+    sentTo: 'every active admin, when someone typed a staff member’s password correctly and then a wrong sign-in code',
+    tokens: {
+      name: { label: 'the account’s name' },
+      when: { label: 'when it happened' },
+      link: LINK,
+    },
+    subject: 'Security alert: a wrong sign-in code for {name}',
+    body: [
+      'Hello,',
+      'Someone typed the right password for {name}’s SRCA staff account, then a wrong sign-in code ({when}).',
+      'If {name} doesn’t know about it, someone else may know their password. Ask them to change it. Activity shows when the tries happened:\n{link}',
+    ].join('\n\n'),
+  },
+  // Final polish R12: one email per follower per project per run, listing the entries
+  // approved since the last one, through the public-safe projection (never a note, GPS
+  // or a private figure). {updates} is built line by line from PROJECT_UPDATE_LINES
+  // below; the first email a follower gets for a project starts with its first_note.
+  // The unsubscribe line (stop this project or everything) follows the footer, as on
+  // every email.
+  {
+    key: 'project_update',
+    category: 'project_updates',
+    label: 'Updates on a project (to people who asked for them)',
+    sentTo: 'people who ticked “Email me updates on” a project on a form, at most once a day for each project',
+    tokens: {
+      name: { label: 'their name' },
+      project: { label: 'the project' },
+      updates: { label: 'the list of new updates', multiline: true },
+      project_link: { label: 'the project’s page', url: true },
+    },
+    subject: 'News from {project}',
+    body: [
+      'Hello {name},',
+      'There is news from {project}, the project you asked to hear about. Our team recorded:',
+      '{updates}',
+      'See the photos and more on the project’s page:\n{project_link}',
+    ].join('\n\n'),
+  },
+  // Final polish R14: the quarterly report an admin writes (or drafts with AI) in
+  // Inquiries → Quarterly reports, sent to people who asked for news. {subject} and
+  // {report} are that report's own words, edited on its page; this template holds only
+  // what goes around them.
+  {
+    key: 'quarterly_report',
+    category: 'news',
+    label: 'Quarterly report (news)',
+    sentTo: 'people who asked for occasional news from SRCA, when an admin sends a quarterly report',
+    tokens: {
+      name: { label: 'their name' },
+      subject: { label: 'the report’s subject line, written on the report' },
+      report: { label: 'the report itself: introduction, sections and closing', multiline: true },
+      website_link: { label: 'SRCA’s website', url: true },
+    },
+    subject: '{subject}',
+    body: ['Hello {name},', '{report}', 'See more of our work on our website:\n{website_link}'].join('\n\n'),
   },
 ];
 
@@ -458,9 +616,10 @@ export const REPLY_STARTER_TEXTS = Object.freeze([
 export const replyStarterKey = (key) => `emails.${REPLY}.starter_${key}`;
 
 // The words that fill {decision} and {result} in the university board's emails (§9.10,
-// §13). They are chosen by what staff decided, so they can't live in the message
-// itself, yet they are still the owner's words (§13 "all editable"): each is its own
-// block in its template's section. services/board.js reads them by key.
+// §13), and {reason} in the security alerts (final polish R27). They are chosen by what
+// staff decided (or what happened), so they can't live in the message itself, yet they
+// are still the owner's words (§13 "all editable"): each is its own block in its
+// template's section. services/board.js reads the board's words by key.
 const OUTCOME_MAX = 60;
 const OUTCOME_WORD_DECLS = [
   {
@@ -491,7 +650,150 @@ const OUTCOME_WORD_DECLS = [
     label: 'Word for {result} when changes are requested',
     default: 'changes requested',
   },
+  // Final polish R27: what locked the account, in the security alerts' {reason}.
+  ...['lockout_alert', 'lockout_alert_admin'].flatMap((template) => [
+    {
+      template,
+      token: 'reason',
+      key: 'word_password',
+      label: 'Words for {reason} when wrong passwords locked the account',
+      default: 'wrong passwords',
+    },
+    {
+      template,
+      token: 'reason',
+      key: 'word_code',
+      label: 'Words for {reason} when wrong sign-in codes locked the account',
+      default: 'wrong sign-in codes',
+    },
+  ]),
 ];
+
+// Final polish R12: the lines of a project update's {updates}, one block each so every
+// word stays the owner's (as the weekly summary's lines). The email lane fills them for
+// each approved entry the public site shows; {kind} is the project page's own name for
+// the kind of update (project.updates.type.<kind>, src/content/pages/project.js).
+const PROJECT_UPDATE = 'project_update';
+const PROJECT_UPDATE_LINE_DECLS = [
+  {
+    name: 'firstNote',
+    key: 'first_note',
+    label: 'Line above the updates in the first email a person gets for a project',
+    default: 'You asked for updates on {project}. Not you? Stop with one click.',
+    help: '{project} is the project. The link to stop these emails is at the bottom of every update.',
+  },
+  {
+    name: 'updateLine',
+    key: 'update_line',
+    label: 'Line for each new update',
+    default: '{date}: {kind}',
+    help: '{date} is the day of the update and {kind} what kind of update it is, named as on the project’s page (for example “Site visit”).',
+  },
+  {
+    name: 'figureLine',
+    key: 'figure_line',
+    label: 'Line for each figure in an update',
+    default: '- {label}: {value}',
+    help: '{label} is what was counted and {value} the figure, as the project’s page shows them. Only figures shown on the website are listed.',
+  },
+  {
+    name: 'photosLine',
+    key: 'photos_line',
+    label: 'Line counting the photos of an update',
+    default: '- {count} new photos on the project’s page',
+    help: '{count} is how many photos of this update the website shows.',
+  },
+  {
+    name: 'photosLineOne',
+    key: 'photos_line_one',
+    label: 'Line for an update with one photo',
+    default: '- 1 new photo on the project’s page',
+    help: 'Used instead of the line above when there is one photo.',
+  },
+];
+/** @type {Readonly<Record<string, string>>} a project update's line phrases: name → CMS key */
+export const PROJECT_UPDATE_LINES = Object.freeze(
+  Object.fromEntries(PROJECT_UPDATE_LINE_DECLS.map((d) => [d.name, `emails.${PROJECT_UPDATE}.${d.key}`])),
+);
+
+// Final polish R14: a test send of a quarterly report goes to the admin first, its
+// subject marked so it can't be mistaken for the real one.
+/** The CMS key of the mark in front of a quarterly report's test subject. */
+export const QUARTERLY_TEST_PREFIX_KEY = 'emails.quarterly_report.test_prefix';
+
+// Final polish D5: the line after the footer of every email, by category. Only the
+// words are here: src/services/email.js builds the link (an opaque token) and the
+// List-Unsubscribe headers, and adds the link itself whenever an edited line has lost
+// {unsubscribe_link}, so no change of wording can remove a way to stop the emails.
+// Lines with no {unsubscribe_link} (service, account, the team inbox) get no link.
+const COMMON_SECTION = 'Every email';
+const STOP_LINK = '{unsubscribe_link} is the link to stop these emails. If it is taken out, the website adds it at the end, so it is never lost.';
+const UNSUBSCRIBE_LINE_DECLS = [
+  {
+    name: 'automatic',
+    key: 'unsubscribe',
+    label: 'Last line of automatic emails to the public (thank-you replies, university receipts)',
+    default: 'Don’t want emails like this one? Stop them here: {unsubscribe_link}',
+    help: STOP_LINK,
+  },
+  {
+    name: 'news',
+    key: 'unsubscribe_news',
+    label: 'Last line of news emails (the quarterly report)',
+    default: 'You get news from SRCA because you asked for it. To stop it, use this link: {unsubscribe_link}',
+    help: STOP_LINK,
+  },
+  {
+    name: 'project_updates',
+    key: 'unsubscribe_project_updates',
+    label: 'Last line of updates on a project',
+    default: 'To stop updates on {project}, or every email like this from SRCA, use this link: {unsubscribe_link}',
+    help: `{project} is the project. ${STOP_LINK}`,
+  },
+  {
+    name: 'service',
+    key: 'unsubscribe_service',
+    label: 'Last line of emails about a University board application',
+    // Design D5, word for word: "stop all" never silently stops a team's decision or
+    // milestone emails.
+    default: 'This email is about your application to SRCA’s University board, so it is sent even if you stopped other emails. To stop it, reply to this email.',
+    help: 'These emails are about a team’s own application, so they are still sent after someone stops other emails from SRCA. There is no link to stop them.',
+  },
+  {
+    name: 'staff',
+    key: 'unsubscribe_staff',
+    label: 'Last line of alerts to a staff member (new inquiries, entries to review, the weekly summary)',
+    default: 'Turn off this kind of alert: {unsubscribe_link}\nChoose which emails you get in Settings → Notifications: {settings_link}',
+    help: `{unsubscribe_link} turns off this one kind of alert for this person. {settings_link} opens their Settings → Notifications. ${STOP_LINK}`,
+  },
+  {
+    name: 'team_inbox',
+    key: 'unsubscribe_team_inbox',
+    label: 'Last line of alerts to the team inbox',
+    default: 'This alert went to SRCA’s team inbox. To change which alerts it gets, sign in and go to Settings → Organization: {settings_link}',
+    help: '{settings_link} opens Settings → Organization (staff must sign in). A shared mailbox has no link to stop alerts, because anyone who opens it could use one.',
+  },
+  {
+    name: 'personal',
+    key: 'unsubscribe_personal',
+    label: 'Last line of replies written by staff',
+    default: 'Stop automatic emails from SRCA: {unsubscribe_link}',
+    help: `The link stops automatic emails only: staff can still reply to this person. ${STOP_LINK}`,
+  },
+  {
+    name: 'account',
+    key: 'unsubscribe_account',
+    label: 'Last line of staff invites and security alerts',
+    default: 'This is a security email for SRCA staff and can’t be turned off.',
+    help: 'Invites and security alerts protect staff accounts, so they can’t be stopped and have no link.',
+  },
+];
+/**
+ * The CMS key of the line after the footer, by category (plus `team_inbox`, a staff
+ * alert sent to the shared notification address).
+ * @type {Readonly<Record<EmailCategory|'team_inbox', string>>}
+ */
+export const UNSUBSCRIBE_LINES = Object.freeze(Object.fromEntries(UNSUBSCRIBE_LINE_DECLS.map((d) => [d.name, `emails.common.${d.key}`])));
 
 /** "You can use: {name} (their name), {link} (the link)." for the editor's help line. */
 function tokenHelp(tokens) {
@@ -557,10 +859,32 @@ export const blocks = [
     required: true,
     help: `Put into the message wherever {${d.token}} appears, so keep it short and in lower case.`,
   })),
+  ...PROJECT_UPDATE_LINE_DECLS.map((d) => ({
+    key: PROJECT_UPDATE_LINES[d.name],
+    page: 'Emails',
+    section: TEMPLATES_BY_KEY.get(PROJECT_UPDATE).label,
+    label: d.label,
+    type: 'text',
+    default: d.default,
+    maxLength: LINE_MAX,
+    required: true,
+    help: d.help,
+  })),
+  {
+    key: QUARTERLY_TEST_PREFIX_KEY,
+    page: 'Emails',
+    section: TEMPLATES_BY_KEY.get('quarterly_report').label,
+    label: 'Mark in front of the subject of a test send',
+    type: 'text',
+    default: '[Test]',
+    maxLength: 20,
+    required: true,
+    help: 'Only the admin who sends a test to themselves sees it, so the test can’t be mistaken for the real report.',
+  },
   {
     key: 'emails.common.footer',
     page: 'Emails',
-    section: 'Every email',
+    section: COMMON_SECTION,
     label: 'Line at the bottom of every email',
     type: 'text',
     default: 'This email was sent by Solomon Rise & Care Association (SRCA).',
@@ -568,6 +892,17 @@ export const blocks = [
     required: true,
     help: 'Shown under the message in every email SRCA sends.',
   },
+  ...UNSUBSCRIBE_LINE_DECLS.map((d) => ({
+    key: UNSUBSCRIBE_LINES[d.name],
+    page: 'Emails',
+    section: COMMON_SECTION,
+    label: d.label,
+    type: 'text',
+    default: d.default,
+    maxLength: 300,
+    required: true,
+    help: `Shown after the line at the bottom. ${d.help}`,
+  })),
 ];
 
 export const lists = [];

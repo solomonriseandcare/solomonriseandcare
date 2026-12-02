@@ -81,6 +81,10 @@
 </dl>
 <% } %>
 
+<%# Email preferences (final polish R12, R15): gets news, follows, Stop news, Record an
+    unsubscribe request. Filled by the email lane (src/routes/admin/inquiries-email-prefs.js). -%>
+<%- include('_contact-email-prefs') %>
+
 <h3 class="inq-h3" id="history" tabindex="-1">History</h3>
 <% if (!c.history.length) { %><p class="muted">Nothing yet.</p><% } else { %>
 <ol class="inq-history">
