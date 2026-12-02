@@ -302,19 +302,21 @@ const givenMetricIds = (p) => new Set(Object.entries(p.metrics).filter(([, v]) =
 /**
  * The half of assertRequirementsMet both paths share: drop ticked ids that vanished
  * (kept post, see above), 422 `checkin_not_in_project` for one on another project.
- * @returns {Promise<{ids: number[], byId: Map<number, object>, changedSinceShown: (r: object) => boolean}>}
+ * `vanished`: the ticked ids that no longer exist (dropped, see above).
+ * @returns {Promise<{ids: number[], byId: Map<number, object>, vanished: number[], changedSinceShown: (r: object) => boolean}>}
  */
 async function checkinsOfProject(conn, projectId, p) {
   const ticked = [...new Set(p.checkinIds)];
   const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
   const changedSinceShown = (r) =>
     Number.isFinite(shownMs) && r.checkin_created_at.getTime() <= shownMs && r.rule_updated_at.getTime() > shownMs;
-  if (!ticked.length) return { ids: [], byId: new Map(), changedSinceShown };
+  if (!ticked.length) return { ids: [], byId: new Map(), vanished: [], changedSinceShown };
   const rows = await conn('checkins as c')
     .join('project_checkin_rules as r', 'r.id', 'c.rule_id')
     .whereIn('c.id', ticked)
     .select(
       'c.id',
+      'c.rule_id',
       'r.project_id',
       'r.name',
       'r.entry_type',
@@ -330,7 +332,7 @@ async function checkinsOfProject(conn, projectId, p) {
   if (foreign.length) {
     throw new HttpError(422, 'checkin_not_in_project', 'A ticked check-in is not part of this project.', { checkinIds: foreign });
   }
-  return { ids, byId, changedSinceShown };
+  return { ids, byId, vanished: ticked.filter((id) => !byId.has(id)), changedSinceShown };
 }
 
 /**
@@ -395,12 +397,17 @@ async function assertIndicatorsMet(conn, projectId, p, catalog) {
  * a Fix, the numbers the entry already holds (the form keeps them). Like the other
  * checks, an indicator taken off the project after the plan the phone showed (planAsOf,
  * else deviceCreatedAt) is forgiven, so an offline phone is never stuck with a 422.
+ * For the same reason, so is a number a ticked check-in asked for in that plan when the
+ * check-in has vanished since (removed, or its project paused) or its rule changed
+ * since (another type, other numbers): see numbersAskedWhenShown. A number none of
+ * those asked for is still refused.
  * 422 `indicator_not_on_project` { metricIds }.
- * @param {{ticked: {ids: number[], byId: Map<number, object>}, reportId?: string}} ctx
+ * @param {{ticked: {ids: number[], byId: Map<number, object>, vanished: number[], changedSinceShown: (r: object) => boolean}, reportId?: string}} ctx
  */
 async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, reportId = null }) {
   const given = [...givenMetricIds(p)];
   if (!given.length) return;
+  const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
   const allowed = new Set((await conn('project_indicators').where({ project_id: projectId }).pluck('metric_definition_id')).map(Number));
   for (const id of ticked.ids) {
     const r = ticked.byId.get(id);
@@ -411,12 +418,61 @@ async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, rep
   }
   let stray = given.filter((id) => !allowed.has(id));
   if (stray.length) {
-    const removed = await indicatorsRemovedSince(conn, projectId, Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? ''));
+    const removed = await indicatorsRemovedSince(conn, projectId, shownMs);
     stray = stray.filter((id) => !removed.has(id));
+  }
+  if (stray.length) {
+    const asked = await numbersAskedWhenShown(conn, projectId, shownMs, catalog, ticked);
+    stray = stray.filter((id) => !asked.has(id));
   }
   if (stray.length) {
     throw new HttpError(422, 'indicator_not_on_project', 'One of the numbers is not one this project counts.', { metricIds: stray });
   }
+}
+
+/**
+ * The numbers the post's ticked check-ins asked for in the plan the phone showed
+ * (shownMs: planAsOf, else deviceCreatedAt), for those that changed since: the Entry
+ * form showed a box for each (screens-forms.js), and the phone may have been offline
+ * while an admin removed the check-in, changed its type or paused the project.
+ *   - A ticked check-in whose rule changed since (checkinsOfProject changedSinceShown):
+ *     what its rule asked for then.
+ *   - A ticked check-in that has vanished: its rule can no longer be told, so what any
+ *     of the project's check-ins asked for then.
+ * "What a rule asked for then" is its entry type's numbers and its own, read from the
+ * rule as it was before its first change since (services/checkins.js audits each
+ * `checkin_rule.update` and `.delete` with the rule before it), else from the rule as
+ * it is now, for a rule that existed then and has no audited change since. Empty when
+ * nothing ticked changed, so the check stays as strict as before for every other post.
+ * @returns {Promise<Set<number>>}
+ */
+async function numbersAskedWhenShown(conn, projectId, shownMs, catalog, ticked) {
+  const asked = new Set();
+  if (!Number.isFinite(shownMs)) return asked;
+  const changedRuleIds = ticked.ids.map((id) => ticked.byId.get(id)).filter((r) => ticked.changedSinceShown(r)).map((r) => String(r.rule_id));
+  if (!changedRuleIds.length && !ticked.vanished.length) return asked;
+  const asksOf = (entryType, metricIds) => requiredMetricIds({ entryType, metricIds: (metricIds ?? []).map(Number) }, catalog).map(Number);
+  const byRule = new Map();
+  const audited = await conn('audit_log')
+    .where({ entity_type: 'checkin_rule' })
+    .whereIn('action', ['checkin_rule.update', 'checkin_rule.delete', 'checkin_rule.delete_with_history'])
+    .where('at', '>', new Date(shownMs))
+    .whereRaw("before->>'projectId' = ?", [String(projectId)])
+    .orderBy([{ column: 'at' }, { column: 'id' }])
+    .limit(500)
+    .select('entity_id', 'before');
+  // The first change since is the rule as the phone saw it.
+  for (const a of audited) if (a.before && !byRule.has(String(a.entity_id))) byRule.set(String(a.entity_id), asksOf(a.before.entryType, a.before.metricIds));
+  if (ticked.vanished.length) {
+    const rules = await conn('project_checkin_rules as r')
+      .where('r.project_id', projectId)
+      .where('r.created_at', '<=', new Date(shownMs))
+      .select('r.id', 'r.entry_type', conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as own_metric_ids'));
+    for (const r of rules) if (!byRule.has(String(r.id))) byRule.set(String(r.id), asksOf(r.entry_type, r.own_metric_ids));
+  }
+  const rules = ticked.vanished.length ? [...byRule.keys()] : changedRuleIds;
+  for (const ruleId of rules) for (const m of byRule.get(ruleId) ?? []) asked.add(m);
+  return asked;
 }
 
 /**

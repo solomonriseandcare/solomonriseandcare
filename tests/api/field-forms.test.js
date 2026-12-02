@@ -13,6 +13,7 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const checkinsSvc = await import('../../src/services/checkins.js');
 
 let seq = 0;
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
@@ -66,6 +67,7 @@ async function makeProject({ members = [], indicators = [], due = [], photosDue 
 
 const field = (cookie) => ({
   post: (url, body) => request.post(url).set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body),
+  get: (url) => request.get(url).set('Cookie', cookie).set('X-SRCA-Client', 'field'),
 });
 
 function post(projectId, overrides = {}) {
@@ -504,6 +506,75 @@ describe('final sweep: numbers that belong to the project (FP-6)', () => {
     await f.post('/api/field/reports', post(q.id, { metrics: { [other]: 5 }, planAsOf: shown })).expect(201);
     res = await f.post('/api/field/reports', post(q.id, { metrics: { [other]: 5 }, planAsOf: new Date().toISOString() })).expect(422);
     assert.equal(res.body.error.code, 'indicator_not_on_project');
+  });
+});
+
+describe('numbers of a check-in that changed while the phone was offline', () => {
+  // A School project whose only number is the one its check-in asks for (Attendance, not
+  // one of the project's indicators): the Entry form shows its box while linked. The
+  // phone downloads the plan, the worker fills the form offline, then the admin changes
+  // the check-in before the post arrives.
+  async function offlinePost(change) {
+    const p = await makeProject({ members: [worker] });
+    await db('projects').where({ id: p.id }).update({ start_date: addDays(today, -40) });
+    const { rule } = await checkinsSvc.createProjectRule(p.id, { name: 'Weekly check-in', entryType: 'visit', schedule: 'weekly', firstDueOffsetDays: 0, metricIds: [attendance] }, { user: { id: null } });
+    await checkinsSvc.generateForProject(p.id, { backfill: true });
+    const boot = await field(worker.cookie).get('/api/field/bootstrap').expect(200);
+    const shown = boot.body.projects.find((x) => x.id === p.id);
+    assert.deepEqual(shown.indicators, []);
+    const upcoming = shown.checkins.find((c) => c.state === 'upcoming');
+    assert.deepEqual(upcoming.metricIds, [attendance]);
+    const body = post(p.id, { note: 'Visit', checkinIds: [upcoming.id], metrics: { [attendance]: 25 }, planAsOf: boot.body.serverTime, appVersion: '2.1.1' });
+    await new Promise((r) => setTimeout(r, 20));
+    await db.transaction((trx) => change({ trx, p, rule, upcoming }));
+    return { p, rule, upcoming, body };
+  }
+  const saveRow = (trx, p, row) => checkinsSvc.saveProjectCheckins(trx, p.id, [{ n: 1, ...row }], { user: { id: null } });
+
+  test('the check-in was removed: its number is kept, not refused for good', async () => {
+    const { upcoming, body } = await offlinePost(({ trx, p, rule }) => saveRow(trx, p, { id: rule.id, remove: true }));
+    assert.equal(await db('checkins').where({ id: upcoming.id }).first('id'), undefined, 'the check-in is gone');
+    await field(worker.cookie).post('/api/field/reports', body).expect(201);
+    const stored = await db('field_metric_values').where({ report_id: body.id }).select('metric_definition_id', 'value');
+    assert.deepEqual(stored.map((m) => [Number(m.metric_definition_id), Number(m.value)]), [[attendance, 25]]);
+  });
+
+  test('its type changed (no number any more): the number is kept and so is the link', async () => {
+    const { upcoming, body } = await offlinePost(({ trx, p, rule }) => saveRow(trx, p, { id: rule.id, name: 'Weekly check-in', type: 'photos', every: 'week', startOn: addDays(today, -40), remove: false }));
+    assert.ok(await db('checkins').where({ id: upcoming.id }).first('id'), 'the check-in is still there');
+    await field(worker.cookie).post('/api/field/reports', body).expect(201);
+    assert.deepEqual(await linksOf(body.id), [upcoming.id]);
+  });
+
+  test('the project was paused: the number is kept', async () => {
+    const { upcoming, body } = await offlinePost(async ({ trx, p }) => {
+      await trx('projects').where({ id: p.id }).update({ status: 'paused' });
+      await checkinsSvc.rescheduleProject(trx, p.id);
+    });
+    assert.equal(await db('checkins').where({ id: upcoming.id }).first('id'), undefined);
+    await field(worker.cookie).post('/api/field/reports', body).expect(201);
+  });
+
+  test('still refused: a number none of the project\'s check-ins asked for then, or one the phone showed a newer plan for', async () => {
+    const stray = (await db('metric_definitions').whereNull('retired_at').whereNot('id', attendance).orderBy('id').first('id')).id;
+    // Asked for only after the phone's plan, then the check-in removed.
+    const { p, rule, body } = await offlinePost(async ({ trx, p: q, rule: r }) => {
+      await checkinsSvc.updateProjectRule(r.id, { metricIds: [attendance, stray] }, { trx, user: { id: null } });
+      await saveRow(trx, q, { id: r.id, remove: true });
+    });
+    let res = await field(worker.cookie).post('/api/field/reports', { ...body, metrics: { [attendance]: 25, [stray]: 3 } }).expect(422);
+    assert.equal(res.body.error.code, 'indicator_not_on_project');
+    assert.deepEqual(res.body.error.details.metricIds, [stray]);
+    // A phone that showed the plan after the change is not forgiven a number the check-in
+    // never asked for on it.
+    const other = (await db('metric_definitions').whereNull('retired_at').whereNotIn('id', [attendance, stray]).orderBy('id').first('id')).id;
+    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [other]: 1 }, planAsOf: new Date().toISOString() }).expect(422);
+    assert.deepEqual(res.body.error.details.metricIds, [other]);
+    // And a ticked check-in that changed elsewhere does not open the catalogue either.
+    const q2 = await makeProject({ members: [worker], due: [-2] });
+    res = await field(worker.cookie).post('/api/field/reports', post(q2.id, { checkinIds: [2_000_000_001], metrics: { [stray]: 1 }, planAsOf: new Date(Date.now() - 3_600_000).toISOString() })).expect(422);
+    assert.deepEqual(res.body.error.details.metricIds, [stray]);
+    assert.ok(p && rule);
   });
 });
 

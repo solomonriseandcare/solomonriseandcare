@@ -105,8 +105,10 @@
 //   (details.metricIds: a number that is not one of the project's indicators, a ticked
 //   check-in's or, on a Fix, the entry's own); an indicator made required, or taken off
 //   the project, after the plan the phone showed (planAsOf, else deviceCreatedAt) is
-//   forgiven. A Fix with a form lists every photo the entry keeps in photoIds: the
-//   worker's own photos still waiting for review that it leaves out are taken off.
+//   forgiven, and so is a number a ticked check-in asked for in that plan when the
+//   check-in vanished or its rule changed since. A Fix with a form lists every photo
+//   the entry keeps in photoIds: the worker's own photos still waiting for review that
+//   it leaves out are taken off.
 //
 //   New in 2.1.1 (both /reports and /revisions): noAutoLink (optional boolean). true:
 //   the post is never linked automatically (the worker tapped the form's × to say it is
