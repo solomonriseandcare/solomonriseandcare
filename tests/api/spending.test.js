@@ -9,8 +9,7 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
-// TEMPORARY until the foundation commit adds the tables to db/schema.sql (a no-op after).
-const { request, db } = await createTestApp({ files: ['../tests/fixtures/data-spending-tables.sql'] });
+const { request, db } = await createTestApp();
 const costs = await import('../../src/services/costs.js');
 const { loadJobs, listJobs } = await import('../../src/jobs.js');
 

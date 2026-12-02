@@ -7,8 +7,7 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
-// TEMPORARY until the foundation commit adds the tables to db/schema.sql (a no-op after).
-const { request, db } = await createTestApp({ files: ['../tests/fixtures/data-spending-tables.sql'] });
+const { request, db } = await createTestApp();
 const pv = await import('../../src/services/pageViews.js');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';

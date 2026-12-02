@@ -401,7 +401,12 @@ const IMAGE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp']);
 /** The grid's filters (§8.4). 'picker' is the picker dialog's: images the public may see. */
 export const LIBRARY_FILTERS = Object.freeze(['all', 'website', 'field', 'documents', 'picker']);
 
-export const KIND_LABELS = Object.freeze({ site_image: 'Website image', field_photo: 'Field photo', document: 'PDF document' });
+export const KIND_LABELS = Object.freeze({
+  site_image: 'Website image',
+  field_photo: 'Field photo',
+  document: 'PDF document',
+  help_picture: 'Picture sent with a field app help message',
+});
 
 /**
  * Why a picture can't be used publicly, worded for staff. `no_consent` is §8.4's own

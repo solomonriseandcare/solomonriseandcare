@@ -11,8 +11,7 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
-// TEMPORARY until the foundation commit adds the tables to db/schema.sql (a no-op after).
-const { request, db } = await createTestApp({ files: ['../tests/fixtures/data-spending-tables.sql'] });
+const { request, db } = await createTestApp();
 const csv = await import('../../src/services/csv.js');
 const crm = await import('../../src/services/crm.js');
 const { spamReasonText } = await import('../../src/services/spam.js');

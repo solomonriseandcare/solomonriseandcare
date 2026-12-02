@@ -172,12 +172,16 @@ const SPECS = Object.freeze({
     prepare: async (conn) => ({ lists: (await tableExists(conn, 'crm_contact_emails')) && (await tableExists(conn, 'crm_contact_phones')) }),
     select: (qb, conn, { clock, lists }) => {
       const tz = clock.calendar.tz;
+      // People on the contact (crm_contacts) are the fallback for a contact whose lists
+      // are still empty (intake written by an older version of the app).
+      const legacyEmails = `(select string_agg(c.email::text, '; ' order by c.is_primary desc, c.id) from crm_contacts c where c.record_id = r.id and c.email is not null)`;
+      const legacyPhones = `(select string_agg(c.phone, '; ' order by c.is_primary desc, c.id) from crm_contacts c where c.record_id = r.id and c.phone is not null)`;
       const emails = lists
-        ? `(select string_agg(e.email::text, '; ' order by e.is_primary desc, e.id) from crm_contact_emails e where e.record_id = r.id)`
-        : `(select string_agg(c.email::text, '; ' order by c.is_primary desc, c.id) from crm_contacts c where c.record_id = r.id and c.email is not null)`;
+        ? `coalesce((select string_agg(e.email::text, '; ' order by e.is_primary desc, e.id) from crm_contact_emails e where e.record_id = r.id), ${legacyEmails})`
+        : legacyEmails;
       const phones = lists
-        ? `(select string_agg(f.phone, '; ' order by f.is_primary desc, f.id) from crm_contact_phones f where f.record_id = r.id)`
-        : `(select string_agg(c.phone, '; ' order by c.is_primary desc, c.id) from crm_contacts c where c.record_id = r.id and c.phone is not null)`;
+        ? `coalesce((select string_agg(f.phone, '; ' order by f.is_primary desc, f.id) from crm_contact_phones f where f.record_id = r.id), ${legacyPhones})`
+        : legacyPhones;
       return qb
         .leftJoin('inquiry_types as t', 't.key', 'r.relationship_type')
         .leftJoin('countries as co', 'co.code', 'r.country_code')

@@ -145,10 +145,13 @@ const admin = await roleSession(['admin']);
 
 describe('the inventory', () => {
   test('finds the routers app.js mounts (an empty walk can never pass)', () => {
-    assert.ok(adminPages.length >= 100, `admin pages: ${adminPages.length}`);
-    assert.ok(adminApis.length >= 30, `admin APIs: ${adminApis.length}`);
+    // Floors only prove the walk found the routers. Lowered for the 2026-12 redesign,
+    // which folds several admin screens together and removes the check-in and map-pin
+    // admin APIs (the routes that remain are each still checked below).
+    assert.ok(adminPages.length >= 60, `admin pages: ${adminPages.length}`);
+    assert.ok(adminApis.length >= 15, `admin APIs: ${adminApis.length}`);
     assert.ok(fieldApis.length >= 5, `field APIs: ${fieldApis.length}`);
-    assert.ok(writesOutsideField.length >= 100, `writes outside /api/field: ${writesOutsideField.length}`);
+    assert.ok(writesOutsideField.length >= 80, `writes outside /api/field: ${writesOutsideField.length}`);
     for (const known of ['GET /admin', 'POST /admin/crm/export/:kind', 'GET /api/field/bootstrap', 'PUT /api/field/photos/:id', 'POST /login', 'POST /inquiries']) {
       assert.ok(routes.some((r) => label(r) === known), known);
     }

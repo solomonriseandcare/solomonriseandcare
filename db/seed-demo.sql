@@ -4353,7 +4353,7 @@ from (values
    1500.00, 7, 30)
 ) as v (slug, title, summary, details, pillar_key, skills, funding, opened_days_ago, closes_in_days)
 join pillars pl on pl.key = v.pillar_key
-cross join (select coalesce((select s.value #>> '{}' from settings s where s.key = 'staff_time_zone' and jsonb_typeof(s.value) = 'string'), 'America/Denver') as zone) tz
+cross join (select coalesce((select s.value #>> '{}' from settings s where s.key = 'staff_time_zone' and jsonb_typeof(s.value) = 'string'), 'Pacific/Guadalcanal') as zone) tz
 on conflict (slug) do nothing;
 
 -- The scoring guides. Weights and maximums are the kind of guide an owner might write;
@@ -4428,4 +4428,100 @@ on conflict (milestone_id) do nothing;
 commit;
 -- =============================================================================
 -- END phase 7
+-- =============================================================================
+
+-- =============================================================================
+-- BEGIN phase 8: admin and field app redesign (2026-12-02)
+-- =============================================================================
+-- Example rows for the redesign: each example project's indicators (the rule of
+-- db/migrations/2026-12-02-admin-field-redesign.sql item 10: required unless the number
+-- adds up), goals on two example projects on the example public number, every example
+-- contact's emails and phones in the new lists (migration item 19), and two example
+-- field app help messages. Safe to run twice.
+begin;
+
+insert into project_indicators (project_id, metric_definition_id, required, sort_order)
+select s.project_id, s.metric_definition_id, md.aggregation <> 'sum',
+       least(999, 10 * row_number() over (partition by s.project_id order by s.first_sort, s.metric_definition_id))::smallint
+  from (select u.project_id, u.metric_definition_id, min(u.sort_order) as first_sort
+          from (select r.project_id, m.metric_definition_id, r.sort_order
+                  from project_checkin_rules r
+                  join project_checkin_rule_metrics m on m.rule_id = r.id
+                 where r.is_active
+                union all
+                select r.project_id, md.id, r.sort_order
+                  from project_checkin_rules r
+                  join metric_definitions md
+                    on (r.entry_type = 'people_served' and md.key = 'people_served')
+                    or (r.entry_type = 'business_metrics'
+                        and md.key in ('employees', 'hours_worked', 'monthly_revenue', 'self_sustaining_progress'))
+                 where r.is_active) u
+          join projects p on p.id = u.project_id and p.is_example
+         group by u.project_id, u.metric_definition_id) s
+  join metric_definitions md on md.id = s.metric_definition_id
+ where not exists (select 1 from project_indicators pi where pi.project_id = s.project_id)
+on conflict (project_id, metric_definition_id) do nothing;
+
+-- Goals (brief 2.3.5): two example projects work toward a goal on the public example number.
+insert into project_indicators (project_id, metric_definition_id, required, sort_order)
+select p.id, md.id, false, 990
+  from projects p join metric_definitions md on md.key = 'example_people_reached'
+ where p.slug in ('rainwater-tanks-for-village-schools', 'solar-classroom-and-teacher-training')
+on conflict (project_id, metric_definition_id) do nothing;
+update projects p
+   set progress_mode = 'goal', goal_metric_id = md.id, goal_target = v.target, goal_date = v.goal_date::date
+  from (values ('rainwater-tanks-for-village-schools', 300, '2027-06-01'),
+               ('solar-classroom-and-teacher-training', 100, null)) as v (slug, target, goal_date)
+ cross join metric_definitions md
+ where md.key = 'example_people_reached' and p.slug = v.slug and p.progress_mode = 'ongoing';
+
+-- CRM (Inquiries → Contacts): every example contact's email and phone in the new lists, the
+-- same four statements as migration item 19 (each guarded, so a second run adds nothing).
+insert into crm_contact_emails (record_id, email, is_primary, created_at)
+select c.record_id, c.email, false, c.created_at
+  from crm_contacts c
+ where c.email is not null and char_length(c.email) <= 254
+ order by c.id
+on conflict (email) do nothing;
+update crm_contact_emails e set is_primary = true
+  from (select distinct on (e2.record_id) e2.id
+          from crm_contact_emails e2
+          left join crm_contacts c on c.email = e2.email and c.record_id = e2.record_id
+         where not exists (select 1 from crm_contact_emails p where p.record_id = e2.record_id and p.is_primary)
+         order by e2.record_id, coalesce(c.is_primary, false) desc, e2.id) pick
+ where e.id = pick.id;
+insert into crm_contact_phones (record_id, phone, is_primary, created_at)
+select distinct on (c.record_id, regexp_replace(c.phone, '[^0-9]', '', 'g'))
+       c.record_id, btrim(c.phone), false, c.created_at
+  from crm_contacts c
+ where c.phone ~ '[0-9]' and char_length(btrim(c.phone)) between 1 and 40
+   and not exists (select 1 from crm_contact_phones p
+                    where p.record_id = c.record_id
+                      and regexp_replace(p.phone, '[^0-9]', '', 'g') = regexp_replace(c.phone, '[^0-9]', '', 'g'))
+ order by c.record_id, regexp_replace(c.phone, '[^0-9]', '', 'g'), c.is_primary desc, c.id;
+update crm_contact_phones f set is_primary = true
+  from (select distinct on (f2.record_id) f2.id
+          from crm_contact_phones f2
+          left join crm_contacts c on c.record_id = f2.record_id
+                                  and regexp_replace(c.phone, '[^0-9]', '', 'g') = regexp_replace(f2.phone, '[^0-9]', '', 'g')
+         where not exists (select 1 from crm_contact_phones p where p.record_id = f2.record_id and p.is_primary)
+         order by f2.record_id, coalesce(c.is_primary, false) desc, f2.id) pick
+ where f.id = pick.id;
+
+-- Field app help (Team → Field app help): two example messages from the example field account.
+insert into field_help_messages (id, user_id, message, status, answered_at, device_created_at,
+                                 received_at, client_app_version, is_example)
+select v.id::uuid, u.id, v.message, v.status,
+       case when v.status = 'answered' then now() - interval '2 days' end,
+       now() - v.age, now() - v.age, 'example', true
+  from (values
+    ('f4e10000-0000-4000-8000-000000000001', 'Example message: I forgot my password. Can you send a new link?', 'new', interval '2 hours'),
+    ('f4e10000-0000-4000-8000-000000000002', 'Example message: my photos have been waiting to send since yesterday.', 'answered', interval '3 days')
+  ) as v (id, message, status, age)
+  join users u on u.email = 'field.demo@example.org'
+on conflict (id) do nothing;
+
+commit;
+-- =============================================================================
+-- END phase 8
 -- =============================================================================
