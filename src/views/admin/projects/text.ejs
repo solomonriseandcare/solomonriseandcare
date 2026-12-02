@@ -34,7 +34,7 @@
     </div>
     <div class="field">
       <label class="field__label" for="text-goals">Goals</label>
-      <span class="field__help" id="text-goals-help">What the project aims to change. Numbers on the website come only from approved field entries, so describe aims here, not results.</span>
+      <span class="field__help" id="text-goals-help">What the project aims to change, kept for the team: the website does not show goals (DECISIONS §49). Numbers on the website come only from approved field entries.</span>
       <textarea class="control" id="text-goals" name="goals" maxlength="4000" aria-describedby="text-goals-help<%= errors.goals ? ' text-goals-error' : '' %>"<% if (errors.goals) { %> aria-invalid="true"<% } %>><%= values.goals %></textarea>
       <% if (errors.goals) { %><p class="field__error" id="text-goals-error"><%= errors.goals %></p><% } %>
     </div>

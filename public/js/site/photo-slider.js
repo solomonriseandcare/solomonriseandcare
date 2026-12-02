@@ -15,13 +15,16 @@ for (const root of document.querySelectorAll("[data-slider]")) {
   const count = root.querySelector("[data-slider-count]");
   if (slides.length < 2 || !controls || !prev || !next) continue;
   controls.hidden = false;
+  root.classList.add("slider--ready");
 
   const template = count?.dataset.template ?? "{n} of {total}";
   let current = 0;
   const show = (i) => {
     current = Math.max(0, Math.min(slides.length - 1, i));
-    prev.disabled = current === 0;
-    next.disabled = current === slides.length - 1;
+    // aria-disabled, not disabled: a button that disables itself while focused would drop
+    // keyboard focus to the page (WCAG 2.4.3); this one stays focusable and does nothing.
+    prev.setAttribute("aria-disabled", String(current === 0));
+    next.setAttribute("aria-disabled", String(current === slides.length - 1));
     if (count) count.textContent = template.replace("{n}", String(current + 1)).replace("{total}", String(slides.length));
   };
   const go = (i) => {
@@ -30,8 +33,8 @@ for (const root of document.querySelectorAll("[data-slider]")) {
     show(target);
   };
 
-  prev.addEventListener("click", () => go(current - 1));
-  next.addEventListener("click", () => go(current + 1));
+  prev.addEventListener("click", () => { if (current > 0) go(current - 1); });
+  next.addEventListener("click", () => { if (current < slides.length - 1) go(current + 1); });
   track.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight") { e.preventDefault(); go(current + 1); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); go(current - 1); }

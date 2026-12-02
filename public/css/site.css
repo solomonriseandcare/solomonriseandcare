@@ -2648,7 +2648,8 @@ body.bare:has(.auth) {
 }
 
 .slider__btn:hover { background: #eef6f4; }
-.slider__btn:disabled { opacity: 0.35; cursor: default; }
+.slider__btn:disabled,
+.slider__btn[aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .slider__btn svg { width: 18px; height: 18px; }
 
 .slider__track {
@@ -2660,12 +2661,14 @@ body.bare:has(.auth) {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
-  scrollbar-width: none;
   list-style: none;
   border-radius: calc(var(--r) - 6px);
 }
 
-.slider__track::-webkit-scrollbar { display: none; }
+/* The scrollbar hides only once photo-slider.js has added the arrows and count; without
+   the script it stays, so a mouse can still reach every photo. */
+.slider--ready .slider__track { scrollbar-width: none; }
+.slider--ready .slider__track::-webkit-scrollbar { display: none; }
 
 .slider__track:focus-visible {
   outline: 3px solid var(--ink);

@@ -46,7 +46,7 @@
 <% if (photos.length > 1) { -%>
         <div class="slider__controls" data-slider-controls hidden>
           <%- cms.text('project.photos.count', { tag: 'span', attrs: { class: 'slider__count', 'data-slider-count': true, 'data-template': cms.value('project.photos.count'), 'aria-live': 'polite' }, vars: { n: 1, total: photos.length } }) %>
-          <button type="button" class="slider__btn" data-slider-prev aria-label="<%= cms.value('project.photos.previous') %>" data-cms-key="project.photos.previous" disabled><%- include('../partials/public/tour-icon', { name: 'arrow-left' }).trim() %></button>
+          <button type="button" class="slider__btn" data-slider-prev aria-label="<%= cms.value('project.photos.previous') %>" data-cms-key="project.photos.previous" aria-disabled="true"><%- include('../partials/public/tour-icon', { name: 'arrow-left' }).trim() %></button>
           <button type="button" class="slider__btn" data-slider-next aria-label="<%= cms.value('project.photos.next') %>" data-cms-key="project.photos.next"><%- include('../partials/public/tour-icon', { name: 'arrow-right' }).trim() %></button>
         </div>
 <% } -%>
@@ -124,19 +124,17 @@
 
 <%# The small static map (§6.3, the canvas renderer of §7.6): the tour's basemap framed
     on the project's public location, rounded to about 1 km (§2.7). It is decorative;
-    the line under it names the area in words. A project without a public location has
-    no location card (the editor still shows it). -%>
-<% if (hasMap || editing) { -%>
+    the line under it names the area in words. A project without a public location still
+    has the card with its area in words, since the hero no longer shows the area. -%>
     <section class="dash-card project-dash__map" aria-labelledby="project-location-heading" data-project-map="<%= p.slug %>">
       <%- cms.text('project.location.heading', { tag: 'h2', attrs: { id: 'project-location-heading', class: 'dash-card__title' } }) %>
-<% if (hasMap) { -%>
       <div class="dash-map"<%- cms.source('project', p.id) %>>
+<% if (hasMap) { -%>
         <canvas width="640" height="360" data-static-map data-lat="<%= p.publicLat %>" data-lon="<%= p.publicLon %>" aria-hidden="true"></canvas>
+<% } -%>
         <p class="where"><%- include('../partials/public/tour-icon', { name: 'pin' }).trim() %><%= p.area %></p>
       </div>
-<% } -%>
     </section>
-<% } -%>
   </div>
 </section>
 <% if (hasMap) { -%>
