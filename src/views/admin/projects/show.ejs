@@ -8,7 +8,7 @@
   includes this view with page.isNew: sections 1-7, "Add project").
   Viewers see every control disabled and no Save.
   Locals: page (getProjectPage / newProjectDefaults), values, errors, stale,
-  scheduleChoices, expectedUpdatedAt, readOnly, (res.locals) projectEntries, projectStories.
+  scheduleChoices, expectedUpdatedAt, readOnly, projectEntries, projectStories (projects-review.js loadProjectSections).
 %><%
   const p = page.project;
   const isNew = page.isNew;

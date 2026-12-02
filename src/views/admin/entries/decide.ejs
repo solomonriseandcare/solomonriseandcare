@@ -6,9 +6,8 @@
   from routes/admin/entries.js), entry, value, error, closesConflict (Reject or
   Withdraw on an entry with a phone version waiting for a choice).
 %>
-<p><a href="/admin/entries/<%= entry.id %>">← Back to the entry</a></p>
-<section class="confirm-page" aria-labelledby="decide-heading">
-  <h1 id="decide-heading" class="page-header__title"><%= d.heading %></h1>
+<%- include('../projects/_head', { head: { title: d.heading, back: { href: `/admin/entries/${entry.id}`, label: 'Back to the entry' } } }) %>
+<section class="confirm-page" aria-label="<%= d.heading %>">
   <dl class="details-list">
     <dt>Entry</dt><dd><%= entry.entryTypeLabel %>: <%= entry.projectName %></dd>
     <dt>Sent by</dt><dd><%= entry.submittedByName %></dd>

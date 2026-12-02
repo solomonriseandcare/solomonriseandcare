@@ -18,11 +18,17 @@
   const contested = entry.checkins.filter((c) => c.others.length);
   const approveForm = `approve-${entry.id}`;
 %>
-<p><a href="/admin/projects/review">← To review</a></p>
-<header class="page-header">
-  <h1 class="page-header__title"><%= entry.entryTypeLabel %>: <%= entry.projectName %></h1>
-  <p class="page-header__lede"><%- include('_status', { entry }) %> Sent by <%= entry.submittedByName %>, received <%= entry.receivedText %>.</p>
-</header>
+<%- include('../projects/_head', { head: {
+  title: `${entry.entryTypeLabel}: ${entry.projectName}`,
+  back: { href: '/admin/projects/review', label: 'To review' },
+  lede: `Sent by ${entry.submittedByName}, received ${entry.receivedText}.`,
+  badges: [
+    { text: entry.statusLabel, kind: { pending_review: 'waiting', needs_changes: 'needs', approved: 'ok', rejected: 'off', withdrawn: 'off' }[entry.status] ?? '' },
+    entry.isExample ? { text: 'Example', kind: 'example' } : null,
+    entry.hasOpenConflict ? { text: 'Two versions to choose from', kind: 'needs' } : null,
+    entry.photosToReview ? { text: 'New photos to review', kind: 'needs' } : null,
+  ].filter(Boolean),
+} }) %>
 
 <% if (isOwn && ['pending_review', 'needs_changes'].includes(entry.status)) { %>
 <p class="notice notice--warning">You sent this entry yourself, so someone else needs to approve it.</p>

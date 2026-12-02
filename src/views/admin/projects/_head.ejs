@@ -4,8 +4,10 @@
   and the project's name), drawn by the shell's page-header partial (MASTER_PLAN §3.3),
   plus the project's status badges under the title.
   Locals: head {title, lede?, back?: {href, label}, actions?: [{label, href, kind}],
-  tabs?: false | [{key, label, href, count, countText}], currentTab?, badges?: [{text, kind}]}.
+  tabs?: false | [{key, label, href, count, countText}], currentTab?, badges?: [{text, kind?}]}.
+  Every Projects-area screen draws its header here (entries, consents, number sources
+  and business profiles too: no view writes <header class="page-header"> by hand).
   The area's styles (admin-projects.css) are linked once by the admin layout.
 %>
 <%- include('../../partials/admin/page-header', { title: head.title, lede: head.lede, back: head.back, actions: head.actions ?? [], tabs: head.tabs ?? false, currentTab: head.currentTab, help: locals.guideAnchor ?? undefined }) %>
-<% if (head.badges?.length) { %><p class="proj-head-badges"><% for (const b of head.badges) { %><span class="badge badge--<%= b.kind %>"><%= b.text %></span> <% } %></p><% } %>
+<% if (head.badges?.length) { %><p class="proj-head-badges"><% for (const b of head.badges) { %><span class="badge<%= b.kind ? ` badge--${b.kind}` : '' %>"><%= b.text %></span> <% } %></p><% } %>

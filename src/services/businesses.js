@@ -11,8 +11,9 @@
 //   * stage and start date: plain columns of the record, saved directly and audited.
 //     They describe the business, not a version of its text, and §5.2 puts them on
 //     business_profiles rather than business_profile_versions.
-//   * on or off the website: is_published. Publish turns it on (with approval when the
-//     setting requires it, §4 note 1); "Take off the website" turns it off.
+//   * on or off the website: is_published. Publish turns it on; "Take off the website"
+//     turns it off. There is no approval step (the retired require_publish_approval
+//     setting is not read, LC-4); publishing clears any old approval request.
 // What nobody types: people employed and progress toward self-sustaining. They come
 // only from approved field entries (§5.2, §5.3 v_business_figures; §2.2 "Editors can
 // change labels and explanations, never the numbers"). No schema here accepts them,
@@ -22,7 +23,6 @@ import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
 import { auditRequest, saveDraft, publish, discardDraft, restore, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
-import { getSetting } from './settings.js';
 import { isoDate } from './checkins.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
@@ -62,11 +62,6 @@ export const businessTextSchema = z.strictObject({
   photoMediaId: z.preprocess(emptyToNull, z.guid('Choose a photo from the list.').nullable()),
 });
 
-const sendBackSchema = z
-  .string({ error: 'Write a note saying what should change.' })
-  .trim()
-  .min(1, 'Write a note saying what should change.')
-  .max(1000, 'Use at most 1000 characters for the note.');
 
 function parseId(value, message = 'That business profile was not found.') {
   const r = idSchema.safeParse(value);
@@ -149,26 +144,6 @@ export async function getBusinessForProject(projectId) {
   ]);
   const working = draft ?? live ?? (versions[0] ? { name: versions[0].name, whatItDoes: versions[0].whatItDoes, photoMediaId: versions[0].photoMediaId } : null);
   return { ...toProfile(row), live, draft, working, versions, figures };
-}
-
-/**
- * Business profiles waiting for an admin's approval (§9.3, §8.5), oldest request first.
- * @returns {Promise<Array<{id: number, projectId: number, name: string, since: Date, href: string, isExample: boolean}>>}
- */
-export async function listBusinessesAwaitingApproval() {
-  const rows = await profileQuery(db)
-    .leftJoin('business_profile_versions as v', 'v.id', 'b.draft_version_id')
-    .whereNotNull('b.approval_requested_at')
-    .select('v.name')
-    .orderBy('b.approval_requested_at');
-  return rows.map((r) => ({
-    id: r.id,
-    projectId: r.project_id,
-    name: r.name ?? r.project_name,
-    since: r.approval_requested_at,
-    href: `/admin/projects/${r.project_id}/business`,
-    isExample: r.is_example || r.project_is_example,
-  }));
 }
 
 // ---------------------------------------------------------------------------------
@@ -254,32 +229,19 @@ export async function saveBusinessText(profileId, input, opts = {}) {
 
 /**
  * Put the profile on the website (§8.5): its draft becomes the live version and
- * is_published is turned on. For an editor while approval is required (§4 note 1) it is
- * sent for approval instead. Refused (422) when the photo may not be shown publicly.
+ * is_published is turned on. Refused (422) when the photo may not be shown publicly.
  * @param {number} profileId
  * @param {{req?: object, user?: object, projectId?: number, expectedUpdatedAt?: string}} [opts]
- * @returns {Promise<{published: boolean, sentForApproval: boolean, changed: boolean}>}
+ * @returns {Promise<{published: boolean, changed: boolean}>}
  */
 export async function publishBusinessProfile(profileId, opts = {}) {
   const id = parseId(profileId);
   const user = actor(opts);
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to publish.');
-  const needsApproval = Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
   return db.transaction(async (trx) => {
     const row = await lockProfile(trx, id, opts.projectId);
     checkExpected(row, opts.expectedUpdatedAt);
-    if (row.is_published && !hasPendingDraft(row)) return { published: false, sentForApproval: false, changed: false };
-
-    if (needsApproval) {
-      if (row.approval_requested_at) return { published: false, sentForApproval: true, changed: false };
-      await trx('business_profiles').where({ id }).update({ approval_requested_by: user.id, approval_requested_at: trx.fn.now(), approval_note: null });
-      await audit(
-        auditRequest(opts.req, user),
-        { action: 'business.request_approval', entityType: 'business_profile', entityId: id, after: { draftVersionId: row.draft_version_id } },
-        trx,
-      );
-      return { published: false, sentForApproval: true, changed: true };
-    }
+    if (row.is_published && !hasPendingDraft(row)) return { published: false, changed: false };
 
     if (!hasPendingDraft(row) && row.published_version_id == null) {
       throw new HttpError(422, 'required_empty', 'Give the business a name and save it before publishing.', { field: 'name' });
@@ -304,15 +266,13 @@ export async function publishBusinessProfile(profileId, opts = {}) {
         );
       }
     }
-    return { published: true, sentForApproval: false, changed: true };
+    return { published: true, changed: true };
   });
 }
 
 /**
- * "Take off the website": the profile disappears from Our businesses; its versions stay.
- * Also cancels a pending approval request; for a profile that was only waiting (not
- * live) that is all it does, so it is audited as business.cancel_approval and
- * `wasLive` is false, letting the screen say what actually happened (§9.1 plain words).
+ * "Take off the website": the profile's page leaves the website; its versions stay. An
+ * old approval request left from before the redesign is cleared with it.
  * @param {number} profileId
  * @param {{req?: object, user?: object, projectId?: number}} [opts]
  * @returns {Promise<{changed: boolean, wasLive: boolean}>}
@@ -323,41 +283,14 @@ export async function unpublishBusinessProfile(profileId, opts = {}) {
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
   return db.transaction(async (trx) => {
     const row = await lockProfile(trx, id, opts.projectId);
-    if (!row.is_published && !row.approval_requested_at) return { changed: false, wasLive: false };
-    const wasLive = Boolean(row.is_published);
+    if (!row.is_published) return { changed: false, wasLive: false };
     await trx('business_profiles').where({ id }).update({ is_published: false, approval_requested_by: null, approval_requested_at: null });
     await audit(
       auditRequest(opts.req, user),
-      {
-        action: wasLive ? 'business.unpublish' : 'business.cancel_approval',
-        entityType: 'business_profile',
-        entityId: id,
-        before: { isPublished: row.is_published },
-        after: { isPublished: false },
-      },
+      { action: 'business.unpublish', entityType: 'business_profile', entityId: id, before: { isPublished: true }, after: { isPublished: false } },
       trx,
     );
-    return { changed: true, wasLive };
-  });
-}
-
-/**
- * An admin's "Send back with a note" (§8.5) for a profile waiting for approval.
- * @param {number} profileId
- * @param {string} note
- * @param {{req?: object, user?: object, projectId?: number}} [opts]
- */
-export async function sendBackBusinessProfile(profileId, note, opts = {}) {
-  const id = parseId(profileId);
-  const text = sendBackSchema.parse(note);
-  const user = actor(opts);
-  if (!can(user, 'website.approve')) throw new HttpError(403, 'forbidden', 'Only an admin can send a change back.');
-  return db.transaction(async (trx) => {
-    const row = await lockProfile(trx, id, opts.projectId);
-    if (!row.approval_requested_at) throw new HttpError(409, 'not_waiting', 'This business profile is not waiting for approval any more.');
-    await trx('business_profiles').where({ id }).update({ approval_requested_by: null, approval_requested_at: null, approval_note: text });
-    await audit(auditRequest(opts.req, user), { action: 'business.send_back', entityType: 'business_profile', entityId: id, reason: text }, trx);
-    return { changed: true };
+    return { changed: true, wasLive: true };
   });
 }
 

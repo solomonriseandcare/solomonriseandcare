@@ -2,8 +2,8 @@
   A project's Entries section (brief 2.3 item 8, prototype #sec7): its entries waiting
   for review as cards (the same card as To review), then links to all of them and to
   its approved and sent-back entries. Outside the project form (the cards hold their
-  own forms). Data: res.locals.projectEntries, left by routes/admin/projects-review.js
-  for GET/POST /admin/projects/:id; nothing is drawn without it (a new project).
+  own forms). Data: projectEntries, from routes/admin/projects-review.js
+  loadProjectSections (passed by projects.js); nothing is drawn without it (a new project).
   Locals: projectEntries {projectId, cards, counts {entries, approved, sentBack},
   canConsent, reviewHref, approvedHref, sentBackHref, back}, csrfToken.
 %><% const pe = locals.projectEntries; if (pe) { %>

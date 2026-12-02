@@ -150,6 +150,25 @@ describe('what counts', () => {
   });
 });
 
+describe('All projects’ Waiting column (LC-2)', () => {
+  before(() => showExamples(false));
+  after(() => showExamples(true));
+
+  test('with example data hidden, a real entry on an example project counts there as in the badge', async () => {
+    const base = await db('field_reports').first('project_id');
+    assert.equal((await db('projects').where({ id: base.project_id }).first('is_example')).is_example, true, 'the demo project is an example');
+    await anEntry();
+    await anEntry({ type: 'story' });
+    const { waitingByProject } = await import('../../src/services/projects.js');
+    const byProject = await waitingByProject();
+    const sum = (k) => [...byProject.values()].reduce((a, w) => a + w[k], 0);
+    const badge = await badgeCounts(people.admin.user);
+    assert.ok(badge.entries > 0);
+    assert.equal(sum('entries'), badge.entries);
+    assert.equal(sum('stories'), badge.stories);
+  });
+});
+
 describe('in the sidebar', () => {
   test('Projects shows entries + stories, with the words for screen readers; Team only for admins; viewers see none', async () => {
     const c = await badgeCounts(people.admin.user);

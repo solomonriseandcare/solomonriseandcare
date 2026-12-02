@@ -1039,7 +1039,9 @@ export async function projectCoverChoices(projectId, { currentId = null, trx } =
 const WAITING_ENTRIES_SQL = `(fr.status = 'pending_review' and fr.entry_type <> 'story')
   or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))`;
 const WAITING_STORIES_SQL = `fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id)`;
-const EXAMPLE_VISIBLE_SQL = '(srca_show_example_data() or not (fr.is_example or p.is_example))';
+// The entry's own example flag, exactly as the sidebar badge and To review read it
+// (badges.js: every list showing the same number shares the predicate; LC-2).
+const EXAMPLE_VISIBLE_SQL = '(srca_show_example_data() or not fr.is_example)';
 
 /**
  * What waits for review per project: entries (the To review predicate, MASTER_PLAN
@@ -1055,7 +1057,6 @@ export async function waitingByProject(projectIds = null, { trx } = {}) {
             count(*) filter (where fr.status = 'approved' and fr.entry_type <> 'story')::int as approved,
             count(*) filter (where fr.status = 'needs_changes')::int as sent_back
        from field_reports fr
-       join projects p on p.id = fr.project_id
       where ${EXAMPLE_VISIBLE_SQL}
         ${projectIds ? 'and fr.project_id = any(?::bigint[])' : ''}
       group by fr.project_id`,

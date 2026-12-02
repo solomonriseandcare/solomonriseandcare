@@ -24,6 +24,7 @@ import { formatDay } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
 import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
 import { listPublicStories } from '../services/stories.js';
+import { publicBoard } from '../services/portal.js';
 
 const router = Router();
 
@@ -85,6 +86,16 @@ const PAGES = [
     view: 'public/universities',
     page: 'universities',
     fallback: 'global.nav.universities',
+    // The open problems and funded teams. They are one part of the page: a database
+    // hiccup here must not take the copy down with it (the view shows its empty state).
+    load: (req) =>
+      publicBoard().then(
+        (universityBoard) => ({ universityBoard }),
+        (err) => {
+          req.log?.warn({ err }, 'universities: could not load the board');
+          return { universityBoard: null };
+        },
+      ),
   },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },

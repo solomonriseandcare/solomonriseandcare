@@ -7,19 +7,15 @@
   Thumbnails come from /media/:id?size=thumb, which serves staff any picture (§11.4).
   Locals: consent (see routes/admin/consent.js consentView).
 %><% const c = consent; %>
-<header class="page-header">
-  <h1 class="page-header__title">Consent from <%= c.consenterName %></h1>
-  <% if (!c.withdrawnAt) { %>
-  <p class="page-header__actions button-row">
-    <a class="button button--danger" href="/admin/consent/<%= c.id %>/withdraw">Record a withdrawal</a>
-  </p>
-  <% } %>
-  <p class="page-header__lede">
-    <% if (c.withdrawnAt) { %><span class="badge badge--danger">Withdrawn</span><% } else { %><span class="badge badge--ok">In place</span><% } %>
-    <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
-    <% if (c.report) { %><a href="/admin/entries/<%= c.report.id %>">The entry it was given for</a><% } else { %><a href="/admin/projects/stories">Stories</a><% } %>
-  </p>
-</header>
+<%- include('../projects/_head', { head: {
+  title: `Consent from ${c.consenterName}`,
+  back: c.report ? { href: `/admin/entries/${c.report.id}`, label: 'The entry it was given for' } : { href: '/admin/projects/stories', label: 'Stories' },
+  actions: c.withdrawnAt ? [] : [{ label: 'Record a withdrawal', href: `/admin/consent/${c.id}/withdraw`, kind: 'danger' }],
+  badges: [
+    c.withdrawnAt ? { text: 'Withdrawn', kind: 'danger' } : { text: 'In place', kind: 'ok' },
+    c.isExample ? { text: 'Example', kind: 'example' } : null,
+  ].filter(Boolean),
+} }) %>
 
 <% if (c.withdrawnAt) { %>
 <div class="notice notice--warning">

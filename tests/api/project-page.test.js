@@ -188,8 +188,18 @@ describe('a project’s page', () => {
   test('the team changes in one Save, each audited', async () => {
     const fresh = await db('projects').where({ id: project.id }).first();
     const body = pageForm({ name: fresh.name, team: [String(people.field2.id)], expectedUpdatedAt: fresh.updated_at.toISOString() });
-    const res = await form(people.admin, `/admin/projects/${project.id}`, body);
+    // A Save that redirects loads no Entries or Stories section (LC-14).
+    const seen = [];
+    const watch = (q) => seen.push(q.sql);
+    db.on('query', watch);
+    let res;
+    try {
+      res = await form(people.admin, `/admin/projects/${project.id}`, body);
+    } finally {
+      db.removeListener('query', watch);
+    }
     assert.equal(res.status, 303, res.text?.slice(0, 300));
+    assert.ok(!seen.some((q) => /from "?story_versions"? fv join users cu/.test(q)), 'the Stories section was not loaded');
     const team = await db('project_assignments').where({ project_id: project.id }).pluck('user_id');
     assert.deepEqual(team.map(Number), [people.field2.id]);
     const actions = await db('audit_log').where({ entity_type: 'project', entity_id: String(project.id) }).whereIn('action', ['project.assign', 'project.unassign']).pluck('action');

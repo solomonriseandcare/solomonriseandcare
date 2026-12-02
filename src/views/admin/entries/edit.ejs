@@ -6,11 +6,11 @@
   Locals: entry, numbers [{id, label, unit, valueType, value}], values {visitDate,
   note, expectedVersion}, errors.
 %>
-<p><a href="/admin/entries/<%= entry.id %>">← Back to the entry</a></p>
-<header class="page-header">
-  <h1 class="page-header__title">Correct this entry</h1>
-  <p class="page-header__lede"><%= entry.entryTypeLabel %>: <%= entry.projectName %>, sent by <%= entry.submittedByName %>.</p>
-</header>
+<%- include('../projects/_head', { head: {
+  title: 'Correct this entry',
+  back: { href: `/admin/entries/${entry.id}`, label: 'Back to the entry' },
+  lede: `${entry.entryTypeLabel}: ${entry.projectName}, sent by ${entry.submittedByName}.`,
+} }) %>
 <p>Your changes are saved as a new version. The earlier version stays in the entry’s history.<% if (entry.status === 'approved') { %> This entry is approved, so changed numbers count toward the results straight away.<% } %></p>
 
 <%- include('../projects/_errors', { errors }) %>
