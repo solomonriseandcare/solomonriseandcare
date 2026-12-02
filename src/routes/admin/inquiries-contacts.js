@@ -165,7 +165,7 @@ const BULK_RUN = {
   delete: (req) => (id) => deleteContact(id, {}, { req }),
 };
 
-router.post('/inquiries/contacts/bulk', bulkRequest('contacts'), async (req, res) => {
+router.post('/inquiries/contacts/bulk', canView, bulkRequest('contacts'), async (req, res) => {
   const { policy, ids, action } = req.bulk;
   if (!freshCodeOk(req, res, { needed: needsFreshCode(policy, { count: ids.length }) })) return;
   const results = await runBulk(ids, BULK_RUN[action](req), { log: req.log });
