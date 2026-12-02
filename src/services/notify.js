@@ -17,6 +17,7 @@ import { can } from '../middleware/roles.js';
 import { NOTIFY_KINDS, notifyDefault, notifyKind } from './preferences.js';
 import { getSetting } from './settings.js';
 import { sendEmail } from './email.js';
+import { BADGE_SOURCES } from './badges.js';
 
 export { NOTIFY_KINDS } from './preferences.js';
 
@@ -100,14 +101,13 @@ export async function notifyStaff(kind, { data = {}, related, templateKey } = {}
 // ---------------------------------------------------------------------------------
 // The two batched emails (Inquiries package)
 //
-// The counts use the same rules as the sidebar badges (MASTER_PLAN §3.7 BADGE_SOURCES):
-// entries waiting for review (not stories, which wait for consent), field app help still
-// new, university applications submitted and not decided, examples only while shown.
+// The counts are the sidebar badges' own (services/badges.js BADGE_SOURCES, MASTER_PLAN
+// §3.7): entries to review (not stories, which wait for consent; approved entries with
+// new photos count too), field app help still new, university applications submitted
+// and not decided, examples only while shown.
 
 const SHOWN = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
-const ENTRIES_WAITING = `select count(*)::int as n from field_reports fr where fr.status = 'pending_review' and fr.entry_type <> 'story' and ${SHOWN('fr')}`;
-const HELP_NEW = `select count(*)::int as n from field_help_messages h where h.status = 'new' and ${SHOWN('h')}`;
-const APPLICATIONS_NEW = `select count(*)::int as n from applications a where a.status = 'submitted' and ${SHOWN('a')}`;
+const badgeCount = (key) => `select ${BADGE_SOURCES[key].sql()} as n`;
 
 /** Where the emails send staff (the Projects and Team areas' addresses). */
 export const TO_REVIEW_PATH = '/admin/projects/review';
@@ -197,9 +197,9 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
       .whereRaw(SHOWN('i'))
       .orderBy([{ column: 'i.submitted_at' }, { column: 'i.id' }])
       .select('i.id', 'i.submitted_at', 'i.is_example', 't.label as type_label'),
-    one(ENTRIES_WAITING),
-    one(HELP_NEW).catch(() => 0),
-    one(APPLICATIONS_NEW),
+    one(badgeCount('entries')),
+    one(badgeCount('help')).catch(() => 0),
+    one(badgeCount('applications')),
     db('v_checkins')
       .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
       .whereRaw('(srca_show_example_data() or not project_is_example)')
