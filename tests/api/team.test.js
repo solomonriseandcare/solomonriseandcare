@@ -288,6 +288,22 @@ describe('Change role', () => {
     assert.deepEqual(roles, ['admin']);
   });
 
+  test('an invited Website editor keeps Website editor on offer, and saving it as it is works', async () => {
+    const users = await import('../../src/services/users.js');
+    const to = newAddress();
+    const { userId } = await users.createInvite({ email: to, roles: ['editor'], invitedBy: admin.user.id }, null);
+    const page = await admin.a.get(`/admin/team/${userId}/roles`).expect(200);
+    assert.match(page.text, /name="role" value="editor"[^>]*checked/);
+    await admin.a.post(`/admin/team/${userId}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor', alsoField: '1' }).expect(303);
+    const invite = await db('invites').where({ email: to }).orderBy('id', 'desc').first('id');
+    const roles = await db('invite_roles as ir').join('roles as r', 'r.id', 'ir.role_id').where('ir.invite_id', invite.id).pluck('r.key');
+    assert.deepEqual(roles.sort(), ['editor', 'field']);
+    // Someone who never held it is not offered it, even when a refused form asks for it.
+    const viewer = await createUser({ roles: ['viewer'] });
+    const refused = await admin.a.post(`/admin/team/${viewer.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor' }).expect(422);
+    assert.doesNotMatch(refused.text, /name="role" value="editor"/);
+  });
+
   test('a change takes effect on the person’s next click', async () => {
     const { user, a } = await person(['editor']);
     await a.get('/admin/settings').expect(200);

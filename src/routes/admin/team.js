@@ -393,9 +393,21 @@ router.post('/team/invite', canManage, recentMfa, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Change role
 
+/**
+ * The roles someone holds for Change role: their own, or, while they are invited, the
+ * roles their invite will grant (an invited Website editor keeps Website editor on offer).
+ */
+async function heldRoles(user) {
+  if (user.status !== 'invited') return user.roles;
+  return (await inviteFor(user))?.roles ?? [];
+}
+
 async function renderRoles(req, res, user, { selected, errors = {} }) {
   if (Object.keys(errors).length) res.status(422);
-  const choices = ROLE_CHOICES.filter((c) => !c.existingOnly || user.roles.includes(c.value) || selected.role === c.value);
+  // Website editor only for someone who already holds it, also when a refused form
+  // comes back asking for it.
+  const held = await heldRoles(user);
+  const choices = ROLE_CHOICES.filter((c) => !c.existingOnly || held.includes(c.value));
   return res.renderPage(
     'admin/team/roles',
     { title: `Change ${user.name}'s role`, person: user, choices, selected, errors, isSelf: user.id === req.user.id, invited: user.status === 'invited' },
@@ -405,16 +417,15 @@ async function renderRoles(req, res, user, { selected, errors = {} }) {
 
 router.get('/team/:id/roles', canManage, recentMfa, async (req, res) => {
   const user = await findUser(req.params.id);
-  const invite = await inviteFor(user);
-  const roles = user.status === 'invited' ? (invite?.roles ?? []) : user.roles;
-  return renderRoles(req, res, user, { selected: choiceForRoles(roles) });
+  return renderRoles(req, res, user, { selected: choiceForRoles(await heldRoles(user)) });
 });
 
 router.post('/team/:id/roles', canManage, recentMfa, async (req, res) => {
   const user = await findUser(req.params.id);
   const role = String(req.body?.role ?? '');
   const alsoField = req.body?.alsoField === '1';
-  const allowed = ROLE_CHOICES.filter((c) => !c.existingOnly || user.roles.includes(c.value)).map((c) => c.value);
+  const held = await heldRoles(user);
+  const allowed = ROLE_CHOICES.filter((c) => !c.existingOnly || held.includes(c.value)).map((c) => c.value);
   if (!allowed.includes(role)) return renderRoles(req, res, user, { selected: { role, alsoField }, errors: { role: 'Choose what they will be.' } });
   const next = rolesForChoice(role, alsoField);
 

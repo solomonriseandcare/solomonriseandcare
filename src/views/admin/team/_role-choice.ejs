@@ -19,9 +19,13 @@
     <% for (const c of choices) { %><li id="<%= idPrefix %>-role-<%= c.value %>-help"><strong><%= c.label %>:</strong> <%= c.help %></li><% } %>
   </ul>
   <% if (locals.withAlsoField) { %>
-  <div class="check team-also-field" data-also-field<% if (!['viewer', 'editor'].includes(selected.role)) { %> hidden<% } %>>
-    <input type="checkbox" id="<%= idPrefix %>-also-field" name="alsoField" value="1"<% if (selected.alsoField) { %> checked<% } %>>
+  <%# Always in the page: without JavaScript someone switching to View only must still be
+      able to tick it (it is ignored for Field staff and Admin, as the help says).
+      public/js/admin/team.js hides it while Field staff or Admin is chosen. %>
+  <div class="check team-also-field" data-also-field>
+    <input type="checkbox" id="<%= idPrefix %>-also-field" name="alsoField" value="1" aria-describedby="<%= idPrefix %>-also-field-help"<% if (selected.alsoField) { %> checked<% } %>>
     <label for="<%= idPrefix %>-also-field">Also works in the field app</label>
+    <p class="field__help" id="<%= idPrefix %>-also-field-help">For View only and Website editor. Field staff use it already, and admins can open it anyway.</p>
   </div>
   <% } %>
   <% if (error) { %><p class="field__error" id="<%= idPrefix %>-role-error"><%= error %></p><% } %>

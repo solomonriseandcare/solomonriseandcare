@@ -127,15 +127,24 @@ li.is-selected {
 .team-role-help li {
   margin: 0.125rem 0;
 }
+/* Box and label on one line, the help below the label (admin.css .check grid). */
 .team-also-field {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.75rem;
   align-items: center;
-  gap: 0.5rem;
   min-height: 2.75rem;
 }
+.team-also-field[hidden] {
+  display: none;
+}
 .team-also-field input {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.team-also-field .field__help {
+  grid-column: 2;
+  margin: 0;
 }
 
 /* --- Team → Field app help ------------------------------------------------------ */
