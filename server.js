@@ -70,6 +70,22 @@ async function missingColumns() {
   const needed = [
     ['content_versions', 'focal_x'], // 2026-12-01-website-image-framing.sql
     ['media', 'focal_x'], // 2026-12-01-website-image-framing.sql
+    // 2026-12-02-admin-field-redesign.sql (one transaction: any one proves it all ran)
+    ['project_indicators', 'project_id'],
+    ['projects', 'exact_lat'],
+    ['projects', 'progress_mode'],
+    ['project_tags', 'retired_at'],
+    ['metric_definitions', 'retired_at'],
+    ['field_reports', 'about_name'],
+    ['users', 'phone'],
+    ['users', 'last_seen_at'],
+    ['content_list_items', 'pending_remove'],
+    ['crm_records', 'notes'],
+    ['crm_contact_emails', 'email'],
+    ['user_preferences', 'user_id'],
+    ['field_help_messages', 'id'],
+    ['page_view_counts', 'day'],
+    ['aws_cost_cache', 'month'],
   ];
   const rows = await db('information_schema.columns').where('table_schema', 'public').select('table_name', 'column_name');
   const have = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
