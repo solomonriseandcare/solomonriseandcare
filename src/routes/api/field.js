@@ -108,6 +108,11 @@
 //   forgiven. A Fix with a form lists every photo the entry keeps in photoIds: the
 //   worker's own photos still waiting for review that it leaves out are taken off.
 //
+//   New in 2.1.1 (both /reports and /revisions): noAutoLink (optional boolean). true:
+//   the post is never linked automatically (the worker tapped the form's × to say it is
+//   not for its check-in, or a draft from the 1.0 app ticked its own check-ins). Left
+//   out, as by every older shell, the post links as before.
+//
 // POST /reports/:id/revisions   body {revisionId, baseVersion, …the same fields as a
 //                   post (id, projectId and deviceCreatedAt optional; gps optional with
 //                   a form: left out, the stored location stays)}

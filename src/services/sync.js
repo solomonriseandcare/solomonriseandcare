@@ -129,6 +129,11 @@ const reportFields = {
   // The redesigned app (2.0.0) says which form it sent: Entry, Photos or Story (brief
   // §1.4). Without it the post is an older shell's and takes the old path unchanged.
   form: z.enum(FORMS).optional(),
+  // Field app 2.1.1: true when the worker took the check-in off the form with its ×
+  // ("Not for Monthly update"), or a draft from the 1.0 app ticked its own check-ins.
+  // Such a post is never linked automatically (autoLinkCheckin). Optional: posts from
+  // older shells, and those still queued on phones, leave it out and link as before.
+  noAutoLink: z.boolean().optional(),
   // "Who is it about?" on a Story: a first name, staff only (never public, never audited).
   aboutName: z
     .string()
@@ -464,6 +469,8 @@ async function dropPhotosLeftOut(trx, reportId, user, p) {
  * (an Entry covers Entry check-ins, which are visits, people served and business
  * numbers; Photos covers Photos; a Story covers Story; services/checkins.js
  * checkinFormOf) at or before its visit date that nothing covers yet, so To do clears.
+ * Not for a post that says `noAutoLink` (field app 2.1.1: the worker tapped the form's
+ * × to say it is not for its check-in, or a 1.0 draft ticked its own check-ins).
  * Runs inside the insert transaction; an advisory lock per project serialises
  * concurrent posts so two entries never take the same check-in. (`r.is_active or
  * c.due_date <= r.end_date` is v_checkins.is_tracked without its coverage clauses,
@@ -673,7 +680,7 @@ export async function createReport(user, input) {
       return reportRepeat(await trx('field_reports').where({ id: p.id }).first('submitted_by', 'status'), user, p.id);
     }
     await writeLinks(trx, p.id, p);
-    if (p.form && !p.checkinIds.length && onTeam) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form);
+    if (p.form && !p.checkinIds.length && onTeam && !p.noAutoLink) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form);
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
   });
@@ -799,7 +806,7 @@ export async function createRevision(user, reportId, input) {
     // status alone says it is waiting again.
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
-    if (p.form && onTeam && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
+    if (p.form && onTeam && !p.noAutoLink && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
       await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form);
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);

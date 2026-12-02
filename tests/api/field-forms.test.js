@@ -336,6 +336,74 @@ describe('the due check-in is linked automatically', () => {
   });
 });
 
+describe('the form\'s × means "not for this check-in" (noAutoLink, field app 2.1.1)', () => {
+  test('a post sent after the × is linked to no check-in; the next one without it takes the due one', async () => {
+    const p = await makeProject({ members: [worker], due: [-5], photosDue: [-4], storyDue: [-3] });
+    const f = field(worker.cookie);
+    const declined = post(p.id, { note: 'Not the monthly update', noAutoLink: true });
+    await f.post('/api/field/reports', declined).expect(201);
+    assert.deepEqual(await linksOf(declined.id), [], 'not linked to Monthly update');
+    for (const [form, extra] of [['photos', { photoIds: [randomUUID()] }], ['story', { note: 'A story' }]]) {
+      const other = post(p.id, { form, entryType: form, noAutoLink: true, ...extra });
+      await f.post('/api/field/reports', other).expect(201);
+      assert.deepEqual(await linksOf(other.id), [], `${form}: not linked either`);
+    }
+    // The check-ins are still open: the next posts without the × take them.
+    const next = post(p.id, { note: 'The monthly update' });
+    await f.post('/api/field/reports', next).expect(201);
+    assert.deepEqual(await linksOf(next.id), p.checkins);
+    const photos = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', photos).expect(201);
+    assert.deepEqual(await linksOf(photos.id), p.photosCheckins);
+  });
+
+  test('a check-in the post ticks is still linked; a Fix with noAutoLink is not linked either', async () => {
+    const p = await makeProject({ members: [worker], due: [-5, -2] });
+    const f = field(worker.cookie);
+    const ticked = post(p.id, { note: 'From a 1.0 draft', checkinIds: [p.checkins[1]], noAutoLink: true });
+    await f.post('/api/field/reports', ticked).expect(201);
+    assert.deepEqual(await linksOf(ticked.id), [p.checkins[1]]);
+    // A ticked check-in that is gone leaves the post without a link, never another one.
+    const gone = post(p.id, { note: 'Its check-in was removed', checkinIds: [2_000_000_000], noAutoLink: true });
+    await f.post('/api/field/reports', gone).expect(201);
+    assert.deepEqual(await linksOf(gone.id), []);
+    // Fix of a post sent after the ×: still linked to nothing.
+    const declined = post(p.id, { note: 'Not for it', noAutoLink: true });
+    await f.post('/api/field/reports', declined).expect(201);
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'Fixed', checkinIds: [], photoIds: [], appVersion: '2.1.1', noAutoLink: true };
+    await f.post(`/api/field/reports/${declined.id}/revisions`, fix).expect(201);
+    assert.deepEqual(await linksOf(declined.id), []);
+    // Without it (an older shell's Fix) it is linked, as before.
+    await f.post(`/api/field/reports/${declined.id}/revisions`, { ...fix, revisionId: randomUUID(), baseVersion: 2, noAutoLink: undefined }).expect(201);
+    assert.deepEqual(await linksOf(declined.id), [p.checkins[0]]);
+  });
+
+  test('every older payload shape is still accepted, and links as before; noAutoLink must be true or false', async () => {
+    const p = await makeProject({ members: [worker], due: [-9, -6, -3] });
+    const f = field(worker.cookie);
+    // Production's 1.0.0-p9.2 (5bd0a58 reportBody): no form, no noAutoLink; it ticks.
+    const v1 = { id: randomUUID(), projectId: p.id, entryType: 'visit', visitDate: today, deviceCreatedAt: new Date().toISOString(), note: 'Old app', checkinIds: [p.checkins[2]], metrics: {}, gps: { status: 'denied', lat: null, lon: null, accuracy: null }, consentIds: [], photoIds: [], planAsOf: null, appVersion: '1.0.0-p9.2' };
+    await f.post('/api/field/reports', v1).expect(201);
+    assert.deepEqual(await linksOf(v1.id), [p.checkins[2]]);
+    // Older still: no photoIds, no planAsOf. Never linked automatically (no form).
+    const { photoIds: _p, planAsOf: _a, ...v0 } = { ...v1, id: randomUUID(), checkinIds: [], appVersion: '1.0.0' };
+    await f.post('/api/field/reports', v0).expect(201);
+    assert.deepEqual(await linksOf(v0.id), []);
+    // 2.0.x and 2.1.0: a form, no noAutoLink: linked to the earliest due one.
+    for (const appVersion of ['2.0.3', '2.1.0']) {
+      const body = post(p.id, { note: appVersion, appVersion, planAsOf: new Date().toISOString() });
+      await f.post('/api/field/reports', body).expect(201);
+      assert.equal((await linksOf(body.id)).length, 1, appVersion);
+    }
+    // noAutoLink: false is the same as leaving it out.
+    const no = post(p.id, { note: 'false', noAutoLink: false });
+    await f.post('/api/field/reports', no).expect(201);
+    assert.deepEqual(await linksOf(no.id), [], 'the last one was taken by 2.1.0');
+    const bad = await f.post('/api/field/reports', post(p.id, { note: 'x', noAutoLink: 'yes' })).expect(400);
+    assert.equal(bad.body.error.code, 'invalid_input');
+  });
+});
+
 describe('Fix (a revision from the new app)', () => {
   test('replaces the content, keeps the stored GPS and check-in link, goes back to waiting', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-5] });
