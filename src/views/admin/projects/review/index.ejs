@@ -9,7 +9,6 @@
   const empty = { waiting: 'Nothing waiting for review.', sent_back: 'No entries are sent back.', approved: 'No approved entries yet.' }[filters.status];
 %>
 <%- include('../_head', { head: { title: 'Projects', tabs, currentTab: 'review', actions: canAddProject ? [{ label: '+ New project', href: '/admin/projects/new', kind: 'primary' }] : [] } }) %>
-<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
 
 <form method="get" action="/admin/projects/review" class="rev-filters" aria-label="Filter entries">
   <fieldset class="rev-filters__status">

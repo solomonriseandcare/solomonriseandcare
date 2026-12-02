@@ -19,7 +19,7 @@
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireCan } from '../../middleware/auth.js';
@@ -49,15 +49,6 @@ const HAS_LOCATION_PICKER = existsSync(path.join(VIEWS, 'partials', 'admin', 'lo
 // their data in res.locals); until those partials exist the page links to the tabs.
 const HAS_SEC_ENTRIES = existsSync(path.join(VIEWS, 'admin', 'projects', '_sec-entries.ejs'));
 const HAS_SEC_STORIES = existsSync(path.join(VIEWS, 'admin', 'projects', '_sec-stories.ejs'));
-// The shell's layout links every area's stylesheet (MASTER_PLAN §3.3); until it does,
-// the Projects views link admin-projects.css themselves.
-const LAYOUT_LINKS_CSS = (() => {
-  try {
-    return readFileSync(path.join(VIEWS, 'layouts', 'admin.ejs'), 'utf8').includes('admin-projects.css');
-  } catch {
-    return false;
-  }
-})();
 
 // ---------------------------------------------------------------------------------
 // Helpers
@@ -65,7 +56,7 @@ const LAYOUT_LINKS_CSS = (() => {
 function render(res, view, locals) {
   return res.renderPage(
     `admin/projects/${view}`,
-    { hasPageHeader: HAS_PAGE_HEADER, hasLocationPicker: HAS_LOCATION_PICKER, hasSecEntries: HAS_SEC_ENTRIES, hasSecStories: HAS_SEC_STORIES, projectsCss: !LAYOUT_LINKS_CSS, ...locals },
+    { hasPageHeader: HAS_PAGE_HEADER, hasLocationPicker: HAS_LOCATION_PICKER, hasSecEntries: HAS_SEC_ENTRIES, hasSecStories: HAS_SEC_STORIES, ...locals },
     { layout: 'admin' },
   );
 }

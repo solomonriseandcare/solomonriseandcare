@@ -4,7 +4,6 @@
   Locals: values, errors, reportId, back, today, hasPageHeader.
 %>
 <%- include('../_head', { head: { title: 'Record a consent', back: { href: back, label: 'Back' }, tabs: false } }) %>
-<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
 <% if (errors._form) { %><p class="notice notice--error" role="alert"><%= errors._form %></p><% } %>
 <form method="post" action="/admin/projects/consents" class="rev-consent-form rev-consent-page" novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">

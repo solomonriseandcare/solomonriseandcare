@@ -6,8 +6,8 @@
   markup with the same classes, so the page looks and reads the same either way.
   Locals: head {title, lede?, back?: {href, label}, actions?: [{label, href, kind}],
   tabs?: false | [{key, label, href, count, countText}], currentTab?, badges?: [{text, kind}]},
-  hasPageHeader, adminCss (false when the layout already links admin-projects.css).
-%><% if (locals.projectsCss !== false) { %><link rel="stylesheet" href="<%= asset('/css/admin-projects.css') %>"><% } %>
+  hasPageHeader. The area's styles (admin-projects.css) are linked once by the admin layout.
+%>
 <% if (locals.hasPageHeader) { %>
 <%- include('../../partials/admin/page-header', { title: head.title, lede: head.lede, back: head.back, actions: head.actions ?? [], tabs: head.tabs ?? false, currentTab: head.currentTab, help: locals.guideAnchor ?? undefined }) %>
 <% if (head.badges?.length) { %><p class="proj-head-badges"><% for (const b of head.badges) { %><span class="badge badge--<%= b.kind %>"><%= b.text %></span> <% } %></p><% } %>

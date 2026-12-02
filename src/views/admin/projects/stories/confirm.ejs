@@ -11,7 +11,6 @@
   const own = report.own;
 %>
 <%- include('../_head', { head: { title: 'Confirm a story’s consent', back: { href: back, label: 'Stories' }, tabs: false } }) %>
-<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
 
 <section class="card rev-confirm" aria-labelledby="story-sent-h">
   <h2 id="story-sent-h" class="rev-confirm__h"><%= report.projectName %><% if (report.isExample) { %> <span class="badge badge--example">Example</span><% } %></h2>

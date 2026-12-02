@@ -10,7 +10,6 @@
   const usedOn = [u.projects && `${u.projects} project${u.projects === 1 ? '' : 's'}`, u.values && `${u.values} number${u.values === 1 ? '' : 's'} in entries`, u.goals && `${u.goals} goal${u.goals === 1 ? '' : 's'}`].filter(Boolean);
 %>
 <%- include('../_head', { head: { title: indicator.label, back: { href: '/admin/projects/tags#indicators', label: 'Tags & indicators' }, tabs: false, badges: [indicator.retiredAt ? { text: 'Removed', kind: 'off' } : null, indicator.isApproved && indicator.isPublic && !indicator.retiredAt ? { text: 'On the website', kind: 'ok' } : null].filter(Boolean) } }) %>
-<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
 
 <p class="muted">Used on <%= usedOn.length ? usedOn.join(', ') : 'nothing yet' %>. <a href="/admin/projects/numbers/<%= indicator.id %>/sources">Where does this number come from?</a></p>
 

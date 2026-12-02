@@ -5,7 +5,6 @@
   left by routes/admin/projects-review.js; nothing is drawn without it (a new project).
   Locals: projectStories {projectId, rows, canAdd, addHref, canPublish, back}, user.
 %><% const ps = locals.projectStories; if (ps) { %>
-<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
 <section class="card proj-sec project-sec rev-sec" id="stories" aria-labelledby="stories-h">
   <h2 id="stories-h" class="proj-sec__title" tabindex="-1">Stories</h2>
   <% if (ps.rows.length) { %>

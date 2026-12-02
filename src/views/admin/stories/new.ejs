@@ -12,7 +12,6 @@
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
 %>
 <%- include('../projects/_head', { head: { title: entry ? 'Make a story from a field entry' : 'Write a new story', back: { href: backHref, label: project.name }, tabs: false } }) %>
-<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
 
 <section class="admin-section" aria-labelledby="new-story-title">
   <h2 id="new-story-title"><%= entry ? 'Make a story from a field entry' : 'Write a new story' %></h2>
