@@ -295,7 +295,9 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(text(figure.querySelector('summary')), 'How we count this');
     assert.match(text(figure.querySelector('details')), /What pages_people means\./);
 
-    for (const path of ['/our-businesses/pages-bakery-co', '/projects/pages-bakery']) {
+    // The project page is a dashboard now (DECISIONS §49): the business's figures are on
+    // the business's own page.
+    for (const path of ['/our-businesses/pages-bakery-co']) {
       const doc = await get(path);
       const figures = doc.querySelector(`.business-figures[data-cms-source="business:${ctx.business}"]`);
       assert.ok(figures, `${path}: business figures`);
@@ -315,42 +317,23 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     await db('field_reports').where({ id: later }).update({ status: 'withdrawn' });
   });
 
-  test('the project page shows the plan in plain words, recent check-ins and approved figures', async () => {
+  test('the project page is a dashboard: summary, results, progress and the map, nothing else', async (t) => {
+    // A public location, so the location card shows (a project without one has none).
+    await db('projects').where({ id: ctx.bakery }).update({ public_lat: -9.43, public_lon: 159.95 });
+    t.after(() => db('projects').where({ id: ctx.bakery }).update({ public_lat: null, public_lon: null }));
     const doc = await get('/projects/pages-bakery');
     assert.equal(text(doc.querySelector('main h1')), 'Project pages-bakery');
     assert.equal(text(doc.querySelector('.page-hero__intro')), 'An example summary of the bakery.');
-    assert.deepEqual(doc.querySelectorAll('[aria-labelledby="project-goals-heading"] .prose p').map(text), ['Goal one.', 'Goal two.']);
-
-    const sentences = doc.querySelectorAll('.plan-list__sentence').map(text);
-    // business_metrics entries always ask for the four business numbers; only the ones
-    // with published text are named. The seeded ones have published labels.
-    assert.match(sentences[0], /^Checks in once, when the project starts, with 2 photos, employees, hours worked, monthly revenue and progress toward self-sustaining\.$/);
-    assert.match(sentences[1], /^Checks in once, 30 days after the project starts, with .+ and a written report\.$/);
-
-    const checkins = doc.querySelectorAll('.checkin-list li');
-    assert.deepEqual(
-      checkins.map((li) => [text(li.querySelector('span')), text(li.querySelector('.badge'))]),
-      [
-        ['Follow-up visit', 'Overdue'],
-        ['Opening visit', 'Done'],
-      ],
-    );
-    assert.equal(text(checkins[1].querySelector('[data-cms-key="project.checkins.due"]')), 'Due Jan 5, 2026');
-    assert.doesNotMatch(doc.querySelector('.checkin-list').text, /Test person|example\.org/, 'no names of people');
-
-    // §2.2: an entry waiting for review doesn't change what the public sees. v_checkins
-    // calls the overdue check-in "submitted" now; publicly it stays Overdue until approved.
-    const late = await entry({ projectId: ctx.bakery, visitDate: '2026-03-20', checkinIds: [ctx.plan.checkins[1]] });
-    const states = async () => (await get('/projects/pages-bakery')).querySelectorAll('.checkin-list li').map((li) => text(li.querySelector('.badge')));
-    try {
-      assert.equal((await db('v_checkins').where({ id: ctx.plan.checkins[1] }).first('state')).state, 'submitted');
-      assert.deepEqual(await states(), ['Overdue', 'Done'], 'a waiting entry leaves the check-in overdue in public');
-      await approve(late);
-      assert.deepEqual(await states(), ['Done', 'Done'], 'approval makes it done');
-    } finally {
-      // Back to the state the later tests expect (withdrawn entries cover nothing, §9.7).
-      await db('field_reports').where({ id: late }).update({ status: 'withdrawn' });
+    // No status or "Featured on the map" badges, no area pill (user request, 2026-12-01).
+    assert.equal(doc.querySelector('.page-hero [data-cms-key^="project_card.status."]'), null);
+    assert.equal(doc.querySelector('.page-hero [data-cms-key="project_card.featured"]'), null);
+    assert.equal(doc.querySelector(`.page-hero .pill[data-cms-source="project:${ctx.bakery}"]`), null);
+    // Goals, the check-in plan, recent check-ins, stories and the business are gone.
+    for (const sel of ['#project-goals-heading', '.plan-list', '.checkin-list', '#project-stories-heading', '#project-business-heading']) {
+      assert.equal(doc.querySelector(sel), null, `${sel} is not on the page`);
     }
+    const dash = doc.querySelector('.project-dash');
+    assert.deepEqual(dash.querySelectorAll(':scope > .dash-card h2').map((h) => h.getAttribute('id')), ['project-results-heading', 'project-progress-heading', 'project-location-heading']);
 
     const help = doc.querySelector('a[data-cms-key="project.help.label"]');
     assert.equal(help.getAttribute('href'), '/get-involved?project=pages-bakery');
@@ -358,7 +341,7 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     const figure = doc.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]');
     assert.equal(text(figure.querySelector('.figure__number')), '12');
     assert.equal(text(figure.querySelector('[data-cms-key="impact.results.as_of"]')), 'As of Mar 10, 2026');
-    assert.ok(doc.querySelector('[data-project-map]'), 'slot for the phase 5 static map');
+    assert.ok(doc.querySelector('[data-project-map] canvas[data-static-map]'), 'the location card draws the static map');
   });
 
   test('the Our work page of the project’s pillar lists it with its results', async () => {
@@ -437,8 +420,8 @@ describe('on-schedule projects: only approved check-ins move the public bar (§2
     const card = await cardOf(projectId);
     assert.equal(card.querySelector('progress').getAttribute('value'), '50');
     const page = await get('/projects/pages-on-time');
-    const listed = page.querySelectorAll('.checkin-list li').map((li) => li.getAttribute('data-cms-source'));
-    assert.deepEqual(listed, [`checkin:${missed.id}`, `checkin:${kept.id}`], 'the current check-in is not listed yet');
+    assert.equal(page.querySelector('main progress').getAttribute('value'), '50', 'the project page agrees');
+    assert.ok(missed, 'a missed check-in counts against the project');
 
     await approve(waiting);
     const approved = await db('v_project_progress').where({ project_id: projectId }).first();
@@ -461,7 +444,8 @@ describe('"Where does this number come from?" (§9.7)', () => {
     assert.ok(link, 'the project’s figure links to its sources');
     assert.equal(link.getAttribute('href'), `/admin/projects/numbers/${metricId}/sources?projectId=${ctx.bakery}`);
     assert.equal(text(link), 'Where does this number come from?');
-    const businessLinks = staffProject.querySelectorAll(`.business-figures a[data-cms-key="impact.results.source_link"]`);
+    const staffBusiness = html(await request.get('/our-businesses/pages-bakery-co').set('Cookie', cookie).expect(200));
+    const businessLinks = staffBusiness.querySelectorAll(`.business-figures a[data-cms-key="impact.results.source_link"]`);
     assert.equal(businessLinks.length, 2, 'each business figure links to the entry behind it');
     assert.match(businessLinks[0].getAttribute('href'), /^\/admin\/entries\/[0-9a-f-]{36}$/);
 
@@ -597,9 +581,7 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     assert.ok(card.querySelector('[data-cms-key="global.example_badge"]'), 'the card says its progress is sample data');
     let page = await get('/projects/pages-real-sampled');
     assert.ok(page.querySelector('[aria-labelledby="project-progress-heading"] [data-cms-key="global.example_badge"]'));
-    let row = page.querySelector(`.checkin-list [data-cms-source="checkin:${checkin.id}"]`);
-    assert.ok(row.querySelector('[data-cms-key="project.checkins.done"]'));
-    assert.ok(row.querySelector('[data-cms-key="global.example_badge"]'));
+    assert.equal(page.querySelector('[aria-labelledby="project-progress-heading"] progress').getAttribute('value'), '100');
 
     await setShowExamples(false);
     try {
@@ -608,8 +590,7 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
       assert.equal(card.querySelector('[data-cms-key="global.example_badge"]'), null);
       assert.equal(card.querySelector('[data-cms-key="project_card.last_update"]'), null, 'no last update from a hidden entry');
       page = await get('/projects/pages-real-sampled');
-      row = page.querySelector(`.checkin-list [data-cms-source="checkin:${checkin.id}"]`);
-      assert.ok(row.querySelector('[data-cms-key="project.checkins.overdue"]'));
+      assert.equal(page.querySelector('[aria-labelledby="project-progress-heading"] progress').getAttribute('value'), '0');
       assert.equal(page.querySelector('main [data-cms-key="global.example_badge"]'), null);
     } finally {
       await setShowExamples(true);
@@ -633,13 +614,16 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
       await photo(report, { people: 'none', consentId: noPhotoConsent }),
     ];
     const doc = await get('/projects/pages-school');
-    const ids = doc.querySelectorAll('.photo-grid [data-cms-source^="media:"]').map((el) => el.getAttribute('data-cms-source').slice(6));
+    const ids = doc.querySelectorAll('.slider__track [data-cms-source^="media:"]').map((el) => el.getAttribute('data-cms-source').slice(6));
     assert.deepEqual(ids.sort(), [...shown].sort());
     for (const id of hidden) assert.ok(!doc.text.includes(id) && !doc.toString().includes(id), `photo ${id} is not on the page`);
     const img = doc.querySelector(`[data-cms-source="media:${shown[0]}"] img`);
     assert.equal(img.getAttribute('src'), `/media/${shown[0]}?size=thumb`);
     assert.equal(img.getAttribute('alt'), 'A school roof');
-    assert.deepEqual([img.getAttribute('width'), img.getAttribute('height'), img.getAttribute('loading')], ['400', '300', 'lazy']);
+    assert.deepEqual([img.getAttribute('width'), img.getAttribute('height')], ['400', '300']);
+    // The slider shows one photo at a time: the first loads at once, the rest as needed.
+    assert.deepEqual(doc.querySelectorAll('.slider__track img').map((i) => i.getAttribute('loading')), ['eager', 'lazy']);
+    assert.ok(doc.querySelector('[data-slider-controls] [data-slider-next]'), 'two photos: the arrows');
 
     // Withdrawing the consent removes the photo at once (§9.9).
     await db('consent_records').where({ id: okConsent }).update({ withdrawn_at: new Date(), withdrawal_reason: 'Asked to be removed' });
@@ -656,7 +640,9 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     const noStoryConsent = await consent({ allowsStory: false });
     const hiddenStory = await publishedStory(ctx.school, noStoryConsent, 'A story without consent');
 
-    for (const path of ['/projects/pages-school', '/about/impact', '/our-work/education']) {
+    // Stories are no longer on the project page (its dashboard, DECISIONS §49).
+    assert.equal((await get('/projects/pages-school')).querySelector(`[data-cms-source="story:${storyId}"]`), null);
+    for (const path of ['/about/impact', '/our-work/education']) {
       const doc = await get(path);
       const story = doc.querySelector(`[data-cms-source="story:${storyId}"]`);
       assert.ok(story, `${path}: story shown`);
@@ -667,14 +653,14 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     }
 
     await db('consent_records').where({ id: c }).update({ withdrawn_at: new Date(), withdrawal_reason: 'Changed their mind' });
-    for (const path of ['/projects/pages-school', '/about/impact', '/our-work/education']) {
+    for (const path of ['/about/impact', '/our-work/education']) {
       assert.equal((await get(path)).querySelector(`[data-cms-source="story:${storyId}"]`), null, `${path}: withdrawn story gone`);
     }
   });
 
   test('a story names its person only when the consent allows the name (§5.2)', async () => {
     const named = await publishedStory(ctx.school, await consent({ allowsName: true, name: 'Named Person' }), 'A named story');
-    const story = (await get('/projects/pages-school')).querySelector(`[data-cms-source="story:${named}"]`);
+    const story = (await get('/our-work/education')).querySelector(`[data-cms-source="story:${named}"]`);
     assert.equal(text(story.querySelector('[data-cms-key="project.stories.name"]')), '— Named Person');
   });
 });
@@ -704,8 +690,8 @@ describe('every word is CMS text or marked data (§8.1), nothing the CSP blocks 
   test('the editor sees where dynamic content comes from (?edit=1 is staff-only; public pages carry data-cms-source)', async () => {
     const doc = await get('/projects/pages-bakery');
     assert.equal(doc.querySelector('main h1').getAttribute('data-cms-source'), `project:${ctx.bakery}`);
-    assert.ok(doc.querySelector('[data-cms-source^="checkin_rule:"]'), 'check-in plan rows');
-    assert.ok(doc.querySelector(`[data-cms-source="business:${ctx.business}"]`), 'business section');
+    assert.ok(doc.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]'), 'results');
+    assert.ok(doc.querySelector('[aria-labelledby="project-progress-heading"] .progress'), 'progress');
   });
 });
 
