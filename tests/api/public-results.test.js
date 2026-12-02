@@ -76,6 +76,8 @@ async function entry({ projectId, metricId, value, visitDate, status = 'approved
     status,
     reviewed_by: status === 'pending_review' ? null : ctx.reviewer,
     reviewed_at: status === 'pending_review' ? null : new Date(),
+    // A sent-back entry always has a reason (field_reports_needs_changes_has_comment).
+    review_comment: status === 'needs_changes' ? 'Please check the number.' : null,
     client_app_version: 'test',
     is_example: isExample,
   });

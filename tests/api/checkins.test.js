@@ -99,6 +99,8 @@ async function addReport(q, project, status, checkinRows) {
       visit_date: '2026-01-01',
       gps_status: 'skipped',
       status,
+      // A sent-back entry always has a reason (field_reports_needs_changes_has_comment).
+      review_comment: status === 'needs_changes' ? 'Please add the date.' : null,
       client_app_version: 'test',
     })
     .returning('id');

@@ -1403,6 +1403,9 @@ export const AUDIT_VALUE_COLUMNS = Object.freeze({
   // The timeline: what staff wrote, and the replies sent, are about the person (the
   // CRM's own crm.note_update never kept the text either).
   crm_notes: Object.freeze(['id', 'record_id', 'inquiry_id', 'author_id', 'kind', 'created_at', 'updated_at']),
+  // A contact's emails and phones (Inquiries → Contacts): only which is the main one.
+  crm_contact_emails: Object.freeze(['id', 'record_id', 'is_primary', 'created_at', 'updated_at']),
+  crm_contact_phones: Object.freeze(['id', 'record_id', 'is_primary', 'created_at', 'updated_at']),
 });
 
 /**

@@ -117,7 +117,7 @@
   <p>Reviews closed when the decision was made.</p>
   <% } else { %>
   <% const ce = errs('conflict'); %>
-  <%- include('../crm/_errors', { errors: ce, id: 'conflict-errors' }) %>
+  <%- include('../../partials/admin/form-errors', { errors: ce, id: 'conflict-errors' }) %>
   <form method="post" action="/admin/board/applications/<%= app.id %>/conflict" data-conflict-form<% if (!mine?.conflict && mine && Object.keys(mine.scores).length) { %> data-confirm="Record a conflict of interest? Your scores, recommendation and comment for this application will be removed." data-confirm-title="Conflict of interest" data-confirm-label="Record it"<% } %>>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <ul class="check-list">
@@ -142,7 +142,7 @@
        ...Object.fromEntries(app.criteria.flatMap((c) => [[`score_${c.id}`, mine.scores[c.id]?.score ?? ''], [`comment_${c.id}`, mine.scores[c.id]?.comment ?? '']])),
      } : {}); %>
   <p><%= mine?.submitted ? `You submitted this review on ${mine.submittedText}. You can change it and submit again.` : mine ? 'You have a draft. It does not count until you submit it.' : 'Score each criterion, choose a recommendation, then submit. You can save a draft and come back.' %></p>
-  <%- include('../crm/_errors', { errors: re, id: 'review-errors' }) %>
+  <%- include('../../partials/admin/form-errors', { errors: re, id: 'review-errors' }) %>
   <form method="post" action="/admin/board/applications/<%= app.id %>/review" data-review-form>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% for (const c of app.criteria) { const sid = `score-${c.id}`; const err = re[`score_${c.id}`]; %>
@@ -154,7 +154,7 @@
         <input class="control" id="<%= sid %>" name="score_<%= c.id %>" type="number" min="0" max="<%= c.maxScore %>" step="1" inputmode="numeric" value="<%= rv[`score_${c.id}`] ?? '' %>"<% if (err) { %> aria-invalid="true" aria-describedby="<%= sid %>-error"<% } %>>
         <% if (err) { %><p class="field__error" id="<%= sid %>-error"><%= err %></p><% } %>
       </div>
-      <%- include('../crm/_field', { id: `comment-${c.id}`, name: `comment_${c.id}`, label: 'Comment (optional)', value: rv[`comment_${c.id}`], error: re[`comment_${c.id}`], maxlength: 2000, rows: 2 }) %>
+      <%- include('../../partials/admin/form-field', { id: `comment-${c.id}`, name: `comment_${c.id}`, label: 'Comment (optional)', value: rv[`comment_${c.id}`], error: re[`comment_${c.id}`], maxlength: 2000, rows: 2 }) %>
     </fieldset>
     <% } %>
     <fieldset class="fieldset"<% if (re.recommendation) { %> aria-describedby="recommendation-error"<% } %>>
@@ -166,7 +166,7 @@
       </ul>
       <% if (re.recommendation) { %><p class="field__error" id="recommendation-error"><%= re.recommendation %></p><% } %>
     </fieldset>
-    <%- include('../crm/_field', { id: 'overall-comment', name: 'overallComment', label: 'Overall comment (optional)', help: 'Staff only: the team never sees reviews.', value: rv.overallComment, error: re.overallComment, maxlength: 4000, rows: 4 }) %>
+    <%- include('../../partials/admin/form-field', { id: 'overall-comment', name: 'overallComment', label: 'Overall comment (optional)', help: 'Staff only: the team never sees reviews.', value: rv.overallComment, error: re.overallComment, maxlength: 4000, rows: 4 }) %>
     <p class="button-row">
       <button type="submit" class="button button--primary" name="intent" value="submit">Submit review</button>
       <button type="submit" class="button" name="intent" value="draft">Save as a draft</button>
@@ -184,7 +184,7 @@
     <% if (canManage) { const de = errs('decision'); const dv = vals('decision'); %>
     <% if (!app.weighted) { %><p class="notice notice--warning">No review has been submitted yet. You can still decide, but nobody has scored this application.</p><% } %>
     <p>The team’s lead contact is emailed either way, with a new link to their private page, where they read your note. Their earlier link stops working.</p>
-    <%- include('../crm/_errors', { errors: de, id: 'decision-errors' }) %>
+    <%- include('../../partials/admin/form-errors', { errors: de, id: 'decision-errors' }) %>
     <form method="post" action="/admin/board/applications/<%= app.id %>/decision" data-decision-form>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <fieldset class="fieldset"<% if (de.decision) { %> aria-describedby="decision-choice-error"<% } %>>
@@ -195,7 +195,7 @@
         </ul>
         <% if (de.decision) { %><p class="field__error" id="decision-choice-error"><%= de.decision %></p><% } %>
       </fieldset>
-      <%- include('../crm/_field', { id: 'decision-note', name: 'note', label: 'Note for the team', help: 'Needed when you decline. The team reads it on their private page.', value: dv.note, error: de.note, maxlength: 4000, rows: 4 }) %>
+      <%- include('../../partials/admin/form-field', { id: 'decision-note', name: 'note', label: 'Note for the team', help: 'Needed when you decline. The team reads it on their private page.', value: dv.note, error: de.note, maxlength: 4000, rows: 4 }) %>
       <p class="button-row"><button type="submit" class="button button--primary">Record the decision and email the team</button></p>
     </form>
     <% } else { %>
@@ -209,7 +209,7 @@
   </dl>
   <% if (canManage && app.status === 'approved') { %>
     <% const ke = errs('complete'); %>
-    <%- include('../crm/_errors', { errors: ke, id: 'complete-errors' }) %>
+    <%- include('../../partials/admin/form-errors', { errors: ke, id: 'complete-errors' }) %>
     <% if (app.canComplete) { %>
     <form method="post" action="/admin/board/applications/<%= app.id %>/complete" data-confirm="Mark this team’s work as completed?" data-confirm-label="Mark as completed">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -259,7 +259,7 @@
       <% } %>
       <% if (rep.reviewedText) { %><p class="field__help">Reviewed <%= rep.reviewedText %><% if (rep.reviewerName) { %> by <%= rep.reviewerName %><% } %><% if (rep.comment) { %>: “<%= rep.comment %>”<% } %></p><% } %>
       <% if (canManage && rep.status === 'submitted' && m.open && m.status !== 'approved') { const fe = errs(`report-${rep.id}`); const fv = vals(`report-${rep.id}`); %>
-      <%- include('../crm/_errors', { errors: fe, id: `report-${rep.id}-errors` }) %>
+      <%- include('../../partials/admin/form-errors', { errors: fe, id: `report-${rep.id}-errors` }) %>
       <form method="post" action="/admin/board/applications/<%= app.id %>/reports/<%= rep.id %>/review" data-report-form>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <fieldset class="fieldset"<% if (fe.decision) { %> aria-describedby="report-<%= rep.id %>-choice-error"<% } %>>
@@ -270,7 +270,7 @@
           </ul>
           <% if (fe.decision) { %><p class="field__error" id="report-<%= rep.id %>-choice-error"><%= fe.decision %></p><% } %>
         </fieldset>
-        <%- include('../crm/_field', { id: `report-${rep.id}-comment`, name: 'comment', label: 'Comment for the team', help: 'Needed when you request changes. The team reads it on their private page and is emailed that the report was reviewed.', value: fv.comment, error: fe.comment, maxlength: 4000, rows: 3 }) %>
+        <%- include('../../partials/admin/form-field', { id: `report-${rep.id}-comment`, name: 'comment', label: 'Comment for the team', help: 'Needed when you request changes. The team reads it on their private page and is emailed that the report was reviewed.', value: fv.comment, error: fe.comment, maxlength: 4000, rows: 3 }) %>
         <p class="button-row"><button type="submit" class="button button--primary">Save the review and email the team</button></p>
       </form>
       <% } %>
@@ -281,17 +281,17 @@
 
     <% if (canManage && m.status === 'approved') { const fe = errs(`release-${m.id}`); const fv = vals(`release-${m.id}`); %>
     <h4>Record the release of funds</h4>
-    <%- include('../crm/_errors', { errors: fe, id: `release-${m.id}-errors` }) %>
+    <%- include('../../partials/admin/form-errors', { errors: fe, id: `release-${m.id}-errors` }) %>
     <form method="post" action="/admin/board/applications/<%= app.id %>/milestones/<%= m.id %>/release" data-release-form>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <%- include('../crm/_field', { id: `release-${m.id}-day`, name: 'releasedOn', label: 'Day the funds were released', type: 'date', value: fv.releasedOn, error: fe.releasedOn, required: true }) %>
-      <%- include('../crm/_field', { id: `release-${m.id}-reference`, name: 'reference', label: 'Reference', help: 'The bank transfer, cheque or receipt number, so the payment can be found later.', value: fv.reference, error: fe.reference, maxlength: 200, required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: `release-${m.id}-day`, name: 'releasedOn', label: 'Day the funds were released', type: 'date', value: fv.releasedOn, error: fe.releasedOn, required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: `release-${m.id}-reference`, name: 'reference', label: 'Reference', help: 'The bank transfer, cheque or receipt number, so the payment can be found later.', value: fv.reference, error: fe.reference, maxlength: 200, required: true }) %>
       <p class="button-row"><button type="submit" class="button button--primary">Record the release of <%= m.amountText %></button></p>
     </form>
     <% } %>
 
     <% if (canManage && m.open) { %>
-    <%- include('../crm/_errors', { errors: errs(`milestone-${m.id}`), id: `milestone-${m.id}-errors` }) %>
+    <%- include('../../partials/admin/form-errors', { errors: errs(`milestone-${m.id}`), id: `milestone-${m.id}-errors` }) %>
     <ul class="action-list">
       <% if (m.editable) { %><li><a href="/admin/board/applications/<%= app.id %>/milestones/<%= m.id %>/edit">Change<span class="visually-hidden"> <%= m.title %></span></a></li><% } %>
       <li><a class="action-list__danger" href="/admin/board/applications/<%= app.id %>/milestones/<%= m.id %>/cancel">Cancel the milestone<span class="visually-hidden"> <%= m.title %></span></a></li>
@@ -303,13 +303,13 @@
   <% if (canManage && app.status === 'approved') { const ne = errs('milestone-new'); const nv = vals('milestone-new'); %>
   <details class="panel" id="milestone-new"<% if (formOf('milestone-new') || !app.milestones.length) { %> open<% } %>>
     <summary>Add a milestone</summary>
-    <%- include('../crm/_errors', { errors: ne, id: 'milestone-new-errors' }) %>
+    <%- include('../../partials/admin/form-errors', { errors: ne, id: 'milestone-new-errors' }) %>
     <form method="post" action="/admin/board/applications/<%= app.id %>/milestones">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <%- include('../crm/_field', { id: 'milestone-new-title', name: 'title', label: 'Title', help: 'What the team will have done, for example “First prototype tested”.', value: nv.title, error: ne.title, maxlength: 160, required: true }) %>
-      <%- include('../crm/_field', { id: 'milestone-new-description', name: 'description', label: 'Description (optional)', value: nv.description, error: ne.description, maxlength: 2000, rows: 3 }) %>
-      <%- include('../crm/_field', { id: 'milestone-new-due', name: 'dueOn', label: 'Due', type: 'date', value: nv.dueOn, error: ne.dueOn, required: true }) %>
-      <%- include('../crm/_field', { id: 'milestone-new-amount', name: 'amountUsd', label: 'Amount in US dollars', help: 'Released when the milestone is approved. No money moves in this system.', value: nv.amountUsd, error: ne.amountUsd, maxlength: 16, inputmode: 'decimal', required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: 'milestone-new-title', name: 'title', label: 'Title', help: 'What the team will have done, for example “First prototype tested”.', value: nv.title, error: ne.title, maxlength: 160, required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: 'milestone-new-description', name: 'description', label: 'Description (optional)', value: nv.description, error: ne.description, maxlength: 2000, rows: 3 }) %>
+      <%- include('../../partials/admin/form-field', { id: 'milestone-new-due', name: 'dueOn', label: 'Due', type: 'date', value: nv.dueOn, error: ne.dueOn, required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: 'milestone-new-amount', name: 'amountUsd', label: 'Amount in US dollars', help: 'Released when the milestone is approved. No money moves in this system.', value: nv.amountUsd, error: ne.amountUsd, maxlength: 16, inputmode: 'decimal', required: true }) %>
       <p class="button-row"><button type="submit" class="button button--primary">Add the milestone</button></p>
     </form>
   </details>
@@ -325,7 +325,7 @@
   <p>Not linked to a project yet.</p>
   <% } %>
   <% if (canManage) { const pe = errs('project'); const pv = vals('project', { projectId: app.projectId ?? '' }); %>
-  <%- include('../crm/_errors', { errors: pe, id: 'project-errors' }) %>
+  <%- include('../../partials/admin/form-errors', { errors: pe, id: 'project-errors' }) %>
   <form method="post" action="/admin/board/applications/<%= app.id %>/project">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="field">
@@ -348,7 +348,7 @@
   <h2 id="public-site-title">On the public site</h2>
   <p><%= app.isPublished ? 'This team and its milestone progress show among the funded teams on Get involved → Universities.' : 'This team does not show on the public site.' %></p>
   <% if (canManage) { const ue = errs('publish'); %>
-  <%- include('../crm/_errors', { errors: ue, id: 'publish-errors' }) %>
+  <%- include('../../partials/admin/form-errors', { errors: ue, id: 'publish-errors' }) %>
   <form method="post" action="/admin/board/applications/<%= app.id %>/publish">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <ul class="check-list">

@@ -16,6 +16,25 @@ export const ROLES = Object.freeze({
 
 const { ADMIN, EDITOR, VIEWER, FIELD } = ROLES;
 
+/**
+ * The words staff see for each role (Team, invites, Settings). The keys are unchanged
+ * underneath: "Field staff" is `field`, "View only" is `viewer`. `editor` stays for the
+ * accounts that already hold it, shown as "Website editor", and is not offered when
+ * inviting someone new (DECISIONS: "Role names in the redesign").
+ */
+export const ROLE_LABELS = Object.freeze({
+  [ADMIN]: 'Admin',
+  [EDITOR]: 'Website editor',
+  [VIEWER]: 'View only',
+  [FIELD]: 'Field staff',
+});
+
+/** The order roles are listed in (most to least access in the staff site, then the field app). */
+export const ROLE_ORDER = Object.freeze([ADMIN, EDITOR, VIEWER, FIELD]);
+
+/** The roles the Invite form offers (Field staff, Admin, View only; brief: Team). */
+export const INVITE_ROLES = Object.freeze([FIELD, ADMIN, VIEWER]);
+
 /** Roles that may open the staff admin at /admin (field-only accounts may not, §21.1 4). */
 export const ADMIN_SITE_ROLES = Object.freeze([ADMIN, EDITOR, VIEWER]);
 
@@ -64,21 +83,16 @@ export const CAPABILITIES = Object.freeze({
   'data.manage': [ADMIN],
   'audit.view': [ADMIN],
   'settings.manage': [ADMIN],
-  // Admin redesign (Julian, 2026-12-01; overnight defaults "Roles (no permission
-  // changes)"): Data insights for everyone who could see the underlying data before;
-  // Spending & traffic for admins and viewers; the Activity history's website changes
-  // (and Undo) for the people who can publish them.
+  // Redesign (2026-12): new screens, no change to who may do what before. Data insights
+  // shows what admin, editor and viewer could already read; Spending & traffic is for
+  // the people who run the organization (admins, and viewers read-only); only an admin
+  // spends money on a fresh Cost Explorer reading; editors see the website part of the
+  // Activity history (the changes they could publish).
   'insights.view': [ADMIN, EDITOR, VIEWER],
   'spending.view': [ADMIN, VIEWER],
   'spending.refresh': [ADMIN],
   'activity.website': [ADMIN, EDITOR],
 });
-
-/** Role names as the admin shows them (the sidebar's person block, Team). */
-export const ROLE_LABELS = Object.freeze({ admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
-
-/** Most powerful first: a person with several roles is labelled by the first. */
-export const ROLE_ORDER = Object.freeze(['admin', 'editor', 'viewer', 'field']);
 
 /**
  * Does the user hold at least one of the roles?
@@ -111,4 +125,19 @@ export function can(user, capability) {
  */
 export function capabilitiesOf(user) {
   return Object.keys(CAPABILITIES).filter((c) => can(user, c));
+}
+
+/**
+ * A person's roles in words, in ROLE_ORDER: ['admin', 'field'] → 'Admin, Field staff'.
+ * Unknown keys are shown as they are, so a role added in the database is never hidden.
+ * @param {string[]|null|undefined} roles
+ * @returns {string}
+ */
+export function roleLabels(roles) {
+  const list = [...new Set(roles ?? [])];
+  const rank = (r) => (ROLE_ORDER.includes(r) ? ROLE_ORDER.indexOf(r) : ROLE_ORDER.length);
+  return list
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+    .map((r) => ROLE_LABELS[r] ?? r)
+    .join(', ');
 }
