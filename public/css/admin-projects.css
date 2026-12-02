@@ -200,6 +200,10 @@
   font-size: 0.8125rem;
   flex: none;
   border: 2px solid var(--white, #fff);
+  /* admin.css gives every .avatar-stack .avatar a negative right margin; with the
+     negative left margin below the circles overlapped twice and hid the first
+     person's second initial. One overlap, from the left, is the prototype's. */
+  margin-right: 0;
 }
 .proj-table .avatar-stack .avatar + .avatar {
   margin-left: -0.5rem;
@@ -832,6 +836,13 @@ html:has([data-savebar]) {
   .proj-grid--goal,
   .proj-newind__row {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* As cards (admin.css .table--cards), an empty Featured or Waiting cell would show its
+   column name with nothing under it. */
+@media (max-width: 59.99rem) {
+  .proj-table td:empty {
+    display: none;
   }
 }
 @media (max-width: 45rem) {

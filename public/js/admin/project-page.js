@@ -46,13 +46,25 @@ function initToc(page) {
   const sections = $$('.proj-sec', page).filter((s) => links.has(s.id));
   if (!sections.length) return;
   const visible = new Set();
+  const strip = page.querySelector('.proj-toc');
   let current = null;
+  // On a phone the list is one row that scrolls sideways: keep the current section's
+  // link in view (scrollLeft only, so the page itself never moves).
+  const reveal = (a) => {
+    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+    const box = strip.getBoundingClientRect();
+    const r = a.getBoundingClientRect();
+    if (r.left < box.left) strip.scrollLeft -= box.left - r.left + 8;
+    else if (r.right > box.right) strip.scrollLeft += r.right - box.right + 8;
+  };
   const mark = (id) => {
     if (!id || id === current) return;
     current = id;
     for (const [key, a] of links) {
-      if (key === id) a.setAttribute('aria-current', 'location');
-      else a.removeAttribute('aria-current');
+      if (key === id) {
+        a.setAttribute('aria-current', 'location');
+        reveal(a);
+      } else a.removeAttribute('aria-current');
     }
   };
   for (const a of links.values()) {
