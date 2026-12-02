@@ -142,7 +142,7 @@ export async function clearCachedData() {
   await tx([S.projects, S.history, S.meta], 'readwrite', (s) => {
     s[S.projects].clear();
     s[S.history].clear();
-    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt']) s[S.meta].delete(k);
+    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits']) s[S.meta].delete(k);
   });
   await globalThis.caches?.delete(THUMB_CACHE).catch(() => {});
 }

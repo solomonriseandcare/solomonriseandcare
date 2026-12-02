@@ -31,6 +31,12 @@ export async function openFieldApp(page, { projects } = {}) {
   else await expect(rows.first()).toBeVisible({ timeout: 30_000 });
 }
 
+/** Open the overdue box containing a link before tapping that task. */
+export async function revealTask(page, row) {
+  const group = page.locator('details.task-group').filter({ has: row });
+  if (await group.count() && await group.getAttribute('open') === null) await group.locator('summary').click();
+}
+
 /**
  * Every record of one IndexedDB store, without Blob fields (they can't cross into the
  * test process; their presence and size are reported instead: `blob` → `blobBytes`).
