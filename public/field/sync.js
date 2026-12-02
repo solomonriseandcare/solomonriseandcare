@@ -782,6 +782,27 @@ async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBacko
 let localRun = null;
 
 /**
+ * Triggers that bring new work (a post or Contact us message just saved, a language
+ * change, "Sync now"). When another run holds the lock, it may already be past the step
+ * that sends that work, so one more run is queued for when it ends; otherwise the work
+ * would wait for the 2-minute timer.
+ */
+const FOLLOW_UP_TRIGGERS = new Set(['post', 'prefs', 'sync-now']);
+let queued = null;
+function followUp(opts) {
+  if (queued) return;
+  queued = navigator.locks
+    .request(LOCK_NAME, () => syncOnce({ ...opts, trigger: `${opts.trigger}-follow-up` }))
+    .then((result) => {
+      if (result?.status === 'ok') warmThumbs();
+    })
+    .catch(() => {})
+    .finally(() => {
+      queued = null;
+    });
+}
+
+/**
  * Run the outbox once (§10.7). Only one run at a time across the page and the service
  * worker; a second caller gets `{status:'busy'}` and the running one carries on.
  * @param {{trigger?: string, allowMobileData?: boolean, ignoreBackoff?: boolean}} [opts]
@@ -797,6 +818,7 @@ export async function runSync(opts = {}) {
     // Thumbnails for offline project screens, outside the lock so they never hold up
     // the outbox, and only from the open app (the worker's runs are for the outbox).
     if (result.status === 'ok' && !inWorker) warmThumbs();
+    if (result.status === 'busy' && !inWorker && FOLLOW_UP_TRIGGERS.has(opts.trigger)) followUp(opts);
     return result;
   }
   // No Web Locks (very old browsers): at least never overlap within this context.
