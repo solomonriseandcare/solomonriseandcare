@@ -155,14 +155,40 @@ export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }
 }
 
 /**
+ * One email per sender per this many minutes (the entries digest's slot length). A field
+ * account can post up to the fieldApi limit (600 requests in 15 minutes), so without a
+ * gap one phone could send staff hundreds of emails. A message inside the gap is stored
+ * as usual and waits under Team → Field app help with the badge; the earlier email's
+ * link opens that list.
+ */
+export const HELP_EMAIL_GAP_MINUTES = 15;
+
+/** True when staff were emailed about another message from this sender inside the gap. */
+async function emailedAboutSenderRecently(id, userId) {
+  const row = await db('email_log as e')
+    .joinRaw('join field_help_messages as m on m.id::text = e.related_id')
+    .where('e.related_type', 'field_help')
+    .where('m.user_id', userId)
+    .whereNot('m.id', id)
+    .where('e.created_at', '>', db.raw(`now() - make_interval(mins => ?)`, [HELP_EMAIL_GAP_MINUTES]))
+    .first(db.raw('1 as hit'));
+  return Boolean(row);
+}
+
+/**
  * Tell staff (after commit; never throws): through the staff notifications service when
  * the tree has it (the team inbox plus staff who chose field app help emails), else to
- * the team inbox (Settings notification address), else to every active admin.
+ * the team inbox (Settings notification address), else to every active admin. At most
+ * one email per sender per HELP_EMAIL_GAP_MINUTES (returns [] for a message inside it).
  */
 export async function notifyHelp(id, user) {
   const data = { name: user.displayName ?? 'A field worker', link: `${config.publicBaseUrl}${helpMessagePath(id)}` };
   const related = { type: 'field_help', id };
   try {
+    if (await emailedAboutSenderRecently(id, user.id)) {
+      logger.info({ helpMessageId: id }, 'field help: staff were emailed about this sender a few minutes ago; the message waits in Team → Field app help');
+      return [];
+    }
     if (typeof notify?.notifyStaff === 'function') {
       return await notify.notifyStaff('field_help', { data, related });
     }
