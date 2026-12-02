@@ -95,8 +95,11 @@ describe('framing is saved with the image, as a draft, and published like any ch
   });
 
   test('values are checked: whole numbers 0–100, both or neither; viewers can’t frame', async () => {
-    await send(people.editor, 'put', block(KEY), { focalX: 101, focalY: 50 }).expect(400);
-    await send(people.editor, 'put', block(KEY), { focalX: 12.5, focalY: 50 }).expect(400);
+    // Every way a number can be wrong gets the same plain words, never Zod's own.
+    for (const focalX of [101, -1, 12.5, '50', 'abc']) {
+      const res = await send(people.editor, 'put', block(KEY), { focalX, focalY: 50 }).expect(400);
+      assert.deepEqual(res.body.error.details.fields, [{ path: 'focalX', message: 'Use a whole number from 0 to 100.' }], String(focalX));
+    }
     // One coordinate alone is a point on the centre line of the other.
     const one = await send(people.editor, 'put', block(KEY), { focalX: 20 }).expect(200);
     assert.deepEqual([one.body.block.current.focalX, one.body.block.current.focalY], [20, 50]);
@@ -210,6 +213,9 @@ describe('every picture: its own framing from Photos & files', () => {
 
   test('empty means the usual framing; viewers can’t reframe', async () => {
     await send(people.viewer, 'patch', `/api/admin/media/${mediaId}`, { focalX: 50, focalY: 50 }).expect(403);
+    // Words, not a number: the app's own message, not Zod's.
+    const words = await send(people.admin, 'patch', `/api/admin/media/${mediaId}`, { focalX: 'abc', focalY: 50 }).expect(400);
+    assert.deepEqual(words.body.error.details.fields, [{ path: 'focalX', message: 'Use a whole number from 0 to 100.' }]);
     await send(people.admin, 'patch', `/api/admin/media/${mediaId}`, { focalX: '', focalY: '' }).expect(200);
     assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [null, null]);
   });

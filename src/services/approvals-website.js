@@ -592,6 +592,9 @@ export async function sectionContent(page, section) {
 // Saving drafts
 
 const nullableString = (max) => z.preprocess((v) => (v === '' ? null : v), z.string().max(max, `Use at most ${max} characters.`).nullable());
+// A framing number: one message for every way it can be wrong, as the project page says it.
+const FOCAL_MESSAGE = 'Use a whole number from 0 to 100.';
+const focalNumber = z.number(FOCAL_MESSAGE).int(FOCAL_MESSAGE).min(0, FOCAL_MESSAGE).max(100, FOCAL_MESSAGE).nullable().optional();
 
 /** What a save may carry; each block type keeps only its own fields (see pickFields). */
 export const blockInputSchema = z
@@ -602,8 +605,8 @@ export const blockInputSchema = z
     altText: nullableString(500).optional(),
     decorative: z.boolean().optional(),
     // Image framing (DECISIONS §62): % from left and top kept in view; null = default.
-    focalX: z.number().int().min(0).max(100).nullable().optional(),
-    focalY: z.number().int().min(0).max(100).nullable().optional(),
+    focalX: focalNumber,
+    focalY: focalNumber,
     changeNote: z.string().trim().max(500).optional(),
     expectedUpdatedAt: z.string().max(40).optional(),
   })

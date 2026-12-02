@@ -684,6 +684,15 @@ function exactCoordinate(min, max, name, example) {
 
 const requiredId = (message) => z.coerce.number({ error: message }).int(message).positive(message).max(Number.MAX_SAFE_INTEGER, message);
 
+// A cover's framing number from the page: '' is the usual framing (null). One message
+// for every way it can be wrong (not a number, a fraction, below 0, above 100), the
+// words the Photos & files API uses (media.js libraryUpdateSchema), never Zod's own.
+const FOCAL_MESSAGE = 'Use a whole number from 0 to 100.';
+const focalNumber = z.preprocess(
+  (v) => (v == null || String(v).trim() === '' ? null : Number(String(v).trim())),
+  z.number(FOCAL_MESSAGE).int(FOCAL_MESSAGE).min(0, FOCAL_MESSAGE).max(100, FOCAL_MESSAGE).nullable(),
+);
+
 const CHECKIN_EVERY = Object.freeze([...Object.keys(SCHEDULE_CHOICES), 'current']);
 
 /** One check-in row of the page (parseProjectPageForm), its words checked in projectPageSchema. */
@@ -754,8 +763,8 @@ export const projectPageSchema = z
     featured: flag.default(false),
     cardText: z.preprocess((v) => (v == null ? '' : String(v).trim()), z.string().max(280, 'Use at most 280 characters for the map card.')),
     coverMediaId: z.preprocess((v) => (v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable()),
-    coverFocalX: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
-    coverFocalY: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
+    coverFocalX: focalNumber.optional(),
+    coverFocalY: focalNumber.optional(),
     coverFramingSent: flag.default(false),
     // The picture the framing fields were drawn for (the page's script follows the
     // picture chosen); the framing is saved only onto that picture.

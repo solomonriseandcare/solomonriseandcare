@@ -447,3 +447,58 @@ describe('the Website section', () => {
     assert.deepEqual(Object.values(await db('media').where({ id: second }).first('focal_x', 'focal_y')), [null, null]);
   });
 });
+
+// Verification fixes (lane C, 2026-12-02): the cover's framing is saved only when the
+// person changed it, a refused Save keeps a cover chosen through "upload one", a cover
+// radio group that posts nothing keeps the cover, and framing numbers out of range are
+// refused in the app's own words.
+describe('the Website section after the release check', () => {
+  let project;
+  let cover;
+  let upload;
+  const ids = {};
+
+  before(async () => {
+    project = await createViaPage(people.admin);
+    const reportId = randomUUID();
+    await db('field_reports').insert({
+      id: reportId, project_id: project.id, entry_type: 'visit', submitted_by: people.field.id, device_created_at: new Date(), visit_date: today,
+      gps_status: 'skipped', status: 'approved', reviewed_by: people.admin.id, reviewed_at: new Date(), client_app_version: 'test',
+    });
+    const media = async (row) =>
+      (await db('media')
+        .insert({ mime_type: 'image/jpeg', width: 800, height: 600, byte_size: 100, sha256: randomUUID().replaceAll('-', '').padEnd(64, 'a'), people_in_photo: 'none', review_status: 'approved', ...row })
+        .returning('id'))[0].id;
+    cover = await media({ kind: 'field_photo', alt_text: 'The wash station', report_id: reportId, uploaded_by: people.field.id });
+    // A library picture, as "upload one" (the media picker) gives: not one of the project's photos.
+    upload = await media({ kind: 'site_image', alt_text: 'A picture uploaded for the cover' });
+    ids.unusable = await media({ kind: 'site_image', alt_text: 'Not reviewed yet', review_status: 'pending' });
+    const fresh = await db('projects').where({ id: project.id }).first();
+    await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: cover, expectedUpdatedAt: fresh.updated_at.toISOString() })).expect(303);
+  });
+
+  const fresh = () => db('projects').where({ id: project.id }).first();
+  const liveCover = async () => (await db('project_versions').where({ id: (await fresh()).published_version_id }).first()).cover_media_id;
+  const focal = async (id) => Object.values(await db('media').where({ id }).first('focal_x', 'focal_y'));
+  const save = async (fields) => {
+    const p = await fresh();
+    return form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: p.name, expectedUpdatedAt: p.updated_at.toISOString(), ...fields }));
+  };
+  // The framing fields as the page posts them for the saved cover.
+  const framingFields = (x, y, wasX, wasY) => ({ coverMediaId: cover, coverFramingSent: '1', coverFramingFor: cover, coverFocalX: x, coverFocalY: y, coverFocalXWas: wasX, coverFocalYWas: wasY });
+
+  test('framing numbers out of range, fractions and words are refused in plain words', async () => {
+    for (const bad of ['150', '-5', '12.5', 'abc', '1e9']) {
+      const res = await save(framingFields(bad, '50', '', ''));
+      assert.equal(res.status, 422, bad);
+      assert.match(res.text, /<p class="field__error" id="proj-framing-error">Use a whole number from 0 to 100.<\/p>/, bad);
+      assert.doesNotMatch(res.text, /Too big|Too small|expected number|Invalid input/, bad);
+      // The summary links to the box itself.
+      assert.match(res.text, /<a href="#proj-focal-x">Use a whole number from 0 to 100.<\/a>/, bad);
+    }
+    const y = await save({ ...framingFields('50', '101', '', '') });
+    assert.match(y.text, /<a href="#proj-focal-y">Use a whole number from 0 to 100.<\/a>/);
+    assert.deepEqual(await focal(cover), [null, null]);
+  });
+
+});
