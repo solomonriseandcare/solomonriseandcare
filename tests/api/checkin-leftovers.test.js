@@ -152,3 +152,22 @@ describe('one rule for "late" in the admin (R22, due-state.js)', () => {
     assert.match(shown, /<strong>Due now:<\/strong> Today, due /);
   });
 });
+
+describe('the old plans\' Photos check-ins are Entry check-ins with their photos (R21)', () => {
+  test('a legacy Photos rule reads Entry with Photos needed; the bootstrap sends form "entry" and photosRequired', async () => {
+    const id = await addViaPage([]);
+    const [rule] = await db('project_checkin_rules')
+      .insert({ project_id: id, name: 'Installation photos', entry_type: 'visit', schedule: 'monthly', photos_required: 2, start_date: daysFrom(today, -70), first_due_offset_days: 0 })
+      .returning('id');
+    await db('checkins').insert({ rule_id: rule.id, due_date: today });
+    const { rows } = await projectCheckins(id);
+    const row = rows.find((r) => r.id === rule.id);
+    assert.deepEqual([row.type, row.photosNeeded, row.extras], ['entry', 2, null]);
+    const shown = (await page(people.editor, `/admin/projects/${id}`).expect(200)).text;
+    assert.doesNotMatch(shown, /<option value="photos"/);
+    const body = await bootstrap(people.field);
+    const c = body.projects.find((p) => p.id === id).checkins.find((x) => x.ruleId === rule.id);
+    assert.equal(c.form, 'entry');
+    assert.equal(c.photosRequired, 2);
+  });
+});

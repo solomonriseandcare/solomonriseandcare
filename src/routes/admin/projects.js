@@ -38,7 +38,7 @@ import {
   restoreProject,
   saveProjectPage,
 } from '../../services/projects.js';
-import { FRESH_CODE_MINUTES, bulkBarLocals, bulkConfirmChoice, bulkRequest, bulkSummary, finishBulk, freshCodeOk, needsFreshCode, runBulk } from '../../admin/bulk.js';
+import { FRESH_CODE_MINUTES, bulkBarLocals, bulkConfirmChoice, bulkRequest, bulkSummary, confirmHref, finishBulk, freshCodeOk, needsFreshCode, runBulk } from '../../admin/bulk.js';
 import { safeBack } from '../../admin/review-helpers.js';
 import { CHECKIN_DEFAULT_NAMES, CHECKIN_TYPE_LABELS, CHECKIN_TYPES, SCHEDULE_CHOICES, defaultCheckinName } from '../../services/checkins.js';
 import { projectTabsFor } from '../../admin/review-helpers.js';
@@ -134,7 +134,7 @@ router.post('/projects/:id/delete', canDelete, async (req, res, next) => {
   if (!isProjectId(req.params.id)) return next();
   const id = req.params.id;
   const back = safeBack(req.body?.back, '/admin/projects');
-  if (await anyPublished([id])) return res.redirect(303, `/admin/projects/bulk/confirm?action=delete&ids=${id}`);
+  if (await anyPublished([id])) return res.redirect(303, confirmHref('/admin/projects/bulk/confirm', { action: 'delete', ids: [String(id)] }));
   try {
     await deleteProject(id, { req });
     flash(req, 'success', 'Deleted. It is in Recently deleted for 30 days, where an admin can restore it.');
