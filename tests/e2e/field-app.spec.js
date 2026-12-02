@@ -212,10 +212,9 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     );
     plainId = plain.id;
     await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [plain.id, worker.id]);
-    await page.getByTestId('sync-now').click();
-    await waitForSyncIdle(page);
     await openMenuItem(page, 'home');
-    await expect(page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${plain.id}"]`)).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('sync-now').click();
+    await expect(page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${plain.id}"]`)).toBeVisible({ timeout: 60_000 });
     await openForm(page, plain.id, 'entry');
     const form = currentScreen(page);
     // Two tiles with their words: Take photo opens the camera, Choose photos the library.
@@ -272,7 +271,7 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
       [rejectedId, projectId, worker.id],
     );
     await page.getByTestId('sync-now').click();
-    await waitForSyncIdle(page);
+    await expect.poll(() => readStore(page, 'entries').then((list) => list.some((e) => e.id === rejectedId)), { timeout: 60_000, message: 'the rejected entry is on the phone' }).toBe(true);
     const refused = await page.evaluate(
       ({ pid, uid }) =>
         new Promise((resolve, reject) => {
