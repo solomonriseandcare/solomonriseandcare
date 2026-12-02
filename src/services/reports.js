@@ -829,7 +829,12 @@ export async function applyPhotoReview(trx, r, p, { user, req, onlyPending = fal
     }
   }
   const consents = wantedConsents.size
-    ? await trx('consent_records').whereIn('id', [...wantedConsents]).orderBy('id').forShare().select('id', 'allows_photo', 'withdrawn_at')
+    ? await trx('consent_records as c')
+        .leftJoin('field_reports as cr', 'cr.id', 'c.report_id')
+        .whereIn('c.id', [...wantedConsents])
+        .orderBy('c.id')
+        .forShare('c')
+        .select('c.id', 'c.allows_photo', 'c.withdrawn_at', 'cr.project_id as report_project_id')
     : [];
   const consentById = new Map(consents.map((c) => [c.id, c]));
   for (const ph of decided) {
@@ -840,6 +845,11 @@ export async function applyPhotoReview(trx, r, p, { user, req, onlyPending = fal
     if (!c) throw photoProblem('consent_not_found', ph.id, n, 'that consent record was not found. Choose another.');
     if (c.withdrawn_at) throw photoProblem('consent_withdrawn', ph.id, n, 'that consent was withdrawn. Choose another, or set Website to No.');
     if (!c.allows_photo) throw photoProblem('consent_not_for_photos', ph.id, n, 'that consent does not allow photos. Choose another, or set Website to No.');
+    // The card offers this project's consents and those recorded without an entry
+    // (review.js photoConsentChoices); one given for another project's entry is someone else.
+    if (c.report_project_id != null && Number(c.report_project_id) !== Number(r.project_id)) {
+      throw photoProblem('consent_other_project', ph.id, n, 'that consent was given for another project’s entry. Choose one for this project.');
+    }
   }
 
   // 2. Lock the photos, note which the website may show now, then apply.

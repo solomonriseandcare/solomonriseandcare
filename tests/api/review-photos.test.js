@@ -161,6 +161,25 @@ describe('photo publicity from the review (brief 2.3.6, §5.3)', () => {
     assert.equal(await status(r), 'pending_review');
   });
 
+  test('a consent given for another project’s entry is refused (the card only offers this project’s)', async () => {
+    const r = await makeReport();
+    const ph = await makePhoto(r);
+    const mine = await db('projects').where({ id: projectId }).first();
+    const [other] = await db('projects')
+      .insert({ ...Object.fromEntries(['project_type_id', 'focus_area_id', 'province_id', 'area_label', 'status', 'start_date', 'is_example'].map((k) => [k, mine[k]])), slug: `review-photos-other-${randomBytes(3).toString('hex')}`, name: 'Another example project' })
+      .returning('id');
+    const [elsewhere] = await db('field_reports')
+      .insert({ project_id: other.id, entry_type: 'visit', submitted_by: fieldUser.id, device_created_at: new Date(), visit_date: '2026-11-01', gps_status: 'skipped', status: 'pending_review', note: 'Another project.', client_app_version: 'test', is_example: true })
+      .returning('id');
+    const theirs = await makeConsent({ report_id: elsewhere.id });
+    await assert.rejects(approve(r, { [`website-${ph}`]: 'ok', [`people-${ph}`]: 'yes', [`consent-${ph}`]: theirs }), { status: 422, code: 'consent_other_project' });
+    assert.equal(await status(r), 'pending_review');
+    // A consent recorded for this project's entry, or without an entry, is fine.
+    const ours = await makeConsent({ report_id: r });
+    await approve(r, { [`website-${ph}`]: 'ok', [`people-${ph}`]: 'yes', [`consent-${ph}`]: ours });
+    assert.ok(await usable(ph));
+  });
+
   test('Website OK needs a People answer; the phone’s own answer counts', async () => {
     const r = await makeReport();
     const unknown = await makePhoto(r, { people: 'unknown' });
