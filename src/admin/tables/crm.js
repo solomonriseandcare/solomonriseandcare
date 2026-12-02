@@ -133,7 +133,7 @@ export const CRM_TABLES = [
       create: true,
       update: true,
       delete:
-        'Inquiries are kept as the record of what people sent, and suspected spam is never deleted. To set one aside, mark it as spam on the CRM, or here with Change → Suspected spam.',
+        'Inquiries are kept as the record of what people sent, and suspected spam is never deleted. To set one aside, mark it as spam in Inquiries → Messages, or here with Change → Suspected spam.',
   },
     columns: [
       idKey(),
@@ -156,7 +156,7 @@ export const CRM_TABLES = [
       when('submitted_at', 'Sent', { fixed: true, help: 'When it arrived (left empty: now). It can’t change later, because reply times are counted from it.' }),
       // §9.4: only an email reply or a logged call or meeting is a staff response, and
       // the CRM sets this when one happens; typing a date would clear "Awaiting response".
-      when('first_staff_response_at', 'First answered', { readOnly: true, help: 'Set when someone replies by email or logs a call or meeting on the CRM.' }),
+      when('first_staff_response_at', 'First answered', { readOnly: true, help: 'Set when someone replies by email or saves “Answered another way” in Inquiries.' }),
       bool('is_spam', 'Suspected spam'),
       text('spam_reason', 'Why it looks like spam', 200),
       secret('ip_hash', 'Network fingerprint'),
@@ -199,7 +199,7 @@ export const CRM_TABLES = [
     label: 'CRM notes',
     one: 'CRM note',
     group: 'crm',
-    about: 'The timeline of each CRM record: notes, emails, calls and changes.',
+    about: 'The history of each contact in Inquiries → Contacts: notes, emails, calls and changes.',
     key: ['id'],
     title: ['kind', 'created_at'],
     mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts' },

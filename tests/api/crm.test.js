@@ -403,6 +403,18 @@ describe('reply by email, signed with the sender’s name', () => {
     assert.ok((await db('inquiries').where({ id: out.inquiryId }).first()).first_staff_response_at);
   });
 
+  // FA-7: the status is the contact's; Closed does not answer the message.
+  test('Closed on a New message says the message is still New, and how to answer it', async () => {
+    const out = await crm.receiveInquiry(inquiry());
+    const before = await page(editor, `/admin/inquiries/messages/${out.inquiryId}`).expect(200);
+    assert.match(before.text, /id="contact-status-help">This is the contact’s status\. It does not answer this message/);
+    assert.match(before.text, /aria-describedby="contact-status-help"/);
+    await form(editor, `/admin/inquiries/messages/${out.inquiryId}/status`, { status: 'closed', from: 'new' }).expect(303);
+    const after = await page(editor, `/admin/inquiries/messages/${out.inquiryId}`).expect(200);
+    assert.match(after.text, /Status changed to Closed\. This message is still New: if it was answered another way, use “Answered another way\?”\./);
+    assert.equal((await db('inquiries').where({ id: out.inquiryId }).first()).first_staff_response_at, null, 'not answered by a status');
+  });
+
   test('status: any of the five, either way; a stale form is refused', async () => {
     const out = await crm.receiveInquiry(inquiry());
     await form(editor, `/admin/inquiries/messages/${out.inquiryId}/status`, { status: 'partner_donor', from: 'new' }).expect(303);
@@ -659,6 +671,16 @@ describe('who may do what', () => {
       assert.match(text, /\(application #\d+\)\./);
       assert.match(text, /\(submission #\d+\)\./);
     }
+  });
+
+  // FA-14: the tab count follows the sidebar badge: only people who can answer see it,
+  // in the sidebar's words.
+  test('the Messages tab count is for people who can answer, in the sidebar’s words', async () => {
+    await crm.receiveInquiry(inquiry());
+    const forEditor = await page(editor, '/admin/inquiries').expect(200);
+    assert.match(forEditor.text, /href="\/admin\/inquiries" aria-current="page">Messages<span class="tabs__count" aria-hidden="true">\d+<\/span><span class="visually-hidden">, \d+ new<\/span>/);
+    const forViewer = await page(viewer, '/admin/inquiries').expect(200);
+    assert.doesNotMatch(forViewer.text, /class="tabs__count"/, 'viewers see no counts, as in the sidebar');
   });
 
   test('field accounts cannot open Inquiries', async () => {

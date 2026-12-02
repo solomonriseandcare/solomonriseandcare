@@ -41,6 +41,7 @@ import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
 import { ENTRY_TYPES, ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 // ---------------------------------------------------------------------------------
 // Words (§2.9: plain language; the field app has its own copy in public/field/strings.js)
@@ -147,9 +148,9 @@ async function staffZone() {
 function formatWhen(date, tz) {
   if (!date) return '';
   try {
-    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(date);
+    return dateTimeFormat(tz).format(date);
   } catch {
-    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(date);
+    return dateTimeFormat('UTC').format(date);
   }
 }
 

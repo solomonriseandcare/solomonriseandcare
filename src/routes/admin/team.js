@@ -40,6 +40,7 @@ import {
   updateUserDetails,
   withdrawInvite,
 } from '../../services/users.js';
+import { dateTimeFormat } from '../../admin/format.js';
 
 const router = Router();
 const canManage = requireCan('team.manage');
@@ -68,7 +69,7 @@ async function inviteFor(user) {
 /** Dates in the staff time zone (§9.13). */
 async function formatter() {
   const timeZone = await getSetting('staff_time_zone');
-  const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const dateTime = dateTimeFormat(timeZone);
   const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone });
   return { dateTime: (d) => (d ? dateTime.format(d) : null), date: (d) => (d ? date.format(d) : null) };
 }

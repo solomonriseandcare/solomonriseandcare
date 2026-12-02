@@ -63,6 +63,7 @@ import { deleteContact, deletePreview as contactDeletePreview } from './crm-cont
 /** Data → Tables refuses to add or change contacts by hand (Inquiries → Contacts does). */
 const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact and merges keep everything together.';
 import { createPin, updatePin, removePin } from './pins.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 export const PAGE_SIZE = 50;
 /** References to tables up to this size are a dropdown; bigger ones are searched. */
@@ -159,7 +160,7 @@ async function fetchRow(t, key, conn = db) {
 
 async function timeContext() {
   const tz = await getSetting('staff_time_zone');
-  const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz });
+  const dateTime = dateTimeFormat(tz);
   const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,

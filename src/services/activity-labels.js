@@ -17,25 +17,24 @@ import { TABLES_BY_NAME } from '../admin/tables.js';
  */
 export const ACTIVITY_AREAS = Object.freeze(
   [
+    // Named as the sidebar and the list's chips name them (LC-9). The keys stay as they
+    // were, so an address like ?what=area:crm still works.
     // Team (brief §2.6): accounts, sign-in and the field app's Contact us messages.
-    { key: 'accounts', label: 'Team and sign-in', prefixes: ['auth', 'mfa', 'user', 'field_help'] },
+    { key: 'accounts', label: 'Team', prefixes: ['auth', 'mfa', 'user', 'field_help'] },
     { key: 'website', label: 'Website', prefixes: ['content', 'document'] },
-    { key: 'map', label: 'Map', prefixes: ['pin'] },
-    // Stories, business profiles and "Numbers we count" are tabs of Projects & check-ins.
+    // Projects (brief §2.3): its tabs (To review's entries, photos and consent, Stories,
+    // Tags & indicators, business profiles), and the map pins and check-in plans from
+    // before the redesign. "entry.baseline": a program's starting figures, entered as an
+    // approved field entry by scripts/load-srca-projects.mjs (DECISIONS §47).
     {
       key: 'projects',
-      label: 'Projects and check-ins',
-      prefixes: ['project', 'project_tag', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'business', 'story', 'metric'],
+      label: 'Projects',
+      prefixes: ['project', 'project_tag', 'metric', 'story', 'business', 'report', 'entry', 'media', 'consent', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'pin'],
     },
-    // "entry.baseline": a program's starting figures, entered as an approved field entry
-    // by scripts/load-srca-projects.mjs (DECISIONS §47).
-    { key: 'entries', label: 'Field entries', prefixes: ['report', 'entry'] },
-    { key: 'media', label: 'Photos and files', prefixes: ['media'] },
-    { key: 'consent', label: 'People and consent', prefixes: ['consent'] },
-    { key: 'crm', label: 'CRM', prefixes: ['crm'] },
+    { key: 'crm', label: 'Inquiries', prefixes: ['crm'] },
     // Applicants' own actions (sending an application or a progress report) are board events.
     { key: 'board', label: 'University board', prefixes: ['board', 'application', 'progress_report'] },
-    { key: 'data', label: 'Data screen', prefixes: ['data'] },
+    { key: 'data', label: 'Data', prefixes: ['data'] },
     { key: 'settings', label: 'Settings', prefixes: ['settings'] },
   ].map((a) => Object.freeze({ ...a, prefixes: Object.freeze(a.prefixes) })),
 );
@@ -139,12 +138,12 @@ export const ACTION_LABELS = Object.freeze({
   'story.cancel_approval': 'Cancelled the approval request for a story',
   'story.unpublish': 'Took a story off the website',
   'story.withdraw': 'Withdrew a story',
-  'metric.create': 'Added a number we count',
-  'metric.update': 'Changed a number we count',
-  'metric.publish': 'Published the words for a number we count',
-  'metric.restore': 'Restored earlier words for a number we count',
-  'metric.approve': 'Approved a number for the public site',
-  'metric.unapprove': 'Took back a number’s approval for the public site',
+  'metric.create': 'Added an indicator',
+  'metric.update': 'Changed an indicator',
+  'metric.publish': 'Published the words for an indicator',
+  'metric.restore': 'Restored earlier words for an indicator',
+  'metric.approve': 'Approved an indicator for the public site',
+  'metric.unapprove': 'Took back an indicator’s approval for the public site',
   'metric.retire': 'Removed an indicator (kept for past entries)',
   'metric.unretire': 'Brought back an indicator',
   'metric.delete': 'Deleted an unused indicator',
@@ -272,29 +271,30 @@ export function areaByKey(key) {
 export const FAMILY_LABELS = Object.freeze({
   auth: 'Signing in',
   mfa: 'Sign-in codes',
-  user: 'Team',
+  user: 'Team members',
   field_help: 'Field app help',
-  content: 'Website content',
-  document: 'Documents',
-  pin: 'Map pins',
+  content: 'Website text and images',
+  document: 'Website documents',
   project: 'Projects',
   project_tag: 'Project tags',
-  checkin: 'Check-ins',
-  checkin_rule: 'Check-in plans',
-  checkin_template: 'Check-in plan templates',
-  checkin_plan: 'Applying check-in plan templates',
-  business: 'Business profiles',
+  metric: 'Indicators',
   story: 'Stories',
-  metric: 'Numbers we count',
-  report: 'Field entry review',
+  business: 'Business profiles',
+  report: 'Field entries (To review)',
   entry: 'Starting figures',
-  media: 'Photos & files',
+  media: 'Photos',
   consent: 'Consent',
-  crm: 'CRM',
+  checkin: 'Check-ins',
+  // Kept for entries written before the redesign (map pins and check-in plans went).
+  checkin_rule: 'Check-in plans (before the redesign)',
+  checkin_template: 'Check-in plan templates (before the redesign)',
+  checkin_plan: 'Applying check-in plan templates (before the redesign)',
+  pin: 'Map pins (before the redesign)',
+  crm: 'Contacts and messages',
   board: 'University board',
   application: 'University applications',
   progress_report: 'University progress reports',
-  data: 'Data screen',
+  data: 'Data → Tables and downloads',
   settings: 'Settings',
 });
 
@@ -339,7 +339,7 @@ export const ENTITY_KINDS = Object.freeze({
   rubric_criterion: { label: 'Scoring criterion', table: 'rubric_criteria' },
   business_profile: { label: 'Business profile', table: 'business_profiles' },
   public_document: { label: 'Document', table: 'public_documents' },
-  metric_definition: { label: 'Number we count', table: 'metric_definitions' },
+  metric_definition: { label: 'Indicator', table: 'metric_definitions' },
   content_block: { label: 'Website text or image', table: 'content_blocks' },
   content_list: { label: 'Website list', table: 'content_lists' },
   content_list_item: { label: 'Website list item', table: 'content_list_items' },

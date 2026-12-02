@@ -732,7 +732,7 @@ describe('the write rules', () => {
     refused(del, 'inquiry delete');
     assert.match(del.body.error.message, /suspected spam is never deleted/);
     const confirm = await get(admin, `/admin/data/inquiries/${fx.inquiry}/delete`).expect(200);
-    assert.match(decode(confirm.text), /mark it as spam on the CRM/);
+    assert.match(decode(confirm.text), /mark it as spam in Inquiries → Messages/);
     assert.doesNotMatch(confirm.text, /button--danger">Delete</);
     assert.ok(await db('inquiries').where({ id: fx.inquiry, is_spam: true }).first('id'), 'still there, still spam');
   });
@@ -1228,7 +1228,7 @@ describe('the screens, without JavaScript', () => {
     const page = await get(admin, `/admin/data/audit_log/${fx.audit}/edit`).expect(200);
     assert.match(decode(page.text), /can only be added to, never changed/);
     const blobs = await get(admin, '/admin/data/media_blobs').expect(200);
-    assert.match(decode(blobs.text), /managed in Photos &amp; files|managed in Photos & files/);
+    assert.match(decode(blobs.text), /added and replaced where they are used/);
   });
 
   test('every “usually changed on” link opens its screen, and an activity row opens its own entry', async () => {

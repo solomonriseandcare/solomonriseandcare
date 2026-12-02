@@ -182,3 +182,40 @@ describe('Undo', () => {
     await people.admin.post(`/admin/activity/${ids.crm}/undo`).expect(303);
   });
 });
+
+describe('the list names things as the screens do', () => {
+  // FA-8: an item is named by the name its change recorded, not "Project tag 5".
+  test('an item with no live name is named from the change itself; the old "Number we count" is an Indicator', async () => {
+    await audit(reqAs(people.admin.id), { action: 'project_tag.delete', entityType: 'project_tag', entityId: 987654, before: { name: 'Clean water tag' } });
+    const tagId = await lastId();
+    await audit(reqAs(people.admin.id), { action: 'metric.update', entityType: 'metric_definition', entityId: 987655, after: { label: 'Wash stations built' } });
+    const metricId = await lastId();
+    const page = await people.admin.get('/admin/activity?group=projects').expect(200);
+    const row = (id) => new RegExp(`data-activity-id="${id}"[\\s\\S]*?</li>`).exec(page.text)?.[0] ?? '';
+    assert.match(row(tagId), /: Clean water tag</);
+    assert.doesNotMatch(row(tagId), /Project tag 987654/);
+    assert.match(row(metricId), /Changed an indicator: Wash stations built</);
+    const { entityLabel } = await import('../../src/services/activity-labels.js');
+    assert.equal(entityLabel('metric_definition').label, 'Indicator');
+  });
+
+  // R-5: an automatic email's words are published as website text, but staff change
+  // them in Inquiries → Automatic emails, so Activity says so; the action is unchanged.
+  test('a change to an automatic email’s words is named so, under Inquiries', async () => {
+    const [block] = await db('content_blocks')
+      .insert({ key: `emails.inquiry_auto_reply.test_${Date.now()}`, page: 'emails', section: 'inquiry_auto_reply', label: 'Body', block_type: 'text' })
+      .returning(['id']);
+    await audit(reqAs(people.admin.id), { action: 'content.publish', entityType: 'content_block', entityId: block.id, before: { versionId: 1, versionNo: 1, textValue: 'Old thanks' }, after: { versionId: 2, versionNo: 2, textValue: 'New thanks' } });
+    const id = await lastId();
+    const list = await people.admin.get('/admin/activity').expect(200);
+    const row = new RegExp(`data-activity-id="${id}"[\\s\\S]*?</li>`).exec(list.text)?.[0] ?? '';
+    assert.match(row, /Changed an automatic email’s wording/);
+    assert.match(row, /· Inquiries ·/);
+    const entry = await people.admin.get(`/admin/activity/${id}`).expect(200);
+    assert.match(entry.text, /Changed an automatic email’s wording/);
+    assert.match(entry.text, /Inquiries → Automatic emails/);
+    // The website change next to it keeps its own words.
+    assert.match(list.text, new RegExp(`data-activity-id="${ids.website}"[\\s\\S]*?Published website text or an image`));
+    assert.equal((await db('audit_log').where({ id }).first('action')).action, 'content.publish');
+  });
+});

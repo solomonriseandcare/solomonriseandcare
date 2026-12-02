@@ -98,11 +98,14 @@
       <% if (statusBad) { %><p class="field__error" id="contact-status-error" role="alert"><%= statusBad %></p><% } %>
       <label class="field__label" for="contact-status">Contact status</label>
       <div class="inq-inline">
-        <select class="control field__input" id="contact-status" name="status"<% if (statusBad) { %> aria-invalid="true" aria-describedby="contact-status-error"<% } %>>
+        <% const statusDescribed = [statusBad ? 'contact-status-error' : null, m.isNew ? 'contact-status-help' : null].filter(Boolean).join(' '); %>
+        <select class="control field__input" id="contact-status" name="status"<% if (statusDescribed) { %> aria-describedby="<%= statusDescribed %>"<% } %><% if (statusBad) { %> aria-invalid="true"<% } %>>
           <% for (const s of statuses) { %><option value="<%= s.key %>"<% if (s.key === m.contact.status) { %> selected<% } %>><%= s.label %></option><% } %>
         </select>
         <button class="button" type="submit">Save status</button>
       </div>
+      <%# FA-7: Closed is the contact's status; it does not answer the message (which would skew the reply times on Data). %>
+      <% if (m.isNew) { %><p class="field__help" id="contact-status-help">This is the contact’s status. It does not answer this message: if it was answered another way, use “Answered another way?” below.</p><% } %>
     </form>
 
     <% if (!m.isSpam) { %>

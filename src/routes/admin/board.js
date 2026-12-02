@@ -68,6 +68,8 @@ import {
   updateMilestone,
   updateProblem,
 } from '../../services/board.js';
+import { dateTimeFormat } from '../../admin/format.js';
+import { BADGE_TEXT } from '../../admin/nav.js';
 
 const router = Router();
 const canView = requireCan('board.view');
@@ -111,7 +113,7 @@ async function formatter() {
     // The configured zone is fine if settings can't be read.
   }
   const dateFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone });
-  const dateTimeFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const dateTimeFmt = dateTimeFormat(timeZone);
   const dayFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
   return {
     date: (d) => (d ? dateFmt.format(new Date(d)) : ''),
@@ -182,7 +184,7 @@ const MY_REVIEW_TEXT = { none: 'Not started', draft: 'Draft saved', submitted: '
 /** The two tabs of University board (brief §2.7), with the Applications count. */
 function boardTabs(current, count) {
   return [
-    { key: 'applications', label: 'Applications', href: '/admin/board', count, countText: `${count} waiting`, current: current === 'applications' },
+    { key: 'applications', label: 'Applications', href: '/admin/board', count, countText: count ? BADGE_TEXT.applications(count) : null, current: current === 'applications' },
     { key: 'problems', label: 'Open problems', href: '/admin/board/problems', current: current === 'problems' },
   ];
 }

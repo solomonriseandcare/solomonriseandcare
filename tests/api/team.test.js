@@ -112,7 +112,8 @@ describe('who can open Team', () => {
     assert.match(row(editor.id), /Website editor/);
     assert.match(row(worker.id), /Field staff/);
     assert.match(row(worker.id), new RegExp(`<td data-label="Projects">${project ? 1 : 'None'}</td>`));
-    assert.match(row(worker.id), /Now|Today, \d{2}:\d{2}/);
+    // One 12-hour clock across the admin (FA-9).
+    assert.match(row(worker.id), /Now|Today, \d{1,2}:\d{2}\s[AP]M/);
     assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-panel-link data-panel-src="/admin/team/${other.id}/panel"`));
     assert.match(res.text, /id="invite"[\s\S]*?Invite someone/);
     for (const label of ['Field staff', 'Admin', 'View only']) assert.match(res.text, new RegExp(`name="role" value="[a-z]+"[^>]*>\\s*${label}`));

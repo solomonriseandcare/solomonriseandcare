@@ -14,6 +14,7 @@ import { HttpError } from '../middleware/errors.js';
 import { SPAM_REASONS } from './spam.js';
 import { getSetting } from './settings.js';
 import { responseOverdueCutoff } from './holidays.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 /** Statuses in their order (brief 2.5) and the words staff see. Any status may follow any other. */
 export const RECORD_STATUSES = Object.freeze(['new', 'contacted', 'in_conversation', 'partner_donor', 'closed']);
@@ -169,7 +170,7 @@ export async function staffFormatter() {
     // The configured zone is fine if settings can't be read.
   }
   const dateFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone });
-  const dateTimeFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const dateTimeFmt = dateTimeFormat(timeZone);
   const shortFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone });
   return {
     date: (d) => (d ? dateFmt.format(new Date(d)) : ''),

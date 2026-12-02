@@ -6,6 +6,7 @@ import { ZodError } from 'zod';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { projectsAttention } from '../services/review.js';
+import { BADGE_TEXT } from './nav.js';
 
 export function flash(req, type, message) {
   req.session.flash = { type, message };
@@ -61,8 +62,8 @@ export function projectTabs(counts = {}, { showReview = true } = {}) {
   const stories = counts.stories || 0;
   return [
     { key: 'all', label: 'All projects', href: '/admin/projects' },
-    ...(showReview ? [{ key: 'review', label: 'To review', href: '/admin/projects/review', count: entries, countText: `${entries} waiting` }] : []),
-    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: stories, countText: `${stories} to confirm` },
+    ...(showReview ? [{ key: 'review', label: 'To review', href: '/admin/projects/review', count: entries, countText: BADGE_TEXT.entries(entries) }] : []),
+    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: stories, countText: BADGE_TEXT.stories(stories) }, // the sidebar's words (FA-14)
     { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags' },
   ];
 }
