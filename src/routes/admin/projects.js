@@ -112,8 +112,10 @@ async function tabCounts(req, res) {
 export function projectAreaTabs(counts = {}) {
   return [
     { key: 'all', label: 'All projects', href: '/admin/projects' },
-    { key: 'review', label: 'To review', href: '/admin/projects/review', count: counts.entries || 0, countText: 'waiting' },
-    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: counts.stories || 0, countText: 'to confirm' },
+    // countText is what a screen reader hears for the (visually shown, aria-hidden)
+    // count, as the shell's page-header partial reads it.
+    { key: 'review', label: 'To review', href: '/admin/projects/review', count: counts.entries || 0, countText: `${counts.entries || 0} waiting` },
+    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: counts.stories || 0, countText: `${counts.stories || 0} to confirm` },
     { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags' },
   ];
 }

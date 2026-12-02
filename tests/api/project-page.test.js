@@ -300,3 +300,43 @@ describe('old addresses (brief 2.13)', () => {
     assert.notEqual(visitor.status, 301, 'visitors are sent to sign in, not redirected');
   });
 });
+
+describe('the Website section', () => {
+  test('the cover is chosen from the project’s approved photos, published at once, with its framing', async () => {
+    const project = await createViaPage(people.admin);
+    const reportId = randomUUID();
+    await db('field_reports').insert({
+      id: reportId, project_id: project.id, entry_type: 'visit', submitted_by: people.field.id, device_created_at: new Date(), visit_date: today,
+      gps_status: 'skipped', status: 'approved', reviewed_by: people.admin.id, reviewed_at: new Date(), client_app_version: 'test',
+    });
+    const [photo] = await db('media')
+      .insert({ kind: 'field_photo', mime_type: 'image/jpeg', width: 800, height: 600, byte_size: 100, sha256: randomUUID().replaceAll('-', '').padEnd(64, '0'), people_in_photo: 'none', review_status: 'approved', alt_text: 'A new wash station', report_id: reportId, uploaded_by: people.field.id })
+      .returning('id');
+    const [hidden] = await db('media')
+      .insert({ kind: 'field_photo', mime_type: 'image/jpeg', width: 800, height: 600, byte_size: 100, sha256: randomUUID().replaceAll('-', '').padEnd(64, '1'), people_in_photo: 'unknown', review_status: 'pending', report_id: reportId, uploaded_by: people.field.id })
+      .returning('id');
+
+    const page1 = await page(people.admin, `/admin/projects/${project.id}`).expect(200);
+    assert.match(page1.text, new RegExp(`name="coverMediaId" value="${photo.id}"`), 'an approved, usable photo is offered');
+    assert.doesNotMatch(page1.text, new RegExp(`value="${hidden.id}"`), 'a photo waiting for review is not');
+
+    let fresh = await db('projects').where({ id: project.id }).first();
+    const refused = await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: hidden.id, expectedUpdatedAt: fresh.updated_at.toISOString() }));
+    assert.equal(refused.status, 422);
+    assert.match(refused.text, /can’t be shown on the website/);
+
+    const saved = await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: photo.id, expectedUpdatedAt: fresh.updated_at.toISOString() }));
+    assert.equal(saved.status, 303);
+    fresh = await db('projects').where({ id: project.id }).first();
+    const live = await db('project_versions').where({ id: fresh.published_version_id }).first();
+    assert.equal(live.cover_media_id, photo.id, 'published straight away');
+
+    const page2 = await page(people.admin, `/admin/projects/${project.id}`).expect(200);
+    assert.match(page2.text, /data-media-framing data-cover-framing/);
+    const framed = await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: photo.id, coverFramingSent: '1', coverFocalX: '30', coverFocalY: '70', expectedUpdatedAt: fresh.updated_at.toISOString() }));
+    assert.equal(framed.status, 303);
+    const m = await db('media').where({ id: photo.id }).first('focal_x', 'focal_y');
+    assert.deepEqual([m.focal_x, m.focal_y], [30, 70]);
+    assert.ok(await db('audit_log').where({ action: 'media.update', entity_id: photo.id }).first(), 'the framing change is audited');
+  });
+});

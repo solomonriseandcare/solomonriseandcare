@@ -28,7 +28,7 @@
   <nav class="tabs" aria-label="<%= head.title %>" data-admin-tabs>
     <ul class="tabs__list">
       <% for (const t of head.tabs) { %>
-      <li><a class="tabs__tab" href="<%= t.href %>"<% if (t.key === head.currentTab) { %> aria-current="page"<% } %>><%= t.label %><% if (t.count > 0) { %> <span class="tabs__count" aria-hidden="true"><%= t.count %></span><span class="visually-hidden">, <%= t.count %> <%= t.countText %></span><% } %></a></li>
+      <li><a class="tabs__tab" href="<%= t.href %>"<% if (t.key === head.currentTab) { %> aria-current="page"<% } %>><%= t.label %><% if (t.count > 0) { %> <span class="tabs__count" aria-hidden="true"><%= t.count %></span><span class="visually-hidden">, <%= t.countText ?? t.count %></span><% } %></a></li>
       <% } %>
     </ul>
   </nav>
