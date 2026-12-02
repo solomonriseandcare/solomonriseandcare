@@ -44,7 +44,7 @@
     </div>
 <% } -%>
 <% } else { -%>
-    <p><%- cms.text('accountability.documents.empty') %> <%- cms.link('accountability.documents.contact_link') %></p>
+    <%- cms.rich('accountability.documents.empty_note', { attrs: { class: 'prose' } }) %>
 <% } -%>
   </div>
 </section>

@@ -3165,10 +3165,15 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   still answer though nothing links to them. The footer now shows SRCA's contact details
   from `contact.details.body` (office, mailing address and phones) and the email from
   `global.footer.email`, so they are edited in one place for Contact and the footer.
-  The unused footer labels stay in the registry.
+  The unused footer labels stay in the registry, except `global.footer.email_label`
+  ("Email:"), which nothing had used since the email moved into the details list; it
+  left the registry.
 - **Reports and documents:** "contact us" in the empty-state sentence is a link to
-  `/contact` (`accountability.documents.contact_link`, a link block; its label carries
-  the full stop so no text sits outside the CMS).
+  `/contact`. The sentence and its link are one formatted-text block,
+  `accountability.documents.empty_note`, so they are edited together; it replaced a
+  text block followed by a link block (`accountability.documents.empty` and
+  `.contact_link`), where rewording the sentence to end in "contact us" would have
+  repeated the link.
 - **Project cards and project pages show the project's tags** as pills, in place of the
   focus area.
 - **Home:** the button at the end of the map tour reads "See all projects". "Scroll to
@@ -3250,10 +3255,12 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   for the plan and recent check-ins, and the user's decision replaces that. Their
   blocks stay in the registry, unused. A business page is now reached from its map card,
   so the crawls take a sample (content-coverage) or start there (a11y).
-- **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
-  accent stripe, on the deep brand background. The logo is a CSS background
-  (decorative, so the screen's words stay all CMS text); the stylesheet test now
-  accepts self-hosted `/brand/` files beside `/fonts/`.
+- **Sign-in screens** (the bare layout): the brand's own logo and names above a white
+  card with an accent stripe, on the deep brand background. They are the top bar's CMS
+  blocks (`global.brand.logo`, `.short_name`, `.full_name`), rendered by
+  `layouts/bare.ejs` and shown only on the sign-in screens (`body.bare:has(.auth)`),
+  so a new logo or name in Website → Brand reaches them too (§8.1). (A first version
+  drew a fixed logo file as a CSS background.)
 - Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
   legal status first on Accountability, the contact link, the 302, Contact's plain
   form), `tests/api/forms.test.js` (a Contact message is filed as "Other" with nothing

@@ -1647,15 +1647,51 @@ body.bare:has(.auth) .skip-link:focus-visible {
   box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.45);
 }
 
-/* The logo, as decoration: the heading below says what the page is. */
-.auth::before {
-  content: '';
+/* The brand's logo and names above the sign-in card (bare.ejs), the same CMS blocks
+   as the top bar, so a new logo or name in Website → Brand reaches these screens too.
+   Other pages on the bare layout (the applicant portal, printable pages) leave it out. */
+.bare-brand {
+  display: none;
+}
+
+body.bare:has(.auth) .bare-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(28rem, calc(100% - 32px));
+  min-height: 44px;
+  margin: clamp(28px, 7vh, 72px) auto 0;
+  color: var(--text);
+  text-decoration: none;
+  /* .surface-dark (for the lagoon focus ring on the deep background) without its fill. */
+  background: none;
+}
+
+.bare-brand__mark {
   display: block;
-  width: 220px;
-  max-width: 100%;
-  aspect-ratio: 568 / 170;
-  margin: 0 0 24px;
-  background: url('/brand/v1/logo-full.svg') no-repeat left center / contain;
+  flex: none;
+  width: auto;
+  height: 40px;
+}
+
+.bare-brand__names {
+  display: grid;
+  gap: 2px;
+}
+
+.bare-brand__wordmark {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.bare-brand__fullname {
+  font-size: 14px;
+  color: var(--text2);
+}
+
+body.bare:has(.auth) .auth {
+  margin-top: 18px;
 }
 
 /* Field staff sign in here on their phones, so the controls get the field app's 48 px

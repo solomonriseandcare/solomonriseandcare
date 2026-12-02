@@ -20,6 +20,17 @@
       so the statement's "every page starts with a Skip to main content link" holds. %>
   <%- cms.text('global.skip_link', { tag: 'a', attrs: { class: 'skip-link', href: '#main' } }) %>
   <% if (flash) { %><div class="flash flash--<%= flash.type %>" role="status"<% if (flash.key) { %> data-cms-key="<%= flash.key %>"<% } %>><%= flash.message %></div><% } %>
+<%# The brand's own logo and names (Website → Brand), as in the top bar: site.css shows
+    them above the card on the sign-in screens only (body.bare:has(.auth)). -%>
+<% if (locals.cms) { -%>
+  <a class="bare-brand surface-dark" href="/">
+    <%- cms.img('global.brand.logo', { attrs: { class: 'bare-brand__mark', loading: 'eager' } }) %>
+    <span class="bare-brand__names">
+      <%- cms.text('global.brand.short_name', { attrs: { class: 'bare-brand__wordmark' } }) %>
+      <%- cms.text('global.brand.full_name', { attrs: { class: 'bare-brand__fullname' } }) %>
+    </span>
+  </a>
+<% } -%>
   <main id="main" tabindex="-1"><%- body %></main>
 </body>
 </html>
