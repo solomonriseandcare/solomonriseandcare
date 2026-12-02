@@ -30,7 +30,7 @@ test('every screen of the four areas passes axe and fits a phone', async ({ page
   // admin.css vocabulary, admin-team.css); a tree still on the old top-bar layout loads
   // none of them, so there is nothing meaningful to scan yet.
   await page.goto('/admin/team');
-  test.skip((await page.locator('[data-admin-shell]').count()) === 0, 'needs the admin shell layout');
+  test.skip((await page.locator('#admin-sidebar').count()) === 0, 'needs the admin shell layout');
   const [app] = await query('select id from applications order by id limit 1');
   const [entry] = await query("select id from audit_log where action <> 'auth.login_success' order by id desc limit 1");
   const [person] = await query("select id from users where status = 'active' order by id limit 1");
