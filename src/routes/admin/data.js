@@ -190,7 +190,7 @@ router.post('/data/download/:kind', downloadGuard, recentMfa, async (req, res) =
         // On its own connection and committed before the file starts, so the entry
         // stays even if the download is cut off.
         await audit(req, {
-          action: spec.audit,
+          action: spec.action,
           entityType: spec.entityType,
           entityId: kind,
           after: { export: kind, range: spec.usesRange ? range : 'all', rowCount },

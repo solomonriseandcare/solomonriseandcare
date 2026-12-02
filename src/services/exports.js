@@ -77,7 +77,7 @@ const SPECS = Object.freeze({
     description: 'Every message, with its answers',
     capability: 'crm.export',
     usesRange: true,
-    audit: 'crm.export_csv',
+    action: 'crm.export_csv',
     entityType: 'crm_export',
     base: (conn, { win }) => {
       const q = conn('inquiries as i').where('i.is_spam', false);
@@ -164,7 +164,7 @@ const SPECS = Object.freeze({
     description: 'Everyone SRCA has heard from',
     capability: 'crm.export',
     usesRange: false,
-    audit: 'crm.export_csv',
+    action: 'crm.export_csv',
     entityType: 'crm_export',
     base: (conn) => conn('crm_records as r'),
     // The email and phone lists (crm_contact_emails / crm_contact_phones) when this
@@ -233,7 +233,7 @@ const SPECS = Object.freeze({
     description: 'Every approved entry with its numbers',
     capability: 'data.manage',
     usesRange: true,
-    audit: 'data.export_csv',
+    action: 'data.export_csv',
     entityType: 'data_export',
     // Approved entries only, never story entries (they carry who a story is about).
     filter: ({ win }) => (qb) => {
@@ -293,7 +293,7 @@ const SPECS = Object.freeze({
     description: 'All projects, their progress and results',
     capability: 'data.manage',
     usesRange: false,
-    audit: 'data.export_csv',
+    action: 'data.export_csv',
     entityType: 'data_export',
     base: (conn) => conn('projects as p'),
     prepare: async (conn) => ({
