@@ -42,7 +42,7 @@ import {
   sanitizeRich,
 } from './cms.js';
 import { auditRequest, discardDraft, listVersions, publish, restore, saveDraft } from './versions.js';
-import { isBoardFile } from './media.js';
+import { BOARD_FILE_SQL, isBoardFile } from './media.js';
 // The same §6.4 colour rule the Brand screen and /brand.css use, shared with the browser.
 import { checkAccent } from '../../public/js/admin/settings.js';
 
@@ -1359,12 +1359,18 @@ const SOURCE_TYPES = {
     return m && { area: 'Projects → Tags & indicators', name: m.label || 'A number', href: adminLinks.projects.indicator(m.id), from: 'projects' };
   },
   media: async (id) => {
-    // Photos & files is gone (brief §2.13): a field photo opens its project.
-    const m = await db('media as m').leftJoin('field_reports as r', 'r.id', 'm.report_id').where('m.id', id).first('m.id', 'm.alt_text', 'm.caption', 'r.project_id');
+    // Photos & files is gone (brief §2.13): a field photo opens its project, and a
+    // University board file the application it belongs to (describeSource keeps board
+    // files from anyone without board.view).
+    const m = await db('media as m')
+      .leftJoin('field_reports as r', 'r.id', 'm.report_id')
+      .where('m.id', id)
+      .first('m.id', 'm.kind', 'm.alt_text', 'm.caption', 'r.project_id', db.raw(`${BOARD_FILE_SQL} as board`));
     if (!m) return null;
-    return m.project_id
-      ? { area: 'Projects', name: m.alt_text || m.caption || 'A photo', href: `/admin/projects/${m.project_id}`, from: 'projects' }
-      : { area: 'Website photos', name: m.alt_text || m.caption || 'A photo', href: null, from: 'website' };
+    const name = m.alt_text || m.caption || (m.kind === 'document' ? 'A file' : 'A photo');
+    if (m.project_id) return { area: 'Projects', name, href: `/admin/projects/${m.project_id}`, from: 'projects' };
+    if (m.board) return { area: 'University board', name, href: await boardFileHref(m.id), from: 'board' };
+    return { area: 'Website photos', name, href: null, from: 'website' };
   },
   // Accountability's documents are managed on the Accountability page of the Website
   // editor (brief §2.4), which opens its documents panel itself.
@@ -1429,6 +1435,24 @@ const SOURCE_TYPES = {
     return m && { area: 'University board', name: m.title, href: `/admin/board/applications/${m.application_id}#milestone-${m.id}`, from: 'board' };
   },
 };
+
+/**
+ * Where a University board file is seen: its application (a proposal file), or the
+ * milestone whose progress report it came with. Null for one not attached to either yet.
+ * @param {string} mediaId
+ * @returns {Promise<string|null>}
+ */
+async function boardFileHref(mediaId) {
+  const app = await db('application_files').where({ media_id: mediaId }).orderBy('application_id').first('application_id');
+  if (app) return `/admin/board/applications/${app.application_id}`;
+  const report = await db('progress_report_files as pf')
+    .join('progress_reports as pr', 'pr.id', 'pf.progress_report_id')
+    .join('milestones as ms', 'ms.id', 'pr.milestone_id')
+    .where('pf.media_id', mediaId)
+    .orderBy('pr.id')
+    .first('ms.id', 'ms.application_id');
+  return report ? `/admin/board/applications/${report.application_id}#milestone-${report.id}` : null;
+}
 
 const sourceIdSchema = z.union([z.guid(), z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)]);
 

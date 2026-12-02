@@ -376,8 +376,17 @@ describe('the content sources API keeps University board records from viewers (A
       const seen = await ask(editor, type, id);
       assert.ok(seen.href, `editor: ${type}`);
     }
-    // An ordinary photo is still described to a viewer.
+    // Photos & files is gone (redesign brief §2.13): a board file opens its application,
+    // or the milestone whose progress report it came with.
+    assert.deepEqual(await ask(editor, 'media', boardFile).then(({ area, href }) => ({ area, href })), { area: 'University board', href: `/admin/board/applications/${app.applicationId}` });
+    const [report] = await db('progress_reports').insert({ milestone_id: app.open, body: 'Done.' }).returning('id');
+    const [reportFile] = await db('media').insert({ kind: 'document', mime_type: 'application/pdf', byte_size: PDF.length, sha256: sha256(randomBytes(8)), keep_internal: true }).returning('id');
+    await db('progress_report_files').insert({ progress_report_id: report.id, media_id: reportFile.id });
+    assert.equal((await ask(editor, 'media', reportFile.id)).href, `/admin/board/applications/${app.applicationId}#milestone-${app.open}`);
+    assert.deepEqual(await ask(viewer, 'media', reportFile.id), { type: 'media', id: reportFile.id, area: null, name: null, href: null });
+    // An ordinary photo is still described to a viewer (a website photo has no screen of
+    // its own any more, so no link).
     const pic = await publicPicture();
-    assert.ok((await ask(viewer, 'media', pic.id)).href);
+    assert.deepEqual(await ask(viewer, 'media', pic.id), { type: 'media', id: pic.id, area: 'Website photos', name: 'A photo', href: null, from: 'website' });
   });
 });
