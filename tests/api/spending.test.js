@@ -167,6 +167,17 @@ describe('connected', () => {
     assert.doesNotMatch(res.text, /\sstyle=/);
   });
 
+  test('two checks at the same moment make one call to AWS', async () => {
+    seam(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return sixMonths();
+    });
+    const [a, b] = await Promise.all([costs.refreshAwsCosts({ kind: 'manual', now: NOW }), costs.refreshAwsCosts({ kind: 'manual', now: NOW })]);
+    assert.equal(calls, 1);
+    assert.equal(a.outcome, 'ok');
+    assert.deepEqual(a, b);
+  });
+
   test('a second copy replaces the months, so a service that went away is gone', async () => {
     seam(() => sixMonths());
     await costs.refreshAwsCosts({ now: NOW });

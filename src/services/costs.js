@@ -197,7 +197,18 @@ export function linearEstimate({ monthToDate, daysCovered, daysInMonth: dim }) {
  * @param {{ kind?: 'scheduled'|'manual', now?: Date }} [opts]
  * @returns {Promise<{ outcome: 'ok'|'not_connected'|'failed'|'off', rows?: number, detail?: string }>}
  */
-export async function refreshAwsCosts({ kind = 'scheduled', now = new Date() } = {}) {
+let inFlight = null;
+
+export function refreshAwsCosts(opts = {}) {
+  // Two admins pressing Check now together (or Check now during the daily run) share one
+  // call: each call is billed. Across servers the hourly gate and the job lock do this.
+  inFlight ??= fetchAwsCosts(opts).finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+async function fetchAwsCosts({ kind = 'scheduled', now = new Date() } = {}) {
   if (!costsEnabled()) return { outcome: 'off' };
   const input = costQueryInput(now);
   try {
