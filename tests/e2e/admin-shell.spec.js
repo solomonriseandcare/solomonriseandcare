@@ -23,6 +23,8 @@ test('Menu opens the sidebar as a drawer; Escape and the scrim close it', async 
   await expect(page.locator('#admin-sidebar [data-admin-area="projects"]')).toBeVisible();
   await expect(page.locator('[data-sidebar-close]')).toBeFocused();
   expect(await page.locator('main#main').evaluate((el) => el.inert)).toBe(true);
+  // Shift+Tab from Close must not reach the skip link behind the drawer either.
+  expect(await page.locator('a.skip-link').evaluate((el) => el.inert)).toBe(true);
   expect(await seriousViolations(page)).toEqual([]);
 
   await page.keyboard.press('Escape');
@@ -40,6 +42,19 @@ test('Menu opens the sidebar as a drawer; Escape and the scrim close it', async 
   await page.locator('#admin-sidebar [data-admin-area="guide"]').tap();
   await expect(page).toHaveURL(/\/admin\/guide$/);
   await expect(page.locator('main#main h1')).toHaveText('Admin guide');
+});
+
+test('a field-only account that opens the admin sees its way out: the field app link and Sign out', async ({ page }) => {
+  // No area to open, so no Menu bar: the sidebar must not be a drawer here.
+  await signIn(page, 'field');
+  const res = await page.goto('/admin');
+  expect(res.status()).toBe(403);
+  await expect(page.locator('.admin-bar')).toHaveCount(0);
+  await expect(page.locator('.side-note a[href="/field/"]')).toBeVisible();
+  await expect(page.locator('.side-me__button')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow, 'no sideways scroll').toBeLessThanOrEqual(0);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test.describe('without JavaScript', () => {
