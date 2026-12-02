@@ -11,7 +11,10 @@
 //   * images: width and height on every <img>; lazy loading below the fold; list
 //     pictures as thumbnails; nothing wider than 1600 px (§16 "Images and caching");
 //   * caching: every static file a page links is versioned (?v=, or a folder whose
-//     names are pinned) and those URLs are cached for a year; the pages are no-cache.
+//     names are pinned) and those URLs are cached for a year; the pages are no-cache;
+//   * the admin's stylesheets (final polish, LE C.1 #11 and D12): editor.css and
+//     satmap.css only on the screens that use them, admin-components.css and the brand
+//     tokens.css on every screen (tokens last), all versioned and cached for a year.
 //
 // Runs on the demo seed so the pages carry their example projects, photos and pins.
 
@@ -24,6 +27,7 @@ import path from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
 
 const { app } = await createTestApp({ files: ['seed-demo.sql'] });
 const { ROOT_DIR } = await import('../../src/config.js');
@@ -55,9 +59,10 @@ after(() => {
  * headers; `body` the decoded bytes.
  * @param {string} url path, or absolute same-origin URL
  */
-function get(url) {
+function get(url, { cookie } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.get(new URL(url, base), { headers: { 'accept-encoding': 'br, gzip', connection: 'close' } }, (res) => {
+    const headers = { 'accept-encoding': 'br, gzip', connection: 'close', ...(cookie ? { cookie } : {}) };
+    const req = http.get(new URL(url, base), { headers }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -367,4 +372,59 @@ describe('§16 caching: versioned static URLs, cached for a year; pages no-cache
       }
     });
   }
+});
+
+// --- The admin's stylesheets ------------------------------------------------------
+
+describe('the admin links each stylesheet only where it is used, versioned and cached (LE C.1 #11, D12)', () => {
+  /** The stylesheet paths an admin screen links, in order (no ?v=). */
+  async function sheets(page, cookie) {
+    const res = await get(page, { cookie });
+    assert.equal(res.status, 200, `${page} opens`);
+    const hrefs = parse(res.body.toString())
+      .querySelectorAll('head link[rel~="stylesheet"]')
+      .map((l) => l.getAttribute('href'));
+    for (const href of hrefs) assert.match(href, /\?v=[0-9a-f]{10}$/, `${page}: ${href} is versioned`);
+    return hrefs.map((h) => h.split('?')[0]);
+  }
+
+  test('editor.css on the Website screens and the project page (its picture framing); satmap.css only with the map', async () => {
+    const { cookie } = await signedInCookie(['admin']);
+    const { default: db } = await import('../../src/db.js');
+    const project = `/admin/projects/${(await db('projects').min('id as id').first()).id}`;
+    const expect = {
+      '/admin': { editor: false, satmap: false },
+      '/admin/inquiries': { editor: false, satmap: false },
+      '/admin/team': { editor: false, satmap: false },
+      '/admin/website': { editor: true, satmap: false },
+      [project]: { editor: true, satmap: true },
+    };
+    for (const [page, want] of Object.entries(expect)) {
+      const list = await sheets(page, cookie);
+      assert.equal(list.includes('/css/editor.css'), want.editor, `${page}: editor.css ${want.editor ? 'linked' : 'not linked'}`);
+      assert.equal(list.includes('/field/satmap.css'), want.satmap, `${page}: satmap.css ${want.satmap ? 'linked' : 'not linked'}`);
+      assert.equal(list[0], '/css/admin.css', `${page}: admin.css first`);
+      assert.ok(list.includes('/css/admin-components.css'), `${page}: admin-components.css`);
+      assert.equal(list.at(-1), '/css/tokens.css', `${page}: the brand tokens last, so they win`);
+    }
+  });
+
+  test('the admin stylesheets, as the pages link them (?v=), are cached for a year', async () => {
+    const { cookie } = await signedInCookie(['admin']);
+    const { default: db } = await import('../../src/db.js');
+    const page = `/admin/projects/${(await db('projects').min('id as id').first()).id}`;
+    const hrefs = parse((await get(page, { cookie })).body.toString())
+      .querySelectorAll('head link[rel~="stylesheet"]')
+      .map((l) => l.getAttribute('href'));
+    // satmap.css is the field app's file: /field/ is served no-cache for the field app's
+    // service worker (src/app.js), so it is only checked as versioned (above).
+    assert.ok(hrefs.some((h) => h.startsWith('/field/satmap.css?v=')), `${page} links satmap.css, versioned`);
+    for (const name of ['/css/admin-components.css', '/css/tokens.css', '/css/editor.css']) {
+      const url = hrefs.find((h) => h.startsWith(`${name}?v=`));
+      assert.ok(url, `${page} links ${name}`);
+      const res = await get(url);
+      assert.equal(res.status, 200, `${url} loads`);
+      assert.equal(res.headers['cache-control'], YEAR, `${url} is cached for a year`);
+    }
+  });
 });

@@ -75,7 +75,20 @@ function wire(dialog) {
     link.closest('tr, li')?.classList.add('is-selected');
   }
 
-  function show(message) {
+  // Repeat the page's status message from the last form (if any) inside the dialog.
+  // shell.js takes it out and puts it back a frame later (so its live region announces
+  // it), so it may be away just now: look again after two frames.
+  function repeatFlash() {
+    const read = () => document.querySelector('[data-flash] .toast__text')?.textContent?.trim() ?? '';
+    const put = (text) => {
+      if (text && status && dialog.open) status.textContent = text;
+    };
+    const now = read();
+    if (now) requestAnimationFrame(() => put(now));
+    else requestAnimationFrame(() => requestAnimationFrame(() => put(read())));
+  }
+
+  function show() {
     // Name the dialog by the item's heading, and start there.
     const heading = body.querySelector('h2') ?? body.querySelector('h1, h3');
     if (heading) {
@@ -87,7 +100,6 @@ function wire(dialog) {
     if (!dialog.open) dialog.showModal();
     dialog.dispatchEvent(new CustomEvent('admin:dialog-loaded', { bubbles: true }));
     (heading ?? dialog).focus();
-    if (message && status) requestAnimationFrame(() => (status.textContent = message));
   }
 
   async function load(src) {
@@ -187,8 +199,8 @@ function wire(dialog) {
       const value = new URLSearchParams(location.search).get(param);
       opener = value ? linkFor(value) : null;
       markCurrent(opener);
-      const flash = document.querySelector('[data-flash] .toast__text')?.textContent?.trim();
-      show(flash);
+      show();
+      repeatFlash();
     }
   }
 }
