@@ -161,9 +161,14 @@ describe('check-ins sent (§10.2, §11.2)', () => {
     assert.deepEqual(s.checkins.map((x) => x.id), [c.overdue, c.due, c.wellCheck, c.soon]);
     assert.deepEqual(s.checkins.map((x) => x.state), ['overdue', 'due', 'upcoming', 'upcoming']);
     const overdue = s.checkins[0];
+    const monthlyRule = (await db('checkins').where({ id: c.overdue }).first('rule_id')).rule_id;
     assert.deepEqual(overdue, {
       id: c.overdue,
+      ruleId: monthlyRule,
       name: 'Monthly check-in',
+      ruleName: 'Monthly check-in',
+      // A photo and attendance: an Entry (services/checkins.js checkinFormOf).
+      form: 'entry',
       dueDate: addDays(today, -20),
       dueBy: addDays(today, -13),
       state: 'overdue',
@@ -176,14 +181,14 @@ describe('check-ins sent (§10.2, §11.2)', () => {
     });
     // A people-served check-in asks for its entry type's default number (§5.2).
     assert.deepEqual(s.checkins.find((x) => x.id === c.wellCheck).metricIds, [await metricId('people_served')]);
-    assert.deepEqual(s.nextDue, { id: c.overdue, name: 'Monthly check-in', dueDate: addDays(today, -20), state: 'overdue' });
+    assert.deepEqual(s.nextDue, { id: c.overdue, name: 'Monthly check-in', dueDate: addDays(today, -20), state: 'overdue', form: 'entry' });
   });
 
   test('a project with nothing in the window sends no check-ins but still names its next one', async () => {
     const { body } = await get(worker.cookie).expect(200);
     const b = body.projects.find((p) => p.id === shop.id);
     assert.deepEqual(b.checkins, []);
-    assert.deepEqual(b.nextDue, { id: shop.checkins.farAway, name: 'Before photos', dueDate: addDays(today, 40), state: 'upcoming' });
+    assert.deepEqual(b.nextDue, { id: shop.checkins.farAway, name: 'Before photos', dueDate: addDays(today, 40), state: 'upcoming', form: 'entry' });
   });
 
   test('a paused project still lists, but asks for nothing', async () => {
@@ -421,19 +426,47 @@ describe('redesign additions (bootstrap superset)', () => {
     assert.ok(!body.entries.some((e) => e.id === ids.mineBack));
   });
 
-  test('To do: sent-back entries first, then one row per project (oldest late, else next due within 14 days)', async () => {
+  test('To do: sent-back entries first, then one row per check-in (oldest late, else next due within 14 days)', async () => {
     const { body } = await get(me.cookie).expect(200);
     const rows = body.todo.map((r) => ({ kind: r.kind, projectId: r.projectId, checkinId: r.checkinId, reportId: r.reportId }));
     assert.deepEqual(rows, [
       { kind: 'fix', projectId: site.id, checkinId: null, reportId: ids.mineBack },
+      // The weekly check-in: its oldest late one only, however many are late.
       { kind: 'late', projectId: site.id, checkinId: site.checkins.lateOld, reportId: null },
+      // The same project's other check-in has its own row.
+      { kind: 'upcoming', projectId: site.id, checkinId: site.checkins.soonMonthly, reportId: null },
       { kind: 'upcoming', projectId: other.id, checkinId: other.checkins.otherSoon, reportId: null },
     ]);
     assert.equal(body.todo[0].reviewComment, 'Add the attendance number.');
-    assert.equal(body.todo[1].label, 'Weekly update');
+    assert.equal(body.todo[1].label, 'Weekly visit', 'the check-in\'s own name');
+    assert.equal(body.todo[1].ruleName, 'Weekly visit');
     assert.equal(body.todo[1].labelKey, 'todo.weekly');
+    assert.equal(body.todo[1].form, 'entry');
     assert.equal(body.todo[1].when, addDays(today, -30));
-    assert.equal(body.todo[2].label, 'Monthly update');
+    assert.equal(body.todo[2].label, 'Monthly numbers');
+    assert.equal(body.todo[3].label, 'Monthly check-in');
+  });
+
+  test('To do: check-ins of each type on one project, each its own row with its form; due ones say so', async () => {
+    const busy = await signedInCookie(['field']);
+    const p = await project({
+      members: [busy],
+      rules: [
+        { name: 'Monthly update', due: { entryDue: -2 } },
+        { name: 'Quarterly photos', photos: 1, due: { photosLate: -40, photosSoon: 9 } },
+        { name: 'Final story', schedule: 'once', entryType: 'story', due: { story: 12 } },
+        { name: 'Far away', due: { far: 30 } },
+      ],
+    });
+    const { body } = await get(busy.cookie).expect(200);
+    const rows = body.todo.filter((r) => r.projectId === p.id).map((r) => [r.kind, r.label, r.form, r.checkinId]);
+    assert.deepEqual(rows, [
+      ['late', 'Quarterly photos', 'photos', p.checkins.photosLate],
+      ['due', 'Monthly update', 'entry', p.checkins.entryDue],
+      ['upcoming', 'Final story', 'story', p.checkins.story],
+    ]);
+    const forms = Object.fromEntries(body.projects.find((x) => x.id === p.id).checkins.map((c) => [c.ruleName, c.form]));
+    assert.deepEqual(forms, { 'Monthly update': 'entry', 'Quarterly photos': 'photos', 'Final story': 'story' });
   });
 
   test('language and text size follow the account (PUT /api/field/prefs, then the bootstrap)', async () => {

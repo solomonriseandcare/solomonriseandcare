@@ -127,12 +127,20 @@ A goal is a public statement: once the project is on the website, its goal and b
 
 ### Setting up a check-in plan
 
-Each project asks its field team for entries on a schedule. In **Check-ins**, set one line: **Ask for an entry every** week, 2 weeks, month, 3 months or once, **starting** a date. Then **Save**.
+Each project asks its field team for updates on a schedule. In **Check-ins**, each row is one check-in:
 
-- This puts the project on each field worker's **To do** list when an entry is due (and marks it Late when it is overdue). Workers never see the schedule itself, only To do.
-- What each entry must contain is set in **What workers report**, not here. For a school that sends a monthly photo and attendance: every month, plus Attendance ticked and Required.
-- If the project still had several check-ins from the old plans, the section says so: saving replaces them with this one line. Past check-ins stay as they were.
-- Entries are asked for once the project is **Active**.
+- **Name**: what workers see on their To do list, for example "Monthly update" or "Quarterly photos". It fills itself in from the type and how often until you type your own.
+- **Type**: **Entry** (the numbers ticked in What workers report, a note and photos), **Photos** (photos only) or **Story**.
+- **How often**: once on a date, every week, every 2 weeks, every month or every 3 months.
+- **Starting**: the day of the first one (**On** for a one-time check-in). It can't be before the project starts. A one-time check-in added to an active project is today or later: workers are asked from its day on.
+
+Choose **+ Add a check-in** for another, or **Remove** to stop one. Then **Save**: every check-in is saved together.
+
+- Each check-in puts the project on each field worker's **To do** list when it is due (Late when it is overdue), and opens the right form on the phone. An entry sent without choosing a check-in counts for the earliest open one of its type.
+- Changing a check-in changes only the ones still to come; past check-ins stay as they were. **Remove** keeps its past check-ins too. A one-time check-in that field staff already sent can only be renamed.
+- What an Entry must contain is set in **What workers report**, not here. For a school that sends a monthly photo and attendance: a monthly Entry with Attendance ticked and Required, or a monthly Entry and a monthly Photos check-in.
+- **What workers are asked now**, under the list, shows each check-in's late, due or next date as saved.
+- New projects start with one Monthly update. Entries are asked for once the project is **Active**.
 
 ### Showing a project on the website and the map
 

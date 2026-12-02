@@ -746,7 +746,7 @@ const SCREENS = {
   content_block: { needs: 'key', href: (id, row) => adminLinks.inquiries.emailForBlock(row.key) ?? adminLinks.website.block(row.key), label: 'Website' },
   consent_record: { href: (id) => adminLinks.projects.consent(id), label: 'Projects → the consent record' },
   project_tag: { href: () => adminLinks.projects.tags(), label: 'Projects → Tags & indicators' },
-  // A project's check-in plan is the Check-ins section of its page (one check-in line);
+  // A project's check-in plan is the Check-ins section of its page (its check-ins);
   // plan templates are gone (brief §2.13).
   checkin_rule: { needs: 'project_id', href: (id, row) => adminLinks.projects.project(row.project_id, 'checkins'), label: 'Projects → the project’s Check-ins' },
   checkin_template_rule: { href: () => adminLinks.projects.home(), label: 'Projects → All projects' },

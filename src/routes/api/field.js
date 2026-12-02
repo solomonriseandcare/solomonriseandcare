@@ -22,9 +22,10 @@
 //        projects [{id, name, kind: project|business, area, focus, focusName, pillar,
 //                   pillarName, publicLat, publicLon, coverThumbUrl, isExample,
 //                   progress {kind: completion|on_schedule, pct, pctWithSubmitted},
-//                   nextDue {id, name, dueDate, state} | null,
-//                   checkins [{id, name, dueDate, dueBy, state, entryType,
-//                              photosRequired, reportRequired, metricIds, schedule, every}],
+//                   nextDue {id, name, dueDate, state, form} | null,
+//                   checkins [{id, ruleId, name, ruleName, form: entry|photos|story,
+//                              dueDate, dueBy, state, entryType, photosRequired,
+//                              reportRequired, metricIds, schedule, every}],
 //                   exactLat, exactLon, address,            (numbers/string or null)
 //                   indicators [{metricId, label, unit, valueType, required}],
 //                   photoIds [uuid], olderEntries}],
@@ -35,8 +36,8 @@
 //                  numbers [{metricId, label, unit, valueType, value}], photoIds [uuid],
 //                  approvedPhotoIds [uuid] (mine only)}],
 //        olderOwnEntries,
-//        todo [{kind: fix|late|upcoming, labelKey, label, ruleName?, when, dueBy?,
-//               projectId, checkinId|null, reportId|null, reviewComment?}]}
+//        todo [{kind: fix|late|due|upcoming, labelKey, label, ruleName?, form?, when,
+//               dueBy?, projectId, checkinId|null, ruleId?, reportId|null, reviewComment?}]}
 //   with a strong ETag; If-None-Match with the same tag → 304 and no body.
 //   The answer is a SUPERSET of what shells before 2.0.0 read: every old key keeps its
 //   name and meaning (DECISIONS-OVERNIGHT "bootstrap superset").
@@ -52,14 +53,20 @@
 //     entries carry no GPS, aboutName or reviewComment. olderEntries / olderOwnEntries:
 //     older ones were left out ("Older entries are not on this phone"). An entry's
 //     photoIds leave out photos staff rejected; approvedPhotoIds are the ones a Fix keeps.
-//   - todo: the worker's sent-back entries, then per project its oldest late check-in,
-//     else its next one due within upcomingDays (brief §1.5).
+//   - todo: the worker's sent-back entries, then one row per check-in (a project may
+//     have several: Julian, 2026-12-02): its oldest late occurrence, else its next one
+//     due within upcomingDays (brief §1.5); late first, then due and upcoming by date.
+//     label and ruleName are the check-in's name; form is the form it opens.
 //   - checkins: overdue, due, or upcoming within upcomingDays (14), the
 //     tracked ones (v_checkins.is_tracked: the plan's, and past ones an edit kept on an
 //     earlier version of their rule) on active projects (a paused project lists, but
 //     asks for nothing). Each carries the requirements of the rule row it belongs to.
 //     metricIds are every number the check-in asks for: its entry type's defaults
-//     plus its own (§5.2). It is the list the post's requirement check uses.
+//     plus its own (§5.2). It is the list the post's requirement check uses. form is
+//     the field app form it opens (services/checkins.js checkinFormOf: a Photos
+//     check-in is a visit rule asking for photos only, so its entryType stays visit,
+//     which older shells post). A post with a form and no checkinIds covers the
+//     earliest open due or late check-in of its own form (services/sync.js).
 //   - nextDue: the project's earliest open check-in, even beyond the window.
 //   - since: pass the previous answer's serverTime. myReports then holds only posts
 //     changed since (with a 10-minute overlap); without it, the last 60 days.

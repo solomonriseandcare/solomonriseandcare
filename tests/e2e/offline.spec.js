@@ -31,6 +31,7 @@ import { addPhoto, fillRequired } from './helpers/field-post.js';
 import { hasExif, jpegSize } from './helpers/jpeg.js';
 import { cameraPhoto, CAMERA_SIZE, EXIF_GPS } from './fixtures/camera-photos.mjs';
 import { APP_VERSION } from '../../public/field/version.js';
+import { formOf } from '../../public/field/todo.js';
 
 const POSTS = 10;
 // Where the test phone says it is (Geolocation API). The camera files' EXIF says
@@ -54,18 +55,20 @@ function within(ms, promise, what) {
 }
 
 /**
- * Ten due or overdue check-ins, taken in turn from each project so the posts are spread
- * over the projects rather than all landing on one, oldest first within a project: the
- * order in which To do offers them (one row per project, its oldest open one).
+ * Ten due or overdue Entry and Photos check-ins (each opens its own form from To do;
+ * Julian, 2026-12-02), taken in turn from each project so the posts are spread over the
+ * projects rather than all landing on one, oldest first within a project: To do offers
+ * each check-in's oldest open date, so the next date of one shows once the earlier one
+ * is covered. Stories are left out: a Story holds one photo.
  */
 function pickCheckins(projects) {
   const queues = [...projects]
     .sort((a, b) => a.id - b.id)
     .map((p) =>
       (p.checkins ?? [])
-        .filter((c) => c.state === 'due' || c.state === 'overdue')
+        .filter((c) => (c.state === 'due' || c.state === 'overdue') && formOf(c) !== 'story')
         .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id - b.id))
-        .map((c) => ({ ...c, projectId: p.id, projectName: p.name })),
+        .map((c) => ({ ...c, form: formOf(c), projectId: p.id, projectName: p.name })),
     );
   const picked = [];
   while (picked.length < POSTS && queues.some((q) => q.length)) {
@@ -129,24 +132,27 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   let photoSeq = 0;
   await test.step('make 10 entries with photos offline, each opened from To do for a due check-in', async () => {
     for (const [i, c] of checkins.entries()) {
-      // To do lists one row per project, its oldest open update; an entry still on the
+      // To do lists one row per check-in, its oldest open date; an entry still on the
       // phone already covers the earlier ones (todo.js localCoverage).
       await openMenuItem(page, 'todo');
-      const row = page.locator(`#screen-todo [data-testid="todo-row"][data-project-id="${c.projectId}"]`);
-      await expect(row).toHaveAttribute('href', `#p/${c.projectId}/entry/c/${c.id}`);
+      const row = page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${c.id}"]`);
+      await expect(row).toHaveAttribute('href', `#p/${c.projectId}/${c.form}/c/${c.id}`);
       await row.click();
 
+      // The check-in's own form: Entry (numbers, a note, photos) or Photos (photos only).
       const screen = currentScreen(page);
-      await expect(page.getByTestId('screen-entry')).toBeVisible();
+      await expect(page.getByTestId(`screen-${c.form}`)).toBeVisible();
       await expect(screen.getByTestId('form-for')).toContainText(c.projectName);
-      await fillRequired(page, 10 + i);
+      if (c.form === 'entry') await fillRequired(page, 10 + i);
 
-      // One photo per entry, two on the first.
-      for (let k = 0; k < (i === 0 ? 2 : 1); k += 1) {
+      // One photo per entry, two on the first, or as many as the check-in needs (the
+      // phone asks for them before it saves, offline).
+      await expect(screen.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(c.id));
+      for (let k = 0; k < Math.max(i === 0 ? 2 : 1, Number(c.photosRequired) || 0); k += 1) {
         photoSeq += 1;
         await addPhoto(page, cameraPhoto(photoSeq));
       }
-      await screen.getByTestId('notes').fill(`Example entry ${i + 1} of the offline test, written with no signal.`);
+      if (c.form === 'entry') await screen.getByTestId('notes').fill(`Example entry ${i + 1} of the offline test, written with no signal.`);
 
       await screen.getByTestId('send').click();
       await expect.poll(async () => (await outboxCounts(page)).reports, { message: `entry ${i + 1} saved on the phone` }).toBe(i + 1);
@@ -162,8 +168,10 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   expect(phoneReports).toHaveLength(POSTS);
   expect(phonePhotos).toHaveLength(photoSeq);
   expect(await readStore(page, 'outbox_consents')).toHaveLength(0);
-  for (const r of phoneReports) expect(r.payload.form).toBe('entry');
   const checkinOf = new Map(phoneReports.map((r) => [r.id, r.payload.checkinIds.map(Number)]));
+  // Each post came from its check-in's own form.
+  const formOfCheckin = new Map(checkins.map((c) => [Number(c.id), c.form]));
+  for (const r of phoneReports) expect(r.payload.form).toBe(formOfCheckin.get(r.payload.checkinIds.map(Number)[0]));
   for (const c of checkins) expect([...checkinOf.values()].filter((ids) => ids.includes(Number(c.id))), `check-in ${c.id} ticked by one post`).toHaveLength(1);
 
   await test.step('reload while offline: the app opens with 10 entries saved on the phone', async () => {

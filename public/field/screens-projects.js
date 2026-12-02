@@ -8,8 +8,29 @@ import { h, fill, $, toast, openSheet, blobUrl, formatDay, formatNumber } from '
 import { icon, focusIcon, STATUS_ICON, STATUS_CLASS } from './icons.js';
 import { state, hooks, projectById, entryById, today, settings } from './state.js';
 import { projectEntries, flaggedProjects, unitSuffix } from './entries.js';
-import { projectTag } from './todo.js';
+import { projectTag, projectRows as openCheckins, checkinHref } from './todo.js';
 import { locationBlock, mapScreen } from './location.js';
+
+// ---------------------------------------------------------------------------------
+// Check-ins: the words To do, the Add entry sheet, a form and a project share
+
+/** The icon of each type of entry (the Add entry sheet's three choices). */
+export const FORM_ICON = Object.freeze({ entry: 'entry', photos: 'camera', story: 'heart' });
+
+/** A check-in's name ("Monthly update"), or words from how often it comes. */
+export const whatWords = (what) => (what?.key ? t(what.key) : what?.text || t('todo.update'));
+
+/** When a check-in is due: "Late · 28 Nov", "Due today", "Due 5 Dec". */
+export function whenWords(row, day = today()) {
+  if (row.kind === 'late') return t('todo.late', { date: formatDay(row.date) });
+  return row.date === day ? t('todo.dueToday') : t('todo.due', { date: formatDay(row.date) });
+}
+
+/** A project's open check-ins (To do's rows for it), less what this phone already covers. */
+export const checkinRows = (p) => (p ? openCheckins(p, { today: today(), covered: state.covered }) : []);
+
+/** The type of a check-in, for screen readers ("Photos: "), before its name. */
+export const kindWords = (form) => h('span', { class: 'sr-only', text: `${t(`add.${form}`)}: ` });
 
 // ---------------------------------------------------------------------------------
 // Shared pieces
@@ -248,6 +269,38 @@ function notFound(el, key) {
   fill(el, h('p', { class: 'empty', data: { testid: 'not-found' }, text: t(key) }));
 }
 
+/**
+ * The project's next check-ins, small, under its Entries heading: "Next: Monthly update
+ * · Due 5 Dec". Each opens its form, linked to it (the same rows as To do).
+ */
+function nextCheckins(p) {
+  const rows = checkinRows(p);
+  if (!rows.length) return null;
+  const day = today();
+  return h(
+    'div',
+    { class: 'next', data: { testid: 'project-next' } },
+    h('p', { class: 'next__label', id: 'next-label', text: t('project.next') }),
+    h(
+      'ul',
+      { class: 'nextlist', role: 'list', 'aria-labelledby': 'next-label' },
+      rows.map((r) =>
+        h(
+          'li',
+          {},
+          h(
+            'a',
+            { class: 'next__row', href: checkinHref(r), data: { testid: 'project-next-row', checkinId: r.checkinId, form: r.form, kind: r.kind } },
+            icon(FORM_ICON[r.form], 'next__icon'),
+            h('span', { class: 'next__what' }, kindWords(r.form), whatWords(r.what)),
+            h('span', { class: ['when', 'when--small', `when--${r.kind}`], text: whenWords(r, day) }),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 export function renderProject(el, id) {
   const p = projectById(id);
   if (!p) return notFound(el, 'project.notFound');
@@ -258,6 +311,7 @@ export function renderProject(el, id) {
     h('h2', { class: 'section-h' }, icon('pin'), h('span', { text: t('project.location') })),
     locationSection(p),
     h('h2', { class: 'section-h' }, icon('list'), h('span', { text: t('project.entries') })),
+    nextCheckins(p),
     list.length ? h('ul', { class: 'entries', role: 'list', data: { testid: 'project-entries' } }, list.map((e) => entryCard(e))) : h('p', { class: 'empty', data: { testid: 'no-entries' }, text: t('project.noEntries') }),
     h('button', { type: 'button', class: 'fab', data: { testid: 'add-entry' }, 'aria-haspopup': 'dialog', on: { click: () => hooks.openAddSheet(p.id) } }, icon('plus'), h('span', { text: t('project.addEntry') })),
   );

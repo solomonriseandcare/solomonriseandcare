@@ -17,7 +17,7 @@
 // The figure is read before and after and must grow by exactly the posted number, so
 // the test holds whatever else the run (or the seed) has already counted.
 //
-// The project is built through the admin's project page (one check-in line, the public
+// The project is built through the admin's project page (its Monthly update, the public
 // number ticked in What workers report, a goal on it) and posted to by `field2`, so the
 // demo seed's due check-ins and the `field` account stay as the offline spec needs
 // them. Everything is waited for by app state, never by sleeping.

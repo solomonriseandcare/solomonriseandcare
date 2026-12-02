@@ -14,6 +14,11 @@
 // - What workers report: Required only while the indicator is ticked; more rows for new
 //   indicators; the Progress goal list follows the ticked indicators.
 // - Progress: the goal fields only while "Working toward a goal" is chosen.
+// - Check-ins: "+ Add a check-in" adds a row from the template (the blank row offered
+//   without JavaScript goes); a row's friendly name ("Monthly update") follows its type
+//   and how often until the person types their own; "Starting" reads "On" for a
+//   one-time check-in; Remove marks a saved check-in to go (a new one just goes); moving
+//   the project's start later carries earlier starting days along.
 // - Website: "upload one" opens the media picker and adds the picture as the chosen
 //   cover; the framing (framing.js, PR #8) belongs to the saved cover only.
 // - Basics: choosing a kind of project picks its usual focus area until one is chosen.
@@ -272,13 +277,6 @@ function initProgress(form) {
 // Basics: kind of project → its usual focus area
 
 function initTypeFocus(form) {
-  // The check-in line starts on or after the project's start: moving the start later
-  // carries an earlier "starting" day along (the server refuses one before it).
-  const start = form.querySelector('#proj-start');
-  const askFrom = form.querySelector('#proj-schedule-start');
-  start?.addEventListener('change', () => {
-    if (askFrom && start.value && (!askFrom.value || askFrom.value < start.value)) askFrom.value = start.value;
-  });
   const type = form.querySelector('[data-project-type]');
   const focus = form.querySelector('[data-project-focus]');
   if (!type || !focus) return;
@@ -289,6 +287,125 @@ function initTypeFocus(form) {
   type.addEventListener('change', () => {
     const def = type.selectedOptions[0]?.dataset.defaultFocus;
     if (!chosen && def) focus.value = def;
+  });
+}
+
+// ---------------------------------------------------------------------------------
+// Check-ins
+
+function initCheckins(form) {
+  const sec = form.querySelector('[data-checkins]');
+  const list = sec?.querySelector('[data-ck-list]');
+  if (!sec || !list || form.querySelector('fieldset[disabled]')) return;
+  const template = sec.querySelector('[data-ck-template]');
+  const addBtn = sec.querySelector('[data-ck-add]');
+  const empty = sec.querySelector('[data-ck-empty]');
+  const live = sec.querySelector('[data-ck-live]');
+  const projectStart = form.querySelector('#proj-start');
+  let names = {};
+  try {
+    names = JSON.parse(sec.dataset.names || '{}');
+  } catch {
+    names = {};
+  }
+  let next = Number(sec.dataset.nextN) || 1;
+  const rows = () => $$('[data-ck-row]', list);
+  const say = (text) => {
+    if (!live) return;
+    live.textContent = '';
+    requestAnimationFrame(() => {
+      live.textContent = text;
+    });
+  };
+  const refresh = () => {
+    if (empty) empty.hidden = rows().length > 0;
+  };
+  const changed = () => form.dispatchEvent(new Event('change', { bubbles: true }));
+
+  const wire = (row) => {
+    const name = row.querySelector('[data-ck-name]');
+    const type = row.querySelector('[data-ck-type]');
+    const every = row.querySelector('[data-ck-every]');
+    const startLabel = row.querySelector('[data-ck-start-label]');
+    const remove = row.querySelector('[data-ck-remove]');
+    const removedNote = row.querySelector('[data-ck-removed-note]');
+    const sync = () => {
+      if (!type || !every) return;
+      const def = names[type.value]?.[every.value] ?? '';
+      // The friendly name follows the choices while it is untouched (or empty).
+      if (name && def && (!name.value.trim() || name.value === name.dataset.defaultName)) name.value = def;
+      if (name) name.dataset.defaultName = def;
+      if (startLabel) startLabel.textContent = every.value === 'once' ? 'On' : 'Starting';
+    };
+    type?.addEventListener('change', sync);
+    every?.addEventListener('change', sync);
+    remove?.addEventListener('change', () => {
+      const label = name?.value.trim() || 'The new check-in';
+      if (row.hasAttribute('data-ck-new')) {
+        // Not saved yet: it just goes.
+        const all = rows();
+        const after = all[all.indexOf(row) + 1];
+        row.remove();
+        refresh();
+        say(`${label} removed. It was not saved yet.`);
+        (after?.querySelector('[data-ck-name]') ?? addBtn)?.focus();
+        changed();
+        return;
+      }
+      row.classList.toggle('is-removed', remove.checked);
+      if (removedNote) removedNote.hidden = !remove.checked;
+      say(remove.checked ? `${label} will be removed when you save. Its past check-ins are kept.` : `${label} stays.`);
+    });
+  };
+
+  // "+ Add a check-in": rows from the template, numbered after the page's own. The
+  // blank row offered without JavaScript is not needed then.
+  sec.querySelector('[data-ck-add-details]')?.remove();
+  if (addBtn && template) {
+    addBtn.hidden = false;
+    addBtn.addEventListener('click', () => {
+      if (rows().filter((r) => !r.classList.contains('is-removed')).length >= 20) {
+        say('A project can have at most 20 check-ins.');
+        return;
+      }
+      const n = String(next);
+      next += 1;
+      const frag = template.content.cloneNode(true);
+      for (const el of frag.querySelectorAll('[id], [name], [for], [aria-describedby]')) {
+        for (const attr of ['id', 'name', 'for', 'aria-describedby']) {
+          const v = el.getAttribute(attr);
+          if (v?.includes('__N__')) el.setAttribute(attr, v.replaceAll('__N__', n));
+        }
+      }
+      const row = frag.querySelector('[data-ck-row]');
+      row.dataset.n = n;
+      // From today, or from the project's start if that is later.
+      const date = row.querySelector('[data-ck-start]');
+      const from = [projectStart?.value, sec.dataset.today].filter(Boolean).sort().at(-1);
+      if (date && from) date.value = from;
+      list.append(row);
+      wire(row);
+      refresh();
+      const name = row.querySelector('[data-ck-name]');
+      name?.focus();
+      name?.select();
+      say('New check-in added. Fill it in, then Save.');
+      changed();
+    });
+  }
+  for (const row of rows()) wire(row);
+  refresh();
+
+  // Check-ins start on or after the project's start: moving the start carries along the
+  // ones that started with the project, and any day now before it (the server refuses
+  // one before the start).
+  let lastStart = projectStart?.value ?? '';
+  projectStart?.addEventListener('change', () => {
+    if (!projectStart.value) return;
+    for (const date of $$('[data-ck-start]', list)) {
+      if (!date.value || date.value === lastStart || date.value < projectStart.value) date.value = projectStart.value;
+    }
+    lastStart = projectStart.value;
   });
 }
 
@@ -371,6 +488,7 @@ if (form) {
   initIndicators(form);
   initProgress(form);
   initTypeFocus(form);
+  initCheckins(form);
   initCover(form);
   initDirty(form);
 }

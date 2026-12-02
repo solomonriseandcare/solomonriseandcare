@@ -1,0 +1,84 @@
+<%#
+  One check-in of the project page's Check-ins section (_sec-checkins.ejs): Name, Type,
+  How often, Starting (On, for a one-time one) and Remove, as numbered fields (ckName-2 …)
+  so a row's fields stay together whatever the browser sends. A saved row carries its id
+  (ckId); a row the page adds carries ckAdd. A one-time check-in field staff already sent
+  is finished: only its name can change, so its other fields are words here and travel
+  as hidden fields.
+  Locals: r (n, id, isNew, name, type, every, currentText, startOn, finished, extras,
+  startLabel, remove), n (the row number, or __N__ in the script's template), errors, choices
+  ({types, every, names}), ro, blank (the row offered without JavaScript, added only
+  when it has a name).
+%><%
+  const err = (f) => errors[`${f}-${n}`];
+  const invalid = (f) => (err(f) ? ' aria-invalid="true"' : '');
+  const described = (f, extra) => {
+    const ids = [extra, err(f) ? `${f}-${n}-error` : null].filter(Boolean);
+    return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+  };
+  const typeLabel = Object.fromEntries(choices.types.map((t) => [t.key, t.label]));
+  const everyLabel = Object.fromEntries(choices.every.map((c) => [c.key, c.label]));
+  const defaultName = choices.names[r.type]?.[r.every] ?? '';
+  const isOnce = r.every === 'once';
+  const noteId = `ckNote-${n}`;
+  const hasNote = Boolean(r.extras || r.finished || blank);
+%>
+<li class="proj-ck<%= r.remove ? ' is-removed' : '' %>" data-ck-row data-n="<%= n %>"<%- r.isNew ? ' data-ck-new' : '' %>>
+  <fieldset class="proj-ck__set">
+    <legend class="visually-hidden"><%= r.isNew ? 'New check-in' : `Check-in: ${r.name}` %></legend>
+    <% if (r.id) { %><input type="hidden" name="ckId-<%= n %>" value="<%= r.id %>"><% } else if (!blank) { %><input type="hidden" name="ckAdd-<%= n %>" value="1"><% } %>
+    <div class="proj-ck__grid">
+      <div class="field proj-ck__name">
+        <label class="field__label" for="ckName-<%= n %>">Name</label>
+        <input class="control" id="ckName-<%= n %>" name="ckName-<%= n %>" type="text" maxlength="80" autocomplete="off" value="<%= r.name ?? '' %>"<%- blank ? ' placeholder="Monthly update"' : '' %> data-ck-name data-default-name="<%= blank ? '' : defaultName %>"<%- invalid('ckName') %><%- described('ckName', hasNote ? noteId : null) %>>
+        <% if (err('ckName')) { %><p class="field__error" id="ckName-<%= n %>-error"><%= err('ckName') %></p><% } %>
+      </div>
+      <% if (r.finished) { %>
+      <div class="field proj-ck__done">
+        <input type="hidden" name="ckDone-<%= n %>" value="1">
+        <input type="hidden" name="ckType-<%= n %>" value="<%= r.type %>">
+        <input type="hidden" name="ckEvery-<%= n %>" value="<%= r.every %>">
+        <input type="hidden" name="ckStart-<%= n %>" value="<%= r.startOn %>">
+        <span class="field__label">Type and day</span>
+        <p class="proj-ck__words"><%= typeLabel[r.type] ?? r.type %>, once on <%= r.startLabel ?? r.startOn %></p>
+        <% if (err('ckStart')) { %><p class="field__error" id="ckStart-<%= n %>-error"><%= err('ckStart') %></p><% } %>
+      </div>
+      <% } else { %>
+      <div class="field proj-ck__type">
+        <label class="field__label" for="ckType-<%= n %>">Type</label>
+        <select class="control" id="ckType-<%= n %>" name="ckType-<%= n %>" data-ck-type<%- invalid('ckType') %><%- described('ckType') %>>
+          <% for (const t of choices.types) { %><option value="<%= t.key %>"<%= r.type === t.key ? ' selected' : '' %>><%= t.label %></option><% } %>
+        </select>
+        <% if (err('ckType')) { %><p class="field__error" id="ckType-<%= n %>-error"><%= err('ckType') %></p><% } %>
+      </div>
+      <div class="field proj-ck__every">
+        <label class="field__label" for="ckEvery-<%= n %>">How often</label>
+        <select class="control" id="ckEvery-<%= n %>" name="ckEvery-<%= n %>" data-ck-every<%- invalid('ckEvery') %><%- described('ckEvery') %>>
+          <% if (r.currentText) { %><option value="current"<%= r.every === 'current' ? ' selected' : '' %>>As now: <%= r.currentText %></option><% } %>
+          <% for (const c of choices.every) { %><option value="<%= c.key %>"<%= r.every === c.key ? ' selected' : '' %>><%= c.label %></option><% } %>
+        </select>
+        <% if (err('ckEvery')) { %><p class="field__error" id="ckEvery-<%= n %>-error"><%= err('ckEvery') %></p><% } %>
+      </div>
+      <div class="field proj-ck__start">
+        <label class="field__label" for="ckStart-<%= n %>" data-ck-start-label><%= isOnce ? 'On' : 'Starting' %></label>
+        <input class="control" id="ckStart-<%= n %>" name="ckStart-<%= n %>" type="date" value="<%= r.startOn ?? '' %>" data-ck-start<%- invalid('ckStart') %><%- described('ckStart') %>>
+        <% if (err('ckStart')) { %><p class="field__error" id="ckStart-<%= n %>-error"><%= err('ckStart') %></p><% } %>
+      </div>
+      <% } %>
+      <% if (!ro && !blank) { %>
+      <div class="proj-ck__remove">
+        <input class="proj-ck__remove-box" type="checkbox" id="ckRemove-<%= n %>" name="ckRemove-<%= n %>" value="1"<%= r.remove ? ' checked' : '' %> data-ck-remove<%- invalid('ckRemove') %><%- described('ckRemove') %>>
+        <label class="proj-ck__remove-label" for="ckRemove-<%= n %>">Remove<span class="visually-hidden"> <%= r.isNew ? 'this new check-in' : r.name %></span></label>
+        <% if (err('ckRemove')) { %><p class="field__error" id="ckRemove-<%= n %>-error"><%= err('ckRemove') %></p><% } %>
+      </div>
+      <% } %>
+    </div>
+    <% if (hasNote) { %>
+    <p class="field__help proj-ck__note" id="<%= noteId %>"><%
+      if (blank) { %>Type a name to add it.<% }
+      else if (r.finished) { %>Field staff sent it, so only its name can change.<% }
+      if (r.extras) { %> <%= r.extras %><% if (!r.finished) { %> Changing its type clears this.<% } %><% } %></p>
+    <% } %>
+    <% if (!r.isNew && !ro) { %><p class="field__help proj-ck__removed-note" data-ck-removed-note<%= r.remove ? '' : ' hidden' %>>Removed when you save. Its past check-ins are kept.</p><% } %>
+  </fieldset>
+</li>

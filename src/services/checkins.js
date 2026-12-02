@@ -26,7 +26,9 @@
 //   the rule keeps. Two exceptions. A plan set up for the first time ("backfill": a
 //   project created as active, a planned project switched to active, a plan started
 //   again from its template) also writes its past dates, but only while the project
-//   has no check-in due on or before today, so history is never written twice. And a
+//   has no check-in due before today, so history is never written twice (one due today
+//   may be the "day 0" check-in the same Save just wrote for a check-in it added: a new
+//   project's page adds several in one Save). And a
 //   check-in newly added to the plan also gets a date that falls today (a "day 0"
 //   milestone added on the day the project starts): nothing else can hold that day.
 //
@@ -493,8 +495,8 @@ const reportedSql = (alias) =>
  * (lockProject) inside the caller's transaction.
  * @param {number} projectId
  * @param {{trx?: object, backfill?: boolean, todayForRuleId?: number|null}} [opts]
- *   backfill: also write past dates, if the project has none yet (a plan set up for
- *   the first time); todayForRuleId: a rule just added, which may also get today
+ *   backfill: also write past dates, if the project has none before today yet (a plan
+ *   set up for the first time); todayForRuleId: a rule just added, which may also get today
  * @returns {Promise<number>} check-ins written
  */
 export async function generateForProject(projectId, { trx, backfill = false, todayForRuleId = null } = {}) {
@@ -515,7 +517,7 @@ export async function generateForProject(projectId, { trx, backfill = false, tod
                    select 1
                      from checkins x
                      join project_checkin_rules rx on rx.id = x.rule_id
-                    where rx.project_id = r.project_id and x.due_date <= srca_today())))
+                    where rx.project_id = r.project_id and x.due_date < srca_today())))
         and (r.schedule <> 'once'
              or not exists (select 1 from checkins x where x.rule_id = r.id and (x.skipped_at is null or ${reportedSql('x')})))
      on conflict (rule_id, due_date) do nothing`,
@@ -1490,26 +1492,95 @@ export async function unskipCheckin(checkinId, { req, user, trx } = {}) {
   });
 }
 
-// ---------------------------------------------------------------------------------
-// One check-in line per project (brief 2.3.6; orchestrator amendment I6)
-//
-// The project page shows one sentence: "Ask for an entry every [week / 2 weeks / month /
-// 3 months / once] starting [date]". It maps onto the project's earliest active rule
-// (sort_order, id). Saving writes that one rule (entry type visit, no numbers of its
-// own: what workers report now lives in project_indicators) through the history-safe
-// rule services above, and takes every other active rule of the project out of the
-// plan (deleteProjectRule without removePast: their past check-ins stay, tracked).
-// No data migration: an old multi-rule project converges on its first Save. A
-// schedule that is not one of the five choices (yearly, every 2 months…) is offered
-// as "as now" and kept on save.
 
+// ---------------------------------------------------------------------------------
+// The project page's check-ins (Julian, 2026-12-02; replaces DECISIONS §72's one line)
+//
+// "We like on the current admin dashboard that when creating check-ins, they're a
+// little more detailed so that the admin can set different types of check-ins that
+// happen at different intervals or maybe a one-time check-in." A project has any
+// number of check-ins, each one rule: a name, a type, how often (once on a date, or
+// every week, 2 weeks, month or 3 months) and the day it starts (the day itself, for a
+// one-time one). The page saves them all in its one Save (saveProjectCheckins, inside
+// the page's transaction) through the history-safe rule services above: an edit keeps
+// the past check-ins on an earlier version of the rule, Remove takes the rule out of the
+// plan and keeps its past check-ins, and every other rule stays as it is.
+//
+// Types are the field app's three forms (brief §1.4): Entry (the project's numbers, a
+// note and photos), Photos (photos only) and Story. A rule's entry_type keeps the four
+// values of §5.2 (visit, people_served, business_metrics, story: the schema's CHECK, and
+// this change adds no migration), so the type is read from the rule (checkinFormOf):
+//   * Story: entry_type story.
+//   * Photos: a visit that asks for photos and nothing else (at least one photo, no
+//     written note, no numbers of its own), as the old plans' "Before photos",
+//     "Installation photos" and "Quarterly photo" did.
+//   * Entry: everything else (a visit, people served, business numbers).
+// The page writes each type's plain form (typeFields). A rule whose type stays the same
+// keeps what else the old editor gave it (its photos, numbers, written note, overdue
+// window, completion weight, stop date), and the page says what that is; changing the
+// type clears it. So an Entry set up here asks for no photos of its own: "an Entry
+// that needs a photo" would read as a Photos check-in.
+
+export const CHECKIN_TYPES = Object.freeze(['entry', 'photos', 'story']);
+export const CHECKIN_TYPE_LABELS = Object.freeze({ entry: 'Entry', photos: 'Photos', story: 'Story' });
+/** The most check-ins one project may have at a time. */
+export const CHECKINS_MAX = 20;
+
+/** "How often", in the order the page offers it. */
 export const SCHEDULE_CHOICES = Object.freeze({
-  week: Object.freeze({ schedule: 'weekly', intervalCount: 1, label: 'every week', name: 'Weekly update' }),
-  two_weeks: Object.freeze({ schedule: 'weekly', intervalCount: 2, label: 'every 2 weeks', name: 'Update every 2 weeks' }),
-  month: Object.freeze({ schedule: 'monthly', intervalCount: 1, label: 'every month', name: 'Monthly update' }),
-  three_months: Object.freeze({ schedule: 'quarterly', intervalCount: 1, label: 'every 3 months', name: 'Update every 3 months' }),
-  once: Object.freeze({ schedule: 'once', intervalCount: 1, label: 'once', name: 'One-time update' }),
+  once: Object.freeze({ schedule: 'once', intervalCount: 1, label: 'Once on a date' }),
+  week: Object.freeze({ schedule: 'weekly', intervalCount: 1, label: 'Every week' }),
+  two_weeks: Object.freeze({ schedule: 'weekly', intervalCount: 2, label: 'Every 2 weeks' }),
+  month: Object.freeze({ schedule: 'monthly', intervalCount: 1, label: 'Every month' }),
+  three_months: Object.freeze({ schedule: 'quarterly', intervalCount: 1, label: 'Every 3 months' }),
 });
+
+/** The friendly name a new check-in starts with, by type and how often. */
+export const CHECKIN_DEFAULT_NAMES = Object.freeze({
+  entry: Object.freeze({ once: 'One-time update', week: 'Weekly update', two_weeks: 'Update every 2 weeks', month: 'Monthly update', three_months: 'Update every 3 months' }),
+  photos: Object.freeze({ once: 'One-time photos', week: 'Weekly photos', two_weeks: 'Photos every 2 weeks', month: 'Monthly photos', three_months: 'Photos every 3 months' }),
+  story: Object.freeze({ once: 'One-time story', week: 'Weekly story', two_weeks: 'Story every 2 weeks', month: 'Monthly story', three_months: 'Story every 3 months' }),
+});
+
+/** "Monthly update", "Photos every 3 months", "One-time story". */
+export function defaultCheckinName(type, every) {
+  return CHECKIN_DEFAULT_NAMES[type]?.[every] ?? (type === 'photos' ? 'Photos' : type === 'story' ? 'Story' : 'Update');
+}
+
+/** What a rule of each type asks for, as the page writes it (see above). */
+function typeFields(type) {
+  if (type === 'photos') return { entryType: 'visit', photosRequired: 1, reportRequired: false, metricIds: [] };
+  if (type === 'story') return { entryType: 'story', photosRequired: 0, reportRequired: false, metricIds: [] };
+  return { entryType: 'visit', photosRequired: 0, reportRequired: false, metricIds: [] };
+}
+
+/**
+ * The field app form a check-in opens: 'entry', 'photos' or 'story' (see above).
+ * Takes a camelCase rule, a v_checkins row or a rule row.
+ * @param {{entryType?: string, entry_type?: string, photosRequired?: number, photos_required?: number,
+ *   reportRequired?: boolean, report_required?: boolean, metricIds?: number[], metric_definition_ids?: Array<number|string>}} rule
+ * @returns {'entry'|'photos'|'story'}
+ */
+export function checkinFormOf(rule) {
+  const type = rule.entryType ?? rule.entry_type;
+  if (type === 'story') return 'story';
+  const photos = Number(rule.photosRequired ?? rule.photos_required ?? 0);
+  const report = Boolean(rule.reportRequired ?? rule.report_required);
+  const own = rule.metricIds ?? rule.metric_definition_ids ?? [];
+  return type === 'visit' && photos >= 1 && !report && own.length === 0 ? 'photos' : 'entry';
+}
+
+/**
+ * checkinFormOf in SQL, for a project_checkin_rules alias (always a constant from the
+ * caller's code, never input).
+ * @param {string} r
+ */
+export function checkinFormSql(r) {
+  return `(case when ${r}.entry_type = 'story' then 'story'
+               when ${r}.entry_type = 'visit' and ${r}.photos_required >= 1 and not ${r}.report_required
+                    and not exists (select 1 from project_checkin_rule_metrics fm where fm.rule_id = ${r}.id) then 'photos'
+               else 'entry' end)`;
+}
 
 /** The choice key a rule's schedule matches, or 'current' when it is none of them. */
 export function scheduleChoiceOf(rule) {
@@ -1528,120 +1599,241 @@ function isoPlusDays(iso, n) {
   return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
 }
 
+/** What a kept rule asks for beyond its type's plain form, in words, or null. */
+function extrasOf(rule, type, catalog) {
+  if (type === 'photos') return rule.photosRequired > 1 ? `Asks for ${rule.photosRequired} photos.` : null;
+  const parts = requirementParts(rule, catalog, { short: true });
+  return parts.length ? `Also asks for ${joinAnd(parts)}.` : null;
+}
+
 /**
- * The project's check-in line as the page shows it.
- * @returns {Promise<{every: string|null, currentText: string|null, startOn: string, ruleId: number|null,
- *   otherRules: Array<{id: number, name: string, scheduleText: string}>}>}
+ * What workers are asked now on an active project, one line per check-in: its oldest
+ * late one, else its next one (the To do's rule, without the 14-day window, so staff
+ * see the next date of every check-in). Past check-ins an earlier version or a removed
+ * rule keeps count too (v_checkins.is_tracked): they are still owed.
+ * @returns {Promise<Array<{kind: 'late'|'due'|'next', ruleId: number, name: string, dueDate: string, dueLabel: string}>>}
  */
-export async function projectSchedule(projectId, { trx } = {}) {
+async function askedNow(project, rules, { trx } = {}) {
+  if (project.status !== 'active') return [];
+  const q = trx ?? db;
+  const today = await staffToday({ trx });
+  const open = await q('v_checkins')
+    .where({ project_id: project.id, is_tracked: true })
+    .whereIn('state', ['overdue', 'due', 'upcoming'])
+    .orderBy([{ column: 'due_date' }, { column: 'id' }])
+    .select('id', 'rule_id', 'rule_name', 'state', 'due_date');
+  const byRule = new Map();
+  for (const c of open) if (!byRule.has(c.rule_id)) byRule.set(c.rule_id, c);
+  const items = [...byRule.values()].map((c) => ({
+    kind: c.state === 'overdue' ? 'late' : c.state === 'due' ? 'due' : 'next',
+    ruleId: c.rule_id,
+    name: c.rule_name,
+    dueDate: c.due_date,
+  }));
+  // A rule whose next date is past the 60 days already written.
+  for (const rule of rules) {
+    if (byRule.has(rule.id)) continue;
+    const [next] = await plannedDueDates(rule, { projectStatus: project.status, projectEndDate: project.end_date }, { count: 1, trx });
+    if (next) items.push({ kind: 'next', ruleId: rule.id, name: rule.name, dueDate: next });
+  }
+  const rank = { late: 0, due: 1, next: 2 };
+  return items
+    .sort((a, b) => rank[a.kind] - rank[b.kind] || a.dueDate.localeCompare(b.dueDate) || a.ruleId - b.ruleId)
+    .map((i) => ({ ...i, dueLabel: formatDay(i.dueDate, { today }) }));
+}
+
+/**
+ * A project's check-ins as its page shows them, and what workers are asked now.
+ * @returns {Promise<{rows: Array<{id: number, name: string, type: string, every: string, currentText: string|null,
+ *   startOn: string, startLabel: string, finished: boolean, extras: string|null}>, asked: object[], projectStatus: string, today: string}>}
+ */
+export async function projectCheckins(projectId, { trx } = {}) {
   const q = trx ?? db;
   const id = parseId(projectId, 'That project was not found.');
-  const project = await q('projects').where({ id }).first('id', 'start_date');
+  const project = await q('projects').where({ id }).first('id', 'start_date', 'end_date', 'status');
   if (!project) throw new HttpError(404, 'not_found', 'That project was not found.');
-  const rules = await q('project_checkin_rules').where({ project_id: id, is_active: true }).orderBy(['sort_order', 'id']).select('*');
-  const primary = rules[0] ? ruleFromDb(rules[0]) : null;
-  const every = scheduleChoiceOf(primary);
+  const rows = await q('project_checkin_rules').where({ project_id: id, is_active: true }).orderBy(['sort_order', 'id']).select('*');
+  const metrics = await metricIdsByRule(q, 'project_checkin_rule_metrics', rows.map((r) => r.id));
+  const rules = rows.map((r) => ruleFromDb(r, metrics.get(r.id)));
+  const catalog = await metricCatalog({ trx });
+  const onceIds = rules.filter((r) => r.schedule === 'once').map((r) => r.id);
+  const finished = new Set(
+    onceIds.length
+      ? (await q.raw(`select distinct c.rule_id from checkins c where c.rule_id = any(?::bigint[]) and ${reportedSql('c')}`, [onceIds])).rows.map((r) => Number(r.rule_id))
+      : [],
+  );
   return {
-    every,
-    currentText: every === 'current' ? scheduleText(primary) : null,
-    startOn: primary ? isoPlusDays(project.start_date, primary.firstDueOffsetDays ?? 0) : project.start_date,
-    ruleId: primary?.id ?? null,
-    ruleName: primary?.name ?? null,
-    otherRules: rules.slice(1).map((r) => {
-      const rule = ruleFromDb(r);
-      return { id: rule.id, name: rule.name, scheduleText: scheduleText(rule) };
+    rows: rules.map((rule) => {
+      const type = checkinFormOf(rule);
+      const every = scheduleChoiceOf(rule);
+      return {
+        id: rule.id,
+        name: rule.name,
+        type,
+        every,
+        currentText: every === 'current' ? scheduleText(rule) : null,
+        startOn: isoPlusDays(project.start_date, rule.firstDueOffsetDays ?? 0),
+        startLabel: formatDay(isoPlusDays(project.start_date, rule.firstDueOffsetDays ?? 0)),
+        finished: finished.has(Number(rule.id)),
+        extras: extrasOf(rule, type, catalog),
+      };
     }),
+    asked: await askedNow(project, rules, { trx }),
+    projectStatus: project.status,
+    today: await staffToday({ trx }),
   };
 }
 
-const scheduleInputSchema = z.object({
-  every: z.enum([...Object.keys(SCHEDULE_CHOICES), 'current'], { error: 'Choose how often to ask for an entry.' }),
-  startOn: isoDate,
-});
+/** The one check-in a new project starts with: a Monthly update Entry from its start. */
+export function defaultCheckinRow(startOn, { every = 'month' } = {}) {
+  return { n: 1, id: null, name: '', type: 'entry', every, startOn, remove: false };
+}
+
+function rowError(field, message, status = 422) {
+  return new HttpError(status, status === 409 ? 'stale_update' : 'invalid_input', message, { field });
+}
 
 /**
- * Save the project's one check-in line inside the caller's transaction (see above).
- * `startOn` becomes first_due_offset_days from the project's start, so it must be on
- * or after the project's start date (422 field scheduleStart).
- * @returns {Promise<{ruleId: number, changed: boolean, removedRules: number}>}
+ * The rule fields one row of the page asks for. `rule` is the saved rule (camelCase,
+ * with its own metricIds) or null for a new row; `project` the locked project row,
+ * whose start the day counts from. `today` and `backfill` (see saveProjectCheckins)
+ * decide whether a one-time day in the past can still be asked.
  */
-export async function setProjectSchedule(trx, projectId, input, { req, user } = {}) {
-  const id = parseId(projectId, 'That project was not found.');
-  const parsed = scheduleInputSchema.safeParse(input ?? {});
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    throw new HttpError(422, 'invalid_input', issue.message, { field: issue.path[0] === 'every' ? 'scheduleEvery' : 'scheduleStart' });
-  }
-  const { every, startOn } = parsed.data;
-  const project = await lockProject(trx, id);
-  const offset = daysBetween(project.start_date, startOn);
-  if (offset < 0) {
-    throw new HttpError(422, 'invalid_input', `Choose a day on or after the project's start, ${project.start_date}.`, { field: 'scheduleStart' });
-  }
-  if (offset > 3650) throw new HttpError(422, 'invalid_input', 'Choose a day within ten years of the project’s start.', { field: 'scheduleStart' });
-
-  const rules = await trx('project_checkin_rules').where({ project_id: id, is_active: true }).orderBy(['sort_order', 'id']).select('*');
-  const primary = rules[0] ? ruleFromDb(rules[0], (await metricIdsByRule(trx, 'project_checkin_rule_metrics', [rules[0].id])).get(rules[0].id)) : null;
-  let choice;
-  if (every === 'current') {
-    if (!primary) throw new HttpError(422, 'invalid_input', 'Choose how often to ask for an entry.', { field: 'scheduleEvery' });
-    choice = { schedule: primary.schedule, intervalCount: primary.intervalCount, name: primary.name };
+function rowFields(row, rule, project, { today = null, backfill = false } = {}) {
+  const offset = daysBetween(project.start_date, row.startOn);
+  if (!Number.isFinite(offset)) throw rowError(`ckStart-${row.n}`, 'Choose a day, like 2026-12-05.');
+  if (offset < 0) throw rowError(`ckStart-${row.n}`, `Choose a day on or after the project's start, ${formatDay(project.start_date)}.`);
+  if (offset > 3650) throw rowError(`ckStart-${row.n}`, 'Choose a day within ten years of the project’s start.');
+  let when;
+  if (row.every === 'current') {
+    if (!rule || scheduleChoiceOf(rule) !== 'current') throw rowError(`ckEvery-${row.n}`, 'Choose how often.');
+    when = { schedule: rule.schedule, intervalCount: rule.intervalCount };
   } else {
-    choice = SCHEDULE_CHOICES[every];
+    const c = SCHEDULE_CHOICES[row.every];
+    if (!c) throw rowError(`ckEvery-${row.n}`, 'Choose how often.');
+    when = { schedule: c.schedule, intervalCount: c.intervalCount };
   }
-  const fields = {
-    name: choice.name,
-    entryType: 'visit',
-    schedule: choice.schedule,
-    intervalCount: choice.intervalCount,
+  // The generator writes upcoming days only (this file's header), so a one-time
+  // check-in added to an active project on a day already past would never be asked:
+  // saved, but silent. Only a plan set up for the first time (a new project, a planned
+  // one starting now: backfill) writes its past days; a one-time check-in that already
+  // has its open day moves it (redateOnceCheckins).
+  if (when.schedule === 'once' && !backfill && today && project.status === 'active' && row.startOn < today && (!rule || rule.schedule !== 'once')) {
+    throw rowError(`ckStart-${row.n}`, `Choose today (${formatDay(today)}) or a later day. Workers are asked for a new one-time check-in from its day on.`);
+  }
+  if (!CHECKIN_TYPES.includes(row.type)) throw rowError(`ckType-${row.n}`, 'Choose Entry, Photos or Story.');
+  const keep = rule && checkinFormOf(rule) === row.type;
+  const asks = keep
+    ? { entryType: rule.entryType, photosRequired: rule.photosRequired, reportRequired: rule.reportRequired, metricIds: [...(rule.metricIds ?? [])] }
+    : typeFields(row.type);
+  // An empty name takes the friendly one; so does a saved friendly name left as it was
+  // when the type or how often changed (the page's script does the same as you choose).
+  let name = String(row.name ?? '').trim();
+  if (!name) name = row.every === 'current' ? rule.name : defaultCheckinName(row.type, row.every);
+  else if (rule && row.every !== 'current' && name === rule.name && name === defaultCheckinName(checkinFormOf(rule), scheduleChoiceOf(rule))) {
+    name = defaultCheckinName(row.type, row.every);
+  }
+  return {
+    name,
+    ...asks,
+    ...when,
     firstDueOffsetDays: offset,
-    dueWindowDays: primary?.dueWindowDays ?? 7,
-    photosRequired: 0,
-    reportRequired: false,
-    countsTowardCompletion: false,
-    weight: 1,
-    metricIds: [],
-    endDate: null,
+    dueWindowDays: rule?.dueWindowDays ?? 7,
+    countsTowardCompletion: rule?.countsTowardCompletion ?? false,
+    weight: rule?.weight ?? 1,
+    endDate: rule?.endDate ?? null,
   };
-  let ruleId;
-  let changed = false;
-  if (!primary) {
-    const out = await createProjectRule(id, fields, { trx, req, user });
-    ruleId = out.rule.id;
-    changed = true;
-  } else {
-    ruleId = primary.id;
-    const same =
-      primary.name === fields.name &&
-      primary.entryType === fields.entryType &&
-      primary.schedule === fields.schedule &&
-      Number(primary.intervalCount) === fields.intervalCount &&
-      Number(primary.firstDueOffsetDays) === fields.firstDueOffsetDays &&
-      Number(primary.photosRequired) === 0 &&
-      !primary.reportRequired &&
-      !primary.countsTowardCompletion &&
-      Number(primary.weight) === 1 &&
-      (primary.metricIds ?? []).length === 0 &&
-      primary.endDate == null;
-    if (!same) {
-      try {
-        await updateProjectRule(primary.id, fields, { trx, req, user });
-      } catch (err) {
-        // A one-time check-in field staff already reported on is finished and only its
-        // name may change: the new line becomes a new rule and the old one leaves the
-        // plan (its reported check-in stays).
-        if (!(err instanceof HttpError && err.code === 'checkin_finished')) throw err;
-        const out = await createProjectRule(id, fields, { trx, req, user });
-        await deleteProjectRule(primary.id, { trx, req, user, removePast: false });
-        ruleId = out.rule.id;
-      }
-      changed = true;
+}
+
+function sameRule(rule, f) {
+  return (
+    rule.name === f.name &&
+    rule.entryType === f.entryType &&
+    rule.schedule === f.schedule &&
+    (f.schedule === 'once' || Number(rule.intervalCount) === Number(f.intervalCount)) &&
+    Number(rule.firstDueOffsetDays) === Number(f.firstDueOffsetDays) &&
+    Number(rule.photosRequired) === Number(f.photosRequired) &&
+    Boolean(rule.reportRequired) === Boolean(f.reportRequired) &&
+    sameIds(rule.metricIds, f.metricIds)
+  );
+}
+
+/**
+ * A refusal of the rule services, said on the row it is about.
+ * @returns {Error}
+ */
+function onRow(err, row) {
+  if (!(err instanceof HttpError)) return err;
+  if (err.code === 'checkin_finished') return rowError(`ckStart-${row.n}`, 'Field staff already sent this one-time check-in, so only its name can change. To ask again, add a new check-in.');
+  if (err.code === 'completion_needs_end') {
+    return rowError(`ckEvery-${row.n}`, 'This check-in counts toward completion, so it can repeat only if the project has an end date. Give the project an end date, or choose “Once on a date”.');
+  }
+  if (err.status === 422 && err.details?.field === 'endDate') return rowError(`ckStart-${row.n}`, err.message);
+  return err;
+}
+
+/**
+ * Save the page's check-ins inside the caller's transaction (see this part's header).
+ * Rows are { n (the row's number on the page), id (null for a new one), name, type,
+ * every, startOn, remove, done (a sent one-time check-in: its name only) }. A saved rule the rows do not mention stays as it is; Remove
+ * takes it out of the plan (its past check-ins stay); a row without an id adds one.
+ * Refusals name the row's field (ckName-2, ckStart-2 …): 422, or 409 `stale_update`
+ * when a row's check-in is no longer in the plan. `backfill`: the caller writes the
+ * plan's past days after this (a new project, a planned one switched to active), so a
+ * new one-time check-in may be on a day already past.
+ * @returns {Promise<{changed: boolean, created: number[], updated: number[], removed: Array<{id: number, name: string}>}>}
+ */
+export async function saveProjectCheckins(trx, projectId, rows, { req, user, backfill = false } = {}) {
+  const id = parseId(projectId, 'That project was not found.');
+  const project = await lockProject(trx, id);
+  const ctx = { today: await staffToday({ trx }), backfill };
+  const active = await trx('project_checkin_rules').where({ project_id: id, is_active: true }).orderBy(['sort_order', 'id']).select('*');
+  const metrics = await metricIdsByRule(trx, 'project_checkin_rule_metrics', active.map((r) => r.id));
+  const byId = new Map(active.map((r) => [Number(r.id), ruleFromDb(r, metrics.get(r.id))]));
+  const seen = new Set();
+  for (const row of rows) {
+    if (row.id == null) continue;
+    if (!byId.has(Number(row.id)) || seen.has(Number(row.id))) {
+      throw rowError(`ckName-${row.n}`, 'Someone else changed this project’s check-ins while you were working. Reload the page to see them.', 409);
+    }
+    seen.add(Number(row.id));
+  }
+  const kept = active.length - rows.filter((r) => r.id != null && r.remove).length + rows.filter((r) => r.id == null && !r.remove).length;
+  if (kept > CHECKINS_MAX) throw rowError('checkins', `A project can have at most ${CHECKINS_MAX} check-ins.`);
+
+  const out = { created: [], updated: [], removed: [] };
+  for (const row of rows.filter((r) => r.id != null && r.remove)) {
+    await deleteProjectRule(Number(row.id), { trx, req, user, removePast: false });
+    out.removed.push({ id: Number(row.id), name: byId.get(Number(row.id)).name });
+  }
+  for (const row of rows.filter((r) => r.id != null && !r.remove)) {
+    const rule = byId.get(Number(row.id));
+    // A one-time check-in field staff already sent: only its name can change, whatever
+    // else the page carried (its day may now be before a moved project start).
+    if (row.done && rule.schedule === 'once' && (await hasReportedCheckin(trx, rule.id))) {
+      const name = String(row.name ?? '').trim() || rule.name;
+      if (name === rule.name) continue;
+      await updateProjectRule(rule.id, { name }, { trx, req, user });
+      out.updated.push(rule.id);
+      continue;
+    }
+    const fields = rowFields(row, rule, project, ctx);
+    if (sameRule(rule, fields)) continue;
+    try {
+      await updateProjectRule(rule.id, fields, { trx, req, user });
+    } catch (err) {
+      throw onRow(err, row);
+    }
+    out.updated.push(rule.id);
+  }
+  for (const row of rows.filter((r) => r.id == null && !r.remove)) {
+    const fields = rowFields(row, null, project, ctx);
+    try {
+      const created = await createProjectRule(id, fields, { trx, req, user });
+      out.created.push(created.rule.id);
+    } catch (err) {
+      throw onRow(err, row);
     }
   }
-  let removedRules = 0;
-  for (const other of rules.slice(1)) {
-    await deleteProjectRule(other.id, { trx, req, user, removePast: false });
-    removedRules += 1;
-  }
-  return { ruleId, changed: changed || removedRules > 0, removedRules };
+  return { ...out, changed: out.created.length + out.updated.length + out.removed.length > 0 };
 }

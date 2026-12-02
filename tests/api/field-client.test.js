@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { entryProblems, photosProblems, storyProblems, helpProblems, stepValue, parseValue, indicatorsOf, fromOldDraft, draftKey, fixDraftKey, entryTypeFor, formOfEntryType, MAX_PHOTOS } from '../../public/field/form-rules.js';
 import { mergeEntries, projectEntries, mineEntries, mineCounts, flaggedProjects, initialsOf, statusOf, unitSuffix } from '../../public/field/entries.js';
-import { todoItems, projectTag, needsYou, localCoverage, whatOf } from '../../public/field/todo.js';
+import { todoItems, projectTag, projectRows, needsYou, localCoverage, whatOf, formOf, checkinHref } from '../../public/field/todo.js';
 import { t, setLanguage, isDraft, LANGUAGES, allStrings } from '../../public/field/strings.js';
 
 const FIELD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'field');
@@ -66,6 +66,18 @@ describe('form-rules.js: the Entry, Photos, Story and Contact us forms', () => {
     assert.deepEqual(helpProblems({ message: 'Help', phone: 'ask Mere' }).map((x) => [x.key, x.field]), [['contact.badPhone', 'contact-phone']]);
     assert.deepEqual(helpProblems({ message: 'Help', phone: '12' }).map((x) => x.key), ['contact.badPhone']);
     assert.equal(MAX_PHOTOS, 60);
+  });
+  test('a check-in that needs photos asks for them on the phone, offline (Julian, 2026-12-02)', () => {
+    const need = { count: 2, name: 'Before photos' };
+    const entry = (photoCount) => entryProblems({ visitDate: TODAY, today: TODAY, indicators: [], values: {}, note: 'A note', photoCount, photosNeeded: need }).problems;
+    assert.deepEqual(entry(1), [{ key: 'form.needPhotosFor', vars: { count: 2, name: 'Before photos' }, field: 'photos' }]);
+    assert.deepEqual(entry(2), []);
+    assert.deepEqual(photosProblems({ visitDate: TODAY, today: TODAY, photoCount: 0, photosNeeded: need }).map((x) => x.key), ['form.needPhotosFor'], 'one problem, not two');
+    assert.deepEqual(photosProblems({ visitDate: TODAY, today: TODAY, photoCount: 1, photosNeeded: { count: 1, name: 'x' } }), []);
+    // A Story holds one photo: a check-in asking for two asks the Story for one.
+    assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: 'It rained.', photoCount: 0, photosNeeded: need }), [{ key: 'form.needPhotosFor', vars: { count: 1, name: 'Before photos' }, field: 'photos' }]);
+    assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: 'It rained.', photoCount: 1, photosNeeded: need }), []);
+    assert.deepEqual(entryProblems({ visitDate: TODAY, today: TODAY, indicators: [], values: {}, note: 'x', photoCount: 0, photosNeeded: null }).problems, []);
   });
   test('the − and + buttons never go below 0 and keep decimals', () => {
     assert.equal(stepValue('', -1), '0');
@@ -178,7 +190,7 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     { id: 4, name: 'D', checkins: [{ id: 41, dueDate: TODAY, state: 'due', name: 'Term report' }] },
   ];
   const entries = [{ id: 'x', projectId: 2, mine: true, status: 'sentBack', visitDate: '2026-11-28', reviewComment: 'Add the families.' }];
-  test('fix, then late, then upcoming within 14 days; one row per project, the oldest late wins', () => {
+  test('fix, then late, then upcoming within 14 days; one row per check-in, its oldest late date wins', () => {
     const rows = todoItems({ projects, entries, today: TODAY });
     assert.deepEqual(rows.map((r) => [r.kind, r.projectId, r.checkinId ?? r.entryId]), [
       ['fix', 2, 'x'],
@@ -207,6 +219,50 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     assert.equal(localCoverage({ projects, today: TODAY, reports: [{ projectId: 1, createdAt: 'a', payload: { form: 'photos', checkinIds: [] } }] }).size, 0);
     const rows = todoItems({ projects, entries: [], today: TODAY, covered: auto });
     assert.equal(rows.find((r) => r.projectId === 1).checkinId, 12);
+  });
+
+  // Julian, 2026-12-02: a project may have several check-ins, of different types and
+  // at different intervals, or once on a date.
+  const mixed = {
+    id: 7,
+    name: 'M',
+    checkins: [
+      { id: 71, ruleName: 'Monthly update', entryType: 'visit', schedule: 'monthly', every: 1, dueDate: '2026-11-01', state: 'overdue' },
+      { id: 72, ruleName: 'Monthly update', entryType: 'visit', schedule: 'monthly', every: 1, dueDate: '2026-12-01', state: 'due' },
+      { id: 73, ruleName: 'Quarterly photos', entryType: 'photos', form: 'photos', schedule: 'quarterly', every: 1, dueDate: '2026-12-05', state: 'upcoming', photosRequired: 2 },
+      { id: 74, ruleName: 'Final story', entryType: 'story', schedule: 'once', dueDate: '2026-12-10', state: 'upcoming' },
+      { id: 75, ruleName: 'Households', entryType: 'people_served', schedule: 'once', dueDate: '2027-02-01', state: 'upcoming' },
+    ],
+  };
+  test('several check-ins on a project: one row each with its name, type and form link', () => {
+    assert.deepEqual(
+      projectRows(mixed, { today: TODAY }).map((r) => [r.kind, r.checkinId, r.form, r.what.text, r.photosRequired]),
+      [
+        ['late', 71, 'entry', 'Monthly update', 0],
+        ['soon', 73, 'photos', 'Quarterly photos', 2],
+        ['soon', 74, 'story', 'Final story', 0],
+      ],
+      'the monthly one shows once (its late date); one past 14 days waits',
+    );
+    assert.deepEqual(todoItems({ projects: [mixed], today: TODAY }).map((r) => r.checkinId), [71, 73, 74]);
+    assert.equal(checkinHref({ projectId: 7, form: 'photos', checkinId: 73 }), '#p/7/photos/c/73');
+    assert.equal(formOf({ entryType: 'business_metrics' }), 'entry', 'older types count as Entry');
+    assert.equal(formOf({ entryType: 'people_served' }), 'entry');
+    assert.equal(formOf({ entryType: 'story' }), 'story');
+    assert.deepEqual(whatOf({ name: 'Term report', schedule: 'monthly' }), { text: 'Term report' }, 'a name from an older server');
+    // The project's tag stays its one earliest late or due check-in.
+    assert.deepEqual(projectTag(mixed, { today: TODAY }), { kind: 'late', date: '2026-11-01' });
+  });
+  test('a post without a link covers the earliest due check-in of its own type', () => {
+    const post = (form, at = 'a', visitDate = TODAY) => ({ projectId: 7, createdAt: at, payload: { form, entryType: form === 'entry' ? 'visit' : form, checkinIds: [], visitDate } });
+    assert.deepEqual([...localCoverage({ projects: [mixed], today: TODAY, reports: [post('entry')] })], ['71']);
+    assert.deepEqual([...localCoverage({ projects: [mixed], today: TODAY, reports: [post('entry'), post('entry', 'b')] })], ['71', '72']);
+    // Photos and Story check-ins here are not due yet: a post covers only a due or late one.
+    assert.equal(localCoverage({ projects: [mixed], today: TODAY, reports: [post('photos'), post('story')] }).size, 0);
+    assert.deepEqual([...localCoverage({ projects: [mixed], today: '2026-12-06', reports: [post('photos', 'a', '2026-12-06')] })], ['73']);
+    // Linked to the Photos one: the Entry rows stay; the Photos row goes.
+    const linked = localCoverage({ projects: [mixed], today: TODAY, reports: [{ projectId: 7, createdAt: 'a', payload: { form: 'photos', checkinIds: [73] } }] });
+    assert.deepEqual(todoItems({ projects: [mixed], today: TODAY, covered: linked }).map((r) => r.checkinId), [71, 74]);
   });
 });
 
