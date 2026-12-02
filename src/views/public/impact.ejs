@@ -1,5 +1,6 @@
 <%# Our impact: the heading over a darkened photo that fades into the three headline
-    figures (one per area of work), every published project with its tags and a filter by tag (section id "our-work": the
+    figures (one per area of work), every published project with its tags and its
+    progress and a filter by tag (section id "our-work": the
     footer's Our work link lands there), then recent stories. Data comes from
     impactData() in src/routes/public.js.
     The tag chips are plain links (?tag=…) answered by the server, so they work without
@@ -56,10 +57,13 @@
 <% } -%>
           <h3 class="content-card__title"><a class="impact-card__link" href="<%= p.href %>"><%= p.name %></a></h3>
           <p class="content-card__meta"><%= p.area %>
-<% if (p.isExample || p.photo?.isExample) { -%>
+<% if (p.isExample || p.photo?.isExample || p.dataIsExample) { -%>
             <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
           </p>
+<%# Its progress (brief §3, 2.3.5): a goal with its bar, or "Ongoing since {year}" and
+    the latest approved update's date. -%>
+          <%- include('../partials/public/data/progress', { progress: p.progress, id: `impact-progress-${p.id}`, lastUpdateText: p.lastUpdateText }) %>
 <% if (p.excerpt) { -%>
           <p class="impact-card__excerpt"><%= p.excerpt %></p>
 <% } -%>

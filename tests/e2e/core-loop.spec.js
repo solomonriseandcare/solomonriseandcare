@@ -28,7 +28,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp, openMenuItem, currentScreen } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, setGoal, staffSession, withdrawConsent } from './helpers/admin.js';
-import { addDays, projectCard, projectCardsPath, readFigure, siteDay } from './helpers/site.js';
+import { addDays, projectCard, projectCardsPath, readFigure, readProgress, siteDay } from './helpers/site.js';
 import { addPhoto, fillIndicator, postAndSend } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
@@ -97,7 +97,8 @@ test('an approved field entry updates the project card and Our impact with its d
         countsTowardCompletion: true,
       });
       [{ id: checkinId }] = await query('select id from checkins where rule_id = $1 and due_date = $2', [ruleId, today]);
-      // The project works toward a goal on the public number, as its Progress section saves it.
+      // The project works toward a goal on the public number (brief 2.3.5), as its
+      // Progress section saves it.
       await setGoal(admin.page, project.id, { metricId: metric.id, target: GOAL });
     });
 
@@ -110,10 +111,12 @@ test('an approved field entry updates the project card and Our impact with its d
     const before = await publicResult(metric.id);
     // The seed's public metric's full figure (its date, "How we count this") is on the
     // project page, checked below once the entry is approved.
-    await test.step('before: the goal reads 0, and the project has its card on its Our work page', async () => {
+    // The goal's words name the number in sentence case ("people reached").
+    const what = /^.[A-Z]/.test(metric.label) ? metric.label : metric.label.charAt(0).toLowerCase() + metric.label.slice(1);
+    await test.step('before: the goal reads 0, and an empty bar on its Our work page', async () => {
       await goalReads(0);
       await page.goto(await projectCardsPath(project.id));
-      await expect(projectCard(page, project.id)).toHaveCount(1);
+      expect(await readProgress(projectCard(page, project.id))).toEqual({ label: `0 of ${GOAL} ${what}`, value: 0, max: GOAL });
     });
 
     let reportId;
@@ -154,6 +157,8 @@ test('an approved field entry updates the project card and Our impact with its d
       expect(await publicResult(metric.id)).toEqual(before);
       expect((await request.get(thumbUrl)).status(), 'a photo waiting for review is not served publicly').toBe(404);
       await goalReads(0);
+      await page.goto(await projectCardsPath(project.id));
+      expect((await readProgress(projectCard(page, project.id))).value).toBe(0);
     });
 
     await test.step('an editor approves the entry and its photo', async () => {
@@ -166,10 +171,14 @@ test('an approved field entry updates the project card and Our impact with its d
     expect(after.value).toBe(before.value + REACHED);
     expect(after.sources).toBe(before.sources + 1);
     expect(after.asOf).toBe(report.visit_date);
-    await test.step('the goal moves, and the project card shows the approved photo', async () => {
+    const [{ total }] = await query('select public_goal_total::float8 as total from v_project_goal_progress where project_id = $1', [project.id]);
+    expect(total).toBe(REACHED);
+
+    await test.step('the goal moves, and the project card’s bar moves and shows the approved photo', async () => {
       await goalReads(REACHED);
       await page.goto(await projectCardsPath(project.id));
       const card = projectCard(page, project.id);
+      expect(await readProgress(card)).toEqual({ label: `${REACHED} of ${GOAL} ${what}`, value: REACHED, max: GOAL });
       await expect(card.locator(`img[src="${thumbUrl}"]`)).toHaveCount(1);
     });
 

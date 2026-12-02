@@ -143,6 +143,8 @@ export function richTextLength(html) {
  */
 export const TOKENS = Object.freeze({
   count: 'number',
+  target: 'goal',
+  what: 'what is counted',
   n: 'number of entries',
   date: 'date',
   month: 'month',

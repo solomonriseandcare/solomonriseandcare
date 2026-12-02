@@ -1402,6 +1402,18 @@ textarea.control {
   color: var(--muted);
 }
 
+/* The latest approved update under a progress line without a bar (brief 2.3.5). */
+.progress__meta {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Our impact's cards carry a project's progress under its area. */
+.impact-card .progress {
+  margin-top: 4px;
+}
+
 progress {
   -webkit-appearance: none;
   appearance: none;
@@ -2681,6 +2693,7 @@ body.bare:has(.auth) .auth {
 }
 
 .dash-card .progress__label,
+.dash-card .progress__meta,
 .dash-card .as-of {
   margin: 0;
 }

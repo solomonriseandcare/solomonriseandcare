@@ -94,7 +94,7 @@ export const blocks = [
   heading({ key: 'project.photos.heading', page: PAGE, section: 'Photos', text: 'Photos' }),
   text('project.photos.alt', 'Photos', 'Description read out for a photo that has none of its own', 'Photo from {project}', {
     maxLength: 120,
-    help: '{project} is replaced by the project name. Better: describe each photo in Photos & files.',
+    help: '{project} is replaced by the project name. Better: give each photo its own description.',
   }),
   // The photo slider on the project dashboard (user request, 2026-12-01).
   text('project.photos.previous', 'Photos', 'Button to show the previous photo', 'Previous photo', { maxLength: 40 }),
