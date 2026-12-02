@@ -321,3 +321,119 @@ describe('Fix (a revision from the new app)', () => {
     assert.deepEqual(row, { about_name: 'Rosie', note: 'Second' });
   });
 });
+
+describe('final sweep: numbers that belong to the project (FP-6)', () => {
+  test('a number the project does not count is refused; a ticked check-in\'s, the entry\'s own on a Fix and one taken off since the plan was shown are kept', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance' }], due: [-3] });
+    const f = field(worker.cookie);
+    const stray = (await db('metric_definitions')
+      .whereNull('retired_at')
+      .whereNotIn('id', [attendance])
+      .whereNotIn('id', db('project_indicators').where({ project_id: p.id }).select('metric_definition_id'))
+      .orderBy('id')
+      .first('id')).id;
+
+    // Not one of the project's indicators: refused, naming it, and nothing is stored.
+    const bad = post(p.id, { metrics: { [attendance]: 4, [stray]: 900 } });
+    let res = await f.post('/api/field/reports', bad).expect(422);
+    assert.equal(res.body.error.code, 'indicator_not_on_project');
+    assert.deepEqual(res.body.error.details.metricIds, [stray]);
+    assert.equal(await db('field_reports').where({ id: bad.id }).first('id'), undefined);
+
+    // The ticked check-in asks for it (its rule's own number): kept.
+    const [rule] = await db('checkins').where({ id: p.checkins[0] }).select('rule_id');
+    await db('project_checkin_rule_metrics').insert({ rule_id: rule.rule_id, metric_definition_id: stray });
+    const ticked = post(p.id, { metrics: { [stray]: 3 }, checkinIds: [p.checkins[0]] });
+    await f.post('/api/field/reports', ticked).expect(201);
+
+    // A Fix keeps a number the entry already holds, even off the project.
+    const q = await makeProject({ members: [worker], indicators: [{ key: 'attendance' }] });
+    const original = post(q.id, { metrics: { [attendance]: 2 } });
+    await f.post('/api/field/reports', original).expect(201);
+    await db('field_metric_values').insert({ report_id: original.id, metric_definition_id: stray, value: 7 });
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'Fixed', metrics: { [attendance]: 2, [stray]: 8 }, checkinIds: [], photoIds: [], appVersion: '2.0.0' };
+    await f.post(`/api/field/reports/${original.id}/revisions`, fix).expect(201);
+    // A Fix may not add a new stray number.
+    const other = (await db('metric_definitions').whereNull('retired_at').whereNotIn('id', [attendance, stray]).orderBy('id').first('id')).id;
+    res = await f.post(`/api/field/reports/${original.id}/revisions`, { ...fix, revisionId: randomUUID(), baseVersion: 2, metrics: { [attendance]: 2, [other]: 1 } }).expect(422);
+    assert.equal(res.body.error.code, 'indicator_not_on_project');
+
+    // Taken off the project after the phone drew the form (the project page's audit
+    // row): forgiven for a phone that showed the earlier plan, not for a newer one.
+    const shown = new Date(Date.now() - 60_000).toISOString();
+    await db('audit_log').insert({
+      actor_user_id: worker.id,
+      action: 'project.update',
+      entity_type: 'project',
+      entity_id: String(q.id),
+      before: JSON.stringify({ indicators: [{ metricId: attendance, required: false }, { metricId: other, required: false }] }),
+      after: JSON.stringify({ indicators: [{ metricId: attendance, required: false }] }),
+    });
+    await f.post('/api/field/reports', post(q.id, { metrics: { [other]: 5 }, planAsOf: shown })).expect(201);
+    res = await f.post('/api/field/reports', post(q.id, { metrics: { [other]: 5 }, planAsOf: new Date().toISOString() })).expect(422);
+    assert.equal(res.body.error.code, 'indicator_not_on_project');
+  });
+});
+
+describe('final sweep: Fix can take photos off an entry (FP-4)', () => {
+  async function photoOf(reportId, { by = worker, review = 'pending', minutesAgo = 5 } = {}) {
+    const [m] = await db('media')
+      .insert({
+        kind: 'field_photo',
+        mime_type: 'image/jpeg',
+        width: 320,
+        height: 240,
+        byte_size: 1000,
+        sha256: randomUUID().replace(/-/g, '').padEnd(64, '0'),
+        report_id: reportId,
+        uploaded_by: by.id,
+        review_status: review,
+        created_at: new Date(Date.now() - minutesAgo * 60_000),
+      })
+      .returning('id');
+    return m.id;
+  }
+  const liveOf = (reportId) => db('media').where({ report_id: reportId }).whereNull('deleted_at').orderBy('id').pluck('id');
+
+  test('a Story fixed with a new photo drops its old waiting one; approved and newer photos stay; older shells take nothing off', async () => {
+    const p = await makeProject({ members: [worker] });
+    const f = field(worker.cookie);
+    const story = post(p.id, { form: 'story', entryType: 'story', note: 'A blurry photo.', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', story).expect(201);
+    const blurry = await photoOf(story.id);
+    const approved = await photoOf(story.id, { review: 'approved' });
+    const arrivedLater = await photoOf(story.id, { minutesAgo: 0 });
+    const shown = new Date(Date.now() - 60_000).toISOString();
+    const fresh = randomUUID();
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'story', entryType: 'story', visitDate: today, note: 'A clear photo.', photoIds: [fresh], planAsOf: shown, appVersion: '2.0.0' };
+    await f.post(`/api/field/reports/${story.id}/revisions`, fix).expect(201);
+    const live = await liveOf(story.id);
+    assert.ok(!live.includes(blurry), 'the waiting photo the Fix left out is taken off');
+    assert.ok(live.includes(approved), 'an approved photo is never taken off');
+    assert.ok(live.includes(arrivedLater), 'a photo the phone could not know about stays');
+    assert.ok((await db('media').where({ id: blurry }).first('deleted_at')).deleted_at, 'soft-deleted, kept for the record');
+
+    // An older shell's revision (no form) sends only its new photos: nothing is taken off.
+    const old = post(p.id, { note: 'Old shell', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', old).expect(201);
+    const kept = await photoOf(old.id);
+    await f
+      .post(`/api/field/reports/${old.id}/revisions`, { revisionId: randomUUID(), baseVersion: 1, entryType: 'visit', visitDate: today, note: 'y', gps: { status: 'skipped' }, photoIds: [], planAsOf: shown, appVersion: '1.0.0' })
+      .expect(201);
+    assert.deepEqual(await liveOf(old.id), [kept]);
+  });
+
+  test('the bootstrap leaves rejected photos out and names the approved ones of own entries', async () => {
+    const p = await makeProject({ members: [worker] });
+    const entry = post(p.id, { note: 'With photos', photoIds: [randomUUID()] });
+    await field(worker.cookie).post('/api/field/reports', entry).expect(201);
+    const waiting = await photoOf(entry.id);
+    const approved = await photoOf(entry.id, { review: 'approved' });
+    const rejected = await photoOf(entry.id, { review: 'rejected' });
+    const res = await request.get('/api/field/bootstrap').set('Cookie', worker.cookie).set('X-SRCA-Client', 'field').expect(200);
+    const e = res.body.entries.find((x) => x.id === entry.id);
+    assert.deepEqual([...e.photoIds].sort(), [waiting, approved].sort());
+    assert.ok(!e.photoIds.includes(rejected));
+    assert.deepEqual(e.approvedPhotoIds, [approved]);
+  });
+});

@@ -219,3 +219,38 @@ describe('PUT /api/field/prefs', () => {
     assert.equal((await db('audit_log').count('* as n').first()).n, before.n);
   });
 });
+
+describe('final sweep: a daily allowance per account (SC-2, BB-2)', () => {
+  test('20 messages a day; the 21st waits on the phone (429 too_many_messages, Retry-After); a resend is still acknowledged', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const chatty = await signedInCookie(['field']);
+    const first = meta();
+    await send(chatty.cookie, first).expect(201);
+    await db('field_help_messages').insert(
+      Array.from({ length: FIELD_QUOTA.helpMessages - 1 }, () => ({
+        id: randomUUID(), user_id: chatty.id, message: 'Example', status: 'new', device_created_at: new Date(), client_app_version: 'test',
+      })),
+    );
+    const extra = meta();
+    const res = await send(chatty.cookie, extra).expect(429);
+    assert.equal(res.body.error.code, 'too_many_messages');
+    assert.equal(res.headers['retry-after'], String(FIELD_QUOTA.retryAfterSeconds));
+    assert.equal(await db('field_help_messages').where({ id: extra.id }).first('id'), undefined);
+    await send(chatty.cookie, first).expect(200);
+  });
+
+  test('over the day\'s photo allowance the words still arrive, without the picture', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const heavy = await signedInCookie(['field']);
+    await db('media').insert({
+      kind: 'field_photo', mime_type: 'image/jpeg', width: 1, height: 1, byte_size: FIELD_QUOTA.uploadBytes,
+      sha256: 'e'.repeat(64), uploaded_by: heavy.id, review_status: 'pending',
+    });
+    const m = meta({ sha256: sha(CLEAN) });
+    const res = await send(heavy.cookie, m, { picture: CLEAN, thumb: THUMB }).expect(201);
+    assert.equal(res.body.pictureSkipped, true);
+    const row = await db('field_help_messages').where({ id: m.id }).first('message', 'media_id');
+    assert.deepEqual(row, { message: m.message, media_id: null });
+    assert.equal(await db('media').where({ uploaded_by: heavy.id, kind: 'help_picture' }).first('id'), undefined);
+  });
+});

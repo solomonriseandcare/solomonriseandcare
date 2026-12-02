@@ -29,14 +29,9 @@ import { LIMITS, getMediaInfo, insertMedia, sha256Hex, validateUpload } from './
 import { ENTRY_TYPES, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
 import { progressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
-
-// The preferences service (MASTER_PLAN §3.8, platform package) owns user_preferences.
-// While a tree does not have it yet, getFieldPrefs/setFieldPrefs below apply the same
-// rules (defaults en/normal, last write wins on changedAt) to the same columns.
-const preferences = await import('./preferences.js').catch((err) => {
-  if (err?.code === 'ERR_MODULE_NOT_FOUND') return null;
-  throw err;
-});
+// The preferences service (MASTER_PLAN §3.8) owns user_preferences, the field app's
+// language and text size included (defaults en/normal, last write wins on changedAt).
+import { FIELD_LANGUAGES, TEXT_SIZES, getPreferences, setFieldPreferences } from './preferences.js';
 
 /**
  * Brief §2.11: the field app's photo size, quality, Wi-Fi default and To do window are
@@ -364,6 +359,82 @@ async function assertIndicatorsMet(conn, projectId, p, catalog) {
 }
 
 /**
+ * Final sweep FP-6: the numbers of a new-app post must be ones its project counts, or
+ * the post could add a value to any indicator in the catalogue, and an approved one
+ * moves the public org-wide figures (v_public_metrics pools every project). Allowed:
+ * the project's indicators (retired ones included: an older phone may still show one);
+ * the numbers of the ticked check-ins (the Entry form adds those, screens-forms.js); on
+ * a Fix, the numbers the entry already holds (the form keeps them). Like the other
+ * checks, an indicator taken off the project after the plan the phone showed (planAsOf,
+ * else deviceCreatedAt) is forgiven, so an offline phone is never stuck with a 422.
+ * 422 `indicator_not_on_project` { metricIds }.
+ * @param {{ticked: {ids: number[], byId: Map<number, object>}, reportId?: string}} ctx
+ */
+async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, reportId = null }) {
+  const given = [...givenMetricIds(p)];
+  if (!given.length) return;
+  const allowed = new Set((await conn('project_indicators').where({ project_id: projectId }).pluck('metric_definition_id')).map(Number));
+  for (const id of ticked.ids) {
+    const r = ticked.byId.get(id);
+    for (const m of requiredMetricIds({ entryType: r.entry_type, metricIds: r.own_metric_ids.map(Number) }, catalog)) allowed.add(Number(m));
+  }
+  if (reportId) {
+    for (const m of await conn('field_metric_values').where({ report_id: reportId }).pluck('metric_definition_id')) allowed.add(Number(m));
+  }
+  let stray = given.filter((id) => !allowed.has(id));
+  if (stray.length) {
+    const removed = await indicatorsRemovedSince(conn, projectId, Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? ''));
+    stray = stray.filter((id) => !removed.has(id));
+  }
+  if (stray.length) {
+    throw new HttpError(422, 'indicator_not_on_project', 'One of the numbers is not one this project counts.', { metricIds: stray });
+  }
+}
+
+/**
+ * The indicators taken off a project after a moment, from the project page's saves
+ * (services/projects.js audits the list before and after as `indicators`).
+ * @returns {Promise<Set<number>>}
+ */
+async function indicatorsRemovedSince(conn, projectId, sinceMs) {
+  if (!Number.isFinite(sinceMs)) return new Set();
+  const rows = await conn('audit_log')
+    .where({ entity_type: 'project', entity_id: String(projectId), action: 'project.update' })
+    .where('at', '>', new Date(sinceMs))
+    .orderBy('at', 'desc')
+    .limit(100)
+    .select('before', 'after');
+  const removed = new Set();
+  for (const r of rows) {
+    const after = new Set((r.after?.indicators ?? []).map((i) => Number(i.metricId)));
+    for (const i of r.before?.indicators ?? []) if (!after.has(Number(i.metricId))) removed.add(Number(i.metricId));
+  }
+  return removed;
+}
+
+/**
+ * Final sweep FP-4: a new-app Fix lists every photo the entry keeps (photoIds), so one
+ * the worker took off on the phone is taken off the entry here (soft-deleted, so staff
+ * still find it under Data). Only photos the worker uploaded that still wait for review
+ * and that the phone could know about (arrived before the plan it showed, planAsOf);
+ * never an approved or rejected one, which staff have decided on. Not for posts without
+ * a form: older shells send only their new photos.
+ */
+async function dropPhotosLeftOut(trx, reportId, user, p) {
+  const shownMs = Date.parse(p.planAsOf ?? '');
+  if (!p.form || !Number.isFinite(shownMs)) return;
+  const kept = [...new Set(p.photoIds)];
+  await trx('media')
+    .where({ report_id: reportId, kind: 'field_photo', uploaded_by: user.id, review_status: 'pending' })
+    .whereNull('deleted_at')
+    .where('created_at', '<=', new Date(shownMs))
+    .modify((qb) => {
+      if (kept.length) qb.whereNotIn('id', kept);
+    })
+    .update({ deleted_at: trx.fn.now() });
+}
+
+/**
  * DECISIONS-OVERNIGHT "New Entry links itself to the due check-in": an Entry sent
  * without a check-in id covers the project's earliest due or overdue check-in at or
  * before its visit date that nothing covers yet, so To do clears. Runs inside the
@@ -538,7 +609,9 @@ export async function createReport(user, input) {
   // against check-in rules, which its Entry form no longer shows; old shells keep the
   // check-in requirement path unchanged.
   if (p.form) {
-    p.checkinIds = (await checkinsOfProject(db, p.projectId, p)).ids;
+    const ticked = await checkinsOfProject(db, p.projectId, p);
+    p.checkinIds = ticked.ids;
+    await assertNumbersOnProject(db, p.projectId, p, catalog, { ticked });
     if (p.form === 'entry') await assertIndicatorsMet(db, p.projectId, p, catalog);
   } else {
     p.checkinIds = await assertRequirementsMet(db, p.projectId, p, catalog);
@@ -623,7 +696,9 @@ export async function createRevision(user, reportId, input) {
   const catalog = await metricCatalog();
   validateMetrics(p.metrics, catalog);
   if (p.form) {
-    p.checkinIds = (await checkinsOfProject(db, report.project_id, p)).ids;
+    const ticked = await checkinsOfProject(db, report.project_id, p);
+    p.checkinIds = ticked.ids;
+    await assertNumbersOnProject(db, report.project_id, p, catalog, { ticked, reportId });
     if (p.form === 'entry') await assertIndicatorsMet(db, report.project_id, p, catalog);
   } else {
     if (!p.gps) throw new HttpError(400, 'invalid_input', 'The location status is missing.');
@@ -693,6 +768,7 @@ export async function createRevision(user, reportId, input) {
       await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate);
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);
+    await dropPhotosLeftOut(trx, reportId, user, p);
     return {
       status: 201,
       body: { id: reportId, revisionId: p.revisionId, applied: true, conflict: false, version, status: 'pending_review' },
@@ -888,7 +964,7 @@ export async function getBootstrap(user, query = {}) {
         await trx.raw('select srca_today()::text as today, srca_show_example_data() as show_examples')
       ).rows[0];
       const profile = await trx('users').where({ id: user.id }).first('email', 'phone');
-      const prefs = await getFieldPrefs(user.id, { trx });
+      const prefs = await fieldPrefsOf(user, { trx });
       const retired = new Set(await trx('metric_definitions').whereNotNull('retired_at').pluck('id'));
       // Names: a business shows its profile's name (§10.2 "project or business name"),
       // the working copy rather than the published one, since staff see current text.
@@ -996,13 +1072,16 @@ export async function getBootstrap(user, query = {}) {
       const values = entryIds.length
         ? await trx('field_metric_values').whereIn('report_id', entryIds).orderBy([{ column: 'report_id' }, { column: 'metric_definition_id' }]).select('report_id', 'metric_definition_id', 'value')
         : [];
+      // A photo staff rejected is left out (final sweep FP-4): it is not shown, and it
+      // must not fill a Story's one photo when the worker fixes the entry.
       const photos = entryIds.length
         ? await trx('media')
             .whereIn('report_id', entryIds)
             .where({ kind: 'field_photo' })
             .whereNull('deleted_at')
+            .whereNot('review_status', 'rejected')
             .orderByRaw('coalesce(taken_at, created_at), id')
-            .select('id', 'report_id')
+            .select('id', 'report_id', 'review_status')
         : [];
       const progress = await progressFor(projects.rows.map((p) => p.id), { trx });
       const myReports = await trx('field_reports')
@@ -1075,9 +1154,14 @@ export async function getBootstrap(user, query = {}) {
     valuesByReport.get(v.report_id).push(v);
   }
   const photosByReport = new Map();
+  const approvedByReport = new Map();
   for (const ph of data.photos) {
     if (!photosByReport.has(ph.report_id)) photosByReport.set(ph.report_id, []);
     photosByReport.get(ph.report_id).push(ph.id);
+    if (ph.review_status === 'approved') {
+      if (!approvedByReport.has(ph.report_id)) approvedByReport.set(ph.report_id, []);
+      approvedByReport.get(ph.report_id).push(ph.id);
+    }
   }
   const entries = kept.map((r) => {
     const mine = r.submitted_by === user.id;
@@ -1105,6 +1189,8 @@ export async function getBootstrap(user, query = {}) {
       ...(mine && r.status === 'needs_changes' ? { reviewComment: r.review_comment } : {}),
       numbers,
       photoIds: photosByReport.get(r.id) ?? [],
+      // Own entries: the photos staff already approved, which a Fix keeps (FP-4).
+      ...(mine ? { approvedPhotoIds: approvedByReport.get(r.id) ?? [] } : {}),
     };
   });
 
@@ -1175,13 +1261,10 @@ export async function getBootstrap(user, query = {}) {
 // Field preferences: language and text size follow the account (brief §1.6)
 // ---------------------------------------------------------------------------
 
-export const FIELD_LANGUAGES = Object.freeze(['en', 'pis']);
-export const FIELD_TEXT_SIZES = Object.freeze(['small', 'normal', 'large']);
-
 /** PUT /api/field/prefs. changedAt: when the worker changed it on the phone (offline queue). */
 export const fieldPrefsSchema = z.object({
   language: z.enum(FIELD_LANGUAGES),
-  textSize: z.enum(FIELD_TEXT_SIZES),
+  textSize: z.enum(TEXT_SIZES),
   changedAt: z.iso.datetime({ offset: true }).optional(),
 });
 
@@ -1189,17 +1272,12 @@ const isoOrNull = (d) => (d == null ? null : new Date(d).toISOString());
 
 /**
  * The account's field language and text size, with the defaults (English, normal).
+ * @param {{id: number, roles: string[]}} user
  * @returns {Promise<{language: 'en'|'pis', textSize: 'small'|'normal'|'large', updatedAt: string|null}>}
  */
-export async function getFieldPrefs(userId, { trx } = {}) {
-  const row = await (trx ?? db)('user_preferences')
-    .where({ user_id: userId })
-    .first('field_language', 'field_text_size', 'field_prefs_updated_at');
-  return {
-    language: row?.field_language ?? 'en',
-    textSize: row?.field_text_size ?? 'normal',
-    updatedAt: isoOrNull(row?.field_prefs_updated_at),
-  };
+async function fieldPrefsOf(user, { trx } = {}) {
+  const { field } = await getPreferences(user, { trx });
+  return { language: field.language, textSize: field.textSize, updatedAt: isoOrNull(field.updatedAt) };
 }
 
 /**
@@ -1211,26 +1289,6 @@ export async function getFieldPrefs(userId, { trx } = {}) {
  */
 export async function setFieldPrefs(user, input) {
   const p = fieldPrefsSchema.parse(input);
-  const now = new Date();
-  const changedAt = p.changedAt && Date.parse(p.changedAt) < now.getTime() ? new Date(p.changedAt) : now;
-  if (typeof preferences?.setFieldPreferences === 'function') {
-    const r = await preferences.setFieldPreferences(user, { language: p.language, textSize: p.textSize, changedAt });
-    return { language: r.language, textSize: r.textSize, updatedAt: isoOrNull(r.updatedAt), applied: Boolean(r.applied) };
-  }
-  const rows = await db.raw(
-    `insert into user_preferences (user_id, field_language, field_text_size, field_prefs_updated_at)
-     values (?, ?, ?, ?)
-     on conflict (user_id) do update
-        set field_language = excluded.field_language,
-            field_text_size = excluded.field_text_size,
-            field_prefs_updated_at = excluded.field_prefs_updated_at
-      where user_preferences.field_prefs_updated_at is null
-         or user_preferences.field_prefs_updated_at <= excluded.field_prefs_updated_at
-     returning field_language, field_text_size, field_prefs_updated_at`,
-    [user.id, p.language, p.textSize, changedAt],
-  );
-  const row = rows.rows[0];
-  if (row) return { language: row.field_language, textSize: row.field_text_size, updatedAt: isoOrNull(row.field_prefs_updated_at), applied: true };
-  return { ...(await getFieldPrefs(user.id)), applied: false };
+  const r = await setFieldPreferences(user, { language: p.language, textSize: p.textSize, changedAt: p.changedAt ? new Date(p.changedAt) : undefined });
+  return { language: r.language, textSize: r.textSize, updatedAt: isoOrNull(r.updatedAt), applied: Boolean(r.applied) };
 }
-

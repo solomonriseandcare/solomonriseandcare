@@ -105,13 +105,15 @@ export function clearMediaCache() {
 /**
  * Does a field-only account have a reason to see this item? Its own upload, a photo
  * from a post on a project it is assigned to, or the cover of such a project (the
- * field app's project thumbnails, services/sync.js getBootstrap).
+ * field app's project thumbnails, services/sync.js getBootstrap). Never one staff have
+ * deleted (final sweep BB-7): the field app never lists those, and staff keep theirs.
  */
 async function fieldUserMaySee(userId, mediaId) {
   const { rows } = await db.raw(
     `select exists (
        select 1 from media m
         where m.id = ?
+          and m.deleted_at is null
           and (m.uploaded_by = ?
                or exists (select 1 from field_reports r
                             join project_assignments pa on pa.project_id = r.project_id
@@ -157,6 +159,7 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       'm.sha256',
       'm.kind',
       'm.uploaded_by',
+      'm.deleted_at',
       db.raw('(u.media_id is not null) as is_public'),
       db.raw('(b.media_id is not null) as has_data'),
       db.raw('(b.thumb is not null) as has_thumb'),
@@ -169,8 +172,9 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
   let visibility = null;
   if (meta.is_public) visibility = 'public';
   else if (meta.kind === 'help_picture') {
-    // Never public (media_help_pictures_private); Team → Field app help or its sender.
-    if (req.user && (can(req.user, 'team.manage') || (meta.uploaded_by != null && meta.uploaded_by === req.user.id))) visibility = 'private';
+    // Never public (media_help_pictures_private); Team → Field app help, or its sender
+    // while it is not deleted.
+    if (req.user && (can(req.user, 'team.manage') || (meta.uploaded_by != null && meta.uploaded_by === req.user.id && meta.deleted_at == null))) visibility = 'private';
   } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
     if (can(req.user, 'board.view') || !(await isBoardFile(db, meta.id))) visibility = 'private';
   }
