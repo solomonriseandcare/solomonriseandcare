@@ -1110,7 +1110,11 @@ in field app 2.2.0, DECISIONS §126), `add-close`. Full-screen map:
 `map-not-set` when the project has no exact spot.
 
 **Entry and Story forms** (the Photos form was removed in 2.2.0; old `#p/:id/photos`
-addresses open the Entry form). `form-for` (the project it is for),
+addresses open the Entry form). **The service worker's import graph stays as 2.1 had it**
+(`sw.js` → `sync.js` → `idb.js`, `version.js`): a new module imported by `sync.js` stopped
+Chromium starting the updated worker, so no phone could update. Page-only modules may be
+added (in `SHELL` and the `modulepreload` list); `sync.js` must not import new ones
+(DECISIONS §126). `form-for` (the project it is for),
 `form-why` (while fixing: the reviewer's reason), `form-problems` (filled when Send is
 refused), `visit-date`, `indicator` rows (`data-metric-id`, `data-required` = `1` | `0`)
 with `indicator-input`, `indicator-less`, `indicator-more`; `notes`, `story-who`,

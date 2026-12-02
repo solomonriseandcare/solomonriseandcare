@@ -6411,7 +6411,8 @@ LinkedIn in §133), each citing the words it came from.
 Lines marked `<!-- verify at integration -->` were written from the plan while the lanes
 were still building; the reconciliation pass checks each against the merged code and
 removes the mark. Lines without the mark follow the plan and, for the inbox, email,
-projects, team and data lanes, their own decision notes (2026-12-02 afternoon).
+projects, team, data, field and web lanes, their own decision notes (2026-12-02
+afternoon).
 
 ## 102. Merge conflicts lean toward Julian's work, with judgment (Round 2)
 
@@ -6978,8 +6979,7 @@ once a day."
   `data.export_csv`, and linked from Spending. A negative AWS credit stays a number in the
   file (`-12.34`), never a neutralised text cell.
 - **Share buttons**: a "Share buttons, last 30 days" card that appears only when something
-  was counted, so it stays empty unless the optional counter of §132 is built.
-  <!-- verify at integration -->
+  was counted; the optional counter of §132 was not built, so it does not appear.
 - **Budget line.** `HOSTING_BUDGET_USD` stays US$70 until Julian gives a figure (the
   hand-over recommends US$30 with the AWS Budgets alert at the same amount).
 
@@ -7056,10 +7056,20 @@ Mist `#EAF2F3`, White, Ink `#153746`; Noto Sans for headings and body.
   This supersedes the fonts of §6.5's first brand draft.
 - **Logos.** The team's official files replace the repository's, at the guide's clear space
   and minimum sizes. The full logos keep an **outlined** wordmark, re-drawn from Noto Sans
-  Bold at the team's sizes: the team's files draw the wordmark as live text in Noto Sans,
-  which an `<img>` or an email cannot load. The PNG sizes are rebuilt with
-  `npm run brand:export`. If the icon changes, the Android app keeps its icon until the
-  launch rebuild.
+  (Bold for the name, SemiBold for ASSOCIATION) at the team's sizes, positions and spacing:
+  the team's files draw the wordmark as live text in Noto Sans, which an `<img>` or an email
+  cannot load (so a pixel match with the team's PNGs, drawn in a fallback face, is not
+  possible for the wordmark; the mark is the team's own shapes and colours). **Kept from
+  the first brand draft:** the sun's rays stay 7 units wide (the team's are 4) and the icon
+  canvas square, because at the guide's own 24 px minimum a 4-unit ray is 0.7 px, below
+  the 1.5 px floor `brand-files.test.js` enforces. The `brand/v1/` files are replaced in
+  place (the site is not launched), and the PNG sizes rebuilt with `npm run brand:export`.
+  The header shows the full white logo, at least 180 px wide at every width, with the
+  organisation's name as its alt text. If the icon changes, the Android app keeps its icon
+  until the launch rebuild.
+- **The CMS accent colour** (`global.brand.accent`) changes its default from the old coral at
+  integration's second brand pass, with the accent rules and their tests; an edited
+  production block keeps its value. <!-- verify at integration -->
 - **The guide's writing and photography rules apply**: results are shown with an as-of date
   (§119), social materials lead with the full logo (§132), no pity imagery (§122), and new
   default wording follows the guide's Voice section.
@@ -7243,10 +7253,24 @@ for what it is." *Julian*: "Remove photo only upload in the field app."
   (accepted; the Admin guide says so).
 - **The × on a linked form** sends an explicit "not for this check-in" flag that the phone
   and the server both honour, and a number only that check-in asked for is not sent (the
-  build session's review fixes, kept through the merge). <!-- verify at integration -->
+  build session's review fixes 5 to 7, merged into the field work first). Refused posts
+  cover no check-in. An unlinked post covers only a check-in whose photos it gives, so a
+  numbers-only Entry never takes "Quarterly photos" ahead of the monthly update.
+- **Couldn't send** cards say why ("This project was removed, or you are no longer on its
+  team." or "SRCA could not take this entry."). A draft or deleted project leaves the
+  bootstrap, and posts to it answer 403 `not_assigned`, for admins too.
+- **Old drafts.** When a project already has an Entry draft, all of a Photos draft's photos
+  are added to it, even past 60 ("no photo is lost" wins: the form then says "Too many
+  photos").
+- **The service worker's imports stay as 2.1 had them.** A new module imported by the
+  worker's sync code stopped Chromium starting the updated worker, so no phone could have
+  updated; page-only modules may be added, the worker's imports may not
+  (`docs/CONVENTIONS.md`).
 - **Release**: `APP_VERSION` 2.2.0; every new word in English and the Pijin draft (still a
-  draft for SRCA's review); the brand palette and Noto Sans in the field app, with the
-  status colours kept functional; the contrast fixture recaptured.
+  draft for SRCA's review); the brand palette and Noto Sans 400/700 (precached, about 26 KB,
+  with a system fallback) in the field app, Sunrise Gold only for the focus ring, the update
+  bar and the alert dot on Deep Ocean, the status colours kept functional; the shell still
+  inside the 250 KB first-load budget; the contrast fixture recaptured.
 
 ## 127. Everything saved for later: built now, or recorded with its reason (call 24)
 
@@ -7284,7 +7308,7 @@ for what it is." *Julian*: "Remove photo only upload in the field app."
   the field menu's long email wraps at Large text and the entry screen's title follows the
   entry's kind; the inquiry form's script loads after the first paint; the sign-in pages use
   the year-cached accent sheet; `require_publish_approval` hidden in Data → Tables; the new
-  field words in the Pijin draft. <!-- verify at integration -->
+  field words in the Pijin draft.
 
 **Recorded as known limits (cannot be changed without editing a frozen migration):**
 
@@ -7422,10 +7446,10 @@ mega prompt".
   can't point every share at an outside page.
 - **Open Graph and Twitter card tags** (title, description, image, address) on every public
   page, none on staff pages, so any shared SRCA link shows a proper preview.
-- **Optional share-click counter**, first-party only: the buttons go through
-  `/share/go/:platform`, which adds one to a per-day, per-platform count and redirects to
-  the fixed platform address; no cookie, no personal data; shown on Spending & traffic. It
-  is built only if everything else passes. <!-- verify at integration -->
+- **No share-click counter.** The plan allowed an optional first-party counter (a
+  redirect through `/share/go/:platform` adding to a per-day count, no cookie, no personal
+  data), to be built only after everything else; it was not reached, so the buttons link
+  straight to the platforms and the table `share_click_counts` stays unused.
 
 ## 133. LinkedIn joins the share buttons
 
@@ -7434,10 +7458,11 @@ mega prompt".
 - LinkedIn, like Facebook, takes no pre-filled text: the button opens LinkedIn's share box
   with SRCA's share page, the preview comes from the page's Open Graph tags, and the dialog
   offers **Copy caption** with the same honest line.
-- The optional share counter's platforms (`share_click_counts`, a CHECK written before
-  LinkedIn was added) list Facebook, WhatsApp, Instagram, TikTok, X and Copy link; counting
-  LinkedIn clicks, if the counter is built, needs that CHECK widened in the same migration
-  before it reaches `main`. <!-- verify at integration -->
+- The share kit's button list, its words and the unused counter's CHECK
+  (`share_click_counts`) were declared by the foundation before LinkedIn was added and name
+  Facebook, WhatsApp, Instagram, TikTok, X and Copy link only; LinkedIn's words and its
+  place in the button list are added at integration. The CHECK matters only if a counter is
+  ever built (a later migration would widen it). <!-- verify at integration -->
 
 ## 134. One additive migration, frozen once on main (call 30)
 

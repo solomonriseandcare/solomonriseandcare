@@ -683,11 +683,10 @@ Residual risk:
   GET confirmation page, and **the POST enforces the same check**, so a direct POST with a
   stale code changes nothing (`tests/api/bulk.test.js` and each list's own tests).
 - **New public endpoints** (final polish): `/unsubscribe/:token` (above), `/share` (a plain
-  page with no form and no cookie), `/share/go/:platform` if the share counter is built
-  (a fixed list of platforms, a fixed redirect target, a per-IP limit, no cookie, no
-  personal data, `Disallow` in robots.txt), `/about/reports` (a plain page; its PDFs go
-  through `/media/:id` as before). Everything else new is staff-only behind the role and
-  capability guards. <!-- verify at integration -->
+  page with no form and no cookie) and `/about/reports` (a plain page; its PDFs go through
+  `/media/:id` as before). The optional share-click counter (`/share/go/:platform`) was not
+  built. Everything else new is staff-only behind the role and capability guards.
+  <!-- verify at integration -->
 - **No social media scripts.** The share buttons are plain links to each platform's own
   share address; no SDK, widget or tracking pixel, and no new origin in the content
   security policy. The Share kit's link must be a page of this site (another host is

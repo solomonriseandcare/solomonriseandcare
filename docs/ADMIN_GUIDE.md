@@ -300,7 +300,7 @@ In the panel, choose **Upload a picture**, or **choose one already uploaded** (a
 
 **Website → Projects on the website** lists every project with its **Show on website** and **On the map** switches and its map card text: the same switches as each project's Website section. **Framing** under a project's picture (its cover, or its newest approved photo) opens it with previews of its card and banner (and its map card, when it is the newest approved photo): choose what stays in view and **Done**. The order of the home page's map tour is beside it: drag the stops, or use **Move up** and **Move down**. Choose **Save**: these changes go on the website at once.
 
-**Show example projects on the website** (admins) shows SRCA's example projects on the website beside the real ones: on Our impact and Our work, on their own pages and as stops on the home page's map. Each one is marked **Example**, and they never count in SRCA's totals or the three impact numbers, are never offered on Donate or the forms, and can't be followed. A Website editor sees the switch but can't change it.
+**Show example projects on the website** (admins, on this screen) shows SRCA's example projects on the website beside the real ones: on Our impact and Our work, on their own pages and as stops on the home page's map. Each one is marked **Example**, and they never count in SRCA's totals or the three impact numbers, are never offered on Donate or the forms, and can't be followed. A Website editor sees the switch but can't change it.
 
 ### The three impact numbers
 
@@ -308,7 +308,7 @@ The home page and Our impact show three big numbers, each with the words under i
 
 ### Share kit
 
-Every page of the website ends with **Help for free: share our message**: buttons that let a visitor share SRCA on **Facebook**, **WhatsApp**, **Instagram**, **TikTok**, **X** and **LinkedIn**, or **Copy link**. **Website → Share kit** controls them: <!-- verify at integration -->
+Every page of the website ends with **Help for free: share our message**: buttons that let a visitor share SRCA on **Facebook**, **WhatsApp**, **Instagram**, **TikTok**, **X** and **LinkedIn**, or **Copy link**. **Share kit** (under Sharing in the Website's page list) controls them, with the **Share page** beside it for the words people share:
 
 - **Share text** and **hashtags**: the words a post starts with. X allows 280 characters, links included, so the box counts for you.
 - **Link to share**: a page of this website (another website's address is refused).
@@ -486,7 +486,6 @@ Where to find it: **Spending & traffic** (admins and View only accounts).
 - **Cost by month**: the last six months. **Download hosting costs** (admins, once costs are copied) gives the monthly figures by service as a spreadsheet, the same file as **hosting costs** in **Data → Download a spreadsheet**.
 - The domain's DNS is on Cloudflare's free plan, so it costs nothing.
 - **Website page views, last 30 days** and **Most-viewed pages, last 30 days**. The website counts its own page views: no cookies and nothing about who visited. Search engines and signed-in staff aren't counted, so the figures are approximate.
-- **Share buttons, last 30 days**, when counting is on: how many times each share button was used. Nothing about who used it is kept. <!-- verify at integration -->
 
 **Not connected yet** means the website can't read the AWS costs yet. Someone who manages SRCA's AWS account must give the website permission to read costs and turn on Cost Explorer in the AWS billing console (the steps are in the project's infrastructure notes, infra/iam/README.md). Then an admin chooses **Check now**; "Costs copied from AWS" confirms it. Nothing else on the website depends on it.
 
