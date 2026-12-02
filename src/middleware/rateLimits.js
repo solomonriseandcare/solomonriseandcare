@@ -16,8 +16,9 @@
 // one or two instances SRCA runs (§17), a client spread across both could get at most
 // double each limit, which still stops scripted guessing and form spam; a shared store
 // (Redis/ElastiCache) would add a paid service and a failure point for no real gain at
-// this scale (§15 says to document this). The account lockout in services/users.js is
-// in the database, so it holds across instances regardless.
+// this scale (§15 says to document this). The per-address password lock in
+// services/signInThrottle.js is kept the same way; the account-wide lock on wrong
+// sign-in codes (services/users.js) is in the database, so it holds across instances.
 //
 // Limiters keyed by an email address send no RateLimit headers: their count is shared
 // by everyone who types that address, so "remaining" would tell anyone whether someone
