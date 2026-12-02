@@ -1,0 +1,14 @@
+<%# This month's hosting cost (brief §2.2, §2.10): from the daily Cost Explorer copy. %><% const d = c.data ?? {}; %>
+<section class="card dash-card" data-dashboard-card="<%= c.key %>" aria-labelledby="dash-<%= c.key %>-title">
+  <h2 class="card__title" id="dash-<%= c.key %>-title"><svg class="card__icon" aria-hidden="true" focusable="false"><use href="#<%= c.icon %>"></use></svg><span class="card__title-text"><%= c.title %></span></h2>
+  <% if (c.state === 'ok') { %>
+    <% if (d.connected) { %>
+    <p class="stat"><%= fmt.money(d.monthToDate) %></p>
+    <p class="stat__note">AWS, <%= fmt.date(d.monthStart) %> to today · on track for about <%= fmt.money(d.estimate) %> · budget alert at <%= fmt.money(d.budget) %></p>
+    <% } else { %>
+    <p class="stat stat--words">Not connected yet</p>
+    <p class="stat__note">Cost figures appear once SRCA’s AWS account allows the app to read them. See Spending &amp; traffic.</p>
+    <% } %>
+  <% } %>
+  <%- include('./_card-foot', { c }) %>
+</section>

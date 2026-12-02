@@ -19,7 +19,7 @@ import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
 import { getSetting } from './settings.js';
-import { registerApprovalSource } from './approvals.js';
+import { adminLinks } from '../admin/nav.js';
 import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
@@ -30,6 +30,7 @@ import {
   clearCache,
   declarationFor,
   isDeclared,
+  listNeedsContent,
   richTextLength,
   safeHref,
   sanitizeRich,
@@ -1525,44 +1526,44 @@ export async function describeSource(type, id) {
 }
 
 // ---------------------------------------------------------------------------------
-// Approvals → Website changes (§9.3). Each page with changes waiting is one row, since
-// an editor sends a page's changes together ("3 changes on Home") and the review shows
-// that page's live and draft side by side.
+// Sections that still need SRCA's own words (§8.8). Moved here from src/admin/attention.js
+// (removed with Needs review; same signature). Links go through the area link builders
+// (src/admin/nav.js), so they follow the Website and Inquiries areas to their new screens.
 
-const websitePagesSource = {
-  key: 'website_pages',
-  label: 'Website changes: page text and images',
-  capability: 'website.approve',
-  order: 20,
-  typeLabel: 'Website page',
-  nextAction: 'Review changes',
-  listHref: '/admin/website/review',
-  listText: 'Open Website → Changes to approve',
-  emptyText: 'None waiting. Editors send page changes here only while “Require approval before publishing” is on.',
-  async count() {
-    const { n } = await db('content_blocks').whereNotNull('approval_requested_at').count({ n: '*' }).first();
-    return Number(n);
-  },
-  async list({ limit }) {
-    const groups = await waitingChanges();
-    return groups.slice(0, limit).map((g) => ({
-      id: `page:${g.page}`,
-      title: `${g.blocks.length} ${g.blocks.length === 1 ? 'change' : 'changes'} on ${g.page}`,
-      detail: g.blocks
-        .slice(0, 3)
-        .map((b) => b.label)
-        .join(' · '),
-      by: g.by.join(', ') || null,
-      waitingSince: g.since,
-      href: `/admin/website/review?page=${encodeURIComponent(g.page)}`,
-      state: 'sent_for_approval',
-      badges: [],
-    }));
-  },
-};
+/** Where to fill in one placeholder: its settings screen, or its page in All text & images. */
+function needsContentScreen(key) {
+  const email = adminLinks.inquiries.emailForBlock(key);
+  if (email) return email;
+  if (key.startsWith('global.nav.') || key.startsWith('global.footer.') || key.startsWith('global.brand.')) return adminLinks.website.view('header-footer');
+  return null;
+}
 
-// Registered on import: the Website screens and the content API import this module at
-// startup, so the inbox has the section from the first request.
-registerApprovalSource(websitePagesSource);
-
-export default websitePagesSource;
+/**
+ * Sections still showing an honest "needs SRCA content" placeholder (§8.8), grouped by
+ * page and section, each placeholder with its own link. listNeedsContent() is the CMS's
+ * one definition of the checklist; before the CMS has synced the registry at boot (an
+ * empty table) the registry's own flags say the same thing.
+ * @returns {Promise<Array<{page: string, section: string, href: string, labels: string[],
+ *   items: Array<{key: string, label: string, href: string}>}>>}
+ */
+export async function sectionsNeedingContent() {
+  const synced = await db('content_blocks').first('id');
+  const rows = synced
+    ? await listNeedsContent()
+    : REGISTRY.filter((b) => b.placeholder).map((b) => ({ key: b.key, page: b.page, section: b.section, label: b.label }));
+  const textHref = (page, label) =>
+    `/admin/website/text?page=${encodeURIComponent(page)}${label ? `&q=${encodeURIComponent(label)}` : ''}`;
+  const groups = new Map();
+  for (const r of rows) {
+    const id = `${r.page}\u0000${r.section}`;
+    if (!groups.has(id)) groups.set(id, { page: r.page, section: r.section, labels: [], items: [] });
+    const g = groups.get(id);
+    g.labels.push(r.label);
+    g.items.push({ key: r.key, label: r.label, href: needsContentScreen(r.key) ?? textHref(r.page, r.label) });
+  }
+  return [...groups.values()].map((g) => {
+    const screens = new Set(g.items.map((it) => needsContentScreen(it.key)));
+    const only = screens.size === 1 ? [...screens][0] : null;
+    return { ...g, href: only ?? textHref(g.page) };
+  });
+}

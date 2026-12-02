@@ -20,6 +20,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 import { csrfFrom, signedInCookie } from '../helpers/auth.js';
+import { inventory, sample } from '../helpers/routes.js';
 
 const { app, request, agent } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
@@ -35,52 +36,7 @@ const ADMIN_ALLOWLIST = [];
 const CROSS_SITE = 'https://evil.example';
 
 // ---------------------------------------------------------------------------------
-// The inventory
-
-const join = (...parts) => `/${parts.join('/')}`.replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
-
-/**
- * Every route the app serves, read from Express 5's router (router@2 keeps each
- * layer's mount path as `rawPath`; `slash` marks a mount at '/').
- * @returns {{method: string, path: string}[]}
- */
-function inventory(application) {
-  const routes = [];
-  const visit = (stack, prefix) => {
-    for (const layer of stack) {
-      if (layer.route) {
-        for (const p of [].concat(layer.route.path)) {
-          if (typeof p !== 'string') throw new Error(`route-guards cannot read the route ${p} under ${prefix}; give it a string path`);
-          for (const m of Object.keys(layer.route.methods)) {
-            const methods = m === '_all' ? ['get', 'post'] : [m];
-            for (const method of methods) routes.push({ method: method.toUpperCase(), path: join(prefix, p) });
-          }
-        }
-      } else if (Array.isArray(layer.handle?.stack)) {
-        if (!layer.slash && typeof layer.rawPath !== 'string') {
-          throw new Error(`route-guards cannot read the mount path ${layer.rawPath} under ${prefix}; mount it at a string path`);
-        }
-        visit(layer.handle.stack, layer.slash ? prefix : join(prefix, layer.rawPath));
-      }
-    }
-  };
-  visit(application.router.stack, '');
-  const seen = new Set();
-  return routes.filter((r) => {
-    const key = `${r.method} ${r.path}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-/** A concrete URL for a route pattern: ':id' → '1', '{*rest}' → 'x', optional braces dropped. */
-const sample = (pattern) =>
-  pattern
-    .replace(/\{\/?\*\w+\}/g, '/x')
-    .replace(/\*\w+/g, 'x')
-    .replace(/:\w+/g, '1')
-    .replace(/[{}]/g, '');
+// The inventory (tests/helpers/routes.js)
 
 const routes = inventory(app);
 const label = (r) => `${r.method} ${r.path}`;

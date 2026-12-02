@@ -63,8 +63,6 @@ import {
   updateMilestone,
   updateProblem,
 } from '../../services/board.js';
-// Imported for its side effect too: registering the Approvals sections at startup.
-import '../../services/approvals-board.js';
 
 const router = Router();
 const canView = requireCan('board.view');

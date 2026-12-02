@@ -52,9 +52,6 @@ import {
   sendBackPin,
   updatePin,
 } from '../../../services/pins.js';
-// Registers the "Map pins sent for approval" section of Approvals (§9.3) when the
-// admin API loads at startup, so the inbox lists pins from the first request.
-import '../../../services/approvals-pins.js';
 
 const router = Router();
 

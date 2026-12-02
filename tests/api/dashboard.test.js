@@ -1,0 +1,178 @@
+// The Dashboard (brief §2.2; admin-shell.md §7, §15.2): which cards each role sees and
+// where each links, that each card counts what its badge counts, the cost card with no
+// Cost Explorer figures ("Not connected yet") and with some, the visits card's chart
+// and week-on-week change, the latest website changes (one item per publish, people
+// only), and a card that fails on its own.
+
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
+const dashboard = await import('../../src/services/dashboard.js');
+const { badgeCounts } = await import('../../src/services/badges.js');
+const { adminLinks } = await import('../../src/admin/nav.js');
+
+const people = {};
+const page = (who, url = '/admin') => request.get(url).set('Cookie', people[who].cookie);
+const cardHtml = (html, key) => new RegExp(`<section class="card dash-card[^"]*" data-dashboard-card="${key}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? '';
+const decode = (s) => s.replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&#34;', '"');
+
+before(async () => {
+  for (const [who, roles] of [['admin', ['admin']], ['editor', ['editor']], ['viewer', ['viewer']]]) {
+    const { id, cookie } = await signedInCookie(roles, { displayName: `Dash ${who[0].toUpperCase()}${who.slice(1)}` });
+    people[who] = { id, cookie, user: { id, roles } };
+  }
+});
+
+describe('cards per role', () => {
+  test('each role sees the cards for what it can open, in order', async () => {
+    const keys = async (who) => [...(await page(who).expect(200)).text.matchAll(/data-dashboard-card="([a-z]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(await keys('admin'), ['inquiries', 'entries', 'applications', 'cost', 'views', 'help', 'changes']);
+    assert.deepEqual(await keys('editor'), ['inquiries', 'entries', 'applications', 'views', 'changes']);
+    assert.deepEqual(await keys('viewer'), ['inquiries', 'entries', 'cost', 'views', 'changes']);
+  });
+
+  test('every card links to its area, through the area’s link builders', async () => {
+    const res = await page('admin').expect(200);
+    const more = (key) => /<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(res.text, key))?.[1];
+    assert.equal(decode(more('inquiries')), adminLinks.inquiries.home());
+    assert.equal(decode(more('entries')), adminLinks.projects.review());
+    assert.equal(more('applications'), adminLinks.board.home());
+    assert.equal(more('cost'), adminLinks.spending.home());
+    assert.equal(more('views'), adminLinks.spending.home());
+    assert.equal(more('help'), adminLinks.team.help());
+    assert.equal(more('changes'), adminLinks.activity.websiteChanges());
+    assert.match(cardHtml(res.text, 'entries'), />Review entries<\/a>/);
+    const viewer = await page('viewer').expect(200);
+    assert.match(cardHtml(viewer.text, 'entries'), />See the entries<\/a>/, 'viewers cannot review, so the link does not say so');
+    const editor = await page('editor').expect(200);
+    assert.equal(/<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(editor.text, 'changes'))?.[1], adminLinks.website.home(), 'editors cannot open Activity history');
+    for (const { more: m } of await dashboard.loadDashboard(people.admin.user)) if (m) assert.equal((await page('admin', m.href.split('#')[0])).status, 200, m.href);
+  });
+
+  test('one h1, cards are sections with an h2, no inline styles (CSP)', async () => {
+    const res = await page('admin').expect(200);
+    assert.equal((res.text.match(/<h1\b/g) ?? []).length, 1);
+    const sections = res.text.match(/<section class="card dash-card[^>]*aria-labelledby="dash-[a-z]+-title">\s*<h2 class="card__title" id="dash-[a-z]+-title">/g) ?? [];
+    assert.equal(sections.length, 7);
+    assert.doesNotMatch(res.text, /\sstyle="/);
+  });
+});
+
+describe('the list cards agree with the badges', () => {
+  test('inquiries: newest first, at most four, an overdue one says so', async () => {
+    const base = await db('inquiries').first('record_id', 'contact_id', 'inquiry_type_id', 'country_code');
+    await db('inquiries').insert({ ...base, message: 'Old one', consent_to_contact: true, source_page: '/contact', submitted_at: db.raw("now() - interval '40 days'") });
+    const data = await dashboard.dashboardInquiries();
+    assert.equal(data.count, (await badgeCounts(people.admin.user)).inquiries);
+    assert.ok(data.items.length <= 4);
+    const times = data.items.map((i) => new Date(i.receivedAt).getTime());
+    assert.deepEqual(times, [...times].sort((a, b) => b - a), 'newest first');
+    assert.ok(data.overdue >= 1);
+    const res = await page('admin').expect(200);
+    const card = cardHtml(res.text, 'inquiries');
+    assert.match(card, new RegExp(`<span class="badge badge--new">${data.count} new</span>`));
+    if (data.items.some((i) => i.overdue)) assert.match(card, /<span class="badge badge--bad">Overdue<\/span>/);
+  });
+
+  test('entries, applications and help count what their badges count', async () => {
+    const c = await badgeCounts(people.admin.user);
+    assert.equal((await dashboard.dashboardEntries()).count, c.entries);
+    const id = randomUUID();
+    const field = await signedInCookie(['field']);
+    await db('field_help_messages').insert({ id, user_id: field.id, message: 'The app will not sync', device_created_at: db.fn.now(), client_app_version: 'test' });
+    const help = await dashboard.dashboardHelp();
+    assert.equal(help.count, (await badgeCounts(people.admin.user)).help);
+    assert.equal(help.items[0].id, id);
+    assert.equal(help.items[0].excerpt, 'The app will not sync');
+    const res = await page('admin').expect(200);
+    assert.match(cardHtml(res.text, 'help'), /“The app will not sync”/);
+    for (const img of cardHtml(res.text, 'entries').match(/<img\b[^>]*>/g) ?? []) assert.match(img, /alt=""/);
+  });
+});
+
+describe('hosting cost', () => {
+  test('no figures from AWS: "Not connected yet", and no AWS call', async () => {
+    await db('aws_cost_cache').del();
+    await db('aws_cost_fetches').del();
+    const cost = await dashboard.dashboardCost();
+    assert.equal(cost.connected, false);
+    const res = await page('admin').expect(200);
+    assert.match(cardHtml(res.text, 'cost'), /<p class="stat stat--words">Not connected yet<\/p>/);
+  });
+
+  test('this month’s figures: the total so far and a month-end estimate', async () => {
+    const { monthStart } = await dashboard.dashboardCost();
+    await db('aws_cost_cache').insert([
+      { month: monthStart, service: 'Amazon Elastic Compute Cloud - Compute', amount: '30.10', fetched_at: db.fn.now() },
+      { month: monthStart, service: 'Amazon Relational Database Service', amount: '18.10', fetched_at: db.fn.now() },
+    ]);
+    const cost = await dashboard.dashboardCost();
+    assert.equal(cost.connected, true);
+    assert.equal(cost.monthToDate, 48.2);
+    assert.ok(cost.estimate >= 48.2);
+    const res = await page('viewer').expect(200);
+    const card = cardHtml(res.text, 'cost');
+    assert.match(card, /<p class="stat">\$48\.20<\/p>/);
+    assert.match(card, /on track for about \$[\d,.]+ · budget alert at \$70\.00/);
+  });
+});
+
+describe('website visits', () => {
+  test('seven bars, the total and the change on the week before', async () => {
+    const { days } = await dashboard.dashboardViews();
+    assert.equal(days.length, 7);
+    const day0 = Date.parse(`${days[0].day}T00:00:00Z`);
+    const iso = (n) => new Date(day0 + n * 86400000).toISOString().slice(0, 10);
+    const rows = [];
+    for (let i = 0; i < 7; i += 1) rows.push({ path: '/about', day: days[i].day, views: 100 });
+    for (let i = 1; i <= 7; i += 1) rows.push({ path: '/about', day: iso(-i), views: i === 7 ? 83 : 85 });
+    await db('page_view_counts').insert(rows);
+    const views = await dashboard.dashboardViews();
+    assert.equal(views.total, 700);
+    assert.equal(views.previous, 593);
+    const res = await page('admin').expect(200);
+    const card = cardHtml(res.text, 'views');
+    assert.match(card, /<p class="stat">700<\/p>/);
+    assert.match(card, /page views · up 18% on the week before/);
+    assert.equal((card.match(/<rect\b/g) ?? []).length, 7);
+    const label = /<svg class="sparkline"[^>]*role="img" aria-label="([^"]+)"/.exec(card)?.[1];
+    assert.ok(label, 'the chart has its values in words');
+    for (const d of days) assert.ok(label.includes(`${d.label} 100`), d.label);
+  });
+});
+
+describe('latest website changes', () => {
+  test('one item per publish, people only; linked to Activity history for admins', async () => {
+    const req = `req-${randomUUID()}`;
+    const [a] = await db('audit_log')
+      .insert([
+        { actor_user_id: people.editor.id, action: 'content.publish', entity_type: 'content_block', entity_id: '1', request_id: req },
+        { actor_user_id: people.editor.id, action: 'content.publish', entity_type: 'content_block', entity_id: '2', request_id: req },
+        { actor_label: 'system', action: 'content.publish', entity_type: 'content_block', entity_id: '3', request_id: null },
+      ])
+      .returning('id');
+    const { items } = await dashboard.latestWebsiteChanges({ user: people.admin.user });
+    const mine = items.filter((i) => i.actorName === 'Dash Editor');
+    assert.equal(mine.length, 1, 'two rows of one publish are one item');
+    assert.match(mine[0].sentence, /^Dash Editor published website text or an image \(2 changes\)$/);
+    assert.equal(mine[0].href, adminLinks.activity.entry(mine[0].id));
+    assert.ok(mine[0].id > a.id);
+    assert.ok(!items.some((i) => /system/i.test(i.actorName ?? '')), 'the system is left out');
+    const editorView = await dashboard.latestWebsiteChanges({ user: people.editor.user });
+    assert.equal(editorView.items.find((i) => i.actorName === 'Dash Editor').href, null, 'no link for people who cannot open Activity history');
+    const res = await page('admin').expect(200);
+    assert.match(cardHtml(res.text, 'changes'), /Dash Editor published website text or an image \(2 changes\)/);
+  });
+});
+
+describe('a card that fails', () => {
+  test('is drawn in its error state; the others still load', async () => {
+    const cards = await dashboard.loadDashboard(people.admin.user, { loaders: { cost: () => Promise.reject(new Error('boom')) } });
+    assert.equal(cards.find((c) => c.key === 'cost').state, 'error');
+    assert.ok(cards.filter((c) => c.key !== 'cost').every((c) => c.state === 'ok'));
+  });
+});

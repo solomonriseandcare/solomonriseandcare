@@ -4,9 +4,7 @@
   one value here output unescaped.
 %>
 <article class="guide">
-  <header class="page-header">
-    <h1 class="page-header__title"><%= guideTitle %></h1>
-  </header>
+  <%- include('../partials/admin/page-header', { title: guideTitle, tabs: false, help: false, actions: [], lede: null, back: null, meta: null }) %>
   <% if (contents.length) { %>
   <nav class="guide__contents" aria-labelledby="guide-contents-title">
     <h2 class="guide__contents-title" id="guide-contents-title">Topics</h2>

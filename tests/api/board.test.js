@@ -20,7 +20,8 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const board = await import('../../src/services/board.js');
-const { approvalsFor } = await import('../../src/services/approvals.js');
+const { badgeCounts } = await import('../../src/services/badges.js');
+const { dashboardApplications } = await import('../../src/services/dashboard.js');
 const { loadJobs, runJobNow, listJobs } = await import('../../src/jobs.js');
 const { setSetting } = await import('../../src/services/settings.js');
 const { findByToken } = await import('../../src/services/portal.js');
@@ -576,32 +577,36 @@ describe('milestones (§9.10) and the daily job (§12)', () => {
 
 // ---------------------------------------------------------------------------------
 
-describe('Approvals and the board’s waiting count agree (§9.2, §9.3; Home’s card moved to the board, DECISIONS §62)', () => {
-  test('an editor’s section empties as they review; progress reports wait on admins only', async () => {
+describe('the board’s waiting count, the sidebar badge and the Dashboard card (§9.2; brief §2.1, §2.2)', () => {
+  test('an editor’s waiting list empties as they review; the badge counts new (submitted) applications only, never progress reports', async () => {
     await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
     const p = await problemWithRubric();
     const app = await application(p.id);
-    const section = async (who, key) => (await approvalsFor(who.user)).find((s) => s.key === key);
-
-    assert.deepEqual((await section(editor, 'university_applications')).items.map((i) => i.id), [app.id]);
-    assert.equal((await section(editor, 'university_progress_reports')), undefined, 'editors don’t see progress reports');
     const home = async (who) => Number(/data-card="applications-to-review">\s*<a href="\/admin\/board\?waiting=1"><strong data-waiting-count>(\d+)</.exec((await page(who, '/admin/board').expect(200)).text)?.[1]);
     assert.equal(await home(editor), 1);
+    assert.equal((await badgeCounts(editor.user)).applications, 1);
+    assert.equal((await badgeCounts(admin.user)).applications, 1);
+    assert.equal((await dashboardApplications(editor.user)).count, 1);
+    assert.deepEqual((await dashboardApplications(editor.user)).items.map((i) => i.id), [app.id]);
+    assert.equal((await badgeCounts({ id: 0, roles: ['viewer'] })).applications, null, 'viewers see no badge');
 
     await board.saveReview(app.id, { [`score_${p.c1}`]: '3', [`score_${p.c2}`]: '3', recommendation: 'decline', submit: true }, { user: editor.user });
-    assert.equal((await section(editor, 'university_applications')).count, 0);
     assert.equal(await home(editor), 0);
-    assert.equal((await section(admin, 'university_applications')).count, 1, 'still waiting on the admin’s decision');
-    assert.equal(await home(admin), 1);
+    assert.equal(await home(admin), 1, 'still waiting on the admin’s decision');
     const list = await page(editor, '/admin/board?waiting=1').expect(200);
     assert.doesNotMatch(list.text, new RegExp(`data-application-id="${app.id}"`));
+    const status = (await db('applications').where({ id: app.id }).first('status')).status;
+    const expected = status === 'submitted' ? 1 : 0;
+    assert.equal((await badgeCounts(admin.user)).applications, expected, 'the badge counts submitted applications');
+    assert.equal((await dashboardApplications(admin.user)).count, expected, 'the Dashboard card agrees');
 
-    // A progress report waiting.
+    // A progress report waiting: on the board's own waiting line, not on the badge
+    // (brief §2.1 "new applications"; amendment I2).
     await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
     const { milestoneId } = await board.addMilestone(app.id, { title: 'Report me', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
-    const rid = await sendReport(milestoneId);
-    const reports = await section(admin, 'university_progress_reports');
-    assert.ok(reports.items.some((i) => i.id === rid && i.href === `/admin/board/applications/${app.id}#milestone-${milestoneId}`));
+    await sendReport(milestoneId);
+    assert.equal((await badgeCounts(admin.user)).applications, 0);
+    assert.equal((await badgeCounts(editor.user)).applications, 0);
     assert.match((await page(admin, '/admin/board')).text, /progress reports? (is|are) waiting for your review/);
   });
 

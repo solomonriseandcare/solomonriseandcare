@@ -1160,7 +1160,7 @@ function refsFor(rules, origin, order) {
 // cascade can't see: the skip links sit at the top of the page, over the dark top bar
 // (site.css and admin.css say so where they give them a lagoon ring, §6.4), not over
 // the light <body> that is their parent.
-const POSITIONED_OVER = [{ selector: 'a.skip-link', over: 'header.site-top, header.admin-topbar' }];
+const POSITIONED_OVER = [{ selector: 'a.skip-link', over: 'header.site-top, .admin-sidebar' }];
 let lastCascade = null;
 let totalPairs = 0;
 
@@ -1240,6 +1240,8 @@ test('the stylesheets carry §6.4’s palette exactly', async () => {
     '--r': '18px',
     '--accent': 'var(--coral)',
   };
+  // The admin redesign's cards use the prototype's smaller corner (admin-shell.md §12.1).
+  const ADMIN_R = '14px';
   for (const file of ['public/css/site.css', 'public/css/admin.css', 'public/field/field.css']) {
     const rules = parseCss(readFileSync(path.join(ROOT_DIR, file), 'utf8'), file);
     const root = new Map(rules.filter((r) => r.selectorText === ':root' && !r.media.length).flatMap((r) => r.decls.map((d) => [d.prop, d.value.toLowerCase()])));
@@ -1248,7 +1250,7 @@ test('the stylesheets carry §6.4’s palette exactly', async () => {
       // the offline field app never loads; its stylesheet keeps its own copy of the
       // palette, and needs --accent only if it uses it.
       if (name === '--accent' && file.startsWith('public/field/') && !root.has(name) && !/var\(--accent\b/.test(readFileSync(path.join(ROOT_DIR, file), 'utf8'))) continue;
-      assert.equal(root.get(name), value, `${file} ${name}`);
+      assert.equal(root.get(name), name === '--r' && file === 'public/css/admin.css' ? ADMIN_R : value, `${file} ${name}`);
     }
   }
   // The §6.4 pairs the spec names, as numbers, so a palette change shows up here first.
@@ -1373,12 +1375,12 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   assert.equal(summarise(publicFailures), '', 'every pair on the public site meets its target');
 });
 
-test('every admin screen reachable from the top bar: every colour pair meets WCAG AA', async () => {
+test('every admin screen reachable from the sidebar: every colour pair meets WCAG AA', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const get = (p) => request.get(p).set('Cookie', cookie);
-  // /admin redirects to the landing screen (DECISIONS §62); crawl from there.
-  const home = await get('/admin/review').expect(200);
-  const queue = ['/admin/review', ...parse(home.text).querySelectorAll('[data-admin-area]').map((a) => a.getAttribute('href'))];
+  // /admin is the Dashboard; crawl from there.
+  const home = await get('/admin').expect(200);
+  const queue = ['/admin', ...parse(home.text).querySelectorAll('[data-admin-area]').map((a) => a.getAttribute('href'))];
   const seen = new Set();
   const patternOf = (p) => p.replace(/\?.*$/, '').replace(/\/\d+(?=\/|$)/g, '/:id');
   let count = 0;
@@ -1488,7 +1490,7 @@ test('the field app screens app.js draws: every colour pair, focus ring and fiel
 });
 
 test('rules no rendered page uses are still checked when they carry both colours (or are field app text), and nothing went unread', async (t) => {
-  const stateless = [...allAuthorRefs].filter((r) => !usedRefs.has(r) && /^(public\/)?(css\/(site|admin|editor)|field\/field)\.css$/.test(r.rule.file));
+  const stateless = [...allAuthorRefs].filter((r) => !usedRefs.has(r) && /^(public\/)?(css\/(site|admin|admin-[a-z]+|editor)|field\/field)\.css$/.test(r.rule.file));
   const own = [];
   const unplaced = new Set();
   // The field app's screens are drawn by ui.js, so its text-only rules never meet a

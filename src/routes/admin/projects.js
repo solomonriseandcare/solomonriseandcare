@@ -74,7 +74,7 @@ import {
 } from '../../services/projects.js';
 import { overallOnSchedule, progressFor, progressLabel, projectProgress } from '../../services/progress.js';
 import { filterChips } from '../../admin/filters.js';
-import { recentRank } from '../../admin/attention.js';
+import { recentRank } from '../../admin/format.js';
 import { createTag, deleteTag, getTag, listTags, renameTag } from '../../services/projectTags.js';
 
 const router = Router();

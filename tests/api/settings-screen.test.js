@@ -562,9 +562,6 @@ describe('Website → Navigation & footer (§6.1, §6.2, §8.6)', () => {
       const asAdmin = await admin.a.get('/admin/website/navigation').expect(200);
       assert.match(asAdmin.text, /Sent for approval/);
       assert.match(asAdmin.text, /value="publish">Publish changes</);
-      // DECISIONS §62: Needs review (the admin's landing screen) counts it.
-      const home = await admin.a.get('/admin/review').expect(200);
-      assert.match(home.text, /href="\/admin\/review\?type=website_pages"><span class="context-nav__label">[^<]*<\/span><span class="context-nav__count"><span class="visually-hidden">: <\/span>[1-9]/);
 
       await postForm(admin.a, '/admin/website/navigation', { action: 'publish' }, { expect: 303 });
       assert.equal(await liveText('global.nav.impact'), 'Our results');
@@ -686,8 +683,6 @@ describe('admin Home’s cards, where they live now (§9.2, §8.8, DECISIONS §6
     const sections = new Set(needs.map((r) => `${r.page}|${r.section}`)).size;
     const res = await editor.a.get('/admin/website').expect(200);
     assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections? still needs? SRCA’s own words</h2>`));
-    const review = await editor.a.get('/admin/review').expect(200);
-    assert.match(review.text, new RegExp(`<a href="/admin/website#needs-content" data-also="needs-content">${sections} website sections? still needs? SRCA’s own words</a>`));
     for (const r of needs) assert.ok(res.text.includes(`data-needs-key="${r.key}"`), `link for ${r.key}`);
     const other = needs.find((r) => !r.key.startsWith('global.'));
     if (other) assert.ok(res.text.includes(`href="/admin/website/text?page=${encodeURIComponent(other.page)}&amp;q=`), 'other placeholders open All text & images');
@@ -702,11 +697,4 @@ describe('admin Home’s cards, where they live now (§9.2, §8.8, DECISIONS §6
     assert.doesNotMatch(res.text, /data-needs-key="contact\.people\.empty"/);
   });
 
-  test('saved drafts nobody has published are pointed at from Needs review; empty sections say approval is off', async () => {
-    await postForm(admin.a, '/admin/website/navigation', { 'global.nav.impact': 'What we have done', action: 'save' }, { expect: 303 });
-    const res = await admin.a.get('/admin/review').expect(200);
-    assert.match(decode(res.text), /data-approvals-section="website_pages"[\s\S]*?only while “Require approval before publishing” is on/);
-    assert.match(decode(res.text), /<a href="\/admin\/website" data-also="website-drafts">\d+ website changes? saved but not published<\/a>/);
-    await postForm(admin.a, '/admin/website/navigation', { action: 'discard' }, { expect: 303 });
-  });
 });

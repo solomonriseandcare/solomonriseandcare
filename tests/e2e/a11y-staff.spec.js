@@ -63,7 +63,7 @@ test.describe('the staff admin on a phone', () => {
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
-    // Tab walks on the top bar areas, where the phone layout differs (the Menu); the
+    // Tab walks on the sidebar areas, where the phone layout differs (the Menu); the
     // screens under them are the same templates the desktop walk tabs through.
     await page.goto('/admin');
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
@@ -74,10 +74,11 @@ test.describe('the staff admin on a phone', () => {
     testInfo.annotations.push({ type: 'admin screens', description: `${visited.length}: ${visited.join(' ')}` });
 
     await page.goto('/admin');
-    const menu = page.locator('.admin-topbar__menu');
+    const menu = page.locator('.admin-bar__menu');
     await menu.tap();
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('#admin-nav [data-admin-area]').first()).toBeVisible();
+    await expect(page.locator('#admin-sidebar [data-admin-area]').first()).toBeVisible();
+    expect(await page.locator('main#main').evaluate((el) => el.inert)).toBe(true);
     problems.push(...(await checkScreen(page, log, 'the open admin Menu')));
 
     await log.report();

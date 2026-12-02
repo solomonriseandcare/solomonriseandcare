@@ -28,9 +28,9 @@ import {
   retiredCount,
   siteCheck,
   sendBackChanges,
+  sectionsNeedingContent,
   waitingChanges,
 } from '../../services/approvals-website.js';
-import { sectionsNeedingContent } from '../../admin/attention.js';
 
 const router = Router();
 
@@ -252,7 +252,7 @@ async function decide(req, res, action) {
     req.session.flash = { type: 'error', message };
     return res.redirect(303, back);
   }
-  return res.redirect(303, '/admin/review');
+  return res.redirect(303, '/admin/website/review');
 }
 
 router.post('/website/review/approve', requireCan('website.approve'), (req, res) => decide(req, res, 'approve'));

@@ -16,7 +16,7 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const cms = await import('../../src/services/cms.js');
 const { setSetting } = await import('../../src/services/settings.js');
-const approvals = await import('../../src/services/approvals.js');
+const { waitingChanges } = await import('../../src/services/approvals-website.js');
 const { REGISTRY, LISTS } = await import('../../src/content/registry.js');
 
 async function session(roles) {
@@ -375,13 +375,9 @@ describe('approval before publishing (§4 note 1, §8.5)', () => {
     assert.notEqual(got.live.textValue, words, 'the website keeps the live text');
     assert.ok(got.approval.requestedAt);
 
-    const inbox = await approvals.approvalsFor({ id: people.admin.id, roles: ['admin'] });
-    const section = inbox.find((s) => s.key === 'website_pages');
-    assert.equal(section.count, 1);
-    assert.equal(section.items[0].title, `1 change on ${textBlock.page}`);
-    assert.equal(section.items[0].href, `/admin/website/review?page=${encodeURIComponent(textBlock.page)}`);
-    const editorInbox = await approvals.approvalsFor({ id: people.editor.id, roles: ['editor'] });
-    assert.ok(!editorInbox.some((s) => s.key === 'website_pages'), 'only admins approve website changes');
+    // Waiting for an admin on Website → Changes to approve (Needs review was removed).
+    const waiting = await waitingChanges();
+    assert.deepEqual(waiting.map((g) => [g.page, g.blocks.length]), [[textBlock.page, 1]]);
 
     const review = await send(people.admin, 'get', `/admin/website/review?page=${encodeURIComponent(textBlock.page)}`).expect(200);
     assert.ok(review.text.includes(words), 'the review shows the draft');
@@ -394,7 +390,7 @@ describe('approval before publishing (§4 note 1, §8.5)', () => {
       .type('form')
       .send({ _csrf: people.admin.csrf, page: textBlock.page, keys: textBlock.key })
       .expect(303);
-    assert.equal(approved.headers.location, '/admin/review');
+    assert.equal(approved.headers.location, '/admin/website/review', 'back to the pages still waiting (Needs review was removed)');
     const row = await db('content_blocks').where({ key: textBlock.key }).first();
     assert.equal(row.approval_requested_at, null);
     assert.equal(row.published_by, people.admin.id);

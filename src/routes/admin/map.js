@@ -16,12 +16,10 @@
 
 import { Router } from 'express';
 import { requireCan } from '../../middleware/auth.js';
-import { ADMIN_AREAS } from './areas.js';
+import { adminLinks } from '../../admin/nav.js';
 import { EDITOR_LIMITS, editorPermissions, featurableProjects, listPins } from '../../services/pins.js';
 
 const router = Router();
-
-const AREA = ADMIN_AREAS.find((a) => a.key === 'map');
 
 // Where "Back to admin" goes when the editor was opened from a section's menu.
 const BACK_TO = Object.freeze({ projects: '/admin/projects', website: '/admin/website/edit' });
@@ -78,7 +76,7 @@ router.get('/map', requireCan('website.view'), async (req, res) => {
       editorData,
       // One title and description however the editor was opened (DECISIONS §62).
       about: 'Choose which projects appear on the home page map, and in what order.',
-      guideHref: `/admin/guide#${AREA.guide}`,
+      guideHref: adminLinks.guide.anchor('publishing-an-update'),
     },
     { layout: null },
   );

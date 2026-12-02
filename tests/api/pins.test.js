@@ -14,7 +14,6 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const { setSetting } = await import('../../src/services/settings.js');
-const approvals = await import('../../src/services/approvals.js');
 const pinsService = await import('../../src/services/pins.js');
 
 const people = {};
@@ -638,22 +637,12 @@ describe('approval before publishing (§4 note 1, §8.5, §9.3)', () => {
     assert.ok(created.pin.approvalRequestedAt);
     assert.ok(!(await publicIds()).includes(created.pin.id), 'waiting pins stay off the map');
 
-    // Approvals lists it for admins only.
-    const inbox = await approvals.approvalsFor({ id: people.admin.id, roles: ['admin'] });
-    const section = inbox.find((s) => s.key === 'map_pins');
-    assert.equal(section.label, 'Map pins sent for approval');
-    const item = section.items.find((i) => i.id === created.pin.id);
-    assert.ok(item, 'the waiting pin is listed');
-    assert.equal(item.href, `/admin/map?pin=${created.pin.id}`);
-    assert.ok(!(await approvals.approvalsFor({ id: people.editor.id, roles: ['editor'] })).some((s) => s.key === 'map_pins'));
 
     // The admin approves (publishes); the request closes.
     const approved = await send(people.admin, 'post', `/api/admin/map-pins/${created.pin.id}/publish`, {}).expect(200);
     assert.equal(approved.body.pin.status, 'published');
     assert.equal(approved.body.pin.approvalRequestedAt, null);
     assert.ok((await publicIds()).includes(created.pin.id));
-    const after = await approvals.approvalsFor({ id: people.admin.id, roles: ['admin'] });
-    assert.ok(!after.find((s) => s.key === 'map_pins').items.some((i) => i.id === created.pin.id));
   });
 
   test('changes to a live pin wait while the live card stays; send back keeps it live', async () => {

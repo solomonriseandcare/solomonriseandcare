@@ -93,8 +93,8 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
   test('an admin', async ({ page }, testInfo) => {
     test.setTimeout(5 * 60_000);
     await signIn(page, 'admin');
-    // /admin opens Needs review now (DECISIONS §62), whose links reach a photo, and
-    // from it a consent record, before the consent list. When an earlier spec has
+    // The walk starts at the Dashboard (/admin), whose links reach entries and photos,
+    // and from them a consent record, before the consent list. When an earlier spec has
     // withdrawn that consent (core-loop does), its page has no "Record a withdrawal".
     // The active consents are opened first, so the record the walk opens can be
     // withdrawn and the withdrawal screen is checked.
@@ -364,8 +364,8 @@ test.describe('the sign-in pages', () => {
     await page.waitForURL((url) => url.pathname === '/mfa');
     await paste('#mfa-code', await freshCode(user));
     await page.locator('form[action="/mfa"] button[type="submit"]').click();
-    // /admin opens an editor's landing screen, Needs review (DECISIONS §62).
-    await page.waitForURL((url) => url.pathname === '/admin/review');
+    // /admin opens the Dashboard (brief §2.2).
+    await page.waitForURL((url) => url.pathname === '/admin');
   });
 
   test('/invite, an invite link, MFA set-up and the recovery codes', async ({ page, baseURL }, testInfo) => {
