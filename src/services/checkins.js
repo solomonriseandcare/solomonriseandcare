@@ -98,26 +98,6 @@ export const ENTRY_TYPE_LABELS = Object.freeze({
   photos: 'Photos only',
 });
 
-export const SCHEDULE_LABELS = Object.freeze({
-  once: 'Once',
-  weekly: 'Every week',
-  monthly: 'Every month',
-  quarterly: 'Every 3 months',
-  yearly: 'Every year',
-});
-
-/**
- * The words of the "every N" box for each repeating schedule, so the number reads in the
- * schedule's own unit (§9.6 "[every ▾] [1 ▾] [month ▾]"): for "Every 3 months", 2 means
- * every 6 months, as scheduleText() says.
- */
-export const INTERVAL_TEXT = Object.freeze({
-  weekly: Object.freeze({ label: 'Every how many weeks', help: '1 means every week; 2 means every other week.' }),
-  monthly: Object.freeze({ label: 'Every how many months', help: '1 means every month; 2 means every other month.' }),
-  quarterly: Object.freeze({ label: 'Every how many 3-month periods', help: '1 means every 3 months; 2 means every 6 months.' }),
-  yearly: Object.freeze({ label: 'Every how many years', help: '1 means every year; 2 means every other year.' }),
-});
-
 export const STATE_LABELS = Object.freeze({
   upcoming: 'Upcoming',
   due: 'Due',
@@ -879,26 +859,6 @@ function lastDayApplied(row, today) {
 // ---------------------------------------------------------------------------------
 // Templates (§9.6 "Check-in plan templates": one card per project type)
 
-/**
- * Project types with their template rules, in order.
- * @returns {Promise<Array<{id, name, sortOrder, defaultFocusAreaId, rules: object[]}>>}
- */
-export async function listTemplates({ trx } = {}) {
-  const q = trx ?? db;
-  const [types, rules] = await Promise.all([
-    q('project_types').orderBy(['sort_order', 'id']).select('*'),
-    q('checkin_template_rules').orderBy(['project_type_id', 'sort_order', 'id']).select('*'),
-  ]);
-  const metrics = await metricIdsByRule(q, 'checkin_template_rule_metrics', rules.map((r) => r.id));
-  return types.map((t) => ({
-    id: t.id,
-    name: t.name,
-    sortOrder: t.sort_order,
-    defaultFocusAreaId: t.default_focus_area_id,
-    rules: rules.filter((r) => r.project_type_id === t.id).map((r) => ruleFromDb(r, metrics.get(r.id))),
-  }));
-}
-
 export async function getTemplateRule(ruleId, { trx } = {}) {
   const q = trx ?? db;
   const id = parseId(ruleId, 'That check-in was not found.');
@@ -971,46 +931,6 @@ export async function deleteTemplateRule(ruleId, { req, user, trx } = {}) {
 
 // ---------------------------------------------------------------------------------
 // A project's own plan
-
-/**
- * Copy a project type's template rules into a project's plan (§9.6 "Creating a project
- * copies its type's template rules"). The caller holds the project lock and generates.
- * @returns {Promise<number>} rules copied
- */
-export async function copyTemplateToProject(trx, project) {
-  const templates = await trx('checkin_template_rules').where({ project_type_id: project.project_type_id }).orderBy(['sort_order', 'id']).select('*');
-  if (!templates.length) return 0;
-  const metrics = await metricIdsByRule(trx, 'checkin_template_rule_metrics', templates.map((r) => r.id));
-  for (const t of templates) {
-    const recurringCompletion = t.counts_toward_completion && t.schedule !== 'once';
-    const [rule] = await trx('project_checkin_rules')
-      .insert({
-        project_id: project.id,
-        name: t.name,
-        entry_type: t.entry_type,
-        schedule: t.schedule,
-        interval_count: t.interval_count,
-        first_due_offset_days: t.first_due_offset_days,
-        due_window_days: t.due_window_days,
-        photos_required: t.photos_required,
-        report_required: t.report_required,
-        // Templates have no end date (db/schema.sql). A repeating completion check-in
-        // ends with the project; with no project end date it cannot count (there would
-        // be no finite total), so the copy keeps its requirements but not that flag.
-        counts_toward_completion: recurringCompletion ? Boolean(project.end_date) : t.counts_toward_completion,
-        end_date: recurringCompletion && project.end_date ? project.end_date : null,
-        weight: t.weight,
-        sort_order: t.sort_order,
-        start_date: project.start_date,
-        is_active: true,
-        from_template_rule_id: t.id,
-      })
-      .returning('id');
-    const ids = metrics.get(t.id) ?? [];
-    if (ids.length) await trx('project_checkin_rule_metrics').insert(ids.map((m) => ({ rule_id: rule.id, metric_definition_id: m })));
-  }
-  return templates.length;
-}
 
 /**
  * The active rules of a project's plan, in order.
@@ -1183,7 +1103,6 @@ export async function updateProjectRule(ruleId, input, { req, user, trx, expecte
   });
 }
 
-const isAre = (n) => (n === 1 ? 'is' : 'are');
 const itThem = (n) => (n === 1 ? 'it' : 'them');
 
 /** Removing past history is the admin's call alone (see the header). */
@@ -1283,72 +1202,6 @@ export async function deleteProjectRule(ruleId, { req, user, trx, removePast = f
       t,
     );
     return { outcome: out.outcome, removedCheckins: out.removedCheckins, keptCheckins: out.keptCheckins, impact: out.impact };
-  });
-}
-
-async function applyTemplateIn(t, projectId, { removePast = false } = {}) {
-  const project = await lockProject(t, projectId);
-  const snapBefore = await snapshot(t, { projectId });
-  const active = await t('project_checkin_rules').where({ project_id: projectId, is_active: true }).pluck('id');
-  let removedCheckins = 0;
-  let openPast = 0;
-  let pastWithoutUpdate = 0;
-  for (const ruleId of active) {
-    const out = await deleteProjectRuleIn(t, ruleId, { removePast });
-    removedCheckins += out.removedCheckins;
-    openPast += out.openPast;
-    pastWithoutUpdate += out.pastWithoutUpdate;
-  }
-  const copied = await copyTemplateToProject(t, project);
-  // Starting again from the template sets the plan up afresh, so it is a backfill: the
-  // new plan's past dates are written too, unless the project keeps past check-ins
-  // (generateForProject checks), which then stay as they were.
-  const {
-    rows: [{ fresh }],
-  } = await t.raw(
-    `select not exists (select 1 from checkins c join project_checkin_rules r on r.id = c.rule_id
-                         where r.project_id = ? and c.due_date <= srca_today()) as fresh`,
-    [projectId],
-  );
-  await generateForProject(projectId, { trx: t, backfill: true });
-  const snapAfter = await snapshot(t, { projectId });
-  const today = await staffToday({ trx: t });
-  const type = await t('project_types').where({ id: project.project_type_id }).first('name');
-  const impact = describeImpact('replace', snapBefore, snapAfter, { today });
-  impact.summary =
-    `This replaces the plan’s ${plural(active.length, 'check-in')} with the ${plural(copied, 'check-in')} of the “${type?.name}” template.` +
-    (removedCheckins
-      ? ` ${plural(removedCheckins, removePast ? 'check-in' : 'upcoming check-in')} without an update from field staff ${isAre(removedCheckins)} removed${removePast ? ', past and upcoming' : ''}.`
-      : '') +
-    (fresh ? ' The new plan counts from the project start date.' : ' Past check-ins stay as they were, and the new plan starts after today.') +
-    (!removePast && openPast
-      ? ` ${plural(openPast, 'past check-in')} nobody sent still ${openPast === 1 ? 'counts' : 'count'} as due or overdue until field staff send ${itThem(openPast)} or someone skips ${itThem(openPast)}.`
-      : '');
-  impact.changed = impact.removed + impact.added;
-  return { project, replaced: active.length, copied, typeName: type?.name ?? null, pastWithoutUpdate, impact };
-}
-
-/**
- * Replace a project's plan with a fresh copy of its type's template (§11.3
- * apply-template). The old rules go the way a removed rule does, `removePast` included.
- * @returns {Promise<{replaced: number, copied: number, impact: object}>}
- */
-export async function applyTemplate(projectId, { req, user, trx, removePast = false } = {}) {
-  const id = parseId(projectId, 'That project was not found.');
-  if (removePast) assertMayRemovePast(req, user);
-  return inTx(trx, async (t) => {
-    const out = await applyTemplateIn(t, id, { removePast });
-    await audit(
-      auditRequest(req, user),
-      {
-        action: removePast ? 'checkin_plan.apply_template_with_history' : 'checkin_plan.apply_template',
-        entityType: 'project',
-        entityId: id,
-        after: { projectType: out.typeName, replaced: out.replaced, copied: out.copied, removedPast: removePast, impact: out.impact.summary },
-      },
-      t,
-    );
-    return { replaced: out.replaced, copied: out.copied, impact: out.impact };
   });
 }
 
@@ -1475,15 +1328,6 @@ export async function previewDeleteProjectRule(ruleId, { removePast = false } = 
   });
 }
 
-/** The effect of starting a plan again from the template, for its confirmation page. */
-export async function previewApplyTemplate(projectId, { removePast = false } = {}) {
-  const id = parseId(projectId, 'That project was not found.');
-  return dryRun(async (t) => {
-    const out = await applyTemplateIn(t, id, { removePast });
-    return { replaced: out.replaced, copied: out.copied, pastWithoutUpdate: out.pastWithoutUpdate, impact: out.impact };
-  });
-}
-
 // ---------------------------------------------------------------------------------
 // Check-ins: lists and skipping
 
@@ -1588,41 +1432,6 @@ export async function checkinsForField(projectIds, { upcomingDays = 14, trx } = 
     });
   }
   return map;
-}
-
-/**
- * What each check-in asks for, for checking a field entry against it (§11.2 step 2).
- * @param {number[]} checkinIds
- * @returns {Promise<Map<number, {projectId, state, entryType, photosRequired, reportRequired, metricIds, ruleIsActive}>>}
- */
-export async function requirementsForCheckins(checkinIds, { trx } = {}) {
-  const map = new Map();
-  if (!checkinIds.length) return map;
-  const q = trx ?? db;
-  const catalog = await metricCatalog({ trx });
-  const rows = await q('v_checkins').whereIn('id', checkinIds).select('*');
-  for (const r of rows) {
-    map.set(r.id, {
-      projectId: r.project_id,
-      state: r.state,
-      entryType: r.entry_type,
-      photosRequired: r.photos_required,
-      reportRequired: r.report_required,
-      metricIds: requiredMetricIds({ entryType: r.entry_type, metricIds: idList(r.metric_definition_ids) }, catalog),
-      ruleIsActive: r.rule_is_active,
-    });
-  }
-  return map;
-}
-
-/** One check-in from v_checkins with its plain fields, or a 404. */
-export async function getCheckin(checkinId, { trx } = {}) {
-  const id = parseId(checkinId, 'That check-in was not found.');
-  const q = trx ?? db;
-  const row = await q('v_checkins').where({ id }).first();
-  if (!row) throw new HttpError(404, 'not_found', 'That check-in was not found. It may have been removed from the plan.');
-  const [catalog, today] = await Promise.all([metricCatalog({ trx }), staffToday({ trx })]);
-  return checkinFromView(row, catalog, today);
 }
 
 /**

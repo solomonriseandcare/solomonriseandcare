@@ -273,36 +273,6 @@ export async function projectsAttention(user) {
   return { entries, stories, total: entries + stories };
 }
 
-/**
- * The Dashboard's "field entries to review": the newest few.
- * @param {number} [limit]
- */
-export async function recentEntriesToReview(limit = 3) {
-  const rows = await db('field_reports as fr')
-    .join('projects as p', 'p.id', 'fr.project_id')
-    .leftJoin('users as u', 'u.id', 'fr.submitted_by')
-    .whereRaw(ENTRIES_TO_REVIEW_SQL)
-    .orderByRaw('fr.received_at desc, fr.id')
-    .limit(limit)
-    .select(
-      'fr.id',
-      'fr.project_id',
-      db.raw('fr.visit_date::text as visit_day'),
-      'p.name as project_name',
-      db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as who"),
-      db.raw("(select m.id from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null order by m.taken_at nulls last, m.id limit 1) as photo_id"),
-    );
-  return rows.map((r) => ({
-    id: r.id,
-    projectId: r.project_id,
-    projectName: r.project_name,
-    thumbUrl: r.photo_id ? `/media/${r.photo_id}?size=thumb` : null,
-    who: r.who ?? 'Unknown',
-    dateText: r.visit_day ?? '',
-    href: `/admin/projects/review#entry-${r.id}`,
-  }));
-}
-
 // ---------------------------------------------------------------------------------
 // The card's form
 

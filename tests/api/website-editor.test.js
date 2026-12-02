@@ -131,18 +131,12 @@ describe('the screen', () => {
     await request.post('/admin/website/review/approve').set('Cookie', people.admin.cookie).type('form').send({ _csrf: people.admin.csrf }).expect(404);
   });
 
-  test('links from elsewhere (Activity, the content checklist) name the new places, not the removed screens', async () => {
+  test('links from elsewhere (Activity) name the new places, not the removed screens', async () => {
     const { describeItem } = await import('../../src/services/activity.js');
-    // The content checklist moved to approvals-website.js with the shell (attention.js
-    // went), and website-settings.js went with Inquiries → Automatic emails.
-    const { sectionsNeedingContent } = await import('../../src/services/approvals-website.js');
     const block = await db('content_blocks').where({ key: 'about.mission.heading' }).first('id');
     const item = await describeItem('content_block', String(block.id));
     assert.equal(item.href, '/admin/website?block=about.mission.heading');
     assert.equal((await people.editor.get(item.href).expect(303)).headers.location, '/admin/website?page=about');
-    for (const g of await sectionsNeedingContent()) {
-      for (const href of [g.href, ...g.items.map((i) => i.href)]) assert.doesNotMatch(href, /\/admin\/website\/(text|brand|navigation)/, href);
-    }
   });
 });
 

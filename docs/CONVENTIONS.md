@@ -441,9 +441,9 @@ is an earlier version of a rule (kept by an edit) or one taken out of the plan, 
 check-ins due on or before its end_date still count. An edit that changes what
 check-ins ask for keeps the past ones on an earlier version; one-time check-ins nobody
 sent follow edits. `plannedDueDates(rule, {projectStatus, projectEndDate})` gives the
-dates the plan will write; `deleteProjectRule` / `applyTemplate` take `{removePast}`
+dates the plan will write; `deleteProjectRule` takes `{removePast}`
 (data.manage only). `listCheckins({projectId, states, withinDays})`,
-`getCheckin`, `skipCheckin(id, reason, {req})` / `unskipCheckin` (audited
+`skipCheckin(id, reason, {req})` / `unskipCheckin` (audited
 `checkin.skip` / `checkin.unskip`), `generateForProject(projectId, {trx})`,
 `generateAllCheckins()` (the nightly job), `describeRule(rule, catalog)` (the
 plain-language sentences), `metricCatalog()`, `defaultMetricIds(entryType, catalog)`,
@@ -464,7 +464,7 @@ Public pages read the view's `public_*` columns instead (see Public results).
 `createProject` (copies the type's template plan, starts a business profile for
 job-creation types, writes check-ins), `updateProject`, `assignFieldStaff` /
 `unassignFieldStaff` (field users only see assigned projects, §4), the public text via
-versions (`saveProjectText`, `publishProjectText`, `restoreProjectText`),
+versions (`saveProjectText`, `publishProjectText`),
 `PUBLIC_BOUNDS` and `roundCoord` (§7.12, 2 decimals) for every public location.
 
 ### Field sync — `src/routes/api/field.js` (contract in its header), `src/services/{sync,consent,media}.js`
@@ -482,11 +482,10 @@ and nothing after the image's end; SHA-256; dimensions) and never selects
 `linkConsentsToReport`.
 
 ### Field entries review — `src/services/reports.js` (§9.7)
-`listEntries(filters)` (queue: waiting oldest first, 25 per page; never returns consent
-details), `getEntry(id, {consentDetails})` (pass `can(user, 'consent.manage')`: without
+`getEntry(id, {consentDetails})` (pass `can(user, 'consent.manage')`: without
 it `consents` and `photos[].consents` are `[]` and only `consentCount` is set, with
-`consentsHidden: true`), `countWaiting()` (= `WAITING_SQL`, so Needs review and the queue
-agree), `countOpenConflicts()`. `OPEN_CONFLICT_SQL`, `PHOTOS_TO_REVIEW_SQL` and
+`consentsHidden: true`); the To review list is `services/review.js listReviewCards`.
+`OPEN_CONFLICT_SQL`, `PHOTOS_TO_REVIEW_SQL` and
 `WAITING_SQL` are raw conditions on `field_reports as fr`, shared by the queue and
 Needs review ("waiting" includes approved entries whose photos arrived after the decision).
 `approveEntry(id, {expectedVersion, photoDecisions: {mediaId: 'approve'|'internal'},
@@ -584,7 +583,7 @@ stories (`stories.withdrawStoriesForConsent`), runs `fallBackFromMedia`, audits
 republishes every pin, website image, project cover and business photo that used a
 picture which can no longer be shown: call it from any change that makes a picture
 unusable. Also `mediaUsage(conn, mediaIds)`, `createConsent`, `linkMedia`,
-`unlinkMedia`, `listConsents`, `getConsent`, `findLinkableMedia`. Lock order
+`unlinkMedia`, `getConsent`. Lock order
 everywhere: consent row first, then stories.
 
 ### Stories and business profiles — `src/services/{stories,businesses}.js`
@@ -592,11 +591,11 @@ everywhere: consent row first, then stories.
 are public (name only when the consent allows it, never a guardian's); publishing a
 story refuses text that names its subject without `allows_name`, or names a parent or
 guardian at all (422 `name_not_allowed`); `unpublishStory` / `unpublishBusinessProfile`
-return `{changed, wasLive}` and audit `*.cancel_approval` when the record was only
-waiting;
+return `{changed, wasLive}` (a story audits `story.cancel_approval` when it was only
+waiting; a business profile has no approval step, LC-4);
 `createStoryFromEntry(reportId, {trx, user, req})` (idempotent);
 `withdrawStoriesForConsent(trx, consentId, {req, user, reason})` (call after the
-consent row is updated); `listStoriesAwaitingDecision()`. Business figures are
+consent row is updated). Business figures are
 read-only (`businessFigures`, from `v_business_figures`); stage and start date save
 directly; name, text and photo are versioned. Admin pages live under the project:
 `/admin/projects/:id/{business,stories}`; every project section page gets its header
@@ -631,7 +630,7 @@ stored with `is_spam` and a reason, gets the same thank-you, and emails nobody.
 The one meaning of "a change", "waiting" and "can't publish" for the visual editor,
 All text & images, Navigation & footer, Brand and Emails. `editorPages()` (plain page
 names → addresses), `pageContent({page, q})`, `getBlock`, `getList`, `saveBlock(key,
-input, {req})`, `discardBlock`, `blockVersions`, `restoreBlock`, `mustSendForApproval(user)`,
+input, {req})`, `discardBlock`, `blockVersions`, `restoreBlock`,
 `publishSummary(target)` / `publishChanges(target, {req})` (`target` is `{page}` or
 `{keys}` → `{published, sentForApproval, count, pages, changes, problems, warnings}`;
 any guardrail problem → 422 `cannot_publish` with `details.problems`), `approveChanges`,
@@ -718,11 +717,11 @@ Featured list and `pinsData` come from one `listPublicPins` call (`homeData` in
 printed as `#pins-data[data-etag]`) so the tour's first poll is a 304.
 Editor: `listPins` / `getPin` (every status, tour order, the form's fields, `live`,
 `problems`, `isPublic`, `metric`), `featurableProjects`, `editorPermissions(user)`
-(`canEdit`, `canPublish`, `canApprove`, `sendForApproval`), `EDITOR_LIMITS`;
+(`canEdit`, `canPublish`, `canApprove`, `sendForApproval`, always false);
 `createPin`, `updatePin` (needs `updatedAt`; 409 `stale_update`, also when a move's
 `fromLat`/`fromLon` no longer match the project's location; 404 "That pin was removed
 elsewhere."), `publishPin` (refuses a chosen photo with no description: 422
-`missing_alt`, §8.7), `sendBackPin`, `removePin` (soft), `reorderPins`
+`missing_alt`, §8.7), `removePin` (soft), `reorderPins`
 (`{id, move}` or `{ids}`), `pinVersions`, `restorePinVersion`. A pin's location **is**
 its project's public location: saving a point rounds it (`roundCoord`), refuses it
 outside `PUBLIC_BOUNDS` (422 `invalid_location`) and audits `project.update`. Messages

@@ -284,7 +284,9 @@ describe('approve (§9.7)', () => {
   });
 
   test('a photo that arrives after approval waits in the queue and the badge count until someone decides', async () => {
-    const { countWaiting } = await import('../../src/services/reports.js');
+    // The sidebar badge (what admin Home and the Projects badge count).
+    const { badgeCounts } = await import('../../src/services/badges.js');
+    const countWaiting = async () => (await badgeCounts({ id: admin.id, roles: ['admin'] })).entries;
     const project = await makeProject({ members: [worker] });
     const photoId = randomUUID();
     const entry = await postEntry(worker, project.id, { photoIds: [photoId] });

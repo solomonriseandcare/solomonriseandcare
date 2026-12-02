@@ -753,33 +753,6 @@ export async function getLibraryItem(id, { consentDetails = false } = {}) {
   };
 }
 
-/**
- * Consent records the detail panel can link: in force, agreeing or not (linking a
- * refusal is how a photo is taken down, §9.9), newest first. Only for consent.manage.
- */
-export async function linkableConsents(mediaId, { limit = 200 } = {}) {
-  const mid = parseMediaId(mediaId);
-  const rows = await db('consent_records as cr')
-    .leftJoin('field_reports as r', 'r.id', 'cr.report_id')
-    .leftJoin('projects as p', 'p.id', 'r.project_id')
-    .whereNull('cr.withdrawn_at')
-    .whereNotExists(db('media_consents as mc').whereRaw('mc.consent_record_id = cr.id').where('mc.media_id', mid))
-    .orderBy([{ column: 'cr.obtained_at', order: 'desc' }, { column: 'cr.id' }])
-    .limit(limit)
-    .select('cr.id', 'cr.consenter_name', 'cr.subject_kind', 'cr.subject_name', 'cr.relationship', 'cr.allows_photo', 'cr.obtained_at', 'cr.is_example', 'p.name as project_name');
-  return rows.map((c) => ({
-    id: c.id,
-    consenterName: c.consenter_name,
-    subjectKind: c.subject_kind,
-    subjectName: c.subject_name,
-    relationship: c.relationship,
-    allowsPhoto: c.allows_photo,
-    obtainedAt: c.obtained_at,
-    isExample: c.is_example,
-    projectName: c.project_name,
-  }));
-}
-
 // ---------------------------------------------------------------------------------
 // Checking an upload for the library
 

@@ -159,11 +159,6 @@ export async function websiteViews() {
   });
 }
 
-/** One view by id, or null. */
-export async function viewById(id) {
-  return (await resolvedViews()).find((v) => v.id === id) ?? null;
-}
-
 /**
  * The view an older link names: a view id, a registry page name ("About", "Privacy
  * policy") or a view label, case-insensitive; null when nothing matches.

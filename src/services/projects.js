@@ -20,7 +20,7 @@
 import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
-import { auditRequest, saveDraft, publish, listVersions, restore, getLive, getDraft, hasPendingDraft } from './versions.js';
+import { auditRequest, saveDraft, publish, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { generateForProject, isoDate, lockProject, projectSchedule, rescheduleProject, SCHEDULE_CHOICES, setProjectSchedule } from './checkins.js';
@@ -306,27 +306,6 @@ function withNames(row) {
   };
 }
 
-/**
- * Projects for the list (§9.6 filters: type, focus, province, status and published).
- * @param {z.infer<typeof listFilterSchema>} [filters]
- */
-export async function listProjects(filters = {}) {
-  const f = listFilterSchema.parse(filters);
-  const rows = await baseQuery(db)
-    .modify((qb) => {
-      if (f.projectTypeId) qb.where('p.project_type_id', f.projectTypeId);
-      if (f.focusAreaId) qb.where('p.focus_area_id', f.focusAreaId);
-      if (f.provinceId) qb.where('p.province_id', f.provinceId);
-      if (f.status) qb.where('p.status', f.status);
-      if (f.published) qb.where('p.is_published', f.published === 'yes');
-      if (f.q) qb.where((w) => w.whereILike('p.name', `%${f.q.replace(/[\\%_]/g, '\\$&')}%`).orWhereILike('p.area_label', `%${f.q.replace(/[\\%_]/g, '\\$&')}%`));
-    })
-    .orderBy([{ column: 'p.name' }, { column: 'p.id' }])
-    .limit(500)
-    .select(LIST_COLUMNS);
-  return rows.map(withNames);
-}
-
 /** One project with its names, progress and business profile, or a 404. */
 export async function getProject(projectId, { trx } = {}) {
   const id = parseProjectId(projectId);
@@ -549,17 +528,6 @@ export async function fieldTeamCandidates() {
   return [...staff, ...invited.filter((i) => !seen.has(i.id))];
 }
 
-/** The project's field team. */
-export async function listAssignments(projectId) {
-  const id = parseProjectId(projectId);
-  const rows = await db('project_assignments as a')
-    .join('users as u', 'u.id', 'a.user_id')
-    .where('a.project_id', id)
-    .orderByRaw('lower(coalesce(u.display_name, u.email::text))')
-    .select('u.id', 'u.email', 'u.display_name', 'u.status', 'a.created_at');
-  return rows.map((r) => ({ id: r.id, email: r.email, name: r.display_name ?? r.email, status: r.status, addedAt: r.created_at }));
-}
-
 /** Add someone to a project's field team. Idempotent; audited when it changes something. */
 export async function assignFieldStaff(projectId, userId, opts = {}) {
   const id = parseProjectId(projectId);
@@ -646,17 +614,6 @@ export async function publishProjectText(projectId, opts = {}) {
   return { published: out.changed, sentForApproval: false, changed: out.changed };
 }
 
-/** Copy an earlier version into a new draft ("Restore", §8.5). */
-export async function restoreProjectText(projectId, versionId, opts = {}) {
-  const id = parseProjectId(projectId);
-  const vid = idSchema.safeParse(versionId);
-  // The version must belong to this project, so a form for one project can never
-  // restore another project's text into it.
-  const owned = vid.success ? await db('project_versions').where({ id: vid.data, project_id: id }).first('id') : null;
-  if (!owned) throw new HttpError(404, 'not_found', 'That version no longer exists.');
-  return restore('project', vid.data, { req: opts.req, user: actor(opts) });
-}
-
 // =================================================================================
 // The project page (brief 2.3): All projects, + New project and one project's page
 // with its sections, saved by ONE Save = one POST = one transaction (overnight
@@ -674,7 +631,6 @@ export async function restoreProjectText(projectId, versionId, opts = {}) {
 // =================================================================================
 
 export const PROGRESS_MODES = Object.freeze(['goal', 'ongoing']);
-export const EXACT_DECIMALS = 6;
 export const ADDRESS_MAX = 300;
 const NEW_TAGS_MAX = 10;
 const NEW_INDICATORS_MAX = 10;
