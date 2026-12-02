@@ -4585,6 +4585,44 @@ multi-rule editor).
   attendance") now means: the monthly line plus the project's indicators with
   attendance required.
 
+**Reversed by Julian, 2026-12-02** ("We like on the current admin dashboard that when
+creating check-ins, they're a little more detailed so that the admin can set different
+types of check-ins that happen at different intervals or maybe a one-time check-in. And
+then that should be reflected in the way that the field app functions specifically when
+adding an entry and viewing the to-do list"). The one line and "Save takes the other
+rules out of the plan" are gone; the rest of this section stands. The details below are
+*Claude's defaults (lane feat/checkins), to be confirmed*:
+
+- **Check-ins** is a short list, one row per check-in (rule): **Name**, **Type** (Entry,
+  Photos or Story: the field app form it opens), **How often** (once on a date, every
+  week, 2 weeks, month or 3 months; another schedule is kept "as now") and **Starting**
+  (**On** for a one-time one), with Remove and **+ Add a check-in** (at most 20). All rows
+  save in the page's one Save through the history-safe rule services
+  (`saveProjectCheckins`): an edit keeps past check-ins on an earlier version, Remove
+  keeps them too, every other rule stays. A new row's name follows its type and how often
+  ("Monthly update", "Photos every 3 months", "One-time story") until someone types one.
+- **No schema change:** `entry_type` keeps its four values, so the type is read from the
+  rule (`checkinFormOf`, and `checkinFormSql` for the database): Story is `story`;
+  Photos is a visit asking for at least one photo and nothing else; Entry is everything
+  else. The page writes each type's plain form (an Entry asks for no photo of its own);
+  an old rule keeps its other asks while its type stays, and its row says so.
+- **A one-time check-in added to an active project is today or later.** The generator
+  writes upcoming days only, so an earlier day would be saved but never asked; a new
+  project, or a planned one starting in the same Save, writes its past days (backfill).
+- **The field app:** To do has one row per check-in (its oldest late date, else its next
+  within 14 days; a check-in's dates are grouped by name and type, so an edited one is
+  still one row), with its type's icon and name; a row opens that check-in's own form,
+  linked. Add entry lists the project's late and due check-ins under "Due now" above the
+  three choices; a project shows a "Next:" list. A linked form names its check-in, asks
+  for the photos it needs (offline too) and has a × to unlink it. The bootstrap sends
+  each check-in's `ruleId`, `ruleName` and `form`.
+- **Auto-link by type:** a post without a check-in covers the earliest open due or late
+  check-in of its own form (an Entry never takes a Photos or Story check-in), on the
+  phone (`localCoverage`) and on the server (`autoLinkCheckin`), field team only.
+- **Removing a check-in keeps its late ones asked** (as before: a missed one counts until
+  it is sent or skipped). The redesigned admin has no Skip, so a removed check-in's late
+  date stays on To do until someone sends it: *open, for Julian*.
+
 ## 73. Projects: the area, one project page and one Save
 
 *Julian, 2026-12-01* (brief §2.3: "Project set-up is actually okay" and needs tuning, the
