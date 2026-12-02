@@ -98,6 +98,14 @@ if (list) {
 }
 
 if (form) {
+  // A project hidden from the website comes off the map too (the server applies the
+  // same rule).
+  form.addEventListener('change', (e) => {
+    const show = e.target.closest('[data-project-show]');
+    if (!show || show.checked) return;
+    const map = show.closest('tr')?.querySelector('[data-project-map]');
+    if (map) map.checked = false;
+  });
   form.addEventListener('input', markDirty);
   form.addEventListener('change', markDirty);
   form.addEventListener('submit', () => {

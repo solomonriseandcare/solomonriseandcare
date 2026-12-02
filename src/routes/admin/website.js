@@ -132,7 +132,8 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
   for (const r of form.rows) {
     const p = byId.get(r.id);
     if (!p) continue;
-    const next = { showOnWebsite: r.show === '1', onMap: r.map === '1', cardText: (r.cardText ?? '').trim() };
+    // A project hidden from the website can't be on its map either.
+    const next = { showOnWebsite: r.show === '1', onMap: r.map === '1' && r.show === '1', cardText: (r.cardText ?? '').trim() };
     values[p.id] = next;
     const changed = next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
     if (!changed) continue;

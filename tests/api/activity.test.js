@@ -144,8 +144,12 @@ describe('(a) every audit action and item kind has a plain label', () => {
 
   test('every action belongs to an area, and every label belongs to an action the code writes', () => {
     const { actions } = writtenActions();
+    // Actions older audit rows hold that no code writes any more (overnight decision:
+    // Activity keeps their labels): the website's approval queue is gone (brief §2.4).
+    const HISTORIC = new Set(['content.request_approval', 'content.approve', 'content.send_back']);
     for (const a of Object.keys(labels.ACTION_LABELS)) {
       assert.ok(labels.areaOfAction(a), `${a} has no area`);
+      if (HISTORIC.has(a)) continue;
       assert.ok(actions.has(a), `${a} is labelled but never written`);
     }
   });

@@ -318,9 +318,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   }
 
   return {
-    /** Distinct keys on the page, in page order. */
+    /** Distinct keys of the parts that can be edited here (Header & footer: only theirs), in page order. */
     keys() {
-      return [...new Set([...doc.querySelectorAll('[data-cms-key]')].map((el) => el.getAttribute('data-cms-key')))];
+      return [...new Set([...parts.values()].flatMap((p) => p.els.map((el) => el.getAttribute('data-cms-key')).filter(Boolean)))];
     },
 
     /** Keys the page shows as drafts. */
