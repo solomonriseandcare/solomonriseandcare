@@ -851,5 +851,22 @@ html:has([data-savebar]) {
 }
 .proj-table__name,
 .proj-table td[data-label='Project'] {
-  min-width: 12rem;
+  min-width: 10.5rem;
+}
+
+/* All eight columns fit beside the sidebar at laptop widths (about 1280 px and up), as
+   in the prototype: headers and tag names may wrap, cells are a little tighter, the
+   bar is shorter. Narrower screens scroll the table (the hint above it says so). */
+.proj-table th,
+.proj-table td {
+  padding-inline: 0.5rem;
+}
+.proj-table thead th {
+  white-space: normal;
+}
+.proj-table .proj-tag {
+  white-space: normal;
+}
+.proj-table .proj-progress progress {
+  width: 4.5rem;
 }
