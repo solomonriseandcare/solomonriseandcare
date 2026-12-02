@@ -19,6 +19,7 @@ import { approvalsFor, NEEDS, STATES } from '../../services/approvals.js';
 import { countWaiting } from '../../services/reports.js';
 import config from '../../config.js';
 import { getSetting } from '../../services/settings.js';
+import { buildContextMenu } from './areas.js';
 
 const router = Router();
 
@@ -80,10 +81,28 @@ async function renderQueue(req, res) {
     .map((n) => ({ ...n, sections: shown.filter((s) => s.need === n.key) }))
     .filter((g) => g.sections.length);
 
+  // The contextual menu (DECISIONS §50) lists every kind of waiting work with its
+  // count, under Reply needed and Decision needed: the same ?need= and ?type= filters
+  // the screen always had, one click each, with the counts the sections show.
+  const contextMenu = all.length
+    ? buildContextMenu({ key: 'review', label: 'Needs review' }, [
+        { label: 'Everything', href: '/admin/review', count: totals.all, current: !type && !need },
+        ...Object.values(NEEDS).flatMap((n) => {
+          const own = all.filter((s) => s.need === n.key);
+          if (!own.length) return [];
+          return [
+            { label: n.key === 'reply' ? 'All replies' : 'All decisions', href: `/admin/review?need=${n.key}`, count: totals[n.key], group: n.label, current: need === n.key },
+            ...own.map((s) => ({ label: s.label, href: `/admin/review?type=${s.key}`, count: s.count, group: n.label, current: type === s.key })),
+          ];
+        }),
+      ])
+    : null;
+
   return res.renderPage(
     'admin/review/index',
     {
       title: 'Needs review',
+      contextMenu,
       groups,
       sections: all,
       totals,

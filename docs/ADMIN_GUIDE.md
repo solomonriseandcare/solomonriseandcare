@@ -4,10 +4,11 @@ This guide is for the people who run the SRCA website and admin. It explains com
 
 ## Getting around
 
-- The menu on the left has up to seven parts: **Home**, **Needs review**, **People**, **Projects**, **Website**, **University board** and **Administration**. What you see depends on your role, so a colleague may see a different list. On a phone, press **Menu** at the top to open it.
-- Most parts hold several screens. A row of links at the top of each screen lists them, so every screen is one click away. For example **Projects** has All projects, Upcoming and overdue check-ins, Field entries, Map & featured projects, Numbers we count, Check-in plan templates and Project tags. On a phone, swipe that row sideways to see all of it.
-- Where things are now: **People** holds the CRM and the photo and story consent records. **Projects** holds field entries and the map editor. **Website** holds Photos & files, Documents, Navigation & footer, Brand, Emails and the map editor again (for the Home page's tour). **Administration** holds Team and Settings, and the **Advanced tools**: Data and Activity history. **Approvals** is now **Needs review**; its old address still works.
-- **Home** shows what is waiting for you. **Do these first** lists inquiry replies that are overdue, field entries to review and overdue check-ins; **Also waiting** lists the rest. Choose a card to open its list (for example **Check-ins overdue** lists every overdue check-in across all projects). Admins and editors also see how many items wait in **Needs review**.
+- The bar across the top has up to seven parts: **Home**, **Needs review**, **People**, **Projects**, **Website**, **University board** and **Administration**. What you see depends on your role, so a colleague may see a different list. On a phone, press **Menu** at the top to open it.
+- Most parts hold several screens. They are listed in the menu on the left of the page, so every screen is one click away. For example **Projects** has All projects, Check-in plans, Check-ins due and overdue, Field entries, Progress and Map & featured projects, then, under **Set-up**, Numbers we count, Check-in plan templates and Project tags. **Hide menu** folds that menu away to give wide tables more room (your computer remembers the choice); **Show … menu** brings it back. On a tablet or phone the same list is behind the **… menu** button above the page.
+- Where things are: **People** holds the CRM and the photo and story consent records. **Projects** holds field entries and the map editor. **Website** holds Live pages, Shared content, Data-driven content and Retired pages, the two ways of editing, and Navigation & footer, Emails, Brand, Documents, Photos & files and the map editor again (for the Home page's tour). **University board** holds Applications and Open problems. **Administration** holds Team and Settings, and the **Advanced tools**: Data and Activity history. **Approvals** is now **Needs review**; its old address still works.
+- Lists such as the CRM and All projects have a row of filters at the top, with less used ones under **More filters**. Each filter that is on appears as a button such as **Status: Active ✕**: choose it to remove that filter, or **Clear all filters**. On a phone or tablet, each row of a list becomes a card with every field labelled.
+- **Home** shows what is waiting for you. **Do these first** lists inquiry replies that are overdue, field entries to review and overdue check-ins; **Also waiting** lists the rest. Each card says what to do, such as **Reply in the CRM**; choose it to open its list (for example **Check-ins overdue** lists every overdue check-in across all projects). Admins and editors also see how many items wait in **Needs review**. **How we're doing** and **Project progress** come after the work.
 - Your name at the top right opens your account menu. From there you can change your sign-in code settings, open this guide, and **Sign out**. Always sign out when you finish on a shared computer.
 - Before anything is deleted or removed, the admin asks you to confirm. Read the question, then choose **Cancel** if you are not sure.
 - Short messages appear in the bottom corner after you save or change something. They say in plain words what happened.
@@ -21,7 +22,7 @@ One list of everything waiting for someone at SRCA to act, oldest first:
 - **Reply needed**: people who wrote to SRCA and have had no reply, call or meeting yet. A row marked **Overdue** has waited longer than the reply time limit in Settings. **Responsible** is the CRM record's owner.
 - **Decision needed**: field entries to review, website changes and map pins sent for approval (admins), stories ready to publish, and university applications and progress reports.
 
-Each row says what it is, who sent it, how long it has waited and what to do next. Its button opens the screen where you do the work (the CRM record, the field entry, the application…); nothing is decided on this list. **Reply needed** and **Decision needed** at the top show one kind of work; **Only one kind** shows a single section. **See all** opens the full list on its own screen.
+Each row says what it is, who sent it, its status, how long it has waited, who is responsible and what to do next. Its button opens the screen where you do the work (the CRM record, the field entry, the application…); nothing is decided on this list. **Everything**, **Reply needed** and **Decision needed** at the top show the whole list or one kind of work; the menu on the left lists every kind, with how many of each are waiting, so you can show a single one. **See all** opens the full list on its own screen.
 
 ## Signing in
 
@@ -52,10 +53,10 @@ Where to find it: **Website** in the menu.
 
 You can change any text, image or button on the public website, preview it, and then publish it. Changes are saved as a draft first, so nothing is public until you choose **Publish changes**.
 
-1. Open **Website → Edit pages** and choose a page from the list.
+1. Open **Website → Live pages** and choose **Edit visually** next to a page (or open **Website → Edit visually** and choose the page from the list). The bar above the page says what kind of page it is, its live address and which way you are editing.
 2. Click any outlined text, picture or button (or press Tab, then Enter) to change it in the panel on the right. Your changes save as drafts by themselves: the panel says **Draft saved**.
-3. Choose **Phone**, **Tablet** or **Desktop** to check how the page looks at that width.
-4. When you are ready, choose **Publish changes**. A summary shows what will change (for example "3 changes on Home") and anything that must be fixed first, such as a picture with no description. Choose **Publish now**.
+3. Choose **Phone**, **Tablet** or **Desktop** under **Preview width** to check how the page looks at that width, or **Preview** to open the page with your drafts in a new tab (only signed-in staff can see it).
+4. Beside the buttons the bar says where the page stands: **Up to date** when everything is on the website (there is then nothing to publish, so no publish button), or how many changes are not published yet. When you are ready, choose **Publish changes**. A summary shows what will change (for example "3 changes on Home") and anything that must be fixed first, such as a picture with no description. Choose **Publish now**.
 
 **Pictures.** In the panel, choose **Replace image** to pick one from Photos & files, or **Upload new**. Describe the picture for people who can't see it, or tick **This image is decorative** if it adds nothing to the words. Only photos whose people agreed to share them can be published.
 
@@ -63,11 +64,11 @@ You can change any text, image or button on the public website, preview it, and 
 
 **Undoing a change.** **Discard draft** throws away changes you haven't published. **See earlier versions** lists every version with who saved it and when; choose **Restore** to copy one into your draft, then publish it.
 
-**What the Website screen lists.** **Website → Pages and content** sorts everything you can edit into: **Pages on the website** (each with its address and the menus that link to it, plus **Preview**, which shows your drafts, and **Live page**), **Pages made from records** (words edited once and used on every project page, business page or project card; each project's own words are edited with the project), and **Shared content** (the menu and footer, the message form, figure labels, emails, error messages and the sign-in screens). At the bottom it checks that its list matches the website. **Retired content** keeps the text of pages or sections that were removed, with every earlier version; none of it is on the website.
+**What the Website screens list.** The menu on the left of **Website** sorts everything you can edit into four screens: **Live pages** (each page visitors can open, with its address, the menus that link to it, where it stands, **Edit visually**, **Edit as text** and **Preview**; at the bottom it checks that the list matches the website), **Shared content** (the menu and footer, the message form, figure labels, emails, error messages and the sign-in screens: words used on many pages, so not pages of their own; plus Navigation & footer, Emails, Brand, Documents and Photos & files), **Data-driven content** (words edited once and used on every project page, business page or project card, and, for each page, the parts that come from records with the screen where those records are edited: a project's own words are edited with the project, the Home map in the map editor, Our impact's numbers in Numbers we count) and **Retired pages** (the archive: the text of pages or sections that were removed, with every earlier version; none of it is on the website and nothing there is deleted).
 
-**All text & images.** **Website → All text & images** lists every text and picture by page, including words that only appear sometimes (form messages, the browser-tab title). It has the same controls and works fully with the keyboard.
+**All text & images.** **Website → All text & images** lists the same content as **Edit visually**, by page, including words that only appear sometimes (form messages, the browser-tab title). It has the same controls, works fully with the keyboard, and shows the same **Up to date** or **Publish changes** for each page. **Switch to visual editing** and **Switch to the text list** move between the two ways for the same page.
 
-**When approval is required.** When an admin has switched on **Require approval before publishing** (in **Settings**), editors see **Send for approval** instead of **Publish changes**. An admin finds the changes in **Needs review** (or **Website → Changes to approve**), sees the live and draft pages side by side, and chooses **Approve and publish** or **Send back** with a note.
+**When approval is required.** When an admin has switched on **Require approval before publishing** (in **Settings**), editors see **Send for approval** instead of **Publish changes**; once sent, the bar says how many changes were sent for approval. An admin finds the changes in **Needs review** (or **Website → Changes to approve**), sees the live and draft pages side by side, and chooses **Approve and publish** or **Send back** with a note.
 
 **Menu, brand and emails.** **Website → Navigation & footer** changes the words in the menu and footer. **Website → Brand** changes the logo (pick one from Photos & files, or upload a new PNG, JPEG or WebP picture right there), the site name and the accent colour (a colour that would be hard to read is refused; **Reset to default** brings back the original). **Website → Emails** changes the words of each automatic email; words in curly brackets, such as {name}, are filled in for each person, so keep them.
 
@@ -114,12 +115,12 @@ Some parts of the website need facts only SRCA can give: our history, legal stat
 
 1. On **Home**, the card says how many sections still need your content ("8 sections still need your content" on a new website) and lists each one.
 2. Choose one. It opens the place where those words are changed, usually **Website → All text & images** with that item found for you.
-3. Write SRCA's own words and publish them. The section then drops off the list. In **Edit pages**, sections still waiting show a yellow **Needs SRCA content** badge.
+3. Write SRCA's own words and publish them. The section then drops off the list. In **Edit visually**, sections still waiting show a yellow **Needs SRCA content** badge.
 
 Also check these before the website goes public:
 
 - **Team size.** The About page says "About 110 people work with SRCA." once SRCA's content is loaded (the spec's starting text says 115). Change it if the number changes.
-- **Board and leadership** and **Current partners** (About) start empty, and visitors don't see either section until it has someone in it. In **Edit pages** both stay visible, with the sentence that goes with each, so you can still change their words. To add a board member, open **Edit pages → About**, choose the sentence under Board and leadership, then **Add items to the list**. Partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
+- **Board and leadership** and **Current partners** (About) start empty, and visitors don't see either section until it has someone in it. In **Edit visually** both stay visible, with the sentence that goes with each, so you can still change their words. To add a board member, open **Website → Edit visually → About**, choose the sentence under Board and leadership, then **Add items to the list**. Partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
 - **Documents** (Accountability) start empty and, until you add one, show a sentence about SRCA's monthly reports to donors. Documents come from **Website → Documents**.
 - **Privacy** and **Accessibility** pages are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
 
@@ -142,7 +143,7 @@ To undo or change any of it:
 - **Text:** edit it as usual, or open the item, choose **See earlier versions**, then **Restore** next to the earlier version, and publish. Running the command again leaves text you have published alone; it only tells the team it found your version.
 - **A photo you no longer want to use:** if it is used on a page, choose another picture there first; then delete it in **Photos & files**. Running the command again never brings a deleted photo back.
 - **If someone shown in a photo (or SRCA for them) asks for it to come down:** do it through **People & consent**, which takes it off every page at once. Choose **Add a consent record** for that person: **How they agreed** is **Another way** (they agreed through SRCA), dated 1 December 2026, and for a child **Their parent or guardian** agreed. Open the record, choose **Link photos** and pick the photo, then choose **Record a withdrawal** with today's date and a reason that says who asked (see **Recording a consent withdrawal**). Pages, map pins and images showing it switch to another picture straight away. A visitor's browser may still show a copy it already loaded for up to 5 minutes. Deleting the photo from **Photos & files** afterwards is optional.
-- **The founders' portraits and the photo beside Our history:** these come with the website, so they are not in **Photos & files**, and **People & consent** can't take them down. To change one, open **Website → Edit pages → About**, choose the photo, then **Replace image** (or **Upload new**), check its description and publish. **Use the original illustration** puts the original photo back. Each of these spaces always shows a picture: you can swap a photo but not remove it, so to take one away altogether, ask the team. The founders' names, roles and short bios are text you can edit like any other, but adding or removing a founder's card also needs the team.
+- **The founders' portraits and the photo beside Our history:** these come with the website, so they are not in **Photos & files**, and **People & consent** can't take them down. To change one, open **Website → Edit visually → About**, choose the photo, then **Replace image** (or **Upload new**), check its description and publish. **Use the original illustration** puts the original photo back. Each of these spaces always shows a picture: you can swap a photo but not remove it, so to take one away altogether, ask the team. The founders' names, roles and short bios are text you can edit like any other, but adding or removing a founder's card also needs the team.
 
 ## Settings
 
@@ -197,7 +198,7 @@ Where to find it: **Projects** in the menu.
 
 A check-in plan says how often field staff should send an update for a project, for example "every month, with a photo and attendance". The field app shows each check-in to the field team when it is due, with exactly what it needs.
 
-1. Open **Projects & check-ins** and choose a project, then **Check-in plan**.
+1. Open **Projects → Check-in plans** to see every project's plan and its next due date, then choose **Open plan** (or open **Projects → All projects** and choose a project, then **Check-in plan**).
 2. Choose **Add a check-in**, or **Change** on one that is already there.
 3. Fill in the name, how often it happens, how many days after the project starts the first one is due, what field staff send (photos, numbers, a written report), and how many days after the due date it counts as overdue. The **Preview** shows the sentence, what field staff will see and the next due dates.
 4. Choose **Add check-in** (or **Save changes**). If upcoming check-ins change, you are told how many first. Past check-ins stay as they were. A check-in that happens once is the exception: until field staff send it, changes apply to it (moving its date moves it). After that only its name can change.
@@ -205,7 +206,7 @@ A check-in plan says how often field staff should send an update for a project, 
 5. To set the plan every new project of a kind starts with, use **Check-in plan templates**.
 6. To skip one check-in (for example during a school holiday), choose **Skip** next to it and give a reason. Skipped check-ins don't count as overdue.
 
-**Numbers we count** (in **Projects & check-ins**) lists the numbers field staff can send, such as attendance or people served. Only admins can change them.
+**Numbers we count** (in **Projects**, under **Set-up**) lists the numbers field staff can send, such as attendance or people served. Only admins can change them.
 
 - **Pillar** says which of SRCA's three pillars a number is about, so it appears on that pillar's page under Our work. With **Any pillar**, each pillar's page shows the number counted over that pillar's projects only, and Our impact shows the total.
 - A number appears on the website only when **Show on the website** is on and an admin has chosen **Approve for the public site**. Before approving, write **What this number means** in SRCA's own words and publish it. **How we avoid counting twice** may stay empty, but not the setup text that starts "Needs SRCA definition". Once a number is approved, its text can only be published with those words written.
@@ -226,7 +227,7 @@ An admin can also be on a field team, to try the field app on that project.
 
 ## Stories and business profiles
 
-Where to find them: **Projects & check-ins** → a project → **Stories**, or **Business profile** for a small business.
+Where to find them: **Projects** → a project → **Stories**, or **Business profile** for a small business.
 
 **Stories.** When you approve a story entry from the field, and the person it is about agreed to share their story, a draft story appears in the project's **Stories** tab. Nothing goes on the website until you publish it.
 
@@ -332,7 +333,7 @@ Where to find it: **Administration → Activity history**. Only admins can open 
 
 A read-only record of who changed what, and when, from the system's audit log. Filter it by **Person**, **Action** (one action, or everything of one kind, such as everything in the CRM), **Kind of item** and **Item number**, and **From** and **To** dates. **Before and after** shows what changed; **Open** goes to the item, when it still exists; **All activity on it** lists everything recorded about that item.
 
-Not everything is recorded. **What is and isn't recorded here**, at the top of the screen, lists what is left out and where to look instead: for example drafts saved before publishing (see each text's earlier versions), CRM notes and logged calls (see the record's timeline) and new inquiries (see the CRM).
+Not everything is recorded. **What is and isn't recorded here**, at the top of the screen, lists what is left out and where to look instead: for example drafts saved before publishing (see each text's earlier versions), new CRM notes and logged calls (see the record's timeline; later edits to a note are recorded), new inquiries (see the CRM) and emails sent (see **Data → Emails sent**).
 
 ## Using the Data screen
 

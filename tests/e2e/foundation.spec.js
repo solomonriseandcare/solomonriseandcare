@@ -255,8 +255,8 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     expect(ring.style).toBe('solid');
     expect(ring.color).toBe(ring.lagoon);
 
-    // The seven sidebar sections (DECISIONS §49) each open inside the shell, and so does
-    // every screen their section menus offer (the map editor is a full-window page).
+    // The seven top bar areas (DECISIONS §49, §50) each open inside the shell, and so
+    // does every screen their contextual menus offer (the map editor is a full-window page).
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
     expect(areas.length).toBe(7);
     const menuLinks = new Set();
@@ -264,7 +264,7 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
       const res = await page.goto(href);
       expect(res.status(), href).toBe(200);
       await expect(page.locator('main#main h1')).toBeVisible();
-      for (const m of await page.locator('[data-section-menu] a').evaluateAll((links) => links.map((a) => a.getAttribute('href')))) menuLinks.add(m);
+      for (const m of await page.locator('[data-context-nav] a').evaluateAll((links) => links.map((a) => a.getAttribute('href')))) menuLinks.add(m);
     }
     for (const href of menuLinks) {
       const res = await page.goto(href);

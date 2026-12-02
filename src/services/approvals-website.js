@@ -131,11 +131,14 @@ const PAGE_ORDER = [
 ];
 
 /** Plain names for the kinds, in the order the Website screen lists them. */
+// The four groups the Website editor lists (DECISIONS §50, from §49's kinds): live
+// pages, shared content, data-driven content (words around pages and cards made from
+// records) and, outside this map because nothing in it is editable, retired pages.
 export const CONTENT_KINDS = Object.freeze({
-  page: Object.freeze({ key: 'page', label: 'Pages on the website', one: 'Page' }),
-  template: Object.freeze({ key: 'template', label: 'Pages made from records', one: 'Made from records' }),
-  shared: Object.freeze({ key: 'shared', label: 'Shared content', one: 'Shared content' }),
-  other: Object.freeze({ key: 'other', label: 'Other content', one: 'Other content' }),
+  page: Object.freeze({ key: 'page', label: 'Live pages', one: 'Live page', href: '/admin/website' }),
+  template: Object.freeze({ key: 'template', label: 'Data-driven content', one: 'Made from records', href: '/admin/website/data-driven' }),
+  shared: Object.freeze({ key: 'shared', label: 'Shared content', one: 'Shared content', href: '/admin/website/shared' }),
+  other: Object.freeze({ key: 'other', label: 'Other content', one: 'Other content', href: '/admin/website/shared' }),
 });
 const FIXED_PATHS = [...new Set(PAGE_ORDER.filter((p) => p.path).map((p) => p.path))];
 

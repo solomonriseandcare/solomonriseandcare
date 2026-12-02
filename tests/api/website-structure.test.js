@@ -1,7 +1,9 @@
-// The Website editor's structure (DECISIONS §49): its list of live pages must match the
-// pages the site serves and the links in the site's menus; shared content and pages
-// made from records are listed apart from pages; text from removed pages is kept, with
-// its history, as retired content instead of being offered as a live page.
+// The Website editor's structure (DECISIONS §49, §50): its list of live pages must match
+// the pages the site serves and the links in the site's menus; shared content and
+// data-driven content (pages made from records) each have their own screen, apart from
+// live pages; text from removed pages is kept, with its history, in Retired pages
+// instead of being offered as a live page. The publish controls say "Publish changes",
+// "Send for approval" or "Up to date" from the drafts, the role and the setting.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,19 +13,26 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const { syncRegistry } = await import('../../src/services/cms.js');
-const { editorPages, siteCheck, retiredContent } = await import('../../src/services/approvals-website.js');
+const { editorPages, siteCheck, retiredContent, saveBlock, discardBlock } = await import('../../src/services/approvals-website.js');
+const { setSetting } = await import('../../src/services/settings.js');
 const { FIXED_PUBLIC_PATHS } = await import('../../src/routes/public.js');
 const { TOP_NAV, FOOTER_LINKS, menuPlaces, pathOf } = await import('../../src/content/siteNav.js');
 
 let editor;
 let viewer;
+let admin;
 before(async () => {
   await syncRegistry();
-  const { cookie } = await signedInCookie(['editor']);
-  editor = { get: (url) => request.get(url).set('Cookie', cookie) };
+  const e = await signedInCookie(['editor']);
+  editor = { id: e.id, get: (url) => request.get(url).set('Cookie', e.cookie) };
   const v = await signedInCookie(['viewer']);
-  viewer = { get: (url) => request.get(url).set('Cookie', v.cookie) };
+  viewer = { id: v.id, get: (url) => request.get(url).set('Cookie', v.cookie) };
+  const a = await signedInCookie(['admin']);
+  admin = { id: a.id, get: (url) => request.get(url).set('Cookie', a.cookie) };
 });
+
+// The four list screens (DECISIONS §50); Retired pages is read-only.
+const SCREENS = ['/admin/website', '/admin/website/shared', '/admin/website/data-driven', '/admin/website/retired'];
 
 describe('the editor’s pages match the site', () => {
   test('every live page is listed as a page, and every listed page is served to visitors', async () => {
@@ -67,10 +76,14 @@ describe('the editor’s pages match the site', () => {
   });
 });
 
-describe('pages, pages made from records and shared content are listed apart', () => {
-  test('each kind in its own table on the Website screen', async () => {
-    const doc = parse((await editor.get('/admin/website').expect(200)).text);
-    const namesIn = (kind) => doc.querySelectorAll(`[data-content-kind="${kind}"] [data-website-page]`).map((r) => r.getAttribute('data-website-page'));
+describe('live pages, shared content and data-driven content are listed apart', () => {
+  test('each kind on its own screen', async () => {
+    const docs = await Promise.all(SCREENS.slice(0, 3).map(async (u) => parse((await editor.get(u).expect(200)).text)));
+    const namesIn = (kind) => docs.flatMap((doc) => doc.querySelectorAll(`[data-content-kind="${kind}"] [data-website-page]`).map((r) => r.getAttribute('data-website-page')));
+    // Each screen holds its own kind only.
+    assert.deepEqual([...new Set(docs[0].querySelectorAll('[data-content-kind]').map((el) => el.getAttribute('data-content-kind')))], ['page']);
+    assert.ok(!docs[1].querySelector('[data-content-kind="page"]') && !docs[1].querySelector('[data-content-kind="template"]'));
+    assert.deepEqual([...new Set(docs[2].querySelectorAll('[data-content-kind]').map((el) => el.getAttribute('data-content-kind')))], ['template']);
     const pages = namesIn('page');
     for (const n of ['Home', 'About', 'Contact', 'Donate', 'Universities', 'Privacy policy']) assert.ok(pages.includes(n), n);
     for (const n of ['Everywhere', 'Message form (used on many pages)', 'Emails', 'Error pages', 'Staff sign-in', 'Project pages', 'Project cards']) {
@@ -87,18 +100,31 @@ describe('pages, pages made from records and shared content are listed apart', (
 
   test('every link to another screen opens for the person who sees it', async () => {
     for (const who of [viewer, editor]) {
-      const doc = parse((await who.get('/admin/website').expect(200)).text);
-      const hrefs = new Set(doc.querySelectorAll('main a[href^="/admin"]').map((a) => a.getAttribute('href')));
-      for (const href of hrefs) assert.equal((await who.get(href)).status, 200, href);
+      for (const screen of SCREENS) {
+        const doc = parse((await who.get(screen).expect(200)).text);
+        const hrefs = new Set(doc.querySelectorAll('main a[href^="/admin"], nav#context-nav a').map((a) => a.getAttribute('href')));
+        for (const href of hrefs) assert.equal((await who.get(href)).status, 200, `${screen} → ${href}`);
+      }
     }
-    // Viewers can't open the University board (§4), so the University row doesn't link there.
-    assert.doesNotMatch((await viewer.get('/admin/website').expect(200)).text, /href="\/admin\/board/);
+    // Viewers can't open the University board (§4), so no row links there; the
+    // data-driven screen names it without a link.
+    for (const screen of SCREENS) assert.doesNotMatch((await viewer.get(screen).expect(200)).text, /href="\/admin\/board/, screen);
+    assert.match((await viewer.get('/admin/website/data-driven').expect(200)).text, /University board <span class="field__help">\(your account can’t open it; ask an admin\)/);
+  });
+
+  test('data-driven content says where each record is edited', async () => {
+    const doc = parse((await editor.get('/admin/website/data-driven').expect(200)).text);
+    const sources = Object.fromEntries(doc.querySelectorAll('[data-record-source]').map((tr) => [tr.getAttribute('data-record-source'), tr.querySelector('td:last-child a')?.getAttribute('href')]));
+    assert.equal(sources.Home, '/admin/map?from=website');
+    assert.equal(sources['Our impact'], '/admin/projects/numbers');
+    assert.equal(sources.Accountability, '/admin/website/documents');
+    assert.equal(sources.Universities, '/admin/board/problems');
   });
 
   test('both editors still open every kind; the pickers group them', async () => {
     const edit = parse((await editor.get('/admin/website/edit').expect(200)).text);
     const groups = edit.querySelectorAll('#editor-page optgroup').map((g) => g.getAttribute('label'));
-    assert.deepEqual(groups, ['Pages on the website', 'Pages made from records', 'Shared content']);
+    assert.deepEqual(groups, ['Live pages', 'Data-driven content', 'Shared content']);
     const text = parse((await editor.get('/admin/website/text?page=Emails').expect(200)).text);
     assert.ok(text.querySelector('#text-page optgroup[label="Shared content"] option[value="Emails"][selected]'));
     assert.match(text.querySelector('[data-text-page="Emails"] h2').text, /Shared content/);
@@ -132,5 +158,54 @@ describe('retired content', () => {
     await editor.get('/api/admin/content/blocks/retired_test.paths.title').expect(404);
     // Nothing was deleted.
     assert.equal(Number((await db('content_versions').where({ block_id: id }).count({ n: '*' }).first()).n), 2);
+  });
+});
+
+describe('publish controls follow the drafts, the role and the setting (DECISIONS §50)', () => {
+  const KEY = 'accessibility.draft_notice';
+  const state = (html) => {
+    const doc = parse(html);
+    const root = doc.querySelector('[data-publish-state]');
+    const button = root?.querySelector('[data-publish-button]');
+    return { status: root?.querySelector('[data-publish-status]').text.replace(/\s+/g, ' ').trim(), button: button ? { text: button.text.trim(), hidden: button.hasAttribute('hidden') } : null };
+  };
+
+  test('no drafts: "Up to date", and no button to press', async () => {
+    await discardBlock(KEY).catch(() => {});
+    const s = state((await editor.get('/admin/website/edit?page=Accessibility').expect(200)).text);
+    assert.match(s.status, /^Up to date Everything on this page is on the website\.$/);
+    assert.equal(s.button.hidden, true);
+    // The visual editor still offers Preview and the switch to the text list.
+    const html = (await editor.get('/admin/website/edit?page=Accessibility').expect(200)).text;
+    assert.match(html, /href="\/accessibility\?preview=1"[^>]*data-editor-preview-link/);
+    assert.match(html, /href="\/admin\/website\/text\?page=Accessibility" data-editor-text-link>Switch to the text list/);
+  });
+
+  test('drafts and direct publishing: "Publish changes"', async () => {
+    await saveBlock(KEY, { textValue: `A draft ${Date.now()}` }, { user: { id: editor.id, roles: ['editor'] } });
+    try {
+      const s = state((await editor.get('/admin/website/edit?page=Accessibility').expect(200)).text);
+      assert.match(s.status, /^Not published 1 change on this page is not on the website yet\.$/);
+      assert.deepEqual(s.button, { text: 'Publish changes', hidden: false });
+      const list = parse((await editor.get('/admin/website/text?page=Accessibility').expect(200)).text);
+      const btn = list.querySelector('[data-text-page="Accessibility"] [data-publish-page="Accessibility"]');
+      assert.ok(btn && !btn.hasAttribute('hidden'));
+      // Viewers see where things stand, with nothing to press.
+      assert.equal(state((await viewer.get('/admin/website/edit?page=Accessibility').expect(200)).text).button, null);
+    } finally {
+      await discardBlock(KEY);
+    }
+  });
+
+  test('drafts while approval is required: an editor sends for approval, an admin publishes', async () => {
+    await setSetting('require_publish_approval', true, { id: admin.id });
+    await saveBlock(KEY, { textValue: `A draft ${Date.now()}` }, { user: { id: editor.id, roles: ['editor'] } });
+    try {
+      assert.deepEqual(state((await editor.get('/admin/website/edit?page=Accessibility').expect(200)).text).button, { text: 'Send for approval', hidden: false });
+      assert.deepEqual(state((await admin.get('/admin/website/edit?page=Accessibility').expect(200)).text).button, { text: 'Publish changes', hidden: false });
+    } finally {
+      await setSetting('require_publish_approval', false, { id: admin.id });
+      await discardBlock(KEY);
+    }
   });
 });

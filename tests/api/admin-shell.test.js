@@ -37,7 +37,7 @@ const ALLOWED = {
   settings: ['admin'],
   account: ['admin', 'editor', 'viewer'],
 };
-// The seven everyday sidebar sections (DECISIONS §49) and who sees each: a section
+// The seven everyday top bar areas (DECISIONS §49, §50) and who sees each: an area
 // appears when the person may open at least one screen in it.
 const SECTIONS = {
   home: ['admin', 'editor', 'viewer'],
@@ -57,9 +57,9 @@ async function signedIn(roles, displayName) {
   return { id, get: (url) => request.get(url).set('Cookie', cookie) };
 }
 
-/** data-admin-area values of the sidebar links, in page order. */
+/** data-admin-area values of the top bar's area links, in page order. */
 function sidebarKeys(html) {
-  const nav = /<nav id="admin-sidebar"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+  const nav = /<nav id="admin-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
   return [...nav.matchAll(/data-admin-area="([a-z]+)"/g)].map((m) => m[1]);
 }
 
@@ -93,14 +93,14 @@ describe('who can open the admin', () => {
     assert.doesNotMatch(res.text, /href="\/admin\/(guide|account)"/, 'no links to admin pages it cannot open');
   });
 
-  test('area files that sort before areas.js still get the sidebar', async () => {
+  test('area files that sort before areas.js still get the top bar', async () => {
     // account.js sorts before areas.js; app.js builds the shell before any area router.
     const res = await people.editor.get('/admin/account').expect(200);
     assert.ok(sidebarKeys(res.text).includes('home'));
   });
 });
 
-describe('sidebar shows only what the roles allow (§4, §9.1)', () => {
+describe('the top bar shows only what the roles allow (§4, §9.1)', () => {
   const cases = [
     ['admin', ['admin']],
     ['editor', ['editor']],
@@ -336,32 +336,32 @@ describe('Home (§9.2)', () => {
   });
 });
 
-// The navigation redesign (DECISIONS §49) moved screens into seven sections. Nothing
+// The navigation redesign (DECISIONS §49, §50) moved screens into seven areas. Nothing
 // may become unreachable: every area a person may open must be one click from the
-// sidebar (the sidebar link, or the section menu of the screen it opens), and nothing
+// top bar (its link, or the contextual menu of the screen it opens), and nothing
 // those menus offer may answer 403.
-describe('every screen stays reachable (DECISIONS §49)', () => {
+describe('every screen stays reachable (DECISIONS §49, §50)', () => {
   const menuHrefs = (html) => {
-    const nav = /<nav class="section-menu"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-    return [...nav.matchAll(/class="section-menu__link" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+    const nav = /<nav id="context-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+    return [...nav.matchAll(/class="context-nav__link" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
   };
   const sidebarHrefs = (html) => {
-    const nav = /<nav id="admin-sidebar"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-    return [...nav.matchAll(/class="admin-sidebar__link" href="([^"]+)"/g)].map((m) => m[1]);
+    const nav = /<nav id="admin-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+    return [...nav.matchAll(/class="admin-nav__link" href="([^"]+)"/g)].map((m) => m[1]);
   };
   const pathOf = (href) => href.split(/[?#]/)[0];
 
   for (const role of ['admin', 'editor', 'viewer']) {
-    test(`${role}: every area they may open is in the sidebar or a section menu, and every link opens`, async () => {
+    test(`${role}: every area they may open is in the top bar or a contextual menu, and every link opens`, async () => {
       const home = await people[role].get('/admin').expect(200);
       const reachable = new Set();
       for (const href of sidebarHrefs(home.text)) {
         reachable.add(pathOf(href));
         const res = await people[role].get(href);
-        assert.equal(res.status, 200, `${role}: sidebar ${href}`);
+        assert.equal(res.status, 200, `${role}: top bar ${href}`);
         for (const m of menuHrefs(res.text)) {
           reachable.add(pathOf(m));
-          assert.equal((await people[role].get(m)).status, 200, `${role}: section menu ${m}`);
+          assert.equal((await people[role].get(m)).status, 200, `${role}: contextual menu ${m}`);
         }
       }
       // Your account is in the user menu, as before.
@@ -372,12 +372,25 @@ describe('every screen stays reachable (DECISIONS §49)', () => {
     });
   }
 
-  test('section menus follow the roles: only admins see Changes to approve; viewers get no People menu', async () => {
+  test('contextual menus follow the roles: only admins see Changes to approve; viewers get no People menu', async () => {
     const adminSite = menuHrefs((await people.admin.get('/admin/website').expect(200)).text);
     const editorSite = menuHrefs((await people.editor.get('/admin/website').expect(200)).text);
     assert.ok(adminSite.includes('/admin/website/review'));
     assert.ok(!editorSite.includes('/admin/website/review'));
-    for (const h of ['/admin/website/edit', '/admin/website/text', '/admin/media', '/admin/website/documents', '/admin/website/navigation', '/admin/website/brand', '/admin/website/emails', '/admin/map?from=website']) {
+    for (const h of [
+      '/admin/website',
+      '/admin/website/shared',
+      '/admin/website/data-driven',
+      '/admin/website/retired',
+      '/admin/website/edit',
+      '/admin/website/text',
+      '/admin/media',
+      '/admin/website/documents',
+      '/admin/website/navigation',
+      '/admin/website/brand',
+      '/admin/website/emails',
+      '/admin/map?from=website',
+    ]) {
       assert.ok(editorSite.includes(h), h);
     }
     // People holds the CRM and consent records; viewers may not open consent (§4), so
@@ -386,7 +399,51 @@ describe('every screen stays reachable (DECISIONS §49)', () => {
     assert.deepEqual(menuHrefs((await people.editor.get('/admin/crm').expect(200)).text), ['/admin/crm', '/admin/consent']);
     // The screen open now is marked in its section menu.
     const tags = await people.viewer.get('/admin/projects/tags').expect(200);
-    assert.match(tags.text, /class="section-menu__link" href="\/admin\/projects\/tags" aria-current="page"/);
+    assert.match(tags.text, /class="context-nav__link" href="\/admin\/projects\/tags" aria-current="page"/);
+  });
+
+  test('the top bar and the contextual menu (DECISIONS §50)', async () => {
+    const html = (await people.editor.get('/admin/projects').expect(200)).text;
+    // The seven areas sit in the top bar's own nav, not in a sidebar.
+    assert.match(html, /<header class="admin-topbar">[\s\S]*<nav id="admin-nav" class="admin-nav" aria-label="Admin areas"[\s\S]*<\/header>/);
+    assert.doesNotMatch(html, /admin-sidebar|section-menu/);
+    // The contextual menu is named after its area and grouped, and its buttons (hide,
+    // show, and the narrow-screen toggle) are hidden until the shell script runs.
+    assert.match(html, /<nav id="context-nav" class="context-nav" aria-label="Projects" data-context-nav="projects">/);
+    for (const b of ['data-context-collapse', 'data-context-expand', 'data-context-toggle']) assert.match(html, new RegExp(`${b} aria-controls="context-nav-list" aria-expanded="(true|false)" hidden`));
+    assert.match(html, /class="context-nav__group" id="context-nav-group-\d+">Set-up<\/p>/);
+    assert.match(html, /<span class="context-nav__toggle-area">Projects menu<\/span><span class="context-nav__toggle-current"><span class="visually-hidden">, now showing <\/span>All projects<\/span>/);
+    // Home and other single-screen areas have no contextual menu.
+    assert.doesNotMatch((await people.editor.get('/admin').expect(200)).text, /id="context-nav"/);
+  });
+
+  test('Projects: Check-in plans and Progress open for every role that sees projects', async () => {
+    for (const role of ['admin', 'editor', 'viewer']) {
+      const plans = await people[role].get('/admin/projects/plans').expect(200);
+      assert.match(plans.text, /<h1 class="page-header__title">Check-in plans<\/h1>/);
+      assert.match(plans.text, /class="context-nav__link" href="\/admin\/projects\/plans" aria-current="page"/);
+      const progress = await people[role].get('/admin/projects/progress?show=all').expect(200);
+      assert.match(progress.text, /<h1 class="page-header__title">Progress<\/h1>/);
+      // A project's own Plan screen marks All projects, as before.
+    }
+    await people.field.get('/admin/projects/plans').expect(403);
+    // A filter that doesn't parse is dropped, never refused.
+    await people.viewer.get('/admin/projects/plans?show=nonsense').expect(200);
+  });
+
+  test('University board: Applications and Open problems are in its contextual menu', async () => {
+    const res = await people.editor.get('/admin/board/problems').expect(200);
+    assert.match(res.text, /class="context-nav__link" href="\/admin\/board"><span class="context-nav__label">Applications<\/span>/);
+    assert.match(res.text, /class="context-nav__link" href="\/admin\/board\/problems" aria-current="page"><span class="context-nav__label">Open problems<\/span>/);
+  });
+
+  test('Needs review lists each kind of work, with its count, in its contextual menu', async () => {
+    const res = await people.editor.get('/admin/review?type=field_entries').expect(200);
+    const nav = /<nav id="context-nav"[\s\S]*?<\/nav>/.exec(res.text)?.[0] ?? '';
+    assert.match(nav, /href="\/admin\/review"><span class="context-nav__label">Everything<\/span><span class="context-nav__count">/);
+    assert.match(nav, /href="\/admin\/review\?need=reply"><span class="context-nav__label">All replies/);
+    assert.match(nav, /href="\/admin\/review\?type=field_entries" aria-current="page"><span class="context-nav__label">Field entries<\/span><span class="context-nav__count"><span class="visually-hidden">: <\/span>(\d+)</);
+    assert.ok(nav.indexOf('Reply needed') < nav.indexOf('Decision needed'), 'replies come before decisions');
   });
 
   test('every Data screen table that names its main screen links to one that opens', async () => {

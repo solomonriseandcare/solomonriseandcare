@@ -59,9 +59,9 @@ Recorded per §16. "Not yet measured" means the check is planned for the hardeni
 | Check | How | Result | Date |
 |---|---|---|---|
 | axe-core: zero serious or critical violations on every public page | `tests/e2e/a11y-public.spec.js` (`@axe-core/playwright`) against the demo database, on every page found by following the site's own links | Pass: 0 serious or critical violations on all 31 pages found, at Pixel 7 and desktop (1440×900) sizes, plus the open menus and Donate flyout, the phone Menu panel, the inquiry form showing its errors (with and without JavaScript) and the 404 page (see the notes below) | 2026-12-01 |
-| axe-core on the main admin and field screens | `@axe-core/playwright` | Not yet measured | |
+| axe-core on the main admin screens | `@axe-core/playwright` (same WCAG 2.0–2.2 A/AA tags as the public scan), run by hand on 23 admin screens as admin at 1920, 1440, 1366, 1280, 1024, 768 and 390 px wide, and on the screens editors and viewers may open at 1280, 1024 and 390 px (DECISIONS §50) | Pass: 0 serious or critical violations after making horizontally scrolling tables focusable regions. Field app screens not measured here | 2026-12-01 |
 | Keyboard-only walkthrough of every public page | Checklist below, by hand | Not yet measured | |
-| Contrast of every colour pair in the CSS (§21.1 test 14) | `tests/api/contrast.test.js`: every public page and every admin screen reachable from the sidebar, rendered and checked at phone, tablet and desktop widths | Pass: every pair meets WCAG AA, and coral is never small text on a light background | 2026-12-01 |
+| Contrast of every colour pair in the CSS (§21.1 test 14) | `tests/api/contrast.test.js`: every public page and every admin screen reachable from the top bar, rendered and checked at phone, tablet and desktop widths | Pass: every pair meets WCAG AA, and coral is never small text on a light background | 2026-12-01 |
 | Focus never hidden behind the sticky bar (2.4.11) | `scroll-padding-top` set to the bar height in `site.css`; walkthrough | Built; not yet measured | |
 | Reduced motion (map tour) | Playwright with `reducedMotion: 'reduce'` | Not yet measured (the tour arrives in phase 5) | |
 

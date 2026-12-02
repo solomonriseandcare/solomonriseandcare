@@ -1,22 +1,23 @@
-// The admin's areas (§9.1) and the sections the sidebar groups them into: the one list
-// the sidebar, the section menus, the "?" tips and the "arrives later" screens are all
-// built from, so an area's name, address and who may open it are written down exactly
-// once.
+// The admin's areas (§9.1) and the sections the top bar groups them into: the one list
+// the top bar, the contextual menus, the "?" tips and the "arrives later" screens are
+// all built from, so an area's name, address and who may open it are written down
+// exactly once.
 //
-// Two levels (DECISIONS §49, the navigation redesign):
+// Two levels (DECISIONS §49; the top bar and contextual menu, §50):
 //   - An AREA is a screen family with its own address, permission and "?" tip: CRM,
 //     Field entries, Photos & files, Team… Every area keeps the address and the guard
 //     it always had; moving it in the menus changes neither.
-//   - A SECTION is one of the seven everyday sidebar entries (Home, Needs review,
+//   - A SECTION is one of the seven everyday top bar entries (Home, Needs review,
 //     People, Projects, Website, University board, Administration). Each area belongs
-//     to one section, which the sidebar marks as current while the area is open. A
-//     section with several screens shows a section menu at the top of each of them, so
-//     every area (and the less common screens inside one, such as Brand or Project
-//     tags) is one click from anywhere in its section.
+//     to one section, which the top bar marks as current while the area is open. A
+//     section with several screens shows a contextual menu beside each of them (on
+//     the left on desktops, a "<Section> menu" list on tablets and phones), so every
+//     area (and the less common screens inside one, such as Brand or Project tags) is
+//     one click from anywhere in its section.
 //
 // Phases land one area at a time (§19). Until an area has its own router file, this
 // router answers its address with a plain "arrives in a later build phase" screen
-// behind the same capability the real area will use, so the sidebar never leads to a
+// behind the same capability the real area will use, so the top bar never leads to a
 // 404 and the permission rules are already testable. Adding
 // src/routes/admin/<file>.js replaces the placeholder with no edit here: the check
 // below runs once at startup.
@@ -88,7 +89,7 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/crm',
       capability: 'crm.view',
       section: 'people',
-      tip: 'People and organisations who contacted SRCA, and every conversation with them.',
+      tip: 'Everyone who contacted SRCA, and partners added by hand. Open a record to reply, log a call or keep notes.',
       guide: 'answering-an-inquiry',
       soon: 'See everyone who contacted SRCA, reply to inquiries, keep notes, and spot inquiries that have waited too long for an answer.',
     },
@@ -250,18 +251,20 @@ export function canOpenArea(user, area) {
 /**
  * @typedef {object} AdminSection
  * @property {string} key
- * @property {string} label   sidebar text (plain language, §2.9)
- * @property {ReadonlyArray<Readonly<MenuLink>>} menu  the section menu, in order. The
- *   sidebar link opens the first entry this person may open. A section whose menu has
- *   one entry for this person shows no menu (the sidebar already says where they are).
+ * @property {string} label   top bar text (plain language, §2.9)
+ * @property {ReadonlyArray<Readonly<MenuLink>>} menu  the contextual menu, in order.
+ *   The top bar link opens the first entry this person may open. A section whose menu
+ *   has one entry for this person shows no contextual menu (the top bar already says
+ *   where they are), unless the screen supplies its own (Needs review's kinds).
  */
 
 /**
- * The everyday sidebar, in order (DECISIONS §49). Each menu lists the area's own
- * address and the less common screens inside it, so nothing that used to be in the
- * sidebar, or a link row on an overview page, is more than one click away. The Map
- * editor is listed under Projects (where it belongs) and under Website (for editing
- * the Home page's tour); both open the same screen.
+ * The top bar, in order (DECISIONS §49, §50). Each section's contextual menu (the
+ * left-hand menu on desktop, a "<Section> menu" list on tablets and phones) lists the
+ * area's own address and the less common screens inside it, so nothing that used to
+ * be in the old sidebar, or a link row on an overview page, is more than one click
+ * away. The Map editor is listed under Projects (where it belongs) and under Website
+ * (for editing the Home page's tour); both open the same screen.
  * @type {ReadonlyArray<Readonly<AdminSection>>}
  */
 export const ADMIN_SECTIONS = Object.freeze(
@@ -281,32 +284,47 @@ export const ADMIN_SECTIONS = Object.freeze(
       label: 'Projects',
       menu: [
         { label: 'All projects', href: '/admin/projects', capability: 'projects.view' },
-        { label: 'Upcoming and overdue check-ins', href: '/admin/projects/checkins', capability: 'projects.view' },
+        { label: 'Check-in plans', href: '/admin/projects/plans', capability: 'projects.view' },
+        { label: 'Check-ins due and overdue', href: '/admin/projects/checkins', capability: 'projects.view' },
         { label: 'Field entries', href: '/admin/entries', capability: 'entries.view' },
+        { label: 'Progress', href: '/admin/projects/progress', capability: 'projects.view' },
         { label: 'Map & featured projects', href: '/admin/map?from=projects', capability: 'website.view' },
-        { label: 'Numbers we count', href: '/admin/projects/numbers', capability: 'metrics.view' },
-        { label: 'Check-in plan templates', href: '/admin/projects/templates', capability: 'projects.view' },
-        { label: 'Project tags', href: '/admin/projects/tags', capability: 'projects.view' },
+        { label: 'Numbers we count', href: '/admin/projects/numbers', capability: 'metrics.view', group: 'Set-up' },
+        { label: 'Check-in plan templates', href: '/admin/projects/templates', capability: 'projects.view', group: 'Set-up' },
+        { label: 'Project tags', href: '/admin/projects/tags', capability: 'projects.view', group: 'Set-up' },
       ],
     },
     {
+      // The Website editor revamp (DECISIONS §50): the four kinds of content each have
+      // a screen of their own, then the two ways to edit the same content, then the
+      // site-wide settings. /admin/website is Live pages.
       key: 'website',
       label: 'Website',
       menu: [
-        { label: 'Pages and content', href: '/admin/website', capability: 'website.view' },
-        { label: 'Edit visually', href: '/admin/website/edit', capability: 'website.view' },
-        { label: 'All text & images', href: '/admin/website/text', capability: 'website.view' },
-        { label: 'Photos & files', href: '/admin/media', capability: 'website.view' },
-        { label: 'Documents', href: '/admin/website/documents', capability: 'website.view' },
-        { label: 'Navigation & footer', href: '/admin/website/navigation', capability: 'website.view' },
-        { label: 'Brand', href: '/admin/website/brand', capability: 'website.view' },
-        { label: 'Emails', href: '/admin/website/emails', capability: 'website.view' },
-        { label: 'Home page map', href: '/admin/map?from=website', capability: 'website.view' },
-        { label: 'Changes to approve', href: '/admin/website/review', capability: 'website.approve' },
-        { label: 'Retired content', href: '/admin/website/retired', capability: 'website.view' },
+        { label: 'Live pages', href: '/admin/website', capability: 'website.view', group: 'Content' },
+        { label: 'Shared content', href: '/admin/website/shared', capability: 'website.view', group: 'Content' },
+        { label: 'Data-driven content', href: '/admin/website/data-driven', capability: 'website.view', group: 'Content' },
+        { label: 'Retired pages', href: '/admin/website/retired', capability: 'website.view', group: 'Content' },
+        { label: 'Edit visually', href: '/admin/website/edit', capability: 'website.view', group: 'Edit' },
+        { label: 'All text & images', href: '/admin/website/text', capability: 'website.view', group: 'Edit' },
+        { label: 'Changes to approve', href: '/admin/website/review', capability: 'website.approve', group: 'Edit' },
+        { label: 'Navigation & footer', href: '/admin/website/navigation', capability: 'website.view', group: 'Site-wide' },
+        { label: 'Emails', href: '/admin/website/emails', capability: 'website.view', group: 'Site-wide' },
+        { label: 'Brand', href: '/admin/website/brand', capability: 'website.view', group: 'Site-wide' },
+        { label: 'Documents', href: '/admin/website/documents', capability: 'website.view', group: 'Site-wide' },
+        { label: 'Photos & files', href: '/admin/media', capability: 'website.view', group: 'Site-wide' },
+        { label: 'Home page map', href: '/admin/map?from=website', capability: 'website.view', group: 'Site-wide' },
       ],
     },
-    { key: 'board', label: 'University board', menu: [{ label: 'University board', href: '/admin/board', capability: 'board.view' }] },
+    {
+      // Was two links inside the board's own screens; the board keeps both screens.
+      key: 'board',
+      label: 'University board',
+      menu: [
+        { label: 'Applications', href: '/admin/board', capability: 'board.view' },
+        { label: 'Open problems', href: '/admin/board/problems', capability: 'board.view' },
+      ],
+    },
     {
       key: 'administration',
       label: 'Administration',
@@ -368,6 +386,31 @@ function currentMenuHref(links, urlPath) {
 }
 
 /**
+ * A contextual menu as the layout draws it: the links in order, grouped under their
+ * sub-headings (consecutive links with the same `group`; null is "no heading"), plus
+ * the current link's label for the narrow-screen toggle ("Projects menu: Progress").
+ * Exported so a screen can supply its own menu in the same shape (Needs review lists
+ * its kinds of work, with counts, routes/admin/review.js).
+ * @param {{key: string, label: string}} section
+ * @param {Array<{label: string, href: string, group?: string|null, current?: boolean, count?: number}>} links
+ */
+export function buildContextMenu(section, links) {
+  const groups = [];
+  for (const link of links) {
+    const group = link.group ?? null;
+    if (!groups.length || groups.at(-1).label !== group) groups.push({ label: group, links: [] });
+    groups.at(-1).links.push({ ...link, group, current: Boolean(link.current) });
+  }
+  return {
+    key: section.key,
+    label: section.label,
+    links: groups.flatMap((g) => g.links),
+    groups,
+    currentLabel: links.find((l) => l.current)?.label ?? null,
+  };
+}
+
+/**
  * What the admin layout needs to draw the shell for this user and page.
  * @param {{roles?: string[]}|null} user
  * @param {string} urlPath full path, e.g. /admin/crm/12
@@ -382,22 +425,21 @@ export function adminShellFor(user, urlPath) {
     if (!links.length) continue;
     nav.push({ key: s.key, label: s.label, href: links[0].href, current: currentSection === s.key });
   }
-  let sectionMenu = null;
+  let contextMenu = null;
   if (currentSection) {
     const section = ADMIN_SECTIONS.find((s) => s.key === currentSection);
     const links = menuFor(user, section);
     if (links.length > 1) {
       const here = currentMenuHref(links, urlPath);
-      sectionMenu = {
-        key: section.key,
-        label: section.label,
-        links: links.map((m) => ({ label: m.label, href: m.href, group: m.group ?? null, current: m.href === here })),
-      };
+      contextMenu = buildContextMenu(
+        section,
+        links.map((m) => ({ label: m.label, href: m.href, group: m.group ?? null, current: m.href === here })),
+      );
     }
   }
   return {
     nav,
-    sectionMenu,
+    contextMenu,
     // The tip belongs to the area only when the user may open it; a 403 page shows none.
     area: mayOpenCurrent ? { key: current.key, label: current.label, tip: current.tip, guide: current.guide } : null,
     canUseAdmin: can(user, 'admin.home'),

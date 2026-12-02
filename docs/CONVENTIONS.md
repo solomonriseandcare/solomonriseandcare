@@ -77,7 +77,7 @@ proxy (2 hops: the ALB, then Beanstalk's nginx; see the app.js comment) → HTTP
 fallback → helmet (the §15 CSP plus `frame-src 'self'` for the §8.3 editor iframe) →
 compression → `brotliStatic` (`public/css`, `public/js`) → static `public/` → body parsers (urlencoded 64 kB, `extended:false`; JSON 256 kB) →
 `GET /api/health` → `GET /.well-known/assetlinks.json` → session → `loadUser` → `csrf` → `cmsLocals` → routes → 404 → error handler.
-Under `/admin`, `adminShellLocals` (sidebar data) runs before the role guard, so every
+Under `/admin`, `adminShellLocals` (top bar and contextual menu data) runs before the role guard, so every
 admin page, including the guard's own 403 and area files that sort before `areas.js`,
 gets the full shell.
 
@@ -322,13 +322,21 @@ settings, data, activity`, plus `account` (user menu only). Until an area's file
 `areas.js` answers its address (and sub-addresses) with an "arrives in a later phase"
 screen behind the area's real capability; adding the file replaces it with no other
 edit. Labels, capabilities (any one opens the area; `requireArea`), aliases and "?"
-tips are written once in `ADMIN_AREAS`; each area names its sidebar `section`.
-`ADMIN_SECTIONS` is the seven-entry sidebar and each section's menu (the row of links
-`partials/admin/section-menu.ejs` draws on its screens; DECISIONS §49). A new screen in
-a section gets a menu entry there, or it is only reachable from links;
-`admin-shell.test.js` fails if an area can't be reached from the sidebar and menus.
-Views may pass `tip` and `guideAnchor` (a heading id in `docs/ADMIN_GUIDE.md`) to
-override the area's tip.
+tips are written once in `ADMIN_AREAS`; each area names its top bar `section`.
+`ADMIN_SECTIONS` is the seven-entry top bar and each section's contextual menu (entries
+may carry a `group` sub-heading; `partials/admin/context-nav.ejs` draws it beside the
+page; DECISIONS §49, §50). A new screen in a section gets a menu entry there, or it is
+only reachable from links; `admin-shell.test.js` fails if an area can't be reached from
+the top bar and menus. Views may pass `tip` and `guideAnchor` (a heading id in
+`docs/ADMIN_GUIDE.md`) to override the area's tip, and `contextMenu` (built with
+`buildContextMenu` from `areas.js`) to supply their own contextual menu, as Needs review
+does.
+
+List screens use the shared toolbar (`.toolbar`, `.toolbar__more`, chips from
+`src/admin/filters.js filterChips` drawn by `partials/admin/filter-chips.ejs`) and mark
+tables that should reflow into labelled cards on narrow screens with `.table--cards` and
+a `data-label` on each cell. Publish controls on content editors use
+`partials/admin/publish-state.ejs` (Publish changes / Send for approval / Up to date).
 
 `public/js/admin/shell.js` (ES module) exports `adminFetch(url, {method, body, headers})`
 (sends `X-CSRF-Token`, JSON or FormData; throws `AdminFetchError` with a plain message),
@@ -521,7 +529,7 @@ changes waiting" card counts `approval_requested_at` on six tables, so every kin
 can be sent for approval must be listed in a source.
 
 ### Metric definitions — `src/services/metrics.js` (§9.6 "Numbers we count", admin only)
-Screens at `/admin/projects/numbers` (inside Projects & check-ins).
+Screens at `/admin/projects/numbers` (Projects → Set-up → Numbers we count).
 `listMetrics`, `getMetric`, `createMetric`, `updateMetricSettings` (changing unit,
 value type, currency, aggregation or period clears the approval), `approveMetric` /
 `removeMetricApproval` (approval is refused, 422 `needs_definition` with

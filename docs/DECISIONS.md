@@ -3221,3 +3221,110 @@ views are not audited.
 - The Data screen's "main screen" link for Accountability documents pointed at
   `/admin/documents`, which never existed; it now opens `/admin/website/documents`.
   `admin-shell.test.js` checks every such link.
+
+## 50. Top bar, contextual menus, list toolbars and the Website editor revamp (user request, 2026-12-01)
+
+The admin's seven sections (§49) moved from a left sidebar into a horizontal **top bar**,
+and each section's screens moved from the row of links at the top of the page into a
+**contextual menu** beside it. No address, guard, permission or action changed; the full
+map is `docs/ADMIN_NAVIGATION.md`. Supporting context: the UI/UX findings and blueprint
+the user supplied (a desktop visual review; their priorities are untested with staff).
+
+### Shell
+
+- **Top bar** (`partials/admin/topbar.ejs`): logo, the seven areas, "View the website",
+  the user menu. It never wraps where people work: on one row at 1200 px and wider
+  (verified at 1920, 1440, 1366 and 1280), with the words beside the logo and the website
+  link folded into the user menu below 1440 px; on tablets (768–1199 px) the areas get a
+  row of their own that scrolls sideways if it must; on phones they fold behind **Menu**
+  (a link to `#admin-nav`, so `:target` works without JavaScript).
+- **Contextual menu** (`partials/admin/context-nav.ejs`, `areas.js buildContextMenu`):
+  the area's screens, grouped under short sub-headings (Set-up, Content, Edit,
+  Site-wide, Advanced tools). Desktop: a column on the left that stays in view while the
+  page scrolls (in its own column, never over content); **Hide menu** folds it to a strip
+  for wide tables and the choice is remembered in `localStorage`. Tablets and phones: a
+  "*Area* menu · *current screen*" button above the page opens the list. Without
+  JavaScript none of the buttons exist and the list always shows.
+- A screen may supply its own menu in the same shape: **Needs review** lists every kind
+  of waiting work with its count, under Reply needed and Decision needed, linking to the
+  `?need=` and `?type=` filters it always had. Its "Only one kind" select was replaced by
+  those links (same filter, same addresses).
+- **University board**'s two in-page links (Applications, Open problems) became its
+  contextual menu; the board's screens are unchanged.
+- The "?" tip is lighter (one muted line) and a few page introductions that repeated it
+  were removed (CRM, Projects); the tips keep their Admin guide links.
+
+### Lists
+
+- **Toolbars** (`.toolbar`, `src/admin/filters.js`, `partials/admin/filter-chips.ejs`):
+  search and the most used filters on one row, the rest behind **More filters** (open
+  while one of them is on), and each filter that is on as a removable chip with **Clear
+  all filters**. CRM: search, status, owner, replies; more: type, area of work, dates.
+  Projects: search, status, kind; more: focus area, province, on the website. Filter
+  names, ids and query parameters are unchanged, so bookmarks and the CRM's remembered
+  filters keep working.
+- **Width**: the main column grew from 1240 px to 1600 px so tables use the screen; prose
+  (`p`, ledes, help, notices) is held to 75 characters. Owners, dates and statuses no
+  longer wrap (`.nowrap`).
+- **Narrow screens**: tables marked `.table--cards` (CRM, Projects, Check-in plans,
+  Progress, Needs review, the Website lists) become one labelled card per row below
+  960 px; every field and action stays. Other tables scroll inside their box, and
+  `shell.js` makes a box that really scrolls a named, focusable region with a visible
+  "Scroll sideways" line (axe `scrollable-region-focusable` found one on the CRM record at
+  phone width as a viewer).
+
+### Home, Needs review, Projects
+
+- **Home**: each card says its next step ("Reply in the CRM", "Review field entries"),
+  using the `linkText` the route already carried. **Also waiting** uses smaller cards; the
+  two key metrics sit together under **How we're doing**. Counts, rules, links and order
+  are unchanged.
+- **Needs review**: columns are item and context (with who it is from), status, waiting,
+  responsible, next step; Everything / Reply needed / Decision needed are a segmented
+  control. Sources, counts, states and the field-entries note are unchanged (§49).
+- **Projects → Check-in plans** (`/admin/projects/plans`) and **Projects → Progress**
+  (`/admin/projects/progress`) are new read-only overviews: every project's plan (each
+  check-in's sentence and next planned date, from `describeRule` and `plannedDueDates`)
+  and every project's bar (`v_project_progress`), each row opening the project's own Plan
+  or Progress screen. Active, planned and paused by default; "Active only" and "All,
+  including completed" as links.
+
+### The Website editor revamp
+
+- **Four screens** instead of one table per kind on one page: **Live pages**
+  (`/admin/website`, with the check against the site's routes and menus), **Shared
+  content** (`/admin/website/shared`, with the site-wide screens), **Data-driven content**
+  (`/admin/website/data-driven`, new: the words around pages made from records, and for
+  each live page the parts that come from records with the screen where they are edited)
+  and **Retired pages** (was "Retired content", the same read-only archive).
+  `CONTENT_KINDS` labels follow: Live pages, Data-driven content, Shared content. The
+  pickers in both editors use them.
+- **Edit visually** (was "Edit pages") names the page's kind, live address (a link) and
+  editing mode, with **Switch to the text list** for the same page, a labelled **Preview
+  width** group, and a **Preview** link (drafts, staff only). All text & images has
+  **Switch to visual editing**, Preview and the live address per page.
+- **Publish controls** (`partials/admin/publish-state.ejs`): **Publish changes** when
+  there are drafts and the person publishes directly, **Send for approval** when approval
+  is required for them, **Up to date** (no button) when there are none. The roles and the
+  setting decide, exactly as before (`website.publish`, `mustSendForApproval`); the
+  control only reflects them. `editor.js` sends every content write through `write()`,
+  which fires `cms:changed`; the visual editor and each page in the text list count their
+  drafts again from `/api/admin/content?page=` and redraw the control. Navigation &
+  footer, Brand and Emails keep their button even when up to date, because there it also
+  publishes what is typed in the form; their status line says **Up to date**.
+
+### Activity history
+
+Unchanged (§49) apart from two corrections to what it says is not recorded, checked
+against the code: CRM note **edits** are recorded (`crm.note_update`), only new notes and
+calls are not; emails sent are not in the audit log but are listed on Data → Emails sent
+(180 days).
+
+### Known limits
+
+- Reflowed card tables use `display: block` on table elements, which some screen readers
+  (Safari/VoiceOver in particular) announce as plain text rather than a table; each value
+  carries its column name (`data-label`) on screen, but this was not tested with a screen
+  reader.
+- The task sessions with staff that the findings recommend were not run; label and
+  layout choices are reasoned, not observed.

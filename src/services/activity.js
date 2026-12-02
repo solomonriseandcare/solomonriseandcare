@@ -35,10 +35,10 @@ export const COVERAGE = Object.freeze({
   ],
   notRecorded: [
     { what: 'Drafts saved before they are published', where: 'Each text’s “See earlier versions” in Website' },
-    { what: 'CRM notes, and calls or meetings logged', where: 'The record’s timeline in the CRM' },
+    { what: 'New CRM notes, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The record’s timeline in the CRM' },
     { what: 'New inquiries sent from the website', where: 'The CRM' },
     { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Field entries' },
-    { what: 'Emails the system sends', where: 'Not shown in the admin' },
+    { what: 'Emails the system sends', where: 'Administration → Advanced tools → Data → Emails sent (kept 180 days)' },
     { what: 'Someone opening or reading a page', where: 'Not recorded anywhere' },
   ],
 });

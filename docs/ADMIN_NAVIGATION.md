@@ -1,109 +1,167 @@
 # Admin navigation: route and feature map
 
-The staff admin was reorganised on 2026-12-01 (DECISIONS §49). Fourteen sidebar
-entries became seven sections. **No screen, address, permission or action was
-removed.** Every screen keeps its address and guard; the sidebar now groups them, and
-each section shows a **section menu** (a row of links at the top of its screens) so
-every screen stays one click from the sidebar.
+The staff admin's navigation has been reorganised twice on 2026-12-01:
 
-This file maps every address that existed before the change to where it is reached now.
-It was checked two ways:
+- **DECISIONS §49**: fourteen sidebar entries became seven sections, each with a row of
+  links (a "section menu") at the top of its screens.
+- **DECISIONS §50** (this layout): the seven sections moved into a **top bar**, and each
+  section's screens moved into a **contextual menu** beside the page (a column on the
+  left on desktops; a "*Area* menu" list above the page on tablets and phones). The
+  Website editor was revamped into Live pages, Shared content, Data-driven content and
+  Retired pages.
+
+**No screen, address, permission or action was removed by either change.** Every screen
+keeps its address and its guard (`src/middleware/roles.js`); the menus only group them.
+This file maps every address to where it is reached now.
+
+How it is checked:
 
 - `tests/api/admin-shell.test.js` ("every screen stays reachable") signs in as admin,
-  editor and viewer, follows every sidebar and section-menu link, and fails if an area
-  the role may open can't be reached or a link answers anything but 200.
-- A crawl of the running admin as each role, before and after the change, found the same
-  184 role-and-route patterns with the same status codes (plus the new screens). The
-  only pattern no longer linked is `/admin/approvals`, which still opens Needs review.
+  editor and viewer, follows every top bar link and every contextual menu link, and fails
+  if an area the role may open can't be reached or a link answers anything but 200. It
+  also checks each role's top bar, the contextual menu's structure, the new Projects
+  overviews, the board's menu and Needs review's kinds.
+- `tests/api/contrast.test.js` crawls every admin screen reachable from the top bar (about
+  290 address patterns) and measures every colour pair.
+- `tests/e2e/foundation.spec.js` opens every top bar area and every contextual menu link
+  in a real browser.
 
-## Sidebar: before and after
+## Top bar and contextual menus
 
-| Before (sidebar) | Address (unchanged) | Now reached from | Who sees it |
+Roles: **A** admin, **E** editor, **V** viewer. Field-only accounts cannot open the admin
+(unchanged); their 403 page says the account is for the field app and links to it.
+
+| Top bar | Contextual menu entry | Address | Roles |
 |---|---|---|---|
-| Home | `/admin` | **Home** | admin, editor, viewer |
-| Approvals | `/admin/approvals` | **Needs review** (`/admin/review`); the old address opens the same screen | admin, editor |
-| CRM | `/admin/crm` | **People** → CRM records | admin, editor, viewer |
-| Website | `/admin/website` | **Website** → Pages and content | admin, editor, viewer |
-| Map & featured projects | `/admin/map` | **Projects** → Map & featured projects, and **Website** → Home page map (same screen; `?from=` sets where "Back to admin" goes) | admin, editor, viewer |
-| Projects & check-ins | `/admin/projects` | **Projects** → All projects | admin, editor, viewer |
-| Field entries | `/admin/entries` | **Projects** → Field entries; waiting entries also in **Needs review** | admin, editor, viewer |
-| Photos & files | `/admin/media` | **Website** → Photos & files | admin, editor, viewer |
-| People & consent | `/admin/consent` | **People** → Photo and story consent | admin, editor |
-| University board | `/admin/board` | **University board** | admin, editor |
-| Team | `/admin/team` | **Administration** → Team | admin |
-| Data | `/admin/data` | **Administration** → Advanced tools → Data | admin |
-| Activity history | `/admin/activity` | **Administration** → Advanced tools → Activity history (was a placeholder; now built) | admin |
-| Settings | `/admin/settings` | **Administration** → Settings | admin |
-| (user menu) Your account | `/admin/account` | user menu, unchanged | admin, editor, viewer |
-| (sidebar foot) Admin guide | `/admin/guide` | sidebar foot and user menu, unchanged | admin, editor, viewer |
+| **Home** | (no menu: one screen) | `/admin` | A E V |
+| **Needs review** | Everything; *Reply needed*: All replies, Inquiries waiting for a reply; *Decision needed*: All decisions, Field entries, Website changes (page text and images; projects and businesses), Map pins sent for approval, Stories ready to publish, University applications, University progress reports. Each with its count; a kind appears only to the roles that may act on it. | `/admin/review`, `?need=reply\|decide`, `?type=<kind>` | A E |
+| **People** | CRM records | `/admin/crm` | A E V |
+| | Photo and story consent | `/admin/consent` | A E |
+| **Projects** | All projects | `/admin/projects` | A E V |
+| | Check-in plans (**new**, read-only overview) | `/admin/projects/plans` | A E V |
+| | Check-ins due and overdue | `/admin/projects/checkins` | A E V |
+| | Field entries | `/admin/entries` | A E V |
+| | Progress (**new**, read-only overview) | `/admin/projects/progress` | A E V |
+| | Map & featured projects (the one map editor) | `/admin/map?from=projects` | A E V |
+| | *Set-up*: Numbers we count | `/admin/projects/numbers` | A E V |
+| | *Set-up*: Check-in plan templates | `/admin/projects/templates` | A E V |
+| | *Set-up*: Project tags | `/admin/projects/tags` | A E V |
+| **Website** | *Content*: Live pages | `/admin/website` | A E V |
+| | *Content*: Shared content (**new** screen) | `/admin/website/shared` | A E V |
+| | *Content*: Data-driven content (**new** screen) | `/admin/website/data-driven` | A E V |
+| | *Content*: Retired pages (was "Retired content") | `/admin/website/retired` | A E V |
+| | *Edit*: Edit visually (was "Edit pages") | `/admin/website/edit` | A E V |
+| | *Edit*: All text & images | `/admin/website/text` | A E V |
+| | *Edit*: Changes to approve | `/admin/website/review` | A |
+| | *Site-wide*: Navigation & footer | `/admin/website/navigation` | A E V |
+| | *Site-wide*: Emails | `/admin/website/emails` | A E V |
+| | *Site-wide*: Brand | `/admin/website/brand` | A E V |
+| | *Site-wide*: Documents | `/admin/website/documents` | A E V |
+| | *Site-wide*: Photos & files | `/admin/media` | A E V |
+| | *Site-wide*: Home page map (same editor as Projects') | `/admin/map?from=website` | A E V |
+| **University board** | Applications (was a link inside the board) | `/admin/board` | A E |
+| | Open problems (was a link inside the board) | `/admin/board/problems` | A E |
+| **Administration** | Overview | `/admin/administration` | A |
+| | Team | `/admin/team` | A |
+| | Settings | `/admin/settings` | A |
+| | *Advanced tools*: Data | `/admin/data` | A |
+| | *Advanced tools*: Activity history | `/admin/activity` | A |
+| User menu (top right) | Your account and sign-in codes · Admin guide · View the website (also in the bar on wide screens) · Open the field app (people who may use it) · Sign out | `/admin/account`, `/admin/guide`, `/`, `/field/`, `POST /logout` | A E V |
 
-New: `/admin/review` (Needs review), `/admin/administration` (Administration overview),
-`/admin/website/retired` (Retired content).
+A contextual menu appears when its area has more than one screen for the person; a
+viewer's People area (CRM only) has none, exactly as before. A screen deeper inside an
+area marks the nearest entry: `/admin/projects/12/plan` is "All projects",
+`/admin/board/problems/3` is "Open problems".
 
-## Every screen and where it lives now
+## Every old address and where it is reached now
 
-Permissions are unchanged; "view" means viewers can open it read-only.
+| Before §49 (sidebar) | After §49 (section → menu) | Now, §50 (top bar → contextual menu) | Address (unchanged) |
+|---|---|---|---|
+| Home | Home | **Home** | `/admin` |
+| Approvals | Needs review | **Needs review** (the old address opens the same screen, same guard) | `/admin/approvals` → same screen as `/admin/review` |
+| CRM | People → CRM records | **People** → CRM records | `/admin/crm` |
+| People & consent | People → Photo and story consent | **People** → Photo and story consent | `/admin/consent` |
+| Projects & check-ins | Projects → All projects | **Projects** → All projects (page title now "All projects") | `/admin/projects` |
+| (link row on the projects list) Upcoming and overdue check-ins | Projects → Upcoming and overdue check-ins | **Projects** → Check-ins due and overdue | `/admin/projects/checkins` |
+| (link row) Check-in plan templates | Projects menu | **Projects** → Set-up → Check-in plan templates | `/admin/projects/templates` |
+| (link row) Numbers we count | Projects menu | **Projects** → Set-up → Numbers we count | `/admin/projects/numbers` |
+| (link row) Project tags | Projects menu | **Projects** → Set-up → Project tags | `/admin/projects/tags` |
+| Field entries | Projects → Field entries | **Projects** → Field entries; waiting entries also in **Needs review** | `/admin/entries` |
+| Map & featured projects | Projects and Website menus | **Projects** → Map & featured projects, and **Website** → Site-wide → Home page map (same screen; `?from=` sets where "Back to admin" goes) | `/admin/map` |
+| Website | Website → Pages and content | **Website** → Live pages (shared and data-driven content moved to their own screens) | `/admin/website`; `?page=` still redirects to All text & images |
+| (Website overview card) Edit pages | Website → Edit visually | **Website** → Edit → Edit visually | `/admin/website/edit` |
+| (Website overview card) All text & images | Website → All text & images | **Website** → Edit → All text & images | `/admin/website/text` |
+| (Website overview card) Changes to approve | Website menu (admins) | **Website** → Edit → Changes to approve (admins) | `/admin/website/review` |
+| Photos & files | Website → Photos & files | **Website** → Site-wide → Photos & files | `/admin/media` |
+| (More website settings) Documents | Website menu | **Website** → Site-wide → Documents | `/admin/website/documents` |
+| (More website settings) Navigation & footer | Website menu | **Website** → Site-wide → Navigation & footer | `/admin/website/navigation` |
+| (More website settings) Brand | Website menu | **Website** → Site-wide → Brand | `/admin/website/brand` |
+| (More website settings) Emails | Website menu | **Website** → Site-wide → Emails | `/admin/website/emails` |
+| — | Website → Retired content (new in §49) | **Website** → Content → Retired pages | `/admin/website/retired` |
+| University board | University board (its own two links) | **University board** → Applications / Open problems | `/admin/board`, `/admin/board/problems` |
+| Team | Administration → Team | **Administration** → Team | `/admin/team` |
+| Settings | Administration → Settings | **Administration** → Settings | `/admin/settings` |
+| Data | Administration → Advanced tools → Data | **Administration** → Advanced tools → Data | `/admin/data` |
+| Activity history (placeholder) | Administration → Advanced tools → Activity history (built) | **Administration** → Advanced tools → Activity history | `/admin/activity` |
+| — | Administration overview (new in §49) | **Administration** → Overview | `/admin/administration` |
+| (user menu) Your account | user menu | user menu | `/admin/account` |
+| (sidebar foot) Admin guide | sidebar foot and user menu | user menu, and the "?" tip on every screen | `/admin/guide` |
 
-### Home (`/admin`)
-- Cards: Inquiry replies overdue (was "Inquiries waiting over N business days"), Field
-  entries to review, Check-ins overdue ("Do these first"); Inquiries waiting for a reply
-  (was "New inquiries"), Website changes waiting, University applications to review
-  (with progress reports), Sections that need content ("Also waiting"). Same counts,
-  rules and links; the website-changes card and the progress-report link now open
-  Needs review.
-- Needs review summary (admins, editors), How fast we answer inquiries, Check-ins on
-  schedule, Project progress, the "sections still need your content" list: unchanged
-  data, placed after the urgent work.
+New addresses in §50: `/admin/projects/plans`, `/admin/projects/progress`,
+`/admin/website/shared`, `/admin/website/data-driven` (all read-only, GET only, behind the
+same capability as their area).
 
-### Needs review (`/admin/review`, also `/admin/approvals`)
-- Reply needed: inquiries waiting for a reply (new; same rows as `/admin/crm?filter=1&waiting=1`).
-- Decision needed: field entries, website page changes, project and business changes,
-  map pins, stories ready to publish, university applications, progress reports (all
-  from the earlier Approvals sections, same sources and counts).
-- Filters: `?need=reply|decide`, `?type=<section>`.
+## Screens inside each area (reached from the screen above them)
+
+Unchanged by §50 apart from where the area's menu sits. Permissions are unchanged;
+"view" means viewers can open it read-only.
+
+### Needs review
+- Each row opens its specialist screen: a CRM record (`/admin/crm/:id`), a field entry
+  (`/admin/entries/:id`), website changes (`/admin/website/review?page=…`), a map pin
+  (`/admin/map?pin=…`), a story (`/admin/projects/:id/stories/:storyId`), a project's
+  text or business profile, an application (`/admin/board/applications/:id`).
+- "See all" opens each source's full list.
 
 ### People
-- `/admin/crm` list, Possible spam (`?spam=1`), filters (remembered), CSV exports
-  `/admin/crm/export/{records,contacts,inquiries}` (admin, MFA re-check), `/admin/crm/new`,
-  `/admin/crm/:id` (status, owner, inquiries, applications, timeline, note, call or
-  meeting, contacts, details, partner listing), `/admin/crm/:id/reply`, contact edit,
-  remove and move, note edit, spam marking.
-- `/admin/consent` list, `/new`, `/:id`, `/:id/photos`, unlink, `/:id/withdraw`.
+- `/admin/crm`: list (filters remembered in `srca_admin_prefs`), Records / Possible spam
+  (`?spam=1`), CSV exports `/admin/crm/export/{records,contacts,inquiries}` (admins, MFA
+  re-check), `/admin/crm/new`, `/admin/crm/:id` (status, owner, inquiries, applications,
+  timeline, note, call or meeting, contacts, details, partner listing),
+  `/admin/crm/:id/reply`, contact edit, remove and move, note edit, spam marking.
+- `/admin/consent`: list, `/new`, `/:id`, `/:id/photos`, unlink, `/:id/withdraw`.
 
 ### Projects
-- `/admin/projects` (list, filters, Add a project), `/new`, `/:id` Details, `/:id/text`
-  Public text (drafts, versions, restore), `/:id/plan` and rules (add, change, delete,
-  apply template), `/:id/team`, `/:id/progress`, `/:id/business` (publish, unpublish,
-  discard, restore, send back), `/:id/stories` (new, edit, publish, unpublish, discard,
-  restore, send back).
-- `/admin/projects/checkins` (Upcoming and overdue check-ins; skip, undo),
-  `/admin/projects/templates` (template rules), `/admin/projects/numbers` (Numbers we
-  count: add, text, settings, approve, sources), `/admin/projects/tags`.
-  These four were a link row on the projects list; they are now in the section menu.
+- `/admin/projects/new`; `/admin/projects/:id` Details, `/:id/text` Public text (drafts,
+  versions, restore), `/:id/plan` and its rules (add, change, delete, apply template),
+  `/:id/team`, `/:id/progress`, `/:id/business` (publish, unpublish, discard, restore,
+  send back), `/:id/stories` (new, edit, publish, unpublish, discard, restore, send back).
+  A project's own tabs stay on its screens.
+- `/admin/projects/checkins` (skip, undo), `/admin/projects/templates` (template rules),
+  `/admin/projects/numbers` (add, text, settings, approve, sources),
+  `/admin/projects/tags`.
 - `/admin/entries` (queue and filters), `/admin/entries/:id` (approve, needs changes,
   reject, withdraw, edit, conflicts, photo decisions).
-- `/admin/map` pin editor (one editor; also in Website's menu).
+- `/admin/map` pin editor (a full-window page with its own "Back to admin").
 
 ### Website
-- `/admin/website` Pages and content (rebuilt, see below), `/admin/website/edit` Edit
-  visually, `/admin/website/text` All text & images, `/admin/website/review` Changes to
-  approve (admin), `/admin/website/navigation`, `/brand`, `/emails` and
-  `/emails/:template`, `/documents` (add, edit, publish, unpublish, delete),
-  `/admin/media` (upload, detail, replace, consents, delete), Home page map
-  (`/admin/map`), `/admin/website/retired` (new, read-only).
-- `/admin/website?page=…` still redirects to All text & images for that page (Home's
-  "needs content" links use it).
+- Live pages, Shared content, Data-driven content and Retired pages list content; every
+  row opens **Edit visually** (when it has a page to show) and **Edit as text**.
+- `/admin/website/edit` (visual editor, preview widths, Preview with drafts, publish
+  control), `/admin/website/text` (search, page filter, per-page publish control),
+  `/admin/website/review` and `?page=` (admins: Approve, Send back), navigation, brand,
+  emails and `/emails/:template`, documents (add, edit, publish, unpublish, delete),
+  `/admin/media` (upload, detail, replace, consents, delete).
 
 ### University board
-- `/admin/board` (applications, filters, waiting for me), `/admin/board/problems`
-  (add, edit, criteria), `/admin/board/applications/:id` (reviews, decision, project
-  link or new project, milestones, progress reports, releases). Its own two tabs stay.
+- `/admin/board` (applications, filters, waiting for me), `/admin/board/problems` (add,
+  edit, criteria), `/admin/board/applications/:id` (reviews, conflict, decision, project
+  link or new project, milestones, progress reports, releases, completion).
 
 ### Administration
-- `/admin/administration` overview (new), `/admin/team` (invite, roles, resend, new
-  link, disable, enable, reset MFA, sign out), `/admin/settings`, Advanced tools:
-  `/admin/data` (every table, role rules unchanged: admins only, MFA for sign-in
-  tables) and `/admin/activity` (read-only).
+- `/admin/team` (invite, roles, resend, new link, disable, enable, reset MFA, sign out),
+  `/admin/settings`, `/admin/data` and `/admin/data/:table/...` (every table, admins
+  only, MFA for sign-in tables), `/admin/activity` (read-only).
 
 ### APIs
 `/api/admin/*` (content, content-lists, media, map-pins, checkin-rules, data) are
@@ -111,17 +169,31 @@ unchanged.
 
 ## Website editor: what is listed where
 
-From `services/approvals-website.js` (PAGE_ORDER) and checked against the public routes
-(`routes/public.js` FIXED_PUBLIC_PATHS, the pillar pages) and the site's menus
-(`src/content/siteNav.js`) on every load of Website → Pages and content.
+From `services/approvals-website.js` (PAGE_ORDER, `CONTENT_KINDS`), checked against the
+public routes (`routes/public.js` FIXED_PUBLIC_PATHS and the pillar pages) and the site's
+menus (`src/content/siteNav.js`) on every load of Live pages. On 2026-12-01 the check
+found no mismatch.
 
-| Group | Entries |
+| Screen | Entries |
 |---|---|
-| Pages on the website | Home `/`, About `/about`, Our impact `/about/impact`, Our work – Education, Basic human needs, Job creation `/our-work/…`, Our businesses `/our-businesses`, Accountability `/about/accountability`, Contact `/contact`, Get involved `/get-involved`, Donate `/get-involved/donate`, University project board `/get-involved/universities` (also its application form and applicant page), Privacy policy `/privacy`, Accessibility `/accessibility` |
-| Pages made from records | Our work (all three pages), Business pages (also the cards on Our businesses), Project cards, Project pages |
-| Shared content | Menu and footer (on every page), Figures from field data, Message form, Emails, Error pages, Staff sign-in |
-| Retired content | CMS blocks whose key no page declares any more, with every version (none in a freshly built database, or in the local development database checked on 2026-12-01; on a database that still holds text from pages the team removed, such as the Donate paths, Nonprofits or the Project board, it would be listed here) |
+| **Live pages** (`/admin/website`) | Home `/`, About `/about`, Our impact `/about/impact`, Our work – Education, Basic human needs, Job creation `/our-work/…`, Our businesses `/our-businesses`, Accountability `/about/accountability`, Contact `/contact`, Get involved `/get-involved`, Donate `/get-involved/donate`, University project board `/get-involved/universities` (also its application form and applicants' private page), Privacy policy `/privacy`, Accessibility `/accessibility` |
+| **Shared content** (`/admin/website/shared`) | Menu and footer (on every page), Figures from field data (used on many pages), Message form (used on many pages), Emails, Error pages, Staff sign-in; then the site-wide screens Navigation & footer, Emails, Brand, Documents, Photos & files. Content of a kind the registry doesn't name ("Other content") would be listed here, never hidden; there is none today. |
+| **Data-driven content** (`/admin/website/data-driven`) | Words around pages and cards made from records: Our work (all three pages), Business pages (also the cards on Our businesses), Project cards, Project pages. Then the parts of live pages that come from records and where to edit them: Home → Home page map; About → CRM (partners); Our impact and Figures → Numbers we count; Our businesses → Projects (business profiles); Accountability → Documents; Donate → Home page map (featured projects); University project board → University board |
+| **Retired pages** (`/admin/website/retired`) | CMS text whose key no page declares any more, read-only, with every version. None in a freshly built database; the local development database checked on 2026-12-01 holds 8 such texts from Home and Our impact, all listed there. Nothing is deleted. |
 
-Before the change the page table mixed all of these in one list. Nothing was removed
-from either editor: every group is still editable in Edit visually (when it has a page
-to show) and in All text & images.
+## Publish controls
+
+`partials/admin/publish-state.ejs`, kept current by `public/js/admin/editor.js` as drafts
+are saved, discarded, restored or published:
+
+| Situation | Edit visually and All text & images show |
+|---|---|
+| Drafts exist, the person publishes directly (admins; editors while approval is off) | **Not published** · *n changes on this page are not on the website yet* · **Publish changes** |
+| Drafts exist, approval is required for this person (editors while "Require approval before publishing" is on) | the same status (with *n sent for approval* once sent) · **Send for approval** |
+| No drafts | **Up to date** · *Everything on this page is on the website* · no button |
+| Viewers | the status only |
+
+Who may publish and whether approval is required are unchanged (`website.publish`,
+`mustSendForApproval`). Navigation & footer, Brand and Emails keep their **Publish
+changes** button even when up to date, because on those screens it also publishes what is
+typed in the form; their status line says **Up to date** when nothing is waiting.

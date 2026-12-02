@@ -1,0 +1,56 @@
+<%#
+  One kind of website content as a table (DECISIONS §50), shared by Live pages, Shared
+  content and Data-driven content so the three read alike: what it is, where it
+  appears, where it stands, and the ways to edit it. Both editors open every row.
+  Locals: rows [{name, label, path, kind, about, manage, source, menus, drafts,
+  placeholders, waiting}], kindKey ('page'|'shared'|'template'|'other'), caption,
+  plural.
+%><%
+  const isPage = kindKey === 'page';
+%>
+<div class="table-wrap">
+  <table class="table table--cards website-table">
+    <caption class="visually-hidden"><%= caption %></caption>
+    <thead>
+      <tr>
+        <th scope="col"><%= isPage ? 'Page' : 'Content' %></th>
+        <th scope="col"><%= isPage ? 'Live address and menus' : 'Where it appears' %></th>
+        <th scope="col">Where it stands</th>
+        <th scope="col">Edit</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const p of rows) { %>
+      <tr data-website-page="<%= p.name %>">
+        <th scope="row" data-label="<%= isPage ? 'Page' : 'Content' %>" class="table__name"><%= p.label %></th>
+        <td data-label="<%= isPage ? 'Live address and menus' : 'Where it appears' %>">
+          <% if (isPage) { %>
+          <a href="<%= p.path %>" target="_blank" rel="noopener"><code><%= p.path %></code><span class="visually-hidden"> (live page, opens in a new tab)</span></a>
+          <span class="field__help"><%= p.menus.length ? `In: ${p.menus.join(', ')}` : 'Not in a menu: reached from links on other pages' %></span>
+          <% } else if (p.path) { %>
+          <span class="field__help">Shown on <code><%= p.path %></code><%= kindKey === 'template' ? ' and every page like it' : '' %></span>
+          <% } %>
+          <% if (p.about) { %><span class="field__help"><%= p.about %></span><% } %>
+          <% if (p.source) { %><span class="field__help">Comes from records: <a href="<%= p.source.href %>"><%= p.source.label %></a></span><% } %>
+        </td>
+        <td data-label="Where it stands">
+          <span class="review-badges">
+            <% if (p.drafts) { %><span class="badge badge--waiting"><%= plural(p.drafts, 'change') %> not published</span><% } %>
+            <% if (p.waiting) { %><span class="badge badge--waiting">Waiting for approval</span><% } %>
+            <% if (p.placeholders) { %><span class="badge badge--needs">Needs SRCA content (<%= p.placeholders %>)</span><% } %>
+            <% if (!p.drafts && !p.waiting && !p.placeholders) { %><span class="badge badge--ok">Up to date</span><% } %>
+          </span>
+        </td>
+        <td data-label="Edit">
+          <ul class="action-list">
+            <% if (p.path) { %><li><a href="/admin/website/edit?page=<%= encodeURIComponent(p.name) %>">Edit visually<span class="visually-hidden">: <%= p.label %></span></a></li><% } %>
+            <li><a href="/admin/website/text?page=<%= encodeURIComponent(p.name) %>">Edit as text<span class="visually-hidden">: <%= p.label %></span></a></li>
+            <% if (p.manage) { %><li><a href="<%= p.manage.href %>"><%= p.manage.label %></a></li><% } %>
+            <% if (isPage && p.path) { %><li><a href="<%= p.path %>?preview=1" target="_blank" rel="noopener">Preview<span class="visually-hidden">: <%= p.label %> with drafts (opens in a new tab)</span></a></li><% } %>
+          </ul>
+        </td>
+      </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>

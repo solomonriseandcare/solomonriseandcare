@@ -91,6 +91,37 @@
   color: var(--muted);
   font-weight: 600;
 }
+/* The page open now: its kind, live address and editing mode (DECISIONS §50). */
+.site-editor__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  flex: 1 1 100%;
+  margin: 0;
+}
+.site-editor__facts > div {
+  display: flex;
+  gap: 0.375rem;
+  align-items: baseline;
+}
+.site-editor__facts dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+.site-editor__facts dt::after {
+  content: ':';
+}
+.site-editor__facts dd {
+  margin: 0;
+}
+.site-editor__widths {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.site-editor__widths-label {
+  color: var(--muted);
+  font-weight: 600;
+}
 
 .site-editor__body {
   display: grid;

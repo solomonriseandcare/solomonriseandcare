@@ -7,7 +7,7 @@
 // How "actually used" is decided. A rule that sets only `color` has no pair on its own:
 // its background comes from whatever the element sits on, which only the HTML knows.
 // So the pages are rendered (every public page, as found by the routers and the site's
-// own links; the sign-in pages; every admin screen reachable from the sidebar; a few
+// own links; the sign-in pages; every admin screen reachable from the top bar; a few
 // pages in the visual editor's edit mode; the field app's shell in each sync-banner
 // state), each page's own <link rel=stylesheet> files are parsed (site.css, admin.css,
 // editor.css where a screen or the editor overlay loads it, and field/field.css), and
@@ -1340,7 +1340,7 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   assert.equal(summarise(publicFailures), '', 'every pair on the public site meets its target');
 });
 
-test('every admin screen reachable from the sidebar: every colour pair meets WCAG AA', async () => {
+test('every admin screen reachable from the top bar: every colour pair meets WCAG AA', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const get = (p) => request.get(p).set('Cookie', cookie);
   const home = await get('/admin').expect(200);

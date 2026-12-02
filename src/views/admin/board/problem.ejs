@@ -28,8 +28,6 @@
   <% } %>
 </header>
 
-<%- include('_tabs', { current: 'problems' }) %>
-
 <% if (canManage) { %>
 <section class="admin-section panel" aria-labelledby="problem-form-title" id="details">
   <h2 id="problem-form-title"><%= problem ? 'What teams read' : 'The problem' %></h2>

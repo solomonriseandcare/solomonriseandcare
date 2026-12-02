@@ -1,0 +1,40 @@
+<%#
+  Admin → Website → Shared content (DECISIONS §50): words that appear on many pages or
+  outside them (the menu and footer, the message form, figure labels, emails, error
+  pages, staff sign-in). Editable here and in both editors, but none of it is a page of
+  its own, so it is not listed with Live pages. Then the site-wide screens that own
+  some of it. Content of a kind the registry doesn't name yet ("other") is listed
+  here too, never hidden.
+  Locals: rows, other, kind (CONTENT_KINDS.shared), totals, canEdit, canApprove,
+  sendForApproval, plural.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Shared content</h1>
+  <p class="page-header__lede">Words used on many pages, or outside the pages: menus, forms, emails and messages. A change here shows everywhere they appear.</p>
+</header>
+
+<%- include('_summary') %>
+
+<section class="admin-section" aria-labelledby="website-<%= kind.key %>-title" data-content-kind="<%= kind.key %>">
+  <h2 id="website-<%= kind.key %>-title" class="list-count"><%= plural(rows.length, 'kind') %> of shared content</h2>
+  <%- include('_content-table', { rows, kindKey: 'shared', caption: 'Shared content, with where it appears and its unpublished changes' }) %>
+</section>
+
+<% if (other.length) { %>
+<section class="admin-section" aria-labelledby="website-other-title" data-content-kind="other">
+  <h2 id="website-other-title">Other content</h2>
+  <p class="field__help">Text the website declares that is not sorted into a group yet. It is still editable here.</p>
+  <%- include('_content-table', { rows: other, kindKey: 'other', caption: 'Other content' }) %>
+</section>
+<% } %>
+
+<section class="admin-section" aria-labelledby="website-sitewide-title">
+  <h2 id="website-sitewide-title">Site-wide settings</h2>
+  <ul class="overview-cards">
+    <li><h3><a href="/admin/website/navigation">Navigation &amp; footer</a></h3><p>The names of the top bar’s menu items and the footer’s links. Their addresses are fixed, so the menus can’t break.</p></li>
+    <li><h3><a href="/admin/website/emails">Emails</a></h3><p>Subjects, wording and starting texts of every email the system sends.</p></li>
+    <li><h3><a href="/admin/website/brand">Brand</a></h3><p>The logo, name and colour used across the public website.</p></li>
+    <li><h3><a href="/admin/website/documents">Documents</a></h3><p>Annual reports, governance papers and policies for the Accountability page.</p></li>
+    <li><h3><a href="/admin/media">Photos &amp; files</a></h3><p>Every image and document. Only photos with recorded consent can be used publicly.</p></li>
+  </ul>
+</section>

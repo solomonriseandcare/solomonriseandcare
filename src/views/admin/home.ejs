@@ -58,26 +58,30 @@
 <% if (also.length) { %>
 <section class="admin-section" aria-labelledby="home-also-title" data-home-tier="also">
   <h2 id="home-also-title">Also waiting</h2>
-  <%- include('_home-cards', { list: also }) %>
+  <%- include('_home-cards', { list: also, compact: true }) %>
 </section>
 <% } %>
 
+<% if (responseMetric || onSchedule) { %>
+<section class="admin-section" aria-labelledby="home-doing-title">
+  <h2 id="home-doing-title">How we’re doing</h2>
+  <div class="home-metrics">
 <% if (responseMetric) { %>
 <%
   const m = responseMetric;
   const bd = (n) => `business ${n === 1 ? 'day' : 'days'}`;
   const medianText = m.medianDays == null ? null : m.medianDays === 0 ? 'The same business day' : `${m.medianDays.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${bd(m.medianDays)}`;
 %>
-<section class="admin-section panel" aria-labelledby="home-response-title" data-key-metric="inquiry-response-time">
-  <h2 id="home-response-title">How fast we answer inquiries</h2>
+<section class="panel home-metric" aria-labelledby="home-response-title" data-key-metric="inquiry-response-time">
+  <h3 id="home-response-title">How fast we answer inquiries</h3>
   <% if (m.received === 0) { %>
   <p>No inquiries arrived in the last <%= m.periodDays %> days, so there is nothing to measure yet.</p>
   <% } else { %>
   <dl class="details-list">
     <dt>Median first reply</dt>
-    <dd data-metric="median"><% if (medianText) { %><span class="home-card__count"><%= medianText %></span><% } else { %>Not answered yet<% } %></dd>
+    <dd data-metric="median"><% if (medianText) { %><span class="home-metric__figure"><%= medianText %></span><% } else { %>Not answered yet<% } %></dd>
     <dt>Answered within <%= m.limitDays %> <%= bd(m.limitDays) %></dt>
-    <dd data-metric="pct"><% if (m.pct != null) { %><span class="home-card__count"><%= m.pct %>%</span><% } else { %>Too early to tell<% } %></dd>
+    <dd data-metric="pct"><% if (m.pct != null) { %><span class="home-metric__figure"><%= m.pct %>%</span><% } else { %>Too early to tell<% } %></dd>
   </dl>
   <p>Of the <%= m.received %> <%= m.received === 1 ? 'inquiry' : 'inquiries' %> received in the last <%= m.periodDays %> days (not counting spam), staff have answered <%= m.answered %>. <% if (m.decided) { %><%= m.onTime %> of <%= m.decided %> got a reply, call or meeting within <%= m.limitDays %> <%= bd(m.limitDays) %>.<% } %><% if (m.pending) { %> <%= m.pending %> still <%= m.pending === 1 ? 'has' : 'have' %> time left and <%= m.pending === 1 ? 'is' : 'are' %> not counted in the percentage yet.<% } %> Business days skip weekends and US public holidays.</p>
   <% } %>
@@ -85,14 +89,17 @@
 <% } %>
 
 <% if (onSchedule) { %>
-<section class="admin-section panel" aria-labelledby="home-on-schedule-title" data-key-metric="checkins-on-schedule">
-  <h2 id="home-on-schedule-title">Check-ins on schedule</h2>
+<section class="panel home-metric" aria-labelledby="home-on-schedule-title" data-key-metric="checkins-on-schedule">
+  <h3 id="home-on-schedule-title">Check-ins on schedule</h3>
   <% if (onSchedule.pct != null) { %>
-  <p><span class="home-card__count"><%= onSchedule.pct %>%</span></p>
+  <p><span class="home-metric__figure"><%= onSchedule.pct %>%</span></p>
   <p>Across active projects, of the check-ins due in the last 12 months, <%= onSchedule.kept %> <%= onSchedule.kept === 1 ? 'was' : 'were' %> sent and <%= onSchedule.overdue %> <%= onSchedule.overdue === 1 ? 'is' : 'are' %> still overdue. Skipped check-ins are left out.</p>
   <% } else { %>
   <p>Nothing to measure yet: no check-in has been due on an active project in the last 12 months.</p>
   <% } %>
+</section>
+<% } %>
+  </div>
 </section>
 <% } %>
 

@@ -1,5 +1,6 @@
 <%#
-  The bottom of each screen (§8.5): how many changes are waiting, then Save draft,
+  The bottom of each screen (§8.5): how many changes are waiting ("Up to date" when
+  none, DECISIONS §50), then Save draft,
   Publish changes (or "Send for approval" for an editor while approval is required,
   §4 note 1) and Discard. "Save draft" comes first so pressing Enter in a field only
   ever saves a draft.
@@ -7,10 +8,12 @@
 %>
 <div class="panel" id="publish">
   <% if (summary.pending) { %>
-  <p><strong><%= summary.pending %> <%= summary.pending === 1 ? 'change is' : 'changes are' %> not on the website yet.</strong>
+  <p><span class="badge badge--waiting">Not published</span> <strong><%= summary.pending %> <%= summary.pending === 1 ? 'change is' : 'changes are' %> not on the website yet.</strong>
     <% if (summary.waiting) { %><%= summary.waiting === summary.pending ? (summary.pending === 1 ? 'It is' : 'They are') : `${summary.waiting} of them ${summary.waiting === 1 ? 'is' : 'are'}` %> waiting for an admin’s approval.<% } %></p>
   <% } else { %>
-  <p>Everything on this page is on the website.</p>
+  <%# DECISIONS §50: "Up to date" when nothing is waiting. The button stays, because on
+      these screens it also publishes what is typed in the form above. %>
+  <p data-publish-up-to-date><span class="badge badge--ok">Up to date</span> Everything on this page is on the website.<% if (canEdit && canPublish) { %> To change it, edit the form above, then choose <%= needsApproval ? 'Send for approval' : 'Publish changes' %>.<% } %></p>
   <% } %>
   <% if (canEdit) { %>
   <p class="button-row">

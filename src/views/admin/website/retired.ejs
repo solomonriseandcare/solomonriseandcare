@@ -1,5 +1,6 @@
 <%#
-  Website → Retired content (DECISIONS §49): text no page uses any more (its key left
+  Website → Retired pages (DECISIONS §49, §50; was "Retired content"): the archive of
+  text no page uses any more (its key left
   the CMS registry), kept with every version. Read-only: nothing here is public, and
   nothing here can publish it.
   Locals: pages [{page, sections [{section, blocks [{id, key, label, type, updatedAt,
@@ -7,12 +8,12 @@
   lists [{id, key, page, label, items}], count, plural.
 %>
 <header class="page-header">
-  <h1 class="page-header__title">Retired content</h1>
-  <p class="page-header__lede">Text from pages or sections that were removed from the website, kept with its history. None of it is shown to visitors.</p>
+  <h1 class="page-header__title">Retired pages</h1>
+  <p class="page-header__lede">The archive: text from pages or sections that were removed from the website, kept with every earlier version. None of it is shown to visitors, and nothing here is deleted.</p>
 </header>
 
 <% if (!count && !lists.length) { %>
-<%- include('../../partials/admin/empty', { emptyTitle: 'No retired content.', emptyText: 'When the team removes a page or a section, its text and earlier versions are kept here instead of being deleted.', emptyAction: { href: '/admin/website', label: 'Back to Website' } }) %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing retired.', emptyText: 'When the team removes a page or a section, its text and earlier versions are kept here instead of being deleted.', emptyAction: { href: '/admin/website', label: 'Back to Live pages' } }) %>
 <% } %>
 
 <% for (const pg of pages) { %>
