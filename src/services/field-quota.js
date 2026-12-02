@@ -35,10 +35,11 @@ const since = () => db.raw('now() - make_interval(hours => ?)', [FIELD_QUOTA.win
  * The uploads this account made in the window: count and bytes. Deleted ones count too
  * (they took the space when they arrived). Uses ix_media_uploaded_by.
  * @param {number} userId
+ * @param {import('knex').Knex | import('knex').Knex.Transaction} [conn] a transaction to read in
  * @returns {Promise<{count: number, bytes: number}>}
  */
-export async function uploadUse(userId) {
-  const row = await db('media')
+export async function uploadUse(userId, conn = db) {
+  const row = await conn('media')
     .where({ uploaded_by: userId })
     .where('created_at', '>', since())
     .first(db.raw('count(*)::int as count'), db.raw('coalesce(sum(byte_size), 0)::bigint as bytes'));
@@ -64,15 +65,60 @@ function quotaError(code, message, userId, what) {
 }
 
 /**
+ * The check that holds under parallel uploads (security review: the checks below run
+ * before the body is read, so several photos sent at once all saw the same use and
+ * could together pass the cap). Called inside the transaction that stores the upload,
+ * just before its media row is inserted: a per-account transaction advisory lock makes
+ * a second upload of the same account wait until the first one has committed (or rolled
+ * back), then the use is counted again with this upload's bytes added. The lock is
+ * held only for the insert itself, after the body was read and checked, and other
+ * accounts never wait for it.
+ * @param {import('knex').Knex.Transaction} trx the transaction that inserts the media row
+ * @param {number} userId
+ * @param {number} bytes this upload's media.byte_size
+ * @returns {Promise<boolean>} true when it fits (and the lock is held until trx ends)
+ */
+export async function reserveUpload(trx, userId, bytes) {
+  await lockUploads(trx, userId);
+  const use = await uploadUse(userId, trx);
+  return use.count + 1 <= FIELD_QUOTA.uploads && use.bytes + bytes <= FIELD_QUOTA.uploadBytes;
+}
+
+/**
+ * Take the account's upload lock for the rest of `trx` (reserveUpload takes it too;
+ * taking it twice in one transaction is harmless). For a caller that must look at the
+ * media rows before reserving, so it sees what an upload it waited for committed.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {number} userId
+ */
+export async function lockUploads(trx, userId) {
+  await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`srca.field.upload_quota:${userId}`]);
+}
+
+/**
+ * reserveUpload for a field photo: 429 `upload_quota` (Retry-After) when it would take
+ * the account past its daily allowance.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {number} userId
+ * @param {number} bytes
+ */
+export async function assertUploadReserved(trx, userId, bytes) {
+  if (!(await reserveUpload(trx, userId, bytes))) throw uploadQuotaError(userId);
+}
+
+function uploadQuotaError(userId) {
+  return quotaError('upload_quota', 'This phone has sent a lot of photos today. The rest wait on the phone and send later.', userId, 'uploads');
+}
+
+/**
  * 429 `upload_quota` (Retry-After) when the account has stored its daily allowance of
  * photos. Runs before multer reads the body (routes/api/field.js), so a refused photo
- * never sits in memory.
+ * never sits in memory. A cheap early answer only: the binding check is reserveUpload,
+ * in the transaction that stores the photo.
  * @param {number} userId
  */
 export async function assertUploadQuota(userId) {
-  if (await overUploadQuota(userId)) {
-    throw quotaError('upload_quota', 'This phone has sent a lot of photos today. The rest wait on the phone and send later.', userId, 'uploads');
-  }
+  if (await overUploadQuota(userId)) throw uploadQuotaError(userId);
 }
 
 /**

@@ -252,4 +252,18 @@ describe('final sweep: a daily allowance per account (SC-2, BB-2)', () => {
     assert.deepEqual(row, { message: m.message, media_id: null });
     assert.equal(await db('media').where({ uploaded_by: heavy.id, kind: 'help_picture' }).first('id'), undefined);
   });
+
+  test('a picture that would take the account past the bytes is left out once its size is known (checked under the upload lock)', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const near = await signedInCookie(['field']);
+    await db('media').insert({
+      kind: 'field_photo', mime_type: 'image/jpeg', width: 1, height: 1, byte_size: FIELD_QUOTA.uploadBytes - 10,
+      sha256: 'd'.repeat(64), uploaded_by: near.id, review_status: 'pending',
+    });
+    const m = meta({ sha256: sha(CLEAN) });
+    const res = await send(near.cookie, m, { picture: CLEAN, thumb: THUMB }).expect(201);
+    assert.equal(res.body.pictureSkipped, true);
+    assert.deepEqual(await db('field_help_messages').where({ id: m.id }).first('message', 'media_id'), { message: m.message, media_id: null });
+    assert.equal(await db('media').where({ uploaded_by: near.id, kind: 'help_picture' }).first('id'), undefined);
+  });
 });
