@@ -72,11 +72,14 @@ export const blocks = [
     key: 'impact.results.as_of',
     page: FIGURES,
     section: 'Date line',
-    label: 'Date line under each figure',
+    label: 'Date line under each figure (the three headline figures too)',
     type: 'text',
     default: 'As of {date}',
     maxLength: 60,
     required: true,
+    // Final polish R32: the three headline figures on Home and Our impact carry this
+    // line too, as the brand guide asks for every result ("show current, approved
+    // results with an as-of date").
     help: '{date} is replaced by the date of the newest reviewed entry counted.',
   },
   {

@@ -37,6 +37,13 @@ const SECTION_13 = [
   'application_notification',
   // Verification item 7: an account reached the wrong-password ceiling.
   'sign_in_alert',
+  // Final polish: R27's security alerts, R12's project updates, R14's quarterly report.
+  'lockout_alert',
+  'lockout_alert_admin',
+  'wrong_code_alert',
+  'wrong_code_alert_admin',
+  'project_update',
+  'quarterly_report',
 ];
 
 /** Publish new words for a CMS key the way the CMS does: a version, the pointer, a cache clear. */

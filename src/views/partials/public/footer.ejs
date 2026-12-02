@@ -1,7 +1,8 @@
 <%#
-  Footer on every public page (§6.2): the call-to-action band, then the small links,
-  the contact email, the copyright line and the map credit. Every word is a CMS block
-  (src/content/pages/global.js); the year is the only value filled in here (§8.1).
+  Footer on every public page (§6.2): the call-to-action band, the share section
+  (footer-share.ejs, final polish R41), then the small links, the contact email, the
+  copyright line and the map credit. Every word is a CMS block
+  (src/content/pages/global.js, share.js); the year is the only value filled in here (§8.1).
   Contact keeps the same place on every page (WCAG 3.2.6, §16).
 -%>
 <%
@@ -24,6 +25,8 @@
       </div>
     </div>
   </section>
+  <%# "Help for free: share our message" (final polish R41): web fills footer-share.ejs. -%>
+  <%- include('footer-share') %>
   <div class="site-footer__base">
     <div class="wrap">
       <nav aria-label="<%= cms.value('global.footer.links_label') %>">

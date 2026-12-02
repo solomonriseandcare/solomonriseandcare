@@ -101,6 +101,21 @@ export const blocks = [
   label('project', 'Which project is this about?'),
   label('message', 'Message'),
   label('newsletter', 'Send me occasional news from SRCA'),
+  // Final polish R10 (Julian: "there should be one specifically for receive updates on
+  // that project"): a second box, never ticked to start with, shown only when the form
+  // is about one project.
+  {
+    key: 'forms.inquiry.project_updates',
+    page: PAGE,
+    section: FIELDS,
+    label: 'Label: Email me updates on the project',
+    type: 'text',
+    default: 'Email me updates on {project}',
+    maxLength: 120,
+    required: true,
+    help: '{project} is the project the form is about. The box shows only when a project is chosen, and starts unticked.',
+  },
+  helpText('project_updates', 'Email me updates on the project', 'We’ll email you when new updates on this project are published. Each email has a link to stop them.'),
   label('consent', 'You may contact me about this', 'Every form has this box, and visitors must tick it before sending.'),
   {
     key: 'forms.inquiry.privacy_link',
