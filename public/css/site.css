@@ -16,51 +16,9 @@
  */
 
 /* ---------------------------------------------------------------------------------
- * Fonts. Copied from public/fonts/fonts.css rather than linked, to save a request on
- * slow 3G (§16). swap keeps text readable while the files arrive.
+ * Fonts. Noto Sans, the brand guide's face, is declared in tokens.css (linked after this
+ * file on every page, final polish D12); the old display and body faces have left the site.
  * ------------------------------------------------------------------------------- */
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/figtree-400.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('/fonts/figtree-500.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('/fonts/figtree-600.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('/fonts/figtree-700.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/instrument-serif-400.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/instrument-serif-400-italic.woff2') format('woff2');
-}
 
 /* ---------------------------------------------------------------------------------
  * Tokens. The first block is §6.4's palette verbatim; the brand settings (phase 4)
@@ -91,8 +49,8 @@
   --media-bg: #dcecea; /* image wells before a photo loads, as in the prototype */
   --placeholder: #557079; /* placeholder text, 5.28:1 on white (design spec 1.2) */
 
-  --font-body: Figtree, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-body: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --bar-h: 56px; /* phones; 64px from 761px (§6.1) */
   --max: 1240px;
@@ -191,13 +149,13 @@ p {
   opacity: 1;
 }
 
-/* Display headings use the serif; UI headings use Figtree 700 (§6.4). */
+/* Headings in Noto Sans Bold (brand guide: "bold headings and regular-weight body"). */
 h1,
 h2,
 .display {
   font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
@@ -1269,7 +1227,7 @@ textarea.control {
   resize: vertical;
 }
 
-/* The file picker's button looks like the public secondary pill, in Figtree, rather
+/* The file picker's button looks like the public secondary pill, in Noto Sans, rather
    than the browser's grey square in Arial (final sweep DP-8). */
 .control[type='file'] {
   padding: 5px 8px;
@@ -2608,7 +2566,7 @@ a.pill.impact-chip {
 
 /* ---------------------------------------------------------------------------------
  * About: one rhythm for the whole page. Section headings are the serif h2; every
- * subheading is the same Figtree h3; lists of "Name. Sentence." items share one style.
+ * subheading is the same Noto Sans h3; lists of "Name. Sentence." items share one style.
  * ------------------------------------------------------------------------------- */
 .about-mission > .lede {
   margin-bottom: clamp(28px, 4vw, 44px);
@@ -2839,7 +2797,7 @@ a.pill.impact-chip {
   gap: 8px 16px;
 }
 
-/* A heading inside a card is a UI heading: Figtree 700, like every other card title
+/* A heading inside a card is a UI heading: Noto Sans 700, like every other card title
    (brand guide §4, final sweep DP-2). It stays an h2. */
 .dash-card__title {
   margin: 0;
