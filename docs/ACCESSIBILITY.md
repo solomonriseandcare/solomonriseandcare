@@ -113,8 +113,8 @@ of update (visit, people served, business numbers,
 story), the Write sheet, the "Something else" picker, the photo consent sheet (its first
 question, an adult, a child with their parent or guardian, Save refused with nothing
 ticked), a project with a photo while offline, Saved on phone with the offline banner,
-Home with the queue badge, the sign-out warning, the "Sign in to send your saved posts"
-banner, and the "Update ready" bar.
+Home with the queue badge, the sign-out warning, the "You are signed out" gate after the
+server ended the session, and the "Update ready" bar.
 
 Results: no axe violation of any impact (serious, critical, moderate or minor) on any of
 these. The specs attach any moderate or minor finding to the test as `axe-minor.json`

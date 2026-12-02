@@ -169,7 +169,12 @@ export async function adoptUser(serverUser) {
   return user;
 }
 
-/** Sign-out and user switch (§10.10): drop cached projects and history; keep every outbox. */
+/**
+ * Sign-out, user switch and a session the server ended (§10.10): drop everything the
+ * account was shown (projects with their exact points and addresses, entries, history,
+ * the bootstrap with the map tile address and its key, the cover-thumbnail cache);
+ * keep every outbox and draft, so nothing the person made is lost.
+ */
 export async function clearCachedData() {
   await tx([S.projects, S.history, S.entries, S.meta], 'readwrite', (s) => {
     s[S.projects].clear();
@@ -178,6 +183,21 @@ export async function clearCachedData() {
     for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone', 'photoHoldUntil', 'helpHoldUntil']) s[S.meta].delete(k);
   });
   await globalThis.caches?.delete(THUMB_CACHE).catch(() => {});
+}
+
+/**
+ * The server ended this phone's session or took its field access away: deactivated,
+ * "Sign out all devices", a password reset, the field role removed, the idle or
+ * absolute session limit. What the account was shown goes (clearCachedData: exact
+ * points, addresses, the tile key); the outboxes stay and send after the next sign-in,
+ * which also brings the projects back. Only ever called on an answer from SRCA itself
+ * (a 401, `user: null`, a 403 or roles without field access), never because SRCA could
+ * not be reached, so work with no signal carries on as before (§10.10).
+ * @param {'signed_out'|'forbidden'} authState what the gate says
+ */
+export async function forgetEndedSession(authState) {
+  await clearCachedData();
+  await meta.set('authState', authState);
 }
 
 async function sessionUser() {
@@ -800,9 +820,13 @@ async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBacko
   } catch (err) {
     const kind = err instanceof SyncStop ? err.kind : 'unreachable';
     if (kind === 'signed_out' || kind === 'forbidden') {
-      // §10.7 rule 7: stop and keep everything. Not a connection problem, so no backoff:
-      // the next run after signing in goes straight through.
-      await meta.set('authState', kind);
+      // §10.7 rule 7: stop and keep every outbox. Not a connection problem, so no
+      // backoff: the next run after signing in goes straight through. Both kinds are
+      // SRCA's own answer (the ping above got through; a 401, `user: null`, a 403 or
+      // roles without field access), so the projects, their exact points and addresses
+      // and the tile key leave the phone now (forgetEndedSession); the page hears
+      // sync-end, finds nobody signed in and shows the gate.
+      await forgetEndedSession(kind);
       emit('sync-end', { ok: false, reason: kind });
       return { status: kind };
     }

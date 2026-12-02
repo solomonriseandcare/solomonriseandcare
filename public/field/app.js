@@ -9,7 +9,7 @@
 // service worker, and sign-out. The screens live in screens-*.js.
 
 import { meta } from './idb.js';
-import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync } from './sync.js';
+import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, forgetEndedSession, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync } from './sync.js';
 import { t } from './strings.js';
 import { h, fill, $, toast, ask, formatSize, waitText } from './ui.js';
 import { APP_VERSION } from './version.js';
@@ -288,6 +288,11 @@ function reload() {
 
 function showGate(kind) {
   state.route = { name: 'gate', hash: '' };
+  // Nobody is signed in on this phone now: take down the screens that showed the
+  // account's projects (their maps, exact points and addresses), not only hide them.
+  destroyMaps();
+  for (const id of ['projects', 'project', 'map', 'detail', 'todo', 'mine']) fill($(`#screen-${id}`));
+  drawn.key = null;
   const message = { offline: t('gate.offlineFirst'), forbidden: t('gate.forbidden'), signedOut: t('gate.signedOut') }[kind];
   const action =
     kind === 'forbidden'
@@ -364,27 +369,26 @@ const OPEN_CHECK_MS = 5000;
 /**
  * §10.10: another person signing in on this phone never sees someone else's work.
  * Whenever there is any connection, the server is asked who is signed in before
- * anything is drawn; with none, the app opens on the cached profile.
- * @returns {Promise<'same'|'switched'|'forbidden'|'unconfirmed'>}
+ * anything is drawn; with none (or no answer from SRCA), the app opens on the cached
+ * profile. When SRCA answers that the session has ended (deactivated, "Sign out all
+ * devices", a reset, the session limits) or that this account can no longer use the
+ * field app, the cached projects, exact points, addresses and tile key are dropped
+ * before anything is drawn; the outboxes stay (sync.js forgetEndedSession).
+ * @returns {Promise<'same'|'switched'|'signed_out'|'forbidden'|'unconfirmed'>}
  */
 async function confirmCachedUser() {
   if (!navigator.onLine) return 'unconfirmed';
   const who = await serverSession(OPEN_CHECK_MS);
   if (who === 'offline') return 'unconfirmed';
   if (who === null) {
-    state.authState = 'signed_out';
-    await meta.set('authState', 'signed_out');
-    return 'unconfirmed';
+    await forgetEndedSession('signed_out');
+    await load();
+    return 'signed_out';
   }
   const same = who.id === state.user.id;
   if (!canUseField(who.roles)) {
-    if (same) {
-      state.authState = 'forbidden';
-      await meta.set('authState', 'forbidden');
-      return 'same';
-    }
-    await clearCachedData();
-    await meta.set('authState', 'forbidden');
+    // The same person whose field role was removed, or someone else without it.
+    await forgetEndedSession('forbidden');
     await load();
     return 'forbidden';
   }
@@ -601,6 +605,7 @@ async function start() {
   } else {
     const checked = await confirmCachedUser();
     if (checked === 'forbidden') return showGate('forbidden');
+    if (checked === 'signed_out') return showGate('signedOut');
   }
   await migrateOldDrafts();
   await loadPrefs();

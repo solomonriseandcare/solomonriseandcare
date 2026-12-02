@@ -16,8 +16,8 @@
 // project, the form for each kind of update, the Write sheet, the "Something else"
 // picker, the photo consent sheet for an adult and for a child (guardian), the sheet
 // refusing a person with nothing ticked, Saved on phone with the offline banner, Home
-// with the queue badge, the sign-out warning, the "Sign in to send" banner and the
-// "Update ready" bar.
+// with the queue badge, the sign-out warning, the "You are signed out" gate after the
+// server ended the session, and the "Update ready" bar.
 //
 // The field app runs as an account of this spec's own on one example project, so the
 // demo field account's projects and outbox stay exactly as offline.spec.js expects.
@@ -252,13 +252,15 @@ test.describe('the field app (§10)', () => {
     await page.getByTestId('confirm-no').click();
     await expect(page.getByTestId('signout-confirm')).toBeHidden();
 
-    // Back online but no longer signed in on the server: the entry waits, and the
-    // banner links to the sign-in page.
+    // Back online but no longer signed in on the server: the projects leave the phone
+    // (public/field/sync.js forgetEndedSession), the entry waits in the outbox, and the
+    // gate links to the sign-in page.
     await context.clearCookies();
     await context.setOffline(false);
     await page.getByTestId('sync-now').click();
-    await expect(page.getByTestId('sync-banner')).toHaveAttribute('data-state', 'signed-out', { timeout: 15_000 });
-    await check('the "Sign in to send" banner');
+    await expect(page.getByTestId('screen-gate')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('gate-message')).toContainText('signed out');
+    await check('the "You are signed out" gate');
 
     // "Update ready" appears when a new version of the app is waiting (§10.11). A test
     // can't install a second version (the server has one), so the bar is shown as the
