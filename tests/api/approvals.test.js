@@ -262,42 +262,8 @@ describe('Needs review (DECISIONS §59)', () => {
     await page(viewer, '/admin/review').expect(403);
   });
 
-  test('inquiries waiting for a reply are their own group, first, and agree with the CRM list', async () => {
-    const fresh = await inquiryRecord('Example Fresh Asker', 0);
-    const late = await inquiryRecord('Example Late Asker', 30);
-    const res = await page(editor, '/admin/review').expect(200);
-    assert.ok(res.text.indexOf('data-review-need="reply"') < res.text.indexOf('data-review-need="decide"'), 'reply needed comes first');
-    const total = (await crm.listRecords({ waiting: '1' })).total;
-    assert.match(res.text, new RegExp(`Inquiries waiting for a reply \\(${total}\\)`), 'the same count as the CRM list it links to');
-    assert.match(res.text, /href="\/admin\/crm\?filter=1&amp;waiting=1"/);
-    assert.match(res.text, new RegExp(`href="/admin/crm/${fresh}#inquiries"`));
-    assert.match(res.text, new RegExp(`href="/admin/crm/${late}#inquiries"`));
-    // Oldest first, with the one wording for states, and who is responsible.
-    assert.ok(res.text.indexOf(`/admin/crm/${late}#`) < res.text.indexOf(`/admin/crm/${fresh}#`));
-    const row = (id) => new RegExp(`/admin/crm/${id}#inquiries[\\s\\S]*?</tr>`).exec(res.text)[0];
-    assert.match(row(late), /data-state="overdue">Overdue</);
-    assert.match(row(fresh), /data-state="waiting_reply">Waiting for a reply</);
-    const editorName = (await db('users').where({ id: editor.id }).first('display_name', 'email'));
-    assert.ok(row(fresh).includes(editorName.display_name || editorName.email), 'the record owner is shown as responsible');
-    assert.match(row(fresh), />Reply<span class="visually-hidden">/);
-    // Viewers can't reply, and can't open the queue.
-    await page(viewer, '/admin/review').expect(403);
-  });
-
-  test('filters: reply needed, decision needed, and one kind', async () => {
-    const reply = (await page(editor, '/admin/review?need=reply').expect(200)).text;
-    assert.match(reply, /data-approvals-section="crm_inquiries"/);
-    assert.doesNotMatch(reply, /data-approvals-section="field_entries"/);
-    const decide = (await page(editor, '/admin/review?need=decide').expect(200)).text;
-    assert.doesNotMatch(decide, /data-approvals-section="crm_inquiries"/);
-    assert.match(decide, /data-approvals-section="field_entries"/);
-    const one = (await page(editor, '/admin/review?type=stories').expect(200)).text;
-    assert.match(one, /data-approvals-section="stories"/);
-    assert.doesNotMatch(one, /data-approvals-section="field_entries"/);
-    // A filter that doesn't parse is dropped, not refused.
-    const odd = (await page(editor, '/admin/review?need=nonsense&type=Bad%20Key').expect(200)).text;
-    assert.match(odd, /data-approvals-section="field_entries"/);
-  });
+  // Inquiries waiting for a reply left Needs review with the 2026-12 redesign: they are
+  // Inquiries → Messages → New (services/approvals/crm-inquiries.js removed).
 
   test('every section says what one item is and what to do next', async () => {
     const res = await page(admin, '/admin/review').expect(200);

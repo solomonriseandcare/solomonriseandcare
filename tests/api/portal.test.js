@@ -715,22 +715,38 @@ describe('CRM matching for applicants (§9.10 "creates or matches a CRM record a
     assert.equal(record.relationship_type, 'donor');
   });
 
-  test('a new email under a university name already in the CRM: a separate record, and the §9.4 suggestion for staff', async () => {
+  test('a new email under a university name already in the CRM: a separate contact, nothing detected automatically', async () => {
     const problem = await makeProblem();
     const first = await apply(problem);
     const second = await apply(problem, { name: 'Alan Second', university: `  ${first.sent.university.toUpperCase()} ` });
     const [a1] = await applicationsFor(first.sent.email);
     const [a2] = await applicationsFor(second.sent.email);
-    assert.notEqual(a2.record_id, a1.record_id, 'never merged automatically');
-    const notes = await db('crm_notes').where({ record_id: a2.record_id, kind: 'system' });
-    const note = notes.find((n) => n.body.startsWith('Add Alan Second as another contact on'));
-    assert.ok(note, JSON.stringify(notes.map((n) => n.body)));
-    assert.ok(note.body.includes(`(record #${a1.record_id})`));
-    assert.ok(note.body.includes('Move to another record'));
+    assert.notEqual(a2.record_id, a1.record_id, 'never merged automatically: staff merge by hand');
+    assert.ok(!(await db('crm_notes').where({ record_id: a2.record_id })).some((n) => n.body.includes('another contact')), 'no suggestion');
     const auditRow = await db('audit_log').where({ action: 'application.submit', entity_id: String(a2.id) }).first('after');
-    assert.equal(auditRow.after.suggestedRecordId, a1.record_id);
-    // The first applicant's record got no such note: nothing shared its name then.
-    assert.ok(!(await db('crm_notes').where({ record_id: a1.record_id })).some((n) => n.body.includes('another contact')));
+    assert.equal(auditRow.after.suggestedRecordId, null);
+    assert.deepEqual((await db('crm_contact_emails').where({ record_id: a2.record_id })).map((e) => [e.email, e.is_primary]), [[second.sent.email, true]]);
+  });
+
+  test('an applicant who writes from a second address of a known contact joins that contact', async () => {
+    const problem = await makeProblem();
+    const first = await apply(problem);
+    const [a1] = await applicationsFor(first.sent.email);
+    const extra = `second-${first.sent.email}`;
+    await db('crm_contact_emails').insert({ record_id: a1.record_id, email: extra, is_primary: false });
+    const p2 = await makeProblem();
+    await db('settings').insert({ key: 'notification_email', value: JSON.stringify('team-inbox@srca-team.net') }).onConflict('key').merge();
+    (await import('../../src/services/settings.js')).clearSettingsCache();
+    try {
+      await apply(p2, { email: extra, name: 'Second Address' });
+    } finally {
+      await db('settings').where({ key: 'notification_email' }).update({ value: JSON.stringify(null) });
+      (await import('../../src/services/settings.js')).clearSettingsCache();
+    }
+    const [a2] = await applicationsFor(extra);
+    assert.equal(a2.record_id, a1.record_id);
+    const staffAlert = await db('email_log').where({ template_key: 'application_notification', related_type: 'application', related_id: String(a2.id), to_email: 'team-inbox@srca-team.net' }).first();
+    assert.ok(staffAlert, 'the team inbox is told about a new application');
   });
 
   test("an applicant's second application uses the same record and contact", async () => {
@@ -949,7 +965,7 @@ describe('board files stay private (§4: the board is for admins and editors)', 
     );
   });
 
-  test('a report photo typed in by its id is refused as a website picture or a partner logo', async () => {
+  test('a report photo typed in by its id is refused as a website picture', async () => {
     const problem = await makeProblem();
     const app = await fundedApplication(problem);
     await report(app.token, app.milestones[0].id, { files: [{ data: PNG, name: 'tank.png', type: 'image/png' }] });
@@ -964,12 +980,6 @@ describe('board files stay private (§4: the board is for admins and editors)', 
     // The pickers never offer it; these are the ids an editor or admin could type by hand.
     const { saveBlock } = await import('../../src/services/approvals-website.js');
     await assert.rejects(saveBlock('home.hero.image', { mediaId: photo, altText: 'A tank' }, { user }), (err) => err.status === 422 && err.code === 'media_not_found');
-    const { recordId } = await db('applications').where({ id: app.applicationId }).first('record_id as recordId');
-    const { updatePartnerListing } = await import('../../src/services/crm.js');
-    await assert.rejects(
-      updatePartnerListing(recordId, { showAsPartner: '1', publicName: 'Example university', publicLogoMediaId: photo }, { user }),
-      (err) => err.status === 422 && err.code === 'logo_not_usable',
-    );
   });
 });
 
