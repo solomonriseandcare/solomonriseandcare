@@ -114,7 +114,12 @@ describe('who can open Team', () => {
     assert.match(row(worker.id), new RegExp(`<td data-label="Projects">${project ? 1 : 'None'}</td>`));
     // One 12-hour clock across the admin (FA-9).
     assert.match(row(worker.id), /Now|Today, \d{1,2}:\d{2}\s[AP]M/);
-    assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-panel-link data-panel-src="/admin/team/${other.id}/panel"`));
+    // R25: a row opens the person in the centred dialog, from the panel address.
+    assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-dialog-link="person-dialog" data-dialog-src="/admin/team/${other.id}/panel"`));
+    assert.match(res.text, /<dialog class="detail-dialog detail-dialog--card" id="person-dialog" aria-labelledby="person-dialog-label" data-detail-dialog data-param="person" data-src-template="\/admin\/team\/\{id\}\/panel" data-list-href="\/admin\/team">/);
+    assert.match(res.text, /id="person" data-panel data-dialog-panel="person-dialog"/);
+    assert.match(res.text, /<script type="module" src="\/js\/admin\/detail-dialog\.js\?v=[0-9a-f]+"><\/script>/);
+    assert.doesNotMatch(res.text, /split-panel\.js|data-panel-link/);
     assert.match(res.text, /id="invite"[\s\S]*?Invite someone/);
     for (const label of ['Field staff', 'Admin', 'Website editor']) assert.match(res.text, new RegExp(`name="role" value="[a-z]+"[^>]*>\\s*${label}`));
     assert.doesNotMatch(res.text, /name="role" value="viewer"/, 'View only is not offered when inviting (R23)');
@@ -128,7 +133,9 @@ describe('who can open Team', () => {
     const worker = await createUser({ roles: ['field'], displayName: 'Mary Tega', mfa: false });
     await db('users').where({ id: worker.id }).update({ phone: '+677 745 1123', last_seen_at: db.fn.now(), last_seen_app: 'field' });
     const res = await admin.a.get(`/admin/team?person=${worker.id}`).expect(200);
-    const panel = /<section class="detail-panel team-panel" id="person"[\s\S]*?<\/section>/.exec(res.text)[0];
+    // Without JavaScript the person is drawn in the panel under the list; the dialog
+    // script moves that into the dialog (R25).
+    const panel = /<section class="detail-panel team-panel" id="person" data-panel data-dialog-panel="person-dialog"[\s\S]*?<\/section>/.exec(res.text)[0];
     assert.match(panel, /<h2 id="person-title"[^>]*>Mary Tega</);
     assert.match(panel, new RegExp(`mailto:${worker.email}`));
     assert.match(panel, /href="tel:\+6777451123">\+677 745 1123</);
