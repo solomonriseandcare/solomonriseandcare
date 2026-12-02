@@ -13,10 +13,11 @@ import { startPageViewFlusher, stopPageViewFlusher, flushPageViews } from './src
 
 const app = await createApp();
 
-// The database must have every column this version reads. A database built before a
-// release that added a migration (db/migrations/) would otherwise fail on every page
-// with "column … does not exist", so say what to do instead of starting half-working.
-const missing = await missingColumns();
+// The database must have every column this version reads (and the triggers it relies
+// on). A database built before a release that added a migration (db/migrations/) would
+// otherwise fail on every page with "column … does not exist", or misbehave quietly, so
+// say what to do instead of starting half-working.
+const missing = [...(await missingColumns()), ...(await missingTriggers())];
 if (missing.length) {
   logger.fatal(
     { missing },
@@ -100,4 +101,25 @@ async function missingColumns() {
   const rows = await db('information_schema.columns').where('table_schema', 'public').select('table_name', 'column_name');
   const have = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
   return needed.map(([t, c]) => `${t}.${c}`).filter((k) => !have.has(k));
+}
+
+/**
+ * Triggers a migration changed without adding a column, whose old form this version
+ * cannot work with: [table, trigger, text its definition must contain, migration file].
+ * Add a line here when a migration changes such a trigger.
+ */
+async function missingTriggers() {
+  const needed = [
+    // Without its WHEN clause every last-active write (users.last_seen_at, every few
+    // minutes) moves users.updated_at, the optimistic lock of Data -> Tables.
+    ['users', 'users_set_updated_at', 'last_seen_at', '2026-12-03-users-last-seen-updated-at.sql'],
+  ];
+  const { rows } = await db.raw(
+    `select c.relname as table_name, t.tgname as trigger_name, pg_get_triggerdef(t.oid) as def
+       from pg_trigger t join pg_class c on c.oid = t.tgrelid
+      where c.relnamespace = 'public'::regnamespace and not t.tgisinternal`,
+  );
+  return needed
+    .filter(([table, trigger, text]) => !rows.some((r) => r.table_name === table && r.trigger_name === trigger && r.def.includes(text)))
+    .map(([table, trigger, , file]) => `the trigger ${table}.${trigger} of ${file}`);
 }

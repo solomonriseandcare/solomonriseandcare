@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
+import pg from 'pg';
 import { createTestApp } from '../helpers/app.js';
 import { registerTeardown } from '../helpers/testDb.js';
 import { createUser, freshTotp, csrfFrom, signedInCookie } from '../helpers/auth.js';
@@ -325,5 +326,52 @@ describe('HSTS only when config.hsts is set (§15 "once the custom domain works"
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('strict-transport-security'), null);
     assert.equal(res.headers.get('content-security-policy'), EXPECTED_CSP);
+  });
+});
+
+// server.js checks the database before it serves anything: a migration this version
+// needs that changed a trigger and added no column (2026-12-03-users-last-seen-updated-at.sql)
+// is checked like the columns, so the app refuses to start without it.
+describe('production: server.js refuses a database a migration has not reached', () => {
+  test('the old users_set_updated_at (no 2026-12-03 file): exits 1 and names the file', async () => {
+    const target = new URL(process.env.DB_ADMIN_URL);
+    target.pathname = `/${dbName}`;
+    const su = new pg.Client({ connectionString: target.toString() });
+    await su.connect();
+    const triggerDef = async () =>
+      (await su.query(`select pg_get_triggerdef(oid) as def from pg_trigger where tgrelid = 'public.users'::regclass and tgname = 'users_set_updated_at'`)).rows[0].def;
+    const current = await triggerDef();
+    assert.match(current, /last_seen_at/, 'db/schema.sql has the 2026-12-03 trigger');
+    try {
+      await su.query(`
+        drop trigger users_set_updated_at on users;
+        create trigger users_set_updated_at before update on users for each row
+          when (old.* is distinct from new.*) execute function set_updated_at();`);
+      const run = promisify(execFile);
+      await assert.rejects(
+        run(process.execPath, ['server.js'], {
+          cwd: ROOT_DIR,
+          env: productionEnv({ PUBLIC_BASE_URL: PUBLIC_URL, PORT: String(40000 + Math.floor(Math.random() * 20000)), COST_EXPLORER: 'off' }),
+          timeout: 30_000,
+        }),
+        (err) => {
+          assert.equal(err.code, 1, `exited by itself: ${err.stdout}${err.stderr}`);
+          const fatal = err.stdout
+            .split('\n')
+            .filter((l) => l.startsWith('{'))
+            .map((l) => JSON.parse(l))
+            .find((l) => l.level === 60);
+          assert.ok(fatal, `stdout: ${err.stdout}\nstderr: ${err.stderr}`);
+          assert.deepEqual(fatal.missing, ['the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql'], 'only the trigger: every column is there');
+          assert.match(fatal.msg, /a migration in db\/migrations\/ has not been applied/);
+          assert.doesNotMatch(err.stdout, /SRCA web listening/);
+          return true;
+        },
+      );
+    } finally {
+      await su.query(`drop trigger users_set_updated_at on users; ${current}`);
+      assert.equal(await triggerDef(), current, 'put back');
+      await su.end();
+    }
   });
 });
