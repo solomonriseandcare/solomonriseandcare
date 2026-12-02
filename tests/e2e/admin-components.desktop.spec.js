@@ -144,6 +144,7 @@ test.describe('Select more and the detail dialog (fixture)', () => {
     await expect(p.locator('#person-title')).toBeFocused();
     await p.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    expect(new URL(p.url()).pathname).toBe(LIST);
+    // The dialog's close event (which rewrites the address) runs just after it hides.
+    await expect.poll(() => new URL(p.url()).pathname).toBe(LIST);
   });
 });
