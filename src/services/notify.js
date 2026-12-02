@@ -20,7 +20,7 @@ import { can } from '../middleware/roles.js';
 import { NOTIFY_KINDS, notifyDefault, notifyKind } from './preferences.js';
 import { getSetting } from './settings.js';
 import { sendEmail } from './email.js';
-import { BADGE_SOURCES } from './badges.js';
+import { BADGE_SOURCES, ENTRIES_WAITING_WHERE } from './badges.js';
 
 export { NOTIFY_KINDS } from './preferences.js';
 
@@ -132,11 +132,10 @@ export async function sendEntriesNotice({ now = new Date() } = {}) {
   const slotStart = new Date(slotEnd.getTime() - step);
   const out = { slot: slotStart.toISOString(), count: 0, sent: 0, skipped: 0, failed: 0, capped: 0 };
   const row = await db('field_reports as fr')
-    .where('fr.status', 'pending_review')
-    .whereNot('fr.entry_type', 'story')
+    // The Projects badge's own rule (badges.js, LE C.1 #10), for entries received in the slot.
+    .whereRaw(ENTRIES_WAITING_WHERE)
     .where('fr.received_at', '>=', slotStart)
     .where('fr.received_at', '<', slotEnd)
-    .whereRaw(SHOWN('fr'))
     .first(db.raw('count(*)::int as n'));
   out.count = row?.n ?? 0;
   if (!out.count) return out;

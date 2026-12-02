@@ -808,6 +808,47 @@ export async function removePin(pinId, input = {}, opts = {}) {
 }
 
 /**
+ * Take a project's map pin off when the project is deleted (R18, F9): the same soft
+ * delete as removePin, inside the caller's transaction, with no audit row of its own
+ * (the caller's project.delete records the pin id as deleted_pin_id). No capability
+ * check: the caller has checked projects.delete.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {number} projectId
+ * @returns {Promise<number|null>} the removed pin's id, or null when the project had none
+ */
+export async function removeProjectPin(trx, projectId) {
+  const pin = await trx('map_pins').where({ project_id: projectId }).whereNull('deleted_at').forUpdate().first('id');
+  if (!pin) return null;
+  await trx('map_pins').where({ id: pin.id }).update({ deleted_at: trx.fn.now(), approval_requested_by: null, approval_requested_at: null, approval_note: null });
+  return Number(pin.id);
+}
+
+/**
+ * Put back the pin removeProjectPin took (R18 Restore, F9), inside the caller's
+ * transaction: undeleted with its status and versions as they were, placed last in the
+ * tour. Nothing happens when the pin is gone, belongs to no project, is already live,
+ * or its project has another live pin (one live pin per project).
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {number} pinId
+ * @returns {Promise<number|null>} the restored pin's id, or null when nothing was restored
+ */
+export async function restoreProjectPin(trx, pinId) {
+  const id = Number(pinId);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const pin = await trx('map_pins').where({ id }).forUpdate().first('id', 'project_id', 'deleted_at');
+  if (!pin || pin.deleted_at == null) return null;
+  // Serialises with a concurrent placement or reorder, which lock live pins the same way.
+  await trx('map_pins').whereNull('deleted_at').orderBy('id').forUpdate().select('id');
+  const other = await trx('map_pins').where({ project_id: pin.project_id }).whereNull('deleted_at').first('id');
+  if (other) return null;
+  const [{ max }] = await trx('map_pins').whereNull('deleted_at').max({ max: 'tour_order' });
+  await trx('map_pins')
+    .where({ id })
+    .update({ deleted_at: null, tour_order: (max ?? 0) + 1 });
+  return id;
+}
+
+/**
  * Change the tour order (§9.5 ↑/↓): either swap one pin with its neighbour
  * ({id, move: -1|1}) or give the whole order ({ids}). Either way order numbers are
  * rewritten 1..n in one transaction, touching only rows whose number changes. A full

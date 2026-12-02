@@ -45,6 +45,7 @@ import { createTag, defaultTagIds, listTags, setProjectTags, tagIdsSchema } from
 import { createIndicator } from './metrics.js';
 import { dayInZone, staffTimeZoneSetting } from './consent.js';
 import { clearCache as clearCmsCache } from './cms.js';
+import { ENTRIES_WAITING_WHERE, STORIES_WAITING_WHERE } from './badges.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
 
@@ -1069,11 +1070,11 @@ export async function projectCoverChoices(projectId, { currentId = null, trx } =
 // All projects (brief 2.3: photo, name and address, tags, field team, progress, on the
 // website, ★ Featured, waiting for review). Batched by project ids: no query per row.
 
-const WAITING_ENTRIES_SQL = `(fr.status = 'pending_review' and fr.entry_type <> 'story')
-  or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))`;
-const WAITING_STORIES_SQL = `fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id)`;
-// The entry's own example flag, exactly as the sidebar badge and To review read it
-// (badges.js: every list showing the same number shares the predicate; LC-2).
+// The sidebar badge's own rules (badges.js: every list showing the same number shares
+// the predicate; LC-2, LE C.1 #10). Each carries the entry's example rule; the WHERE
+// below applies it once more so the approved and sent-back counts follow it too.
+const WAITING_ENTRIES_SQL = ENTRIES_WAITING_WHERE;
+const WAITING_STORIES_SQL = STORIES_WAITING_WHERE;
 const EXAMPLE_VISIBLE_SQL = '(srca_show_example_data() or not fr.is_example)';
 
 /**
