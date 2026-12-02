@@ -1099,8 +1099,12 @@ export async function updateUserDetails(userId, patch, req, { byAdmin = false, r
 
 /**
  * Change your own password (Settings → Your account). The current password is checked
- * like a sign-in (it counts toward the lockout), the new one must pass the same rules
- * as at sign-up, and every other session of the person ends (this one stays).
+ * like a sign-in: on the worker thread (503 when busy), and a wrong one is counted on
+ * the same per account and address counter as a wrong password at sign-in
+ * (signInThrottle.js), so five lock this account for this address (doubling, like
+ * sign-in) and never the account everywhere: the account-wide lock counts codes only.
+ * The new one must pass the same rules as at sign-up, and every other session of the
+ * person ends (this one stays).
  * Errors: 423 locked, 400 password_wrong (field current), 422 password_* (field password).
  * @param {number} userId
  * @param {{current: string, next: string}} input
@@ -1110,21 +1114,43 @@ export async function updateUserDetails(userId, patch, req, { byAdmin = false, r
 export async function changePassword(userId, { current, next }, req) {
   const row = await db('users').where({ id: userId, status: 'active' }).first('id', 'email', 'password_hash');
   if (!row?.password_hash) throw new HttpError(404, 'not_found', 'That account was not found.');
-  const attempt = await startAttempt(userId);
+  const key = throttle.passwordKey(userId, req);
+  const lockedError = () => {
+    const minutes = Math.max(1, Math.ceil(((throttle.lockedUntil(key) ?? Date.now()) - Date.now()) / 60000));
+    return new HttpError(423, 'locked', `Too many wrong tries. Wait ${minutes} minutes, then try again.`, { field: 'current' });
+  };
+  const attempt = throttle.claim(key);
   if (!attempt.allowed) {
     await burnPasswordCheck(current);
-    await refusedAttempt(userId, req);
-    throw new HttpError(423, 'locked', `Too many wrong tries. Wait ${LOCK_MINUTES} minutes, then try again.`, { field: 'current' });
+    await refusedAttempt(userId, req, 'locked for this address (change password)');
+    throw lockedError();
   }
-  if (!(await bcrypt.compare(String(current ?? ''), row.password_hash))) {
-    const { locked } = await failAttempt(userId, req, 'wrong current password (change password)', attempt);
-    if (locked) throw new HttpError(423, 'locked', `Too many wrong tries. Wait ${LOCK_MINUTES} minutes, then try again.`, { field: 'current' });
+  let right;
+  try {
+    right = await checkPassword(current, row.password_hash);
+  } catch (err) {
+    throttle.refund(key, attempt); // never checked, so not a failure
+    throw err;
+  }
+  if (!right) {
+    await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'wrong current password (change password)', actorLabel: 'sign-in attempt' });
+    if (attempt.lastTry && throttle.lockedUntil(key)) {
+      await audit(req, {
+        action: 'auth.lockout',
+        entityType: 'user',
+        entityId: userId,
+        after: { lockedMinutes: Math.round((throttle.lockedUntil(key) - Date.now()) / 60000), scope: 'address' },
+        reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
+        actorLabel: 'system',
+      });
+      throw lockedError();
+    }
     throw new HttpError(400, 'password_wrong', 'That isn’t your current password.', { field: 'current' });
   }
-  await refundAttempt(userId);
+  throttle.refund(key, attempt);
   const problem = passwordProblem(next, { email: row.email });
   if (problem) throw new HttpError(422, `password_${problem}`, PASSWORD_PROBLEM_WORDS[problem], { field: 'password' });
-  if (await bcrypt.compare(String(next), row.password_hash)) {
+  if (await checkPassword(next, row.password_hash)) {
     throw new HttpError(422, 'password_same', 'Choose a password different from your current one.', { field: 'password' });
   }
   const hash = await hashPassword(next);

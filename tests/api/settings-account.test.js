@@ -96,7 +96,11 @@ describe('Change password', () => {
 
     const wrong = await post({ current: 'not my password', password: 'a brand new long passphrase', passwordConfirm: 'a brand new long passphrase' }).expect(400);
     assert.match(wrong.text, /That isn’t your current password\./);
-    assert.equal((await db('users').where({ id: user.id }).first('failed_logins')).failed_logins, 1);
+    // Counted like a wrong password at sign-in (per account and address, signInThrottle.js),
+    // never on the account-wide lock, which counts wrong codes only.
+    const failures = await auditRows('auth.login_failure', user.id).where({ reason: 'wrong current password (change password)' });
+    assert.equal(failures.length, 1);
+    assert.equal((await db('users').where({ id: user.id }).first('failed_logins')).failed_logins, 0);
     const mismatch = await post({ current: user.password, password: 'a brand new long passphrase', passwordConfirm: 'something else entirely' }).expect(422);
     assert.match(mismatch.text, /The two new passwords don’t match\./);
     const weak = await post({ current: user.password, password: 'short', passwordConfirm: 'short' }).expect(422);
@@ -113,14 +117,28 @@ describe('Change password', () => {
     await signIn(agent(), { ...user, password: next });
   });
 
-  test('five wrong current passwords lock the account', async () => {
+  test('five wrong current passwords lock the account from this address, as five wrong sign-ins would; not from anywhere else', async () => {
     const { user, a } = await person(['viewer']);
     const page = await a.get('/admin/settings/account/password').expect(200);
     let last;
     for (let i = 0; i < 6; i++) last = await a.post('/admin/settings/account/password').type('form').send({ _csrf: csrfFrom(page.text), current: `wrong ${i}`, password: 'x', passwordConfirm: 'x' });
     assert.equal(last.status, 423);
     assert.match(last.text, /Too many wrong tries/);
-    assert.ok((await db('users').where({ id: user.id }).first('locked_until')).locked_until);
+    const [lockout] = await auditRows('auth.lockout', user.id);
+    assert.equal(lockout.after.scope, 'address');
+    // The account-wide lock is untouched, so the owner elsewhere is never refused …
+    const row = await db('users').where({ id: user.id }).first('failed_logins', 'locked_until');
+    assert.deepEqual([row.failed_logins, row.locked_until], [0, null]);
+    /** The password step of a sign-in, from this test's own address or another one. */
+    const passwordStep = async (ip) => {
+      const b = agent();
+      const from = (r) => (ip ? r.set('X-Forwarded-For', ip) : r);
+      const login = await from(b.get('/login')).expect(200);
+      return (await from(b.post('/login')).type('form').send({ _csrf: csrfFrom(login.text), email: user.email, password: user.password })).status;
+    };
+    assert.equal(await passwordStep('203.0.113.61'), 303, 'another address goes on to the code step');
+    // … while the right password from this address is refused until the lock runs out.
+    assert.equal(await passwordStep(null), 401);
   });
 });
 
