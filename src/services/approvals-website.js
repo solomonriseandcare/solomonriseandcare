@@ -1501,18 +1501,34 @@ const SOURCE_TYPES = {
 
 const sourceIdSchema = z.union([z.guid(), z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)]);
 
+// University board records (§4: board.view, admins and editors). Their names (team
+// names, draft problem titles, milestone titles) are not for viewers, who may still
+// open the website editor (harden note ACC-1).
+const BOARD_SOURCE_TYPES = new Set(['open_problem', 'application', 'milestone']);
+
 /**
  * Where a piece of dynamic content is edited (§8.3: "This comes from Projects →
  * Rainwater tanks. Edit it there."). Unknown kinds answer with no place to go, so the
  * editor says the text comes from SRCA's records rather than pretending it can edit it.
+ *
+ * With `opts.user` (the API route passes the signed-in person), University board
+ * records and board files are described only to someone with board.view; anyone else
+ * gets the same empty answer as an unknown id. Server code that passes no user is
+ * trusted.
  * @param {string} type
  * @param {string} id
+ * @param {{ user?: object|null }} [opts]
  * @returns {Promise<{type: string, id: string, area: string|null, name: string|null, href: string|null}>}
  */
-export async function describeSource(type, id) {
+export async function describeSource(type, id, opts = {}) {
   const fn = Object.hasOwn(SOURCE_TYPES, type) ? SOURCE_TYPES[type] : null;
   const parsed = sourceIdSchema.safeParse(id);
+  const boardHidden = Object.hasOwn(opts, 'user') && !can(opts.user, 'board.view');
   let found = null;
+  if (boardHidden && BOARD_SOURCE_TYPES.has(type)) return { type, id: String(id), area: null, name: null, href: null };
+  if (boardHidden && type === 'media' && parsed.success && typeof parsed.data === 'string' && (await isBoardFile(db, parsed.data))) {
+    return { type, id: String(id), area: null, name: null, href: null };
+  }
   if (fn && parsed.success) {
     try {
       found = await fn(parsed.data);

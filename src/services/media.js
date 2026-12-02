@@ -37,6 +37,14 @@ export const LIMITS = Object.freeze({
 });
 
 /**
+ * The largest picture accepted, in pixels (width × height) and along either side
+ * (harden note F11): 40 megapixels covers a 7,700 × 5,200 camera original with room to
+ * spare, and every browser can decode it. Larger is refused as unreadable_image.
+ */
+export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_IMAGE_SIDE = 16_384;
+
+/**
  * Types a person may upload. SVG is deliberately absent: it can carry script, so only
  * the seed's own illustrations and logo files are SVG (§5.2).
  */
@@ -284,6 +292,12 @@ export function validateUpload(buf, { allowed, maxBytes, rejectMetadata = true, 
   }
   const size = imageDimensions(buf, mimeType);
   if (!size) throw new HttpError(422, 'unreadable_image', `The ${label} could not be read as an image.`);
+  // A few kilobytes of PNG or JPEG can claim tens of thousands of pixels a side; the
+  // browser of every staff member who opens the library or a report would then try to
+  // decode gigabytes (harden note F11). No camera or scan SRCA uses comes near the cap.
+  if (size.width * size.height > MAX_IMAGE_PIXELS || Math.max(size.width, size.height) > MAX_IMAGE_SIDE) {
+    throw new HttpError(422, 'unreadable_image', `The ${label} is too large to show: please send a smaller picture.`, { maxPixels: MAX_IMAGE_PIXELS });
+  }
   if (rejectMetadata) {
     const meta = findMetadata(buf, mimeType);
     // XMP, IPTC and trailers are refused along with EXIF: each can hold the same GPS

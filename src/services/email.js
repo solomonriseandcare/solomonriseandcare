@@ -26,6 +26,7 @@ import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { loadContent } from './cms.js';
 import { getSetting } from './settings.js';
 import { responseOverdueCutoff } from './holidays.js';
+import { emailCapReached } from './emailCaps.js';
 import { templates, TEMPLATES_BY_KEY, DIGEST_LINES, DIGEST_MAX_LINES } from '../content/pages/emails.js';
 
 export { templates as EMAIL_TEMPLATES };
@@ -274,12 +275,22 @@ export function loggableError(err) {
  * @param {Record<string, string|number|null|undefined>} [msg.data] token values
  * @param {{type: string, id: string|number}} [msg.related] what the email is about
  * @param {string|null} [msg.signer] who signs a reply (display name); none on automatic emails
- * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed', providerMessageId: string|null, error: string|null}>}
+ * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed'|'capped', providerMessageId: string|null, error: string|null}>}
+ *   'capped': not sent and not logged, because a public form's email went over its cap
+ *   (services/emailCaps.js)
  */
 export async function sendEmail(msg) {
   // `signer` is validated but not used yet (see sendSchema).
   const { to, templateKey, data, related } = sendSchema.parse(msg);
   const mode = testOverride?.mode ?? config.email.mode;
+
+  // Emails a public form can trigger are capped per address and overall (harden notes
+  // SB-6, F5). The log line names the template and what it was about, never the address.
+  const cap = await emailCapReached(templateKey, to);
+  if (cap) {
+    logger.warn({ templateKey, cap, related }, 'email: not sent, over its sending cap');
+    return { id: null, status: 'capped', providerMessageId: null, error: null };
+  }
 
   let rendered;
   let status;
