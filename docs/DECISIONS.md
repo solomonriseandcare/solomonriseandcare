@@ -4271,9 +4271,9 @@ above every `1.0.0-*` build, so phones replace their cached shell.
   so old phones keep working until they update; the new app reads `entries`, the
   project indicators, `user.prefs` and `settings.mapTiles`.
 - **What a phone keeps:** the worker's own waiting and sent-back entries, never capped;
-  approved entries (the project's and the worker's own) capped at the newest 50, with
-  "Older entries are not on this phone". Other people's entries carry no GPS, no
-  "about" name and no staff reason.
+  approved and finished entries (the project's and the worker's own) capped at the
+  newest 50, which keeps the bootstrap small on a slow connection. Other people's
+  entries carry no GPS, no "about" name and no staff reason.
 - **60 photos** per entry (was 30).
 - **GPS** is still captured silently when allowed, staff only (§1 table).
 - **Dates** are shown with the `en-SB` locale ("5 Dec"); month names stay English in
