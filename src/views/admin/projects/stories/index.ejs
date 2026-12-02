@@ -1,0 +1,41 @@
+<%#
+  Projects → Stories (brief 2.3 "Stories tab"; prototype #pt-stories): every story,
+  its project, where it came from, consent (On file / To confirm) and On website.
+  Field stories waiting for consent come first.
+  Locals: tabs, rows, projects, projectId, canAdd, canPublish, canConfirm, back,
+  hasPageHeader.
+%>
+<%- include('../_head', { head: { title: 'Projects', tabs, currentTab: 'stories', actions: [] } }) %>
+<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
+
+<div class="rev-toolbar">
+  <form method="get" action="/admin/projects/stories" class="rev-filters" aria-label="Filter stories">
+    <div class="rev-filters__project">
+      <label class="rev-filters__label" for="stories-project">Project</label>
+      <select class="control" id="stories-project" name="project">
+        <option value="">All projects</option>
+        <% for (const p of projects) { %><option value="<%= p.id %>"<%= projectId === p.id ? ' selected' : '' %>><%= p.name %></option><% } %>
+      </select>
+    </div>
+    <button type="submit" class="button button--secondary" data-filters-submit>Show</button>
+  </form>
+  <% if (canAdd) { %>
+  <details class="rev-add">
+    <summary class="button button--primary">+ Add a story</summary>
+    <form method="get" action="/admin/projects/stories/new" class="rev-add__form">
+      <label class="rev-filters__label" for="story-new-project">Which project is it about?</label>
+      <select class="control" id="story-new-project" name="project" required>
+        <option value="">Choose a project…</option>
+        <% for (const p of projects) { %><option value="<%= p.id %>"<%= projectId === p.id ? ' selected' : '' %>><%= p.name %></option><% } %>
+      </select>
+      <button type="submit" class="button button--primary">Start</button>
+    </form>
+  </details>
+  <% } %>
+</div>
+
+<% if (!rows.length) { %>
+<p class="empty-state rev-empty">No stories yet. Stories sent from the field app wait here for their consent to be confirmed.</p>
+<% } else { %>
+<%- include('_rows', { rows, showProject: true, back, canConfirm, canPublish }) %>
+<% } %>

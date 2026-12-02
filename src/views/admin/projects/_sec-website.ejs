@@ -1,0 +1,84 @@
+<%#
+  Project page section 7, Website (brief 2.3.7): Show on the website (off = archived:
+  hidden from the public site, kept here), Featured on the home page map (a numbered
+  stop on the tour, published at once: no approval queue), the map card's one
+  sentence, and the cover picture, chosen from this project's approved photos or
+  uploaded (media picker), with the picture's framing (PR #8, framing.js) for the
+  cover already saved. Without JavaScript the cover is chosen from the list.
+  Locals: page, values, errors, ro.
+%><%
+  const e = (k) => errors[k];
+  const w = page.website;
+  const coverSel = String(values.coverMediaId ?? '');
+  const current = w.coverChoices.find((c) => c.current) ?? null;
+  const p = page.project;
+  const noPoint = p.publicLat == null && !values.exactLat;
+%>
+<section class="card proj-sec" id="website" aria-labelledby="website-h">
+  <h2 class="proj-sec__title" id="website-h" tabindex="-1">Website</h2>
+
+  <div class="switch-row proj-switch">
+    <input class="switch" type="checkbox" role="switch" id="proj-published" name="isPublished" value="1"<%= values.isPublished ? ' checked' : '' %><%= page.can.publish ? '' : ' disabled' %> aria-describedby="proj-published-help<%= e('isPublished') ? ' proj-published-error' : '' %>">
+    <label for="proj-published">Show on the website</label>
+    <p class="field__help" id="proj-published-help">Off = archived: hidden from the website, kept here.</p>
+    <% if (e('isPublished')) { %><p class="field__error" id="proj-published-error"><%= e('isPublished') %></p><% } %>
+  </div>
+
+  <div class="switch-row proj-switch">
+    <input class="switch" type="checkbox" role="switch" id="proj-featured" name="featured" value="1"<%= values.featured ? ' checked' : '' %><%= page.can.publish ? '' : ' disabled' %> aria-describedby="proj-featured-help<%= e('featured') ? ' proj-featured-error' : '' %>" data-featured>
+    <label for="proj-featured">Featured on the home page map</label>
+    <p class="field__help" id="proj-featured-help">A numbered stop on the map tour, with its own card. It shows once the project has an approved entry.<% if (noPoint) { %> Set the location first.<% } %></p>
+    <% if (e('featured')) { %><p class="field__error" id="proj-featured-error"><%= e('featured') %></p><% } %>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="proj-card-text">Card text on the map</label>
+    <input class="control" id="proj-card-text" name="cardText" type="text" maxlength="280" placeholder="One short sentence" value="<%= values.cardText %>" aria-describedby="proj-card-text-help<%= e('cardText') ? ' proj-card-text-error' : '' %>"<%- e('cardText') ? ' aria-invalid="true"' : '' %>>
+    <p class="field__help" id="proj-card-text-help">One short sentence. Needed while the project is featured.</p>
+    <% if (e('cardText')) { %><p class="field__error" id="proj-card-text-error"><%= e('cardText') %></p><% } %>
+  </div>
+
+  <fieldset class="fieldset proj-cover" id="proj-cover" aria-describedby="proj-cover-help<%= e('coverMediaId') ? ' proj-cover-error' : '' %>">
+    <legend class="fieldset__legend">Cover picture</legend>
+    <p class="field__help" id="proj-cover-help">From this project’s approved photos<% if (!ro && page.can.publish) { %>, or <button type="button" class="button button--link" data-cover-upload hidden>upload one</button><% } %>.</p>
+    <div class="proj-cover__grid" data-cover-grid>
+      <label class="proj-cover__option proj-cover__option--none">
+        <input type="radio" name="coverMediaId" value=""<%= coverSel === '' ? ' checked' : '' %> data-cover-radio>
+        <span class="proj-cover__none">No cover</span>
+      </label>
+      <% w.coverChoices.forEach((c, n) => { %>
+      <label class="proj-cover__option">
+        <input type="radio" name="coverMediaId" value="<%= c.id %>"<%= coverSel === c.id ? ' checked' : '' %> data-cover-radio>
+        <img class="proj-cover__img" src="<%= c.thumbUrl %>" alt="<%= c.alt %>" width="96" height="96" loading="lazy">
+        <span class="visually-hidden"><%= c.current ? '(the cover now)' : `Photo ${n + 1}` %></span>
+      </label>
+      <% }) %>
+    </div>
+    <% if (!w.coverChoices.length) { %><p class="muted">No approved photos yet.</p><% } %>
+    <% if (e('coverMediaId')) { %><p class="field__error" id="proj-cover-error"><%= e('coverMediaId') %></p><% } %>
+  </fieldset>
+
+  <% if (current) { %>
+  <fieldset class="fieldset media-framing proj-framing" data-media-framing data-cover-framing="<%= current.id %>" data-src="<%= current.fullUrl %>" aria-describedby="proj-framing-help">
+    <legend class="fieldset__legend">Framing of the cover</legend>
+    <input type="hidden" name="coverFramingSent" value="1">
+    <p class="field__help" id="proj-framing-help">Where a card, banner or the map tour crops this picture, the point kept in view. Used everywhere the picture appears. Leave both empty for the usual framing.</p>
+    <div class="media-framing__fields">
+      <div class="field">
+        <label class="field__label" for="proj-focal-x">Across, % from the left</label>
+        <input class="control" id="proj-focal-x" name="coverFocalX" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.coverFocalX ?? current.focalX ?? '' %>" data-focal="x">
+      </div>
+      <div class="field">
+        <label class="field__label" for="proj-focal-y">Down, % from the top</label>
+        <input class="control" id="proj-focal-y" name="coverFocalY" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.coverFocalY ?? current.focalY ?? '' %>" data-focal="y">
+      </div>
+    </div>
+    <div class="check"><input type="checkbox" id="proj-framing-usual" name="coverFramingUsual" value="1" data-focal-usual><label for="proj-framing-usual">Use the usual framing</label></div>
+    <p class="field__help" data-framing-other hidden>Save first, then frame the new cover here.</p>
+  </fieldset>
+  <% } %>
+
+  <% if (page.businessProfileId) { %>
+  <p><a href="/admin/projects/<%= p.id %>/business">Business profile (its page on the website)</a></p>
+  <% } %>
+</section>

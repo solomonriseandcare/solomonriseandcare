@@ -115,8 +115,8 @@ describe('live pages, shared content and data-driven content are listed apart', 
   test('data-driven content says where each record is edited', async () => {
     const doc = parse((await editor.get('/admin/website/data-driven').expect(200)).text);
     const sources = Object.fromEntries(doc.querySelectorAll('[data-record-source]').map((tr) => [tr.getAttribute('data-record-source'), tr.querySelector('td:last-child a')?.getAttribute('href')]));
-    assert.equal(sources.Home, '/admin/map?from=website');
-    assert.equal(sources['Our impact'], '/admin/projects/numbers');
+    assert.equal(sources.Home, '/admin/projects', 'Featured on the home page map is in each project’s Website section (brief 2.3.7)');
+    assert.equal(sources['Our impact'], '/admin/projects/tags');
     assert.equal(sources.Accountability, '/admin/website/documents');
     assert.equal(sources.Universities, '/admin/board/problems');
   });

@@ -1,0 +1,55 @@
+<%#
+  One indicator (Tags & indicators → Rename): its name, what it is counted in, what it
+  means and how entries add up (overnight decision). A counting change takes it off
+  the website until it is switched on again. Read-only without metrics.edit.
+  Locals: indicator (services/metrics.js getIndicator), values, errors, aggregations,
+  canEdit, hasPageHeader.
+%><%
+  const err = (name) => errors[name];
+  const u = indicator.usage;
+  const usedOn = [u.projects && `${u.projects} project${u.projects === 1 ? '' : 's'}`, u.values && `${u.values} number${u.values === 1 ? '' : 's'} in entries`, u.goals && `${u.goals} goal${u.goals === 1 ? '' : 's'}`].filter(Boolean);
+%>
+<%- include('../_head', { head: { title: indicator.label, back: { href: '/admin/projects/tags#indicators', label: 'Tags & indicators' }, tabs: false, badges: [indicator.retiredAt ? { text: 'Removed', kind: 'off' } : null, indicator.isApproved && indicator.isPublic && !indicator.retiredAt ? { text: 'On the website', kind: 'ok' } : null].filter(Boolean) } }) %>
+<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
+
+<p class="muted">Used on <%= usedOn.length ? usedOn.join(', ') : 'nothing yet' %>. <a href="/admin/projects/numbers/<%= indicator.id %>/sources">Where does this number come from?</a></p>
+
+<% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
+<% if (canEdit) { %>
+<form method="post" action="/admin/projects/indicators/<%= indicator.id %>" class="card rev-indicator-form" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="expectedUpdatedAt" value="<%= values.expectedUpdatedAt %>">
+  <div class="field">
+    <label class="field__label" for="ind-label">Name</label>
+    <input class="control" id="ind-label" name="label" type="text" maxlength="80" required value="<%= values.label %>"<%- err('label') ? ' aria-invalid="true" aria-describedby="ind-label-error"' : '' %>>
+    <% if (err('label')) { %><p class="field__error" id="ind-label-error"><%= err('label') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="ind-unit">Counted in</label>
+    <span class="field__help" id="ind-unit-help">For example people, wash stations, hours, percent.</span>
+    <input class="control" id="ind-unit" name="unit" type="text" maxlength="40" required value="<%= values.unit %>" aria-describedby="ind-unit-help<%= err('unit') ? ' ind-unit-error' : '' %>"<%- err('unit') ? ' aria-invalid="true"' : '' %>>
+    <% if (err('unit')) { %><p class="field__error" id="ind-unit-error"><%= err('unit') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="ind-def">What it means</label>
+    <span class="field__help" id="ind-def-help">In SRCA’s own words. Shown on the website with the number; needed before it can go on the website.</span>
+    <textarea class="control" id="ind-def" name="definitionText" rows="4" maxlength="2000" aria-describedby="ind-def-help<%= err('definitionText') ? ' ind-def-error' : '' %>"<%- err('definitionText') ? ' aria-invalid="true"' : '' %>><%= values.definitionText %></textarea>
+    <% if (err('definitionText')) { %><p class="field__error" id="ind-def-error"><%= err('definitionText') %></p><% } %>
+  </div>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">How entries add up</legend>
+    <% for (const a of aggregations) { %>
+    <span class="rev-choice"><input type="radio" id="ind-agg-<%= a.key %>" name="aggregation" value="<%= a.key %>"<%= values.aggregation === a.key ? ' checked' : '' %>><label for="ind-agg-<%= a.key %>"><%= a.label %></label></span>
+    <% } %>
+    <% if (err('aggregation')) { %><p class="field__error"><%= err('aggregation') %></p><% } %>
+  </fieldset>
+  <% if (indicator.isApproved) { %><p class="notice">Changing what it is counted in or how entries add up takes it off the website until it is switched on again.</p><% } %>
+  <p><button type="submit" class="button button--primary">Save</button> <a class="button button--link" href="/admin/projects/tags#indicators">Cancel</a></p>
+</form>
+<% } else { %>
+<dl class="details-list card">
+  <dt>Counted in</dt><dd><%= indicator.unit %></dd>
+  <dt>What it means</dt><dd><%= indicator.definitionText || 'Not written yet.' %></dd>
+  <dt>How entries add up</dt><dd><%= indicator.aggregationWords %></dd>
+</dl>
+<% } %>

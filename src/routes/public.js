@@ -798,6 +798,7 @@ async function tagsByProject(projectIds) {
   const rows = await db('project_tag_links as l')
     .join('project_tags as t', 't.id', 'l.tag_id')
     .whereIn('l.project_id', projectIds)
+    .whereNull('t.retired_at')
     .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
     .select('l.project_id', 't.id', 't.name', 't.slug');
   for (const r of rows) out.get(r.project_id)?.push({ id: r.id, name: r.name, slug: r.slug });

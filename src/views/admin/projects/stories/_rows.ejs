@@ -1,0 +1,62 @@
+<%#
+  Story rows (brief 2.3 Stories: the story, its project, where it came from, consent
+  On file / To confirm, and the On website switch, possible only once consent is on
+  file). Shared by Projects → Stories and a project's Stories section.
+  Locals: rows (services/stories.js listAllStories), showProject, back, canConfirm,
+  canPublish, csrfToken.
+%>
+<div class="table-wrap">
+  <table class="table table--cards rev-stories">
+    <caption class="visually-hidden">Stories</caption>
+    <thead>
+      <tr>
+        <th scope="col">Story</th>
+        <% if (showProject) { %><th scope="col">Project</th><% } %>
+        <th scope="col">From</th>
+        <th scope="col">Consent</th>
+        <th scope="col">On website</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const r of rows) { %>
+      <tr data-story-row="<%= r.kind %>">
+        <td data-label="Story">
+          <% if (r.kind === 'story' || (r.kind === 'to_confirm' && canConfirm)) { %><a class="rev-stories__title" href="<%= r.href %>"><%= r.title %></a><% } else if (r.kind === 'sent_back') { %><a class="rev-stories__title" href="<%= r.href %>"><%= r.title %></a><% } else { %><b class="rev-stories__title"><%= r.title %></b><% } %>
+          <% if (r.isExample) { %> <span class="badge badge--example">Example</span><% } %>
+          <% if (r.excerpt) { %><br><span class="muted">“<%= r.excerpt %>”</span><% } %>
+          <% if (r.kind === 'sent_back' && r.reviewComment) { %><br><span class="muted">Sent back: <%= r.reviewComment %></span><% } %>
+        </td>
+        <% if (showProject) { %><td data-label="Project"><a href="/admin/projects/<%= r.projectId %>#stories"><%= r.projectName %></a></td><% } %>
+        <td data-label="From"><%= r.from.source === 'field' ? 'Field app' : 'Admin' %> · <%= r.from.name %></td>
+        <td data-label="Consent">
+          <% if (r.consent === 'to_confirm') { %>
+            <% if (r.kind === 'to_confirm' && canConfirm) { %><a class="badge badge--waiting rev-badge-link" href="<%= r.href %>">To confirm<span class="visually-hidden">: <%= r.title %></span></a>
+            <% } else { %><span class="badge badge--waiting"><%= r.kind === 'sent_back' ? 'Sent back' : 'To confirm' %></span><% } %>
+          <% } else if (r.consent === 'on_file') { %>
+            <% if (r.consentId) { %><a class="badge badge--ok rev-badge-link" href="/admin/consent/<%= r.consentId %>">On file<span class="visually-hidden">: consent for <%= r.title %></span></a><% } else { %><span class="badge badge--ok">On file</span><% } %>
+          <% } else if (r.consent === 'withdrawn') { %>
+            <span class="badge badge--bad">Consent withdrawn</span>
+          <% } else { %>
+            <span class="badge badge--bad">Consent does not allow it</span>
+          <% } %>
+        </td>
+        <td data-label="On website">
+          <% if (r.kind === 'story' && r.canSwitch) { %>
+          <form method="post" action="/admin/projects/stories/<%= r.id %>/website" class="rev-switch-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="on" value="<%= r.onWebsite ? '0' : '1' %>">
+            <input type="hidden" name="back" value="<%= back %>">
+            <button type="submit" class="rev-switch" role="switch" aria-checked="<%= r.onWebsite ? 'true' : 'false' %>" aria-label="On website: <%= r.title %>"><span class="rev-switch__track" aria-hidden="true"></span><span class="rev-switch__text"><%= r.onWebsite ? 'On' : 'Off' %></span></button>
+          </form>
+          <% } else if (r.kind === 'story') { %>
+          <span class="rev-switch rev-switch--disabled" aria-disabled="true"><span class="rev-switch__track" aria-hidden="true"></span><span class="rev-switch__text"><%= r.onWebsite ? 'On' : 'Off' %></span></span>
+          <% if (!canPublish) { %><span class="visually-hidden"> (you can’t change this)</span><% } %>
+          <% } else { %>
+          <span class="muted">Confirm consent first</span>
+          <% } %>
+        </td>
+      </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>

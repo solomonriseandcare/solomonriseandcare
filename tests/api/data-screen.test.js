@@ -585,9 +585,9 @@ describe('writes go through the main screens’ services (§9.14)', () => {
     for (const a of expected) assert.ok(actions.has(a), `${a} was recorded by its service`);
   });
 
-  test('side effects: a new project got its type’s plan; a skipped check-in has its reason; a withdrawn consent hid its story', async () => {
+  test('side effects: a new project got its check-in line; a skipped check-in has its reason; a withdrawn consent hid its story', async () => {
     const created = await db('audit_log').where({ action: 'project.create', actor_user_id: admin.id }).orderBy('id').first('after');
-    assert.ok(created.after.copiedRules >= 1, 'createProject copied the starting plan');
+    assert.ok(created.after.scheduleRuleId, 'createProject wrote its one check-in rule (brief 2.3: no plan templates)');
     const skipped = await db('checkins').where({ rule_id: fx.rule, due_date: '2027-05-01' }).first('id');
     assert.equal(skipped, undefined, 'the test check-in was deleted afterwards');
     const skip = await db('audit_log').where({ action: 'checkin.skip', actor_user_id: admin.id }).first('reason');

@@ -1,16 +1,17 @@
-// Admin → Projects & check-ins → a project → Stories (§9.6 "Stories: draft stories
-// created from approved story entries (§9.7). Edit, check the consent, publish or
-// unpublish."; §8.5 same Save draft → Publish → See earlier versions controls).
+// Admin → Projects → a project → a story (§9.6 "Edit, check the consent, publish or
+// unpublish"; §8.5 same Save draft → Publish → See earlier versions controls).
 //
-// Pages: the project's stories and the approved story entries that have none yet; a
-// form to start one (from an entry or from scratch, always choosing the consent that
-// covers it, §2.5); and each story's page with its consent, its text and its versions.
+// Pages: a form to start a story (from an approved story entry or from scratch, always
+// choosing the consent that covers it, §2.5, or recording it there with "+ Record new
+// consent"), and each story's page with its consent, its text and its versions. The
+// list of a project's stories is its page's Stories section and every story is on
+// Projects → Stories (brief 2.3); the old list address answers 301. Publishing is
+// straight away (brief 2.3: no approval queue).
 //
 // Who may do what (§4): viewers read stories but not the consent records, which name
-// community members and children (consent.manage, "People & consent" has no viewer
-// access); editors and admins edit (projects.edit); publishing needs website.publish,
-// and an admin's approval while "Require approval before publishing" is on. Starting a
-// story means picking a consent by name, so it needs consent.manage as well.
+// community members and children (consent.manage); editors and admins edit
+// (projects.edit); publishing needs website.publish. Starting a story means picking a
+// consent by name, so it needs consent.manage as well.
 //
 // Every screen works without JavaScript; public/js/admin/stories.js only adds the
 // character counters.
@@ -20,32 +21,39 @@ import { z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { getSetting } from '../../services/settings.js';
 import {
   BODY_MAX,
   TITLE_MAX,
-  listStories,
   getStory,
   getStoryEntry,
-  listStoryEntriesWithoutStory,
   storyConsentOptions,
   shortenForStory,
   createStory,
   saveStoryText,
   publishStory,
   unpublishStory,
-  sendBackStory,
   discardStoryDraft,
   restoreStoryVersion,
 } from '../../services/stories.js';
-import { projectSectionLocals, staffDateFormatter, formErrors, parseIdParam } from './businesses.js';
+import { getProject } from '../../services/projects.js';
+import { consentChoiceLabel } from '../../services/consent.js';
+import { staffToday } from '../../services/checkins.js';
+import { staffDateFormatter, formErrors, parseIdParam } from './businesses.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
 const canEdit = requireCan('projects.edit');
 const canConsent = requireCan('consent.manage');
 const canPublish = requireCan('website.publish');
-const canApprove = requireCan('website.approve');
+
+// A project's old story list answers 301 from _projects-redirects.js (brief 2.13); the
+// old unpublish question page just below.
+
+/** The project head the story pages share: name and the way back to its page. */
+async function projectLocals(req, projectId) {
+  const project = await getProject(projectId);
+  return { project, canEdit: can(req.user, 'projects.edit'), backHref: `/admin/projects/${project.id}#stories` };
+}
 
 const GUIDE = 'stories-and-business-profiles';
 
@@ -64,32 +72,6 @@ function parseStoryParam(value) {
   return r.data;
 }
 
-const excerpt = (text, n = 200) => {
-  const t = (text ?? '').trim();
-  return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
-};
-
-// ---------------------------------------------------------------------------------
-// The project's stories
-
-router.get('/projects/:id/stories', canView, async (req, res) => {
-  const projectId = parseIdParam(req.params.id, 'That project was not found.');
-  const [locals, stories, entries, fmt] = await Promise.all([
-    projectSectionLocals(req, projectId, 'stories'),
-    listStories(projectId),
-    listStoryEntriesWithoutStory(projectId),
-    staffDateFormatter(),
-  ]);
-  return render(res, 'index', {
-    ...locals,
-    title: `${locals.project.name}: stories`,
-    stories: stories.map((s) => ({ ...s, updated: fmt.when(s.updatedAt) })),
-    entries: entries.map((e) => ({ ...e, visited: fmt.day(e.visitDate), excerpt: excerpt(e.note) })),
-    canStart: can(req.user, 'projects.edit') && can(req.user, 'consent.manage'),
-    canSeeConsent: can(req.user, 'consent.manage'),
-  });
-});
-
 // ---------------------------------------------------------------------------------
 // Starting a story
 
@@ -100,7 +82,7 @@ async function renderNew(req, res, projectId, { values, errors: given = {} } = {
   if (Object.keys(errors).length) res.status(422);
   const reportId = values?.reportId || (typeof req.query.entry === 'string' ? req.query.entry : '') || '';
   const [locals, found, fmt] = await Promise.all([
-    projectSectionLocals(req, projectId, 'stories'),
+    projectLocals(req, projectId),
     reportId ? getStoryEntry(projectId, reportId) : null,
     staffDateFormatter(),
   ]);
@@ -119,7 +101,8 @@ async function renderNew(req, res, projectId, { values, errors: given = {} } = {
     title: `${locals.project.name}: new story`,
     entry: entry ? { ...entry, visited: fmt.day(entry.visitDate) } : null,
     shortened: !values && start.shortened,
-    consents: consents.map((c) => ({ ...c, obtained: fmt.when(c.obtainedAt) })),
+    consents: consents.map((c) => ({ ...c, obtained: fmt.when(c.obtainedAt), label: consentChoiceLabel(c) })),
+    today: await staffToday(),
     values: values ?? {
       reportId: entry?.id ?? '',
       consentRecordId: consents.find((c) => c.fromThisEntry)?.id ?? '',
@@ -131,6 +114,12 @@ async function renderNew(req, res, projectId, { values, errors: given = {} } = {
     bodyMax: BODY_MAX,
   });
 }
+
+// The old "take it off the website?" page (brief 2.13): it is a switch on the story now.
+router.get('/projects/:id/stories/:storyId/unpublish', canView, (req, res, next) => {
+  if (!/^\d{1,15}$/.test(req.params.id)) return next();
+  return res.redirect(301, `/admin/projects/${req.params.id}/stories/${encodeURIComponent(req.params.storyId)}`);
+});
 
 router.get('/projects/:id/stories/new', canEdit, canConsent, (req, res) => renderNew(req, res, parseIdParam(req.params.id, 'That project was not found.')));
 
@@ -162,12 +151,7 @@ router.post('/projects/:id/stories', canEdit, canConsent, async (req, res) => {
 
 async function renderStory(req, res, projectId, storyId, { values, errors = {} } = {}) {
   if (Object.keys(errors).length) res.status(422);
-  const [locals, story, approvalSetting, fmt] = await Promise.all([
-    projectSectionLocals(req, projectId, 'stories'),
-    getStory(storyId, { projectId }),
-    getSetting('require_publish_approval'),
-    staffDateFormatter(),
-  ]);
+  const [locals, story, fmt] = await Promise.all([projectLocals(req, projectId), getStory(storyId, { projectId }), staffDateFormatter()]);
   const userCanPublish = can(req.user, 'website.publish');
   return render(res, 'edit', {
     ...locals,
@@ -188,9 +172,7 @@ async function renderStory(req, res, projectId, storyId, { values, errors = {} }
     })),
     canEdit: locals.canEdit && story.status !== 'withdrawn',
     canPublish: userCanPublish && story.status !== 'withdrawn',
-    canApprove: can(req.user, 'website.approve'),
     canSeeConsent: can(req.user, 'consent.manage'),
-    sendsForApproval: userCanPublish && Boolean(approvalSetting) && !can(req.user, 'website.approve'),
     expectedUpdatedAt: story.updatedAt.toISOString(),
     titleMax: TITLE_MAX,
     bodyMax: BODY_MAX,
@@ -217,8 +199,7 @@ router.post('/projects/:id/stories/:storyId', canEdit, async (req, res) => {
     if (action === 'publish') {
       // The save above already checked the form was not stale; it moved updated_at.
       const out = await publishStory(storyId, { req, projectId });
-      if (out.sentForApproval) flash(req, 'success', 'Sent for approval. An admin will publish it; until then the website keeps what it shows now.');
-      else if (out.published) flash(req, 'success', 'Published. The story is on the website now.');
+      if (out.published) flash(req, 'success', 'Published. The story is on the website now.');
       else flash(req, 'info', 'Nothing new to publish: the website already shows this story.');
     } else {
       flash(req, saved.created ? 'success' : 'info', saved.created ? 'Draft saved. The website keeps showing the published version until you publish.' : 'No changes to save.');
@@ -231,33 +212,6 @@ router.post('/projects/:id/stories/:storyId', canEdit, async (req, res) => {
     if (action === 'publish' && err instanceof HttpError && err.status === 422) errors._form = `Saved as a draft, but not published: ${err.message}`;
     return renderStory(req, res, projectId, storyId, { values: fields, errors });
   }
-});
-
-// The question before "Take off the website" / "Cancel the approval request", as its
-// own page so it is asked without JavaScript too (the business profile's confirmation
-// view, shared). Only a live or waiting story has anything to take off.
-router.get('/projects/:id/stories/:storyId/unpublish', canPublish, async (req, res) => {
-  const projectId = parseIdParam(req.params.id, 'That project was not found.');
-  const storyId = parseStoryParam(req.params.storyId);
-  const [locals, story] = await Promise.all([projectSectionLocals(req, projectId, 'stories'), getStory(storyId, { projectId })]);
-  const base = `/admin/projects/${projectId}/stories/${storyId}`;
-  if (story.status !== 'published' && story.status !== 'in_review') {
-    flash(req, 'info', 'The story was not on the website.');
-    return res.redirect(303, base);
-  }
-  const cancelOnly = story.status === 'in_review';
-  return res.renderPage('admin/businesses/confirm', {
-    guideAnchor: GUIDE,
-    ...locals,
-    title: `${locals.project.name}: ${cancelOnly ? 'cancel the approval request' : 'take a story off the website'}`,
-    heading: cancelOnly ? 'Cancel the approval request?' : 'Take this story off the website?',
-    lines: cancelOnly
-      ? ['The story stays a draft and is not on the website.']
-      : ['It becomes a draft again and keeps all its versions.', ...(story.approvalRequestedAt ? ['The approval request for its changes is cancelled too.'] : [])],
-    action: `${base}/unpublish`,
-    button: cancelOnly ? 'Yes, cancel the request' : 'Take it off',
-    cancelHref: base,
-  }, { layout: 'admin' });
 });
 
 router.post('/projects/:id/stories/:storyId/unpublish', canPublish, async (req, res) => {
@@ -294,20 +248,6 @@ router.post('/projects/:id/stories/:storyId/restore/:versionId', canEdit, async 
   } catch (err) {
     if (!(err instanceof HttpError) || err.status !== 409) throw err;
     flash(req, 'error', err.message);
-  }
-  return res.redirect(303, `/admin/projects/${projectId}/stories/${storyId}`);
-});
-
-router.post('/projects/:id/stories/:storyId/send-back', canApprove, async (req, res) => {
-  const projectId = parseIdParam(req.params.id, 'That project was not found.');
-  const storyId = parseStoryParam(req.params.storyId);
-  try {
-    await sendBackStory(storyId, req.body.note ?? '', { req, projectId });
-    flash(req, 'success', 'Sent back. The editors will see your note on this story.');
-  } catch (err) {
-    const errors = formErrors(err);
-    if (!errors) throw err;
-    flash(req, 'error', Object.values(errors)[0]);
   }
   return res.redirect(303, `/admin/projects/${projectId}/stories/${storyId}`);
 });

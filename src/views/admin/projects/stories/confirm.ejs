@@ -1,0 +1,89 @@
+<%#
+  Confirm a field story's consent (overnight decision: stories from the field app wait
+  for consent on the Stories tab). Pick the consent of the person it is about, or
+  record it here, decide the photo, check the title and text, and (with website.publish)
+  put it on the website now. Or send it back with a reason.
+  Locals: report, card, consentOptions, defaults, values, errors, canPublish, back,
+  today, hasPageHeader.
+%><%
+  const err = (name) => errors[name];
+  const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
+  const own = report.own;
+%>
+<%- include('../_head', { head: { title: 'Confirm a story’s consent', back: { href: back, label: 'Stories' }, tabs: false } }) %>
+<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
+
+<section class="card rev-confirm" aria-labelledby="story-sent-h">
+  <h2 id="story-sent-h" class="rev-confirm__h"><%= report.projectName %><% if (report.isExample) { %> <span class="badge badge--example">Example</span><% } %></h2>
+  <p class="rev-card__meta">Sent by <%= report.sentBy %> · <%= report.visitDateText %><% if (report.aboutName) { %> · About: <%= report.aboutName %><% } %></p>
+  <% if (report.status === 'needs_changes') { %><p class="notice notice--warning">Sent back<% if (report.reviewComment) { %>: <%= report.reviewComment %><% } %></p><% } %>
+  <div class="rev-card__note"><% for (const lines of paragraphs(report.note)) { %><p><% lines.forEach((line, i) => { %><%= line %><% if (i < lines.length - 1) { %><br><% } %><% }) %></p><% } %></div>
+  <p><a href="/admin/entries/<%= report.id %>">Open the entry</a></p>
+</section>
+
+<% if (own) { %>
+<p class="notice">You sent this story, so someone else confirms it.</p>
+<% } else if (report.hasConflict) { %>
+<p class="notice notice--warning">Two versions to choose from. <a href="/admin/entries/<%= report.id %>">Open the entry</a> to choose one first.</p>
+<% } else { %>
+<% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
+<form method="post" action="/admin/projects/stories/confirm/<%= report.id %>" class="card rev-confirm-form" data-review-form data-story-confirm novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="expectedVersion" value="<%= report.version %>">
+  <h2 class="rev-confirm__h">Consent and story</h2>
+  <div class="field rev-consent" data-consent-wrap>
+    <label class="field__label" for="story-consent">Whose consent covers this story? <abbr class="rev-required" title="required">*</abbr></label>
+    <span class="field__help" id="story-consent-help">It must allow their story to be shared. Names stay off the website unless they agreed to their name.</span>
+    <select class="control" id="story-consent" name="consentRecordId" required data-consent-select data-consent-kind="story" data-report-id="<%= report.id %>"<% if (report.aboutName) { %> data-about-name="<%= report.aboutName %>"<% } %> aria-describedby="story-consent-help<%= err('consentRecordId') ? ' story-consent-error' : '' %>"<%- err('consentRecordId') ? ' aria-invalid="true"' : '' %>>
+      <option value="">Choose a record…</option>
+      <% for (const c of consentOptions) { %><option value="<%= c.id %>"<%= values.consentRecordId === c.id ? ' selected' : '' %>><%= c.label %><%= c.fromThisEntry ? ' (from this story)' : '' %></option><% } %>
+      <option value="__new">+ Record new consent</option>
+    </select>
+    <a class="rev-consent__new" data-nojs-only href="/admin/projects/consents/new?report=<%= encodeURIComponent(report.id) %>&amp;back=<%= encodeURIComponent('/admin/projects/stories/confirm/' + report.id) %>">Record a new consent</a>
+    <% if (err('consentRecordId')) { %><p class="field__error" id="story-consent-error"><%= err('consentRecordId') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="story-title">Title</label>
+    <input class="control" id="story-title" name="title" type="text" maxlength="120" required value="<%= values.title %>"<%- err('title') ? ' aria-invalid="true" aria-describedby="story-title-error"' : '' %>>
+    <% if (err('title')) { %><p class="field__error" id="story-title-error"><%= err('title') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="story-body">The story</label>
+    <span class="field__help" id="story-body-help">Up to 1500 characters. Check the names in it against the consent.</span>
+    <textarea class="control" id="story-body" name="body" rows="8" maxlength="1500" required data-count-max="1500" aria-describedby="story-body-help<%= err('body') ? ' story-body-error' : '' %>"<%- err('body') ? ' aria-invalid="true"' : '' %>><%= values.body %></textarea>
+    <% if (err('body')) { %><p class="field__error" id="story-body-error"><%= err('body') %></p><% } %>
+  </div>
+  <% if (card.photos.length) { %>
+  <h3 class="rev-confirm__h3">Photo</h3>
+  <div class="rev-photos">
+    <% for (const ph of card.photos) { %><%- include('../review/_photo', { ph, card, editable: true, back: '/admin/projects/stories/confirm/' + report.id }) %><% } %>
+  </div>
+  <% } %>
+  <% if (canPublish) { %>
+  <div class="switch-row rev-switch-row">
+    <input class="switch" type="checkbox" role="switch" id="story-on-website" name="onWebsite" value="1"<%= values.onWebsite ? ' checked' : '' %>>
+    <label for="story-on-website">Put it on the website now</label>
+  </div>
+  <% } %>
+  <p class="rev-confirm__actions"><button type="submit" class="button button--primary">Confirm consent</button></p>
+</form>
+
+<details class="card rev-confirm-back">
+  <summary class="button button--secondary">Send it back instead</summary>
+  <form method="post" action="/admin/projects/review/<%= report.id %>/send-back" data-sendback-form novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedVersion" value="<%= report.version %>">
+    <input type="hidden" name="back" value="/admin/projects/stories">
+    <div class="field">
+      <label class="field__label" for="story-sendback-text">Why are you sending it back? <abbr class="rev-required" title="required">*</abbr></label>
+      <span class="field__help" id="story-sendback-help">The worker sees this.</span>
+      <textarea class="control" id="story-sendback-text" name="comment" rows="3" maxlength="2000" required aria-describedby="story-sendback-help"></textarea>
+      <p class="field__error" data-sendback-error hidden></p>
+    </div>
+    <p><button type="submit" class="button button--primary">Send back</button></p>
+  </form>
+</details>
+<%- include('../review/_consent-dialog', { back: '/admin/projects/stories/confirm/' + report.id, today }) %>
+<% } %>
+<script type="module" src="<%= asset('/js/admin/review.js') %>"></script>
+<script type="module" src="<%= asset('/js/admin/stories.js') %>"></script>

@@ -1,7 +1,8 @@
 // Sidebar item 3: Projects (brief §2.3). Owner: projects.
-// INTERIM values (admin-shell): the old screens (Field entries, Numbers we count) are
-// still where the new tabs will be. The owner switches `tabs`, `aliases` and the
-// builders to the final addresses (MASTER_PLAN §3.1) when it builds the new area.
+// FINAL values (MASTER_PLAN §3.1, §3.21): the tabs All projects, To review (entries
+// badge), Stories (stories badge) and Tags & indicators, and the link builders at the
+// addresses the projects lane built. The entry page (/admin/entries/:id) and a consent
+// record (/admin/consent/:id) keep their addresses and belong to Projects.
 
 /** @type {import('../nav.js').NavItem} */
 export const item = {
@@ -11,13 +12,13 @@ export const item = {
   icon: 'i-projects',
   group: 'main',
   capabilities: ['projects.view'],
-  // The entry page keeps its address (/admin/entries/:id) and belongs to Projects.
   aliases: ['/admin/entries', '/admin/consent'],
   badges: ['entries', 'stories'],
   guide: 'projects',
   tabs: [
     { key: 'all', label: 'All projects', href: '/admin/projects', capabilities: ['projects.view'] },
-    { key: 'review', label: 'To review', href: '/admin/entries', capabilities: ['entries.view'], badge: 'entries' },
+    { key: 'review', label: 'To review', href: '/admin/projects/review', capabilities: ['entries.view'], badge: 'entries' },
+    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', capabilities: ['projects.view'], badge: 'stories' },
     { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags', capabilities: ['projects.view'] },
   ],
 };
@@ -31,15 +32,16 @@ const query = (params) => {
 export const links = {
   home: () => '/admin/projects',
   newProject: () => '/admin/projects/new',
-  project: (id) => `/admin/projects/${id}`,
-  review: ({ project, status } = {}) => `/admin/entries${query({ project, show: status === 'sent_back' ? 'needs_changes' : status })}`,
+  project: (id, section) => `/admin/projects/${id}${section ? `#${section}` : ''}`,
+  // To review's filters: ?status=sent_back|approved (waiting is the default) and ?project=.
+  review: ({ project, status } = {}) => `/admin/projects/review${query({ status: status && status !== 'waiting' ? status : undefined, project })}`,
   entry: (id) => `/admin/entries/${id}`,
-  stories: () => '/admin/projects',
-  storyConfirm: (reportId) => `/admin/entries/${reportId}`,
+  stories: () => '/admin/projects/stories',
+  storyConfirm: (reportId) => `/admin/projects/stories/confirm/${reportId}`,
   story: (projectId, storyId) => `/admin/projects/${projectId}/stories/${storyId}`,
   tags: () => '/admin/projects/tags',
-  indicators: () => '/admin/projects/numbers',
-  indicator: (id) => `/admin/projects/numbers/${id}`,
+  indicators: () => '/admin/projects/tags#indicators',
+  indicator: (id) => `/admin/projects/indicators/${id}`,
   numberSources: (id) => `/admin/projects/numbers/${id}/sources`,
   consent: (id) => `/admin/consent/${id}`,
 };

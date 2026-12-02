@@ -1,0 +1,28 @@
+<%#
+  A project's Entries section (brief 2.3 item 8, prototype #sec7): its entries waiting
+  for review as cards (the same card as To review), then links to all of them and to
+  its approved and sent-back entries. Outside the project form (the cards hold their
+  own forms). Data: res.locals.projectEntries, left by routes/admin/projects-review.js
+  for GET/POST /admin/projects/:id; nothing is drawn without it (a new project).
+  Locals: projectEntries {projectId, cards, counts {entries, approved, sentBack},
+  canConsent, reviewHref, approvedHref, sentBackHref, back}, csrfToken.
+%><% const pe = locals.projectEntries; if (pe) { %>
+<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
+<section class="card proj-sec project-sec rev-sec" id="entries" aria-labelledby="entries-h">
+  <h2 id="entries-h" class="proj-sec__title" tabindex="-1">Entries<% if (pe.counts.entries) { %> <span class="badge badge--new"><%= pe.counts.entries %><span class="visually-hidden"> waiting</span></span><% } %></h2>
+  <% if (!pe.cards.length) { %>
+  <p class="muted">Nothing waiting.</p>
+  <% } else { %>
+  <div class="rev-list">
+    <% for (const card of pe.cards) { %><%- include('review/_card', { card, back: pe.back, level: 3 }) %><% } %>
+  </div>
+  <% if (pe.counts.entries > pe.cards.length) { %><p><a href="<%= pe.reviewHref %>">See all <%= pe.counts.entries %> waiting in To review</a></p><% } %>
+  <% } %>
+  <ul class="rev-sec__links">
+    <li><a href="<%= pe.approvedHref %>">Approved entries (<%= pe.counts.approved %>)</a></li>
+    <% if (pe.counts.sentBack) { %><li><a href="<%= pe.sentBackHref %>">Sent back (<%= pe.counts.sentBack %>)</a></li><% } %>
+  </ul>
+  <% if (pe.canConsent && pe.cards.some((c) => c.canConsent)) { %><%- include('review/_consent-dialog', { back: pe.back, today: pe.today }) %><% } %>
+  <script type="module" src="<%= asset('/js/admin/review.js') %>"></script>
+</section>
+<% } %>

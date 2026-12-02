@@ -1,0 +1,35 @@
+<%#
+  Project page section 6, Check-ins (brief 2.3 item 6; amendment I6): one line, "Ask
+  for an entry every [week / 2 weeks / month / 3 months / once] starting [date]". It
+  drives the worker's To do list only. It is the project's earliest active check-in
+  rule; saving takes any other rules out of the plan (their past check-ins stay), and
+  a schedule that is none of the five (yearly, every 2 months…) is kept "as now".
+  Locals: page, values, errors, ro, scheduleChoices.
+%><%
+  const e = (k) => errors[k];
+  const s = page.schedule;
+%>
+<section class="card proj-sec" id="checkins" aria-labelledby="checkins-h">
+  <h2 class="proj-sec__title" id="checkins-h" tabindex="-1">Check-ins</h2>
+  <fieldset class="fieldset proj-checkins" aria-describedby="proj-checkins-help<%= e('scheduleEvery') || e('scheduleStart') ? ' proj-checkins-error' : '' %>">
+    <legend class="fieldset__legend">When workers should send an entry</legend>
+    <p class="proj-checkins__line">
+      <label for="proj-schedule-every">Ask for an entry</label>
+      <select class="control proj-inline" id="proj-schedule-every" name="scheduleEvery"<%- e('scheduleEvery') ? ' aria-invalid="true"' : '' %>>
+        <% if (s.every === 'current') { %><option value="current"<%= values.scheduleEvery === 'current' ? ' selected' : '' %>>as now: <%= s.currentText %></option><% } %>
+        <% for (const c of scheduleChoices) { %><option value="<%= c.key %>"<%= values.scheduleEvery === c.key ? ' selected' : '' %>><%= c.label %></option><% } %>
+      </select>
+      <label for="proj-schedule-start">starting</label>
+      <input class="control proj-inline" id="proj-schedule-start" name="scheduleStart" type="date" value="<%= values.scheduleStart %>"<%- e('scheduleStart') ? ' aria-invalid="true"' : '' %>>
+    </p>
+    <p class="field__help" id="proj-checkins-help">It shows on their To do list; they never see this plan.<% if (values.status === 'planned') { %> Entries are asked for once the project is Active.<% } %></p>
+    <% if (e('scheduleEvery') || e('scheduleStart')) { %><p class="field__error" id="proj-checkins-error"><%= e('scheduleEvery') || e('scheduleStart') %></p><% } %>
+  </fieldset>
+  <% if (s.otherRules?.length) { %>
+  <div class="notice notice--warning">
+    <p>This project still has <%= s.otherRules.length === 1 ? 'another check-in' : `${s.otherRules.length} other check-ins` %> from its old plan:</p>
+    <ul><% for (const r of s.otherRules) { %><li><%= r.name %> (<%= r.scheduleText %>)</li><% } %></ul>
+    <p>Saving replaces <%= s.otherRules.length === 1 ? 'it' : 'them' %> with the line above. Past check-ins stay as they were.</p>
+  </div>
+  <% } %>
+</section>

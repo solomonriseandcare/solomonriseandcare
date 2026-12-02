@@ -11,7 +11,7 @@
 //      (item 7; "How we count this" left the public figures, DECISIONS §49); the inquiry form's error summary takes
 //      focus and its links move focus to the field (item 6). The form is not sent
 //      here: the run shares the five-an-hour form limit with the specs that do send one.
-//   3. The four §21.4 admin tasks with the keyboard alone: set up a check-in plan,
+//   3. The four §21.4 admin tasks with the keyboard alone: set up the check-in line (the project page),
 //      approve a field entry, publish an update, export the CRM; and posting from the
 //      field app with the keyboard (the entry the admin then approves).
 // Items 4 and 5 (the About and Get involved menus and the phone Menu panel by
@@ -186,7 +186,7 @@ test.describe('public controls with the keyboard', () => {
 test.describe('the four §21.4 admin tasks and a field post, with the keyboard alone', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('set up a check-in plan, post from the phone, approve it, publish an update, export the CRM', async ({ page, browser, baseURL }) => {
+  test('set up the check-in line, post from the phone, approve it, publish an update, export the CRM', async ({ page, browser, baseURL }) => {
     test.setTimeout(4 * 60_000);
     await signIn(page, 'admin');
     const name = `Keyboard check ${Date.now().toString(36)}`;
@@ -196,21 +196,17 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
     const worker = addAccount('kbfield', { roles: ['field'], displayName: 'Test Keyboard Field' });
     await addToFieldTeam(page, projectId, worker);
 
-    await test.step('set up a check-in plan', async () => {
-      await page.goto(`/admin/projects/${projectId}/plan`);
-      await tabTo(page, page.locator(`main a[href="/admin/projects/${projectId}/plan/rules/new"]`).first());
+    await test.step('set up the check-in line', async () => {
+      // Brief 2.3 item 6: one line on the project page, "Ask for an entry every … starting …".
+      await page.goto(`/admin/projects/${projectId}`);
+      const every = page.locator('#proj-schedule-every');
+      await tabTo(page, every, { max: 300 });
+      await page.keyboard.type('every 2');
+      await expect(every).toHaveValue('two_weeks');
+      await tabTo(page, page.locator('.proj-savebar button[type="submit"]'), { max: 300 });
       await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === `/admin/projects/${projectId}/plan/rules/new`);
-      await tabTo(page, page.locator('#rule-name'));
-      await page.keyboard.type('Keyboard visit');
-      await tabTo(page, page.locator('#rule-report'));
-      if (!(await page.locator('#rule-report').isChecked())) await page.keyboard.press('Space');
-      await expect(page.locator('#rule-report')).toBeChecked();
-      await expect(page.locator('[data-preview="fieldStaffText"]')).toContainText('Keyboard visit');
-      await tabTo(page, page.getByRole('button', { name: 'Add check-in' }));
-      await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === `/admin/projects/${projectId}/plan`);
-      await expect(page.getByRole('link', { name: 'Change: Keyboard visit', exact: true })).toHaveCount(1);
+      await page.waitForURL((url) => url.pathname === `/admin/projects/${projectId}`);
+      await expect(page.locator('#proj-schedule-every')).toHaveValue('two_weeks');
     });
 
     let reportId = null;
@@ -251,13 +247,15 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
     });
 
     await test.step('approve a field entry', async () => {
-      await page.goto('/admin/entries');
-      await tabTo(page, page.locator(`a[href^="/admin/entries/${reportId}"]`).first(), { max: 300 });
+      // Projects → To review: the entry's card, its Approve button (brief 2.3.6).
+      await page.goto('/admin/projects/review');
+      await tabTo(page, page.locator(`#entry-${reportId} [data-approve]`), { max: 300 });
+      // The page is already at /admin/projects/review, so wait for the POST and the
+      // reloaded list (the card leaves Waiting), not for the address.
+      const approved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/admin/projects/review/${reportId}/approve`);
       await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === `/admin/entries/${reportId}`);
-      await tabTo(page, page.getByRole('button', { name: 'Approve entry' }));
-      await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === '/admin/entries');
+      expect((await approved).status()).toBe(303);
+      await expect(page.locator(`#entry-${reportId}`)).toHaveCount(0);
       await page.goto(`/admin/entries/${reportId}`);
       await expect(page.locator('main .badge').first()).toHaveText('Approved');
     });

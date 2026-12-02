@@ -70,7 +70,7 @@ const ACCENT_KEY = 'global.brand.accent';
 // them for people who may follow the link.
 const PROJECTS_SOURCE = { href: '/admin/projects', label: 'Projects', capability: 'projects.view' };
 export const PAGE_ORDER = [
-  { name: 'Home', path: '/', kind: 'page', about: 'The map tour’s stops, their pins and cards come from the map editor.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
+  { name: 'Home', path: '/', kind: 'page', about: 'The map tour’s stops and their cards come from the projects featured on the home page map.', source: { href: '/admin/projects', label: 'Projects (each project’s Website section: Featured on the home page map)', capability: 'projects.view' } },
   {
     name: 'Everywhere',
     path: '/',
@@ -80,13 +80,13 @@ export const PAGE_ORDER = [
     manage: { href: '/admin/website/navigation', label: 'Navigation & footer', capability: 'website.view' },
   },
   { name: 'About', path: '/about', kind: 'page', about: 'Current partners come from CRM records shown with permission.', source: { href: '/admin/crm', label: 'CRM', capability: 'crm.view' } },
-  { name: 'Our impact', path: '/about/impact', kind: 'page', about: 'The three headline figures are counted from reviewed field entries; their labels are edited here. What each number counts is defined in Numbers we count.', source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' } },
+  { name: 'Our impact', path: '/about/impact', kind: 'page', about: 'The three headline figures are counted from reviewed field entries; their labels are edited here. What each number counts is defined in Projects → Tags & indicators.', source: { href: '/admin/projects/tags', label: 'Tags & indicators', capability: 'projects.view' } },
   {
     name: 'Figures from field data (used on many pages)',
     path: '/about/impact',
     kind: 'shared',
     about: 'Words around the numbers counted from reviewed field entries, on Home, Our impact, Our work and project pages.',
-    source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' },
+    source: { href: '/admin/projects/tags', label: 'Tags & indicators', capability: 'projects.view' },
   },
   { record: 'pillars', kind: 'page', about: 'One page per area of work. Its project cards come from published projects.' },
   { name: 'Our work (all three pages)', record: 'firstPillar', kind: 'template', about: 'Words shared by the three Our work pages. Each page’s own words are in its own row above.' },
@@ -114,7 +114,7 @@ export const PAGE_ORDER = [
     about: 'The inquiry form on Contact, Get involved and Donate, and its messages.',
   },
   { name: 'Get involved', path: '/get-involved', kind: 'page' },
-  { name: 'Donate', path: '/get-involved/donate', kind: 'page', about: 'The projects a donor can choose are the ones featured on the home page map.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
+  { name: 'Donate', path: '/get-involved/donate', kind: 'page', about: 'The projects a donor can choose are the ones featured on the home page map.', source: { href: '/admin/projects', label: 'Projects (each project’s Website section: Featured on the home page map)', capability: 'projects.view' } },
   {
     name: 'Universities',
     label: 'University project board',

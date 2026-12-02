@@ -660,7 +660,7 @@ T.push({
   about: 'The check-ins each project type starts with. Existing projects keep their own plans.',
   key: ['id'],
   title: ['name'],
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects/templates' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'This check-in is taken out of the project type’s starting plan. Projects that already copied it keep their own copy.',
   columns: [idKey(), ref('project_type_id', 'Project type', 'project_types', { required: true, fixed: true }), ...ruleColumns(), ...stamps()],
@@ -775,7 +775,7 @@ T.push({
   key: ['id'],
   title: ['key'],
   versions: 'metric_definition_versions',
-  mainScreen: { label: 'Projects & check-ins → Numbers we count', href: '/admin/projects/numbers' },
+  mainScreen: { label: 'Projects → Tags & indicators', href: '/admin/projects/tags' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The number and its saved text are deleted for good. It can only be deleted while no field entry or check-in uses it.',
   columns: [
@@ -827,7 +827,7 @@ T.push({
   about: 'Updates sent from the phones. New ones always wait for review.',
   key: ['id'],
   title: ['visit_date', 'entry_type'],
-  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  mainScreen: { label: 'Projects → To review', href: '/admin/projects/review' },
   // Not added here: an entry made on this screen could be sent in a field worker's name
   // and then approved by the admin who made it, getting round "nobody approves their
   // own entry" (§9.7, §21.1 #4), and it would skip the field app's checks.
@@ -875,7 +875,7 @@ T.push({
   about: 'Which check-ins each field entry answers.',
   key: ['report_id', 'checkin_id'],
   title: ['report_id', 'checkin_id'],
-  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  mainScreen: { label: 'Projects → To review', href: '/admin/projects/review' },
   // A link marks a check-in done once its entry is approved, so making one is the field
   // app's job: it refuses a check-in from another project or one whose photos, note or
   // numbers are missing (§21.1 #5). Removing one is what a reviewer does when two
@@ -901,7 +901,7 @@ T.push({
   about: 'The numbers field staff sent. Changing one is a staff edit of the entry, kept in its history.',
   key: ['report_id', 'metric_definition_id'],
   title: ['metric_definition_id', 'value'],
-  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  mainScreen: { label: 'Projects → To review', href: '/admin/projects/review' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The number is taken out of the entry as a staff edit; the entry keeps its earlier version in its history.',
   columns: [
@@ -920,7 +920,7 @@ T.push({
   about: 'Every earlier version of an entry, from the phone or a staff edit, kept for comparison.',
   key: ['id'],
   title: ['report_id', 'version'],
-  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  mainScreen: { label: 'Projects → To review', href: '/admin/projects/review' },
   actions: {
     create: 'Revisions are written when the phone sends a fix or staff edit an entry, so the history always matches what happened.',
     update: 'Revisions are history and never change. A conflict is settled with “Keep this version” on the entry’s page.',
@@ -953,7 +953,7 @@ T.push({
   about: 'Who agreed to appear in photos and stories, to what, and when. Names are for staff only.',
   key: ['id'],
   title: ['consenter_name', 'obtained_at'],
-  mainScreen: { label: 'People & consent', href: '/admin/consent' },
+  mainScreen: { label: 'Projects → Stories', href: '/admin/projects/stories' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'Consent records are kept. This records a withdrawal: its photos leave the website at once, its stories are withdrawn, and pages showing those photos fall back to another picture. It can’t be undone. Please say why.',
   deleteNeedsReason: true,
@@ -1090,7 +1090,7 @@ T.push({
   about: 'Which consent records cover each photo. A photo of people is public only when everyone shown agreed.',
   key: ['media_id', 'consent_record_id'],
   title: ['media_id', 'consent_record_id'],
-  mainScreen: { label: 'People & consent', href: '/admin/consent' },
+  mainScreen: { label: 'Projects → Stories', href: '/admin/projects/stories' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The consent record no longer covers this photo. A withdrawn consent stays linked so its photos stay off the website.',
   columns: [ref('media_id', 'Photo', 'media', { required: true, fixed: true }), ref('consent_record_id', 'Consent record', 'consent_records', { required: true }), createdAt()],
@@ -1305,7 +1305,7 @@ T.push({
   key: ['id'],
   title: ['project_id', 'tour_order'],
   versions: 'map_pin_versions',
-  mainScreen: { label: 'Map & featured projects', href: '/admin/map' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The pin comes off the map (kept for the record). The project can be featured again later.',
   columns: [

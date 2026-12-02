@@ -105,6 +105,8 @@ export const ACTION_LABELS = Object.freeze({
   'project_tag.create': 'Added a project tag',
   'project_tag.update': 'Changed a project tag',
   'project_tag.delete': 'Deleted a project tag',
+  'project_tag.retire': 'Removed a project tag (kept for past projects)',
+  'project_tag.restore': 'Brought back a project tag',
   'checkin_rule.create': 'Added a check-in to a project’s plan',
   'checkin_rule.update': 'Changed a check-in in a project’s plan',
   'checkin_rule.delete': 'Removed a check-in from a project’s plan',
@@ -137,6 +139,11 @@ export const ACTION_LABELS = Object.freeze({
   'metric.restore': 'Restored earlier words for a number we count',
   'metric.approve': 'Approved a number for the public site',
   'metric.unapprove': 'Took back a number’s approval for the public site',
+  'metric.retire': 'Removed an indicator (kept for past entries)',
+  'metric.unretire': 'Brought back an indicator',
+  'metric.delete': 'Deleted an unused indicator',
+  'metric.show_on_website': 'Put an indicator on the website',
+  'metric.hide_from_website': 'Took an indicator off the website',
 
   // Field entries
   'report.approve': 'Approved a field entry',

@@ -1,0 +1,111 @@
+<%#
+  Admin → Projects → a project (brief 2.3; prototype editProject()): a section list on
+  the left that jumps on click and follows the scroll (project-page.js, an
+  IntersectionObserver setting aria-current), and the sections Basics, Location, Field
+  team, What workers report, Progress, Check-ins, Website (one form), then Entries and
+  Stories (their own forms, part B's partials), with ONE Save at the bottom: one POST,
+  one transaction (services/projects.js saveProjectPage). Also + New project (new.ejs
+  includes this view with page.isNew: sections 1-7, "Add project").
+  Viewers see every control disabled and no Save.
+  Locals: page (getProjectPage / newProjectDefaults), values, errors, stale,
+  scheduleChoices, expectedUpdatedAt, readOnly, hasPageHeader, hasLocationPicker,
+  hasSecEntries, hasSecStories, projectsCss, (res.locals) projectEntries, projectStories.
+%><%
+  const p = page.project;
+  const isNew = page.isNew;
+  const ro = readOnly;
+  const errorCount = Object.keys(errors).filter((k) => k !== '_form').length;
+  // Where each field's message links to, for the error summary.
+  const FIELD_IDS = {
+    name: 'proj-name', summary: 'proj-summary', tagIds: 'proj-tags', newTags: 'proj-new-tag', status: 'proj-status',
+    projectTypeId: 'proj-type', focusAreaId: 'proj-focus', startDate: 'proj-start', endDate: 'proj-end',
+    exactLat: 'exactLat', exactLon: 'exactLon', address: 'address', provinceId: 'proj-province', areaLabel: 'proj-area', location: 'exactLat',
+    teamUserIds: 'proj-team', indicatorIds: 'proj-indicators', requiredIds: 'proj-indicators', newIndicators: 'proj-new-ind',
+    progressMode: 'proj-progress-mode', goalMetricId: 'proj-goal-metric', goalTarget: 'proj-goal-target', goalDate: 'proj-goal-date',
+    scheduleEvery: 'proj-schedule-every', scheduleStart: 'proj-schedule-start',
+    isPublished: 'proj-published', featured: 'proj-featured', cardText: 'proj-card-text', coverMediaId: 'proj-cover', coverFocalX: 'proj-cover',
+  };
+  const sections = [
+    ['basics', 'Basics'], ['location', 'Location'], ['team', 'Field team'], ['indicators', 'What workers report'],
+    ['progress', 'Progress'], ['checkins', 'Check-ins'], ['website', 'Website'],
+    ...(isNew ? [] : [['entries', 'Entries'], ['stories', 'Stories']]),
+  ];
+  const badges = isNew ? [] : [
+    p.isPublished ? { text: 'Showing', kind: 'ok' } : { text: 'Archived', kind: 'off' },
+    ...(page.website.featured ? [{ text: '★ Featured', kind: 'dark' }] : []),
+    ...(p.isExample ? [{ text: 'Example', kind: 'example' }] : []),
+  ];
+  const sec = { page, values, errors, ro, isNew };
+%><%- include('_head', { head: { title: isNew ? 'New project' : p.name, back: { href: '/admin/projects', label: 'All projects' }, tabs: false, badges } }) %>
+
+<div class="proj-page" data-project-page>
+  <nav class="proj-toc" aria-label="Sections of this project">
+    <ul class="proj-toc__list">
+      <% for (const [id, label] of sections) { %>
+      <li><a class="proj-toc__link" href="#<%= id %>" data-toc-link="<%= id %>"><%= label %><% if (id === 'entries' && page.waiting.entries) { %> <span class="badge badge--new" aria-hidden="true"><%= page.waiting.entries %></span><span class="visually-hidden">, <%= page.waiting.entries %> waiting</span><% } %></a></li>
+      <% } %>
+    </ul>
+  </nav>
+
+  <div class="proj-sections">
+    <% if (Object.keys(errors).length) { %>
+    <div class="notice notice--error proj-errors" role="alert" tabindex="-1" id="form-errors">
+      <p><%= errors._form ?? (errorCount === 1 ? 'Nothing was saved. Please fix this:' : `Nothing was saved. Please fix these ${errorCount} things:`) %></p>
+      <% if (errorCount) { %>
+      <ul>
+        <% for (const [k, m] of Object.entries(errors)) { if (k === '_form') continue; %>
+        <li><a href="#<%= FIELD_IDS[k] ?? 'basics' %>"><%= m %></a></li>
+        <% } %>
+      </ul>
+      <% } %>
+      <% if (stale) { %><p><a class="button" href="/admin/projects/<%= p.id %>">Reload the saved project</a></p><% } %>
+    </div>
+    <% } %>
+
+    <form id="project-form" class="proj-form" method="post" action="/admin/projects<%= isNew ? '' : `/${p.id}` %>" novalidate data-project-form>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <% if (!isNew) { %><input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>"><% } %>
+      <input type="hidden" name="teamSent" value="1">
+      <input type="hidden" name="indicatorsSent" value="1">
+      <input type="hidden" name="websiteSent" value="1">
+      <fieldset class="proj-form__all"<%= ro ? ' disabled' : '' %>>
+        <legend class="visually-hidden"><%= isNew ? 'The new project' : p.name %></legend>
+        <%- include('_sec-basics', sec) %>
+        <%- include('_sec-location', sec) %>
+        <%- include('_sec-team', sec) %>
+        <%- include('_sec-indicators', sec) %>
+        <%- include('_sec-progress', sec) %>
+        <%- include('_sec-checkins', sec) %>
+        <%- include('_sec-website', sec) %>
+      </fieldset>
+    </form>
+
+    <% if (!isNew) { %>
+      <% if (locals.hasSecEntries) { %><%- include('_sec-entries') %><% } else { %>
+      <section class="card proj-sec" id="entries" aria-labelledby="entries-h">
+        <h2 class="proj-sec__title" id="entries-h" tabindex="-1">Entries</h2>
+        <% if (page.waiting.entries) { %><p><a href="/admin/projects/review?project=<%= p.id %>"><%= page.waiting.entries %> waiting in To review</a></p><% } else { %><p class="muted">Nothing waiting.</p><% } %>
+        <p><a href="/admin/projects/review?status=approved&amp;project=<%= p.id %>">Approved entries (<%= page.waiting.approved %>)</a></p>
+      </section>
+      <% } %>
+      <% if (locals.hasSecStories) { %><%- include('_sec-stories') %><% } else { %>
+      <section class="card proj-sec" id="stories" aria-labelledby="stories-h">
+        <h2 class="proj-sec__title" id="stories-h" tabindex="-1">Stories</h2>
+        <p><a href="/admin/projects/stories?project=<%= p.id %>">This project’s stories</a></p>
+        <% if (page.can.edit && page.can.consent) { %><p><a class="button" href="/admin/projects/<%= p.id %>/stories/new">+ Add a story</a></p><% } %>
+      </section>
+      <% } %>
+    <% } %>
+
+    <% if (!ro) { %>
+    <div class="proj-savebar" data-savebar>
+      <button form="project-form" type="submit" class="button button--primary"><%= isNew ? 'Add project' : 'Save' %></button>
+      <a class="button" href="/admin/projects">Cancel</a>
+      <p class="proj-savebar__note muted" data-dirty-note hidden aria-live="polite">You have changes that are not saved yet.</p>
+    </div>
+    <% } else { %>
+    <p class="notice proj-readonly">You can look at this project but not change it.</p>
+    <% } %>
+  </div>
+</div>
+<script type="module" src="<%= asset('/js/admin/project-page.js') %>"></script>

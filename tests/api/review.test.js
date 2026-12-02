@@ -33,8 +33,8 @@ async function session(roles) {
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 const flashOf = async (who) => {
-  // The flash is shown once, on the next page; the entries list is a cheap one.
-  const res = await page(who, '/admin/entries?show=all').expect(200);
+  // The flash is shown once, on the next page; To review's Approved filter is a cheap one.
+  const res = await page(who, '/admin/projects/review?status=approved').expect(200);
   return /class="toast__text">([^<]*)</.exec(res.text)?.[1] ?? '';
 };
 
@@ -139,25 +139,27 @@ before(async () => {
 });
 
 describe('the queue and an entry (§9.7)', () => {
-  test('waiting entries are listed oldest first with their check-ins, numbers and location', async () => {
+  test('To review lists waiting entries newest first as cards with their numbers and note; the entry page has the rest', async () => {
     const project = await makeProject({ members: [worker] });
     const older = await postEntry(worker, project.id, { note: 'First visit', checkinIds: [project.checkins['Monthly check-in']], metrics: { [attendance]: 31 } });
     const newer = await postEntry(worker, project.id, { note: 'Second visit' });
-    const res = await page(editor, `/admin/entries?projectId=${project.id}`).expect(200);
-    assert.ok(res.text.indexOf(older.id) < res.text.indexOf(newer.id), 'oldest first');
-    assert.match(res.text, /Monthly check-in/);
-    assert.match(res.text, /✓<\/span><span class="visually-hidden">has<\/span> attendance/);
-    assert.match(res.text, /Attendance: 31 people/);
-    assert.match(res.text, /Recorded, accurate to about 12 m/);
+    const res = await page(editor, `/admin/projects/review?project=${project.id}`).expect(200);
+    assert.ok(res.text.indexOf(`id="entry-${newer.id}"`) < res.text.indexOf(`id="entry-${older.id}"`), 'newest first');
+    assert.match(res.text, /<b>31<\/b> Attendance/);
+    assert.match(res.text, /First visit/);
+    const show = await page(editor, `/admin/entries/${older.id}`).expect(200);
+    assert.match(show.text, /Monthly check-in/);
+    assert.match(show.text, /accurate to about 12 m/);
   });
 
   test('a viewer may read the queue and an entry, with its exact location, but sees no decisions', async () => {
     const entry = await postEntry(worker, school.id);
-    await page(viewer, '/admin/entries').expect(200);
+    const list = await page(viewer, '/admin/projects/review').expect(200);
+    assert.doesNotMatch(list.text, /data-approve/);
     const res = await page(viewer, `/admin/entries/${entry.id}`).expect(200);
     assert.match(res.text, /-9\.43123, 159\.95123 \(accurate to about 12 m\)/);
-    assert.doesNotMatch(res.text, /Approve entry/);
-    assert.doesNotMatch(res.text, /Send back for changes/);
+    assert.doesNotMatch(res.text, /data-approve/);
+    assert.doesNotMatch(res.text, /data-sendback-toggle/);
   });
 
   test('a viewer sees how many consents an entry has, never who gave them (§4, §5.2)', async () => {
@@ -186,7 +188,7 @@ describe('the queue and an entry (§9.7)', () => {
     assert.match(asEditor.text, /Example Guardian Name/);
     assert.match(asEditor.text, /Example Child Name/);
 
-    await page(viewer, '/admin/consent').expect(403);
+    await page(viewer, `/admin/consent/${consentId}`).expect(403);
     const asViewer = await page(viewer, `/admin/entries/${entry.id}`).expect(200);
     assert.doesNotMatch(asViewer.text, /Example Guardian Name/);
     assert.doesNotMatch(asViewer.text, /Example Child Name/);
@@ -215,12 +217,12 @@ describe('approve (§9.7)', () => {
     assert.equal(await checkinState(checkinId), 'submitted');
 
     const show = await page(editor, `/admin/entries/${entry.id}`).expect(200);
-    assert.match(show.text, /Approve entry/);
+    assert.match(show.text, /data-approve/);
     assert.match(show.text, new RegExp(`/media/${photoId}\\?size=thumb`));
     assert.match(show.text, /No people in it, so it can appear on the website once approved/);
 
-    const res = await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'approve' }).expect(303);
-    assert.equal(res.headers.location, '/admin/entries');
+    const res = await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'approve' }).expect(303);
+    assert.equal(res.headers.location, '/admin/projects/review');
     const row = await reportRow(entry.id);
     assert.equal(row.status, 'approved');
     assert.equal(row.reviewed_by, editor.id);
@@ -237,16 +239,16 @@ describe('approve (§9.7)', () => {
     const photoId = randomUUID();
     const entry = await postEntry(worker, school.id, { photoIds: [photoId] });
     await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'internal' }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'internal' }).expect(303);
     assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'rejected');
     assert.equal(await db('v_media_public_usable').where({ media_id: photoId }).first(), undefined);
   });
 
   test('an entry already decided by someone else is not decided twice', async () => {
     const entry = await postEntry(worker, school.id);
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
-    const again = await form(admin, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
-    assert.equal(again.headers.location, `/admin/entries/${entry.id}`);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    const again = await form(admin, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal(again.headers.location, `/admin/projects/review#entry-${entry.id}`);
     assert.equal((await reportRow(entry.id)).reviewed_by, editor.id);
     assert.match(await flashOf(admin), /already approved/);
   });
@@ -256,7 +258,7 @@ describe('approve (§9.7)', () => {
     await field(worker)
       .post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'After the fix' })
       .expect(201);
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'pending_review');
     assert.match(await flashOf(editor), /changed since you opened it/);
   });
@@ -266,27 +268,26 @@ describe('approve (§9.7)', () => {
     const project = await makeProject({ members: [worker] });
     const photoId = randomUUID();
     const entry = await postEntry(worker, project.id, { photoIds: [photoId] });
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'approved');
     const waitingBefore = await countWaiting();
-    assert.doesNotMatch((await page(admin, `/admin/entries?projectId=${project.id}`).expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
+    assert.doesNotMatch((await page(admin, `/admin/projects/review?project=${project.id}`).expect(200)).text, new RegExp(`id="entry-${entry.id}"`));
 
     // §10.7: the photo follows its report, here after the decision.
     await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
     assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'pending');
     assert.equal(await countWaiting(), waitingBefore + 1, 'admin Home counts it');
-    const queue = await page(editor, `/admin/entries?projectId=${project.id}`).expect(200);
-    assert.match(queue.text, new RegExp(`/admin/entries/${entry.id}`), 'in the default "Waiting for review" list');
+    const queue = await page(editor, `/admin/projects/review?project=${project.id}`).expect(200);
+    assert.match(queue.text, new RegExp(`id="entry-${entry.id}"`), 'in the default Waiting list');
     assert.match(queue.text, /New photos to review/);
-    assert.match((await page(editor, `/admin/entries?show=photos&projectId=${project.id}`).expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
     const show = await page(editor, `/admin/entries/${entry.id}`).expect(200);
     assert.match(show.text, /Some photos arrived after this entry was approved/);
-    assert.match(show.text, /Approve photo 1/);
+    assert.match(show.text, /Save photo decisions/);
 
-    await form(editor, `/admin/entries/${entry.id}/photos/${photoId}`, { decision: 'approve' }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1, [`website-${photoId}`]: 'ok', [`people-${photoId}`]: 'no' }).expect(303);
     assert.ok(await db('v_media_public_usable').where({ media_id: photoId }).first(), 'the photo may now be public');
     assert.equal(await countWaiting(), waitingBefore);
-    assert.doesNotMatch((await page(admin, `/admin/entries?projectId=${project.id}`).expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
+    assert.doesNotMatch((await page(admin, `/admin/projects/review?project=${project.id}`).expect(200)).text, new RegExp(`id="entry-${entry.id}"`));
     assert.equal((await auditRows('media.review', photoId)).length, 1);
   });
 
@@ -296,7 +297,7 @@ describe('approve (§9.7)', () => {
     const photoId = randomUUID();
     const entry = await postEntry(worker, project.id, { photoIds: [photoId] });
     await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'approve' }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'approve' }).expect(303);
     const staff = { id: admin.id, roles: ['admin'] };
     await versions.saveDraft('project', project.id, { summary: 'Example summary.', coverMediaId: photoId }, { user: staff });
     await versions.publish('project', project.id, { user: staff });
@@ -338,7 +339,13 @@ describe('approve (§9.7)', () => {
       ])
       .expect(200);
     const entry = await postEntry(worker, school.id, { entryType: 'story', note: 'An example story told by a community member.', consentIds: [consentId] });
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    // The card refuses a waiting story (it is confirmed on Projects → Stories with the
+    // person's consent); the service path that drafts it stays for older story entries.
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'pending_review');
+    assert.match(await flashOf(editor), /confirmed on the Stories tab/);
+    const { approveEntry } = await import('../../src/services/reports.js');
+    await approveEntry(entry.id, { expectedVersion: 1 }, { user: { id: editor.id, roles: ['editor'] } });
     const story = await db('stories').where({ report_id: entry.id }).first();
     assert.ok(story, 'a story was made');
     assert.equal(story.status, 'draft');
@@ -354,9 +361,9 @@ describe('nobody approves their own entry (§4 note 2, §21.1 #4)', () => {
     const entry = await postEntry(adminInField, school.id);
     const show = await page(adminInField, `/admin/entries/${entry.id}`).expect(200);
     assert.match(show.text, /You sent this entry yourself, so someone else needs to approve it/);
-    assert.doesNotMatch(show.text, /Approve entry/);
-    const res = await form(adminInField, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
-    assert.equal(res.headers.location, `/admin/entries/${entry.id}`);
+    assert.doesNotMatch(show.text, /data-approve/);
+    const res = await form(adminInField, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal(res.headers.location, `/admin/projects/review#entry-${entry.id}`);
     assert.equal((await reportRow(entry.id)).status, 'pending_review');
     assert.match(await flashOf(adminInField), /You sent this entry yourself/);
   });
@@ -375,8 +382,8 @@ describe('nobody approves their own entry (§4 note 2, §21.1 #4)', () => {
 describe('a viewer cannot review (§4)', () => {
   test('every decision is refused with 403 and changes nothing', async () => {
     const entry = await postEntry(worker, school.id);
-    await form(viewer, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(403);
-    await form(viewer, `/admin/entries/${entry.id}/needs-changes`, { comment: 'No' }).expect(403);
+    await form(viewer, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(403);
+    await form(viewer, `/admin/projects/review/${entry.id}/send-back`, { comment: 'No' }).expect(403);
     await form(viewer, `/admin/entries/${entry.id}/reject`, { reason: 'No' }).expect(403);
     await form(viewer, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'x' }).expect(403);
     await page(viewer, `/admin/entries/${entry.id}/reject`).expect(403);
@@ -387,16 +394,19 @@ describe('a viewer cannot review (§4)', () => {
 describe('needs changes (§9.7)', () => {
   test('a comment is required', async () => {
     const entry = await postEntry(worker, school.id);
-    const res = await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment: '   ', expectedVersion: 1 }).expect(422);
-    assert.match(res.text, /Please write what needs to change/);
+    const res = await form(editor, `/admin/projects/review/${entry.id}/send-back`, { comment: '   ', expectedVersion: 1 }).expect(303);
+    assert.equal(res.headers.location, `/admin/projects/review#entry-${entry.id}`);
     assert.equal((await reportRow(entry.id)).status, 'pending_review');
+    assert.match(await flashOf(editor), /Write why you are sending it back/);
   });
 
   test('the comment reaches the phone through the bootstrap and the change is audited', async () => {
     const entry = await postEntry(worker, school.id);
-    await page(editor, `/admin/entries/${entry.id}/needs-changes`).expect(200);
+    // The old Needs-changes page is the card's Send back now.
+    const old = await page(editor, '/admin/entries/' + entry.id + '/needs-changes').expect(301);
+    assert.equal(old.headers.location, `/admin/entries/${entry.id}`);
     const comment = 'Please retake the classroom photo in daylight.';
-    await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment, expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/send-back`, { comment, expectedVersion: 1 }).expect(303);
     const row = await reportRow(entry.id);
     assert.equal(row.status, 'needs_changes');
     assert.equal(row.review_comment, comment);
@@ -409,7 +419,7 @@ describe('needs changes (§9.7)', () => {
 
   test('after "Fix and resend" the next reviewer sees what was asked for', async () => {
     const entry = await postEntry(worker, school.id, { note: 'Blurry photo of the class' });
-    await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment: 'Retake the photo in daylight', expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/send-back`, { comment: 'Retake the photo in daylight', expectedVersion: 1 }).expect(303);
     await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Retaken in daylight' }).expect(201);
     const row = await reportRow(entry.id);
     assert.equal(row.status, 'pending_review');
@@ -420,11 +430,9 @@ describe('needs changes (§9.7)', () => {
     assert.match(show.text, /Retake the photo in daylight/);
     assert.match(show.text, /href="#version-1"/);
     assert.match(show.text, /id="version-1"/);
-    const queue = await page(admin, '/admin/entries').expect(200);
-    assert.match(queue.text, /Earlier review comment<\/dt><dd>Retake the photo in daylight/);
 
     // Approving clears it, so it never follows the entry into its approved life.
-    await form(admin, `/admin/entries/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
+    await form(admin, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
     assert.doesNotMatch((await page(admin, `/admin/entries/${entry.id}`).expect(200)).text, /Sent again after an earlier review/);
   });
 });
@@ -457,7 +465,7 @@ describe('withdraw an approved entry (§9.7)', () => {
     const entry = await postEntry(worker, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 40 } });
     await form(editor, `/admin/entries/${entry.id}/withdraw`, { reason: 'Too early', expectedVersion: 1 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'pending_review', 'only an approved entry can be withdrawn');
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
     assert.equal(await checkinState(checkinId), 'done');
     await form(admin, `/admin/entries/${entry.id}/withdraw`, { reason: 'The number was for the wrong month', expectedVersion: 1 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'withdrawn');
@@ -509,7 +517,7 @@ describe('two versions of one entry (§9.7 conflicts)', () => {
     const [a] = await auditRows('report.reject', entry.id);
     assert.deepEqual(a.after.phoneVersionsNotUsed, [conflict.id]);
     assert.match(await flashOf(editor), /marked not used; it stays in the entry’s history/);
-    assert.doesNotMatch((await page(editor, '/admin/entries?show=conflicts').expect(200)).text, new RegExp(`/admin/entries/${entry.id}`), 'it leaves the conflicts list');
+    assert.doesNotMatch((await page(editor, `/admin/entries/${entry.id}`).expect(200)).text, /Two versions to choose from/, 'the entry no longer waits for a choice');
 
     await form(editor, `/admin/entries/${entry.id}/conflicts/${conflict.id}`, { keep: 'phone' }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'rejected', 'keeping the phone version can no longer reopen it');
@@ -517,19 +525,19 @@ describe('two versions of one entry (§9.7 conflicts)', () => {
 
   test('withdrawing an approved entry closes a phone version waiting on it too', async () => {
     const entry = await postEntry(worker, school.id, { note: 'Original note' });
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
     await form(admin, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Corrected by staff' }).expect(303);
     await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Phone version' }).expect(201);
-    assert.match((await page(editor, '/admin/entries?show=conflicts').expect(200)).text, new RegExp(`/admin/entries/${entry.id}`), 'the choice waits in the conflicts list');
+    assert.match((await page(editor, `/admin/entries/${entry.id}`).expect(200)).text, /Two versions to choose from/, 'the choice waits on the entry');
     await form(editor, `/admin/entries/${entry.id}/withdraw`, { reason: 'Wrong month', expectedVersion: 2 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'withdrawn');
     assert.equal((await db('field_report_revisions').where({ report_id: entry.id, is_conflict: true }).first()).resolution, 'discarded');
-    assert.doesNotMatch((await page(editor, '/admin/entries?show=conflicts').expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
+    assert.doesNotMatch((await page(editor, `/admin/entries/${entry.id}`).expect(200)).text, /Two versions to choose from/);
   });
 
   test("the phone's stale fix is kept beside the staff edit; approving waits; keeping the phone's version applies it", async () => {
     const entry = await postEntry(worker, school.id, { note: 'Original note', metrics: { [attendance]: 10 } });
-    await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment: 'Check the number', expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/send-back`, { comment: 'Check the number', expectedVersion: 1 }).expect(303);
     await form(editor, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Staff version', [`metric-${attendance}`]: '11' }).expect(303);
     // The phone fixes the version it saw (1), after staff made version 2.
     const fix = await field(worker)
@@ -542,7 +550,7 @@ describe('two versions of one entry (§9.7 conflicts)', () => {
     assert.match(show.text, /Staff version/);
     assert.match(show.text, /Phone version/);
     assert.doesNotMatch(show.text, /Approve entry/);
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'needs_changes', 'not approved while two versions wait');
     assert.match(await flashOf(editor), /Choose which one to keep first/);
 
@@ -575,7 +583,7 @@ describe('two versions of one entry (§9.7 conflicts)', () => {
     assert.equal(row.version, 2);
     assert.equal((await db('field_report_revisions').where({ id: conflict.id }).first()).resolution, 'discarded');
     // Now it can be approved.
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'approved');
     // A choice already made can't be made again.
     await form(editor, `/admin/entries/${entry.id}/conflicts/${conflict.id}`, { keep: 'phone' }).expect(303);
@@ -594,10 +602,10 @@ describe('the same check-in covered by two entries (§9.7)', () => {
     assert.match(show.text, /Another entry also covers this check-in/);
     assert.match(show.text, /Which entry completes these check-ins/);
 
-    await form(editor, `/admin/entries/${first.id}/approve`, { expectedVersion: 1, [`checkin-${checkinId}`]: 'this' }).expect(303);
+    await form(editor, `/admin/projects/review/${first.id}/approve`, { expectedVersion: 1, [`checkin-${checkinId}`]: 'this' }).expect(303);
     assert.equal(await checkinState(checkinId), 'done');
     // The second is approved too; by default the check-in stays with the approved first.
-    await form(editor, `/admin/entries/${second.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${second.id}/approve`, { expectedVersion: 1 }).expect(303);
     assert.equal((await reportRow(second.id)).status, 'approved');
     const links = await db('field_report_checkins').where({ checkin_id: checkinId }).pluck('report_id');
     assert.deepEqual(links, [first.id]);
@@ -610,8 +618,8 @@ describe('the same check-in covered by two entries (§9.7)', () => {
     const checkinId = project.checkins['Monthly check-in'];
     const first = await postEntry(worker, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 20 } });
     const second = await postEntry(colleague, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 22 } });
-    await form(editor, `/admin/entries/${first.id}/approve`, { expectedVersion: 1 }).expect(303);
-    await form(editor, `/admin/entries/${second.id}/approve`, { expectedVersion: 1, [`checkin-${checkinId}`]: 'this' }).expect(303);
+    await form(editor, `/admin/projects/review/${first.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${second.id}/approve`, { expectedVersion: 1, [`checkin-${checkinId}`]: 'this' }).expect(303);
     const links = await db('field_report_checkins').where({ checkin_id: checkinId }).pluck('report_id');
     assert.deepEqual(links, [second.id]);
     assert.equal(await checkinState(checkinId), 'done');
@@ -667,9 +675,6 @@ describe('a check-in kept under the earlier plan (§9.7, §9.6 "Changes apply to
     assert.match(show.text, /✗<\/span><span class="visually-hidden">missing<\/span> attendance/);
     assert.match(show.text, /This check-in’s plan changed on [^,]+, \d{4}, [^,]+, after the entry was saved on the phone/);
     assert.doesNotMatch((await page(editor, `/admin/entries/${complete.id}`).expect(200)).text, EARLIER);
-    // The queue shows the same list of check-ins.
-    const queue = await page(editor, `/admin/entries?projectId=${project.id}`).expect(200);
-    assert.equal(queue.text.match(new RegExp(EARLIER.source, 'g'))?.length, 1);
 
     // Missing something for another reason (a staff correction took the number out of a
     // post saved after the change) is a plain ✗, with no plan to blame.
@@ -680,26 +685,5 @@ describe('a check-in kept under the earlier plan (§9.7, §9.6 "Changes apply to
     assert.deepEqual(corrected.requirements, [{ ok: false, text: 'attendance' }]);
     assert.equal(corrected.keptUnderEarlierPlan, false);
     assert.doesNotMatch((await page(editor, `/admin/entries/${later.id}`).expect(200)).text, EARLIER);
-  });
-});
-
-describe('admin Home’s figures, where they live now (§9.2, DECISIONS §62)', () => {
-  test('field entries to review, check-ins on schedule and project progress', async () => {
-    const { WAITING_SQL } = await import('../../src/services/reports.js');
-    // New entries plus approved ones with late photos, the queue's default list: the
-    // Field entries screen opens on it and says how many.
-    const waiting = Number((await db('field_reports as fr').whereRaw(WAITING_SQL).count({ n: '*' }))[0].n);
-    assert.ok(waiting >= Number((await db('field_reports').where({ status: 'pending_review' }).count({ n: '*' }))[0].n));
-    const entries = await page(editor, '/admin/entries').expect(200);
-    assert.match(entries.text, new RegExp(`<h2 id="entries-list-title">[^<]*\\(${waiting}\\)</h2>`));
-    // Projects → Progress: the on-schedule figure, and Home's "Project progress" list
-    // as the "Recently updated" order.
-    const progress = await page(editor, '/admin/projects/progress?show=active&sort=recent').expect(200);
-    assert.match(progress.text, /data-key-metric="checkins-on-schedule"/);
-    assert.match(progress.text, /Check-ins on schedule/);
-    assert.match(progress.text, /href="\/admin\/projects\/progress\?show=active&amp;sort=recent" aria-current="page">Recently updated</);
-    // The most recently updated active project is a test project with entries.
-    const first = /data-progress-project="\d+">\s*<th scope="row" data-label="Project">\s*<a href="[^"]+">([^<]+)</.exec(progress.text)?.[1];
-    assert.match(first ?? '', /Review test school \d+/);
   });
 });
