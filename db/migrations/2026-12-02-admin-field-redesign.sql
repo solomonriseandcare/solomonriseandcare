@@ -117,6 +117,8 @@
 --        Deliberately overrides an admin's value (the brief fixes these); a local demo
 --        database migrated with npm run db:migrate therefore hides its example data
 --        (set show_example_data to true on Data -> Tables to see it again).
+--        Each value 27 and 28 change is written to the activity history
+--        ('settings.update' by the system, with the old and new value).
 --    29. (moved to 2026-12-02-team-inbox.sql, applied only once the mailbox
 --        contact@solomonriseandcare.org is confirmed live: setting the team inbox here
 --        would switch the old app's alerts to it at migration time)
@@ -892,21 +894,37 @@ $$;
 -- -----------------------------------------------------------------------------
 -- 27. The staff time zone is the Solomon Islands (brief §2.11). Changed only while it still
 --     holds the seed's America/Denver, so a zone an admin chose on purpose stays.
-insert into settings (key, value) values ('staff_time_zone', '"Pacific/Guadalcanal"') on conflict (key) do nothing;
-update settings set value = '"Pacific/Guadalcanal"', updated_by = null
- where key = 'staff_time_zone' and value = '"America/Denver"'::jsonb;
-
 -- 28. Fixed by the brief and no longer on the Settings screen: example data always off,
 --     no approval queue, working days Monday to Friday. (Data → Tables still edits them.)
+-- A missing row is added; an existing one is changed by one statement that also writes
+-- each change to the activity history, as Settings' own 'settings.update' does (by the
+-- system), so an admin can see why a value they chose moved.
 insert into settings (key, value) values
+  ('staff_time_zone',          '"Pacific/Guadalcanal"'),
   ('show_example_data',        'false'),
   ('require_publish_approval', 'false'),
   ('business_days',            '[1, 2, 3, 4, 5]')
 on conflict (key) do nothing;
-update settings set value = 'false', updated_by = null
- where key in ('show_example_data', 'require_publish_approval') and value is distinct from 'false'::jsonb;
-update settings set value = '[1, 2, 3, 4, 5]', updated_by = null
- where key = 'business_days' and value is distinct from '[1, 2, 3, 4, 5]'::jsonb;
+with target (key, value, only_from) as (
+       values ('staff_time_zone',          '"Pacific/Guadalcanal"'::jsonb, '"America/Denver"'::jsonb),
+              ('show_example_data',        'false'::jsonb,                 null::jsonb),
+              ('require_publish_approval', 'false'::jsonb,                 null::jsonb),
+              ('business_days',            '[1, 2, 3, 4, 5]'::jsonb,       null::jsonb)),
+     prev as (
+       select s.key, s.value as before, t.value as after
+         from settings s join target t on t.key = s.key
+        where s.value is distinct from t.value
+          and (t.only_from is null or s.value = t.only_from)
+          for update of s),
+     changed as (
+       update settings s set value = prev.after, updated_by = null
+         from prev where s.key = prev.key
+       returning s.key, prev.before, prev.after)
+insert into audit_log (actor_label, action, entity_type, entity_id, before, after, reason)
+select 'system', 'settings.update', 'setting', c.key, jsonb_build_object(c.key, c.before), jsonb_build_object(c.key, c.after),
+       'Set by the admin and field app redesign migration (2026-12-02-admin-field-redesign.sql): fixed by the redesign brief.'
+  from changed c
+ order by c.key;
 
 -- 29. The team inbox is set by 2026-12-02-team-inbox.sql (see the header).
 

@@ -15,7 +15,8 @@
 --
 --   node scripts/db-init.mjs --migrate db/migrations/2026-12-02-team-inbox.sql
 --
--- It changes one settings row and nothing else: no column, constraint or grant. Safe to
+-- It changes one settings row (and records that in audit_log) and nothing else: no
+-- column, constraint or grant. Safe to
 -- run again by hand: the second run finds the inbox set and changes nothing.
 
 begin;
@@ -34,7 +35,15 @@ $$;
 
 insert into settings (key, value) values ('notification_email', '"contact@solomonriseandcare.org"')
 on conflict (key) do nothing;
-update settings set value = '"contact@solomonriseandcare.org"', updated_by = null
- where key = 'notification_email' and value = 'null'::jsonb;
+-- Changed in one statement that also writes the change to the activity history, as
+-- Settings' own 'settings.update' does (by the system).
+with changed as (
+  update settings set value = '"contact@solomonriseandcare.org"', updated_by = null
+   where key = 'notification_email' and value = 'null'::jsonb
+  returning key, value)
+insert into audit_log (actor_label, action, entity_type, entity_id, before, after, reason)
+select 'system', 'settings.update', 'setting', key, jsonb_build_object(key, null), jsonb_build_object(key, value),
+       'Set by 2026-12-02-team-inbox.sql: the team inbox (the redesign).'
+  from changed;
 
 commit;

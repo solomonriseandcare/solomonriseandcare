@@ -142,6 +142,7 @@ async function snapshot() {
     projects: await q(`select * from projects order by id`),
     contacts: await q(`select * from crm_contacts order by id`),
     constraints: await q(`select conrelid::regclass::text as t, conname, pg_get_constraintdef(oid) as def from pg_constraint where connamespace = 'public'::regnamespace order by 1, 2`),
+    settingAudits: await q(`select id, entity_id, before, after from audit_log where action = 'settings.update' order by id`),
   };
 }
 
@@ -201,6 +202,17 @@ describe('the redesign migration on a database from before it', () => {
     assert.equal(s.notification_email, null);
     assert.match(s.email_signature, /^\{name\}\nSolomon Rise & Care Association\n/);
     assert.equal(s.email_signature_logo, true);
+    // Each change is in the activity history, by the system, with the old and new value.
+    const audits = await q(`select entity_id, actor_user_id, actor_label, before, after from audit_log where action = 'settings.update' and entity_type = 'setting' order by entity_id`);
+    assert.deepEqual(
+      audits.map((a) => [a.entity_id, a.actor_user_id, a.actor_label, a.before, a.after]),
+      [
+        ['business_days', null, 'system', { business_days: [1, 2, 3] }, { business_days: [1, 2, 3, 4, 5] }],
+        ['require_publish_approval', null, 'system', { require_publish_approval: true }, { require_publish_approval: false }],
+        ['show_example_data', null, 'system', { show_example_data: true }, { show_example_data: false }],
+        ['staff_time_zone', null, 'system', { staff_time_zone: 'America/Denver' }, { staff_time_zone: 'Pacific/Guadalcanal' }],
+      ],
+    );
     const [{ today, fallback }] = await q(
       `select srca_today() as today, (now() at time zone 'Pacific/Guadalcanal')::date as fallback`,
     );
@@ -312,11 +324,14 @@ describe('the redesign migration on a database from before it', () => {
     const read = async () => (await q(`select value, updated_at from settings where key = 'notification_email'`))[0];
     const once = await read();
     assert.equal(once.value, 'contact@solomonriseandcare.org');
+    const inboxAudits = async () => q(`select before, after, actor_label from audit_log where action = 'settings.update' and entity_id = 'notification_email'`);
+    assert.deepEqual(await inboxAudits(), [{ before: { notification_email: null }, after: { notification_email: 'contact@solomonriseandcare.org' }, actor_label: 'system' }]);
     await su.query(INBOX);
     assert.deepEqual(await read(), once);
     await q(`update settings set value = '"office@example.org"' where key = 'notification_email'`);
     await su.query(INBOX);
     assert.equal((await read()).value, 'office@example.org', 'an inbox an admin chose stays');
+    assert.equal((await inboxAudits()).length, 1, 'runs that change nothing write nothing to the history');
   });
 });
 
