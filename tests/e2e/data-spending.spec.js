@@ -8,7 +8,7 @@ import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
 import { seriousViolations, smallTargets } from './helpers/axe.js';
 
-const SCREENS = ['/admin/data?range=30d', '/admin/data?range=3m', '/admin/data?range=year', '/admin/data?range=all', '/admin/spending', '/admin/data/tables'];
+const SCREENS = ['/admin/data?range=30d', '/admin/data?range=3m', '/admin/data?range=year', '/admin/data?range=all', '/admin/spending', '/admin/data/tables', '/admin/data/download/entries?range=3m'];
 
 test.describe('Data and Spending & traffic on a phone', () => {
   test.beforeEach(async ({ page }) => {
