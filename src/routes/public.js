@@ -17,10 +17,10 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
-import { REGISTRY_BY_KEY } from '../content/registry.js';
+import { REGISTRY, REGISTRY_BY_KEY } from '../content/registry.js';
 import { DOCUMENT_CATEGORIES } from '../content/pages/accountability.js';
 import { cmsMode, safeHref } from '../services/cms.js';
-import { formatDay, requiredMetricIds } from '../services/checkins.js';
+import { formatDay } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
 import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
 import { getSetting } from '../services/settings.js';
@@ -339,7 +339,10 @@ async function loadProjects({ pillarId, slug } = {}) {
     .join('pillars as pl', 'pl.id', 'fa.pillar_id')
     .join('provinces as pr', 'pr.id', 'p.province_id')
     .leftJoin('project_versions as pv', 'pv.id', 'p.published_version_id')
+    // Kept for the featured gate (public_approved_report_count) and the last approved
+    // update; the progress line comes from the project's goal (brief 2.3.5).
     .leftJoin('v_project_progress as pg', 'pg.project_id', 'p.id')
+    .leftJoin('v_project_goal_progress as gp', 'gp.project_id', 'p.id')
     // The chosen cover only while it is usable; otherwise the newest usable field
     // photo (§6.4: real photos only when consented and usable).
     .leftJoin('v_media_public_usable as cu', 'cu.media_id', 'pv.cover_media_id')
@@ -368,7 +371,8 @@ async function loadProjects({ pillarId, slug } = {}) {
       'p.area_label',
       'p.is_example',
       // Already rounded to 2 decimals on save (§2.7); the project page's static map
-      // marks this area, never the exact GPS of any entry.
+      // marks this area, never the exact GPS of any entry. The exact point and the
+      // address are staff-only (brief 2.3.2): never select them here.
       'p.public_lat',
       'p.public_lon',
       'fa.id as focus_id',
@@ -380,15 +384,20 @@ async function loadProjects({ pillarId, slug } = {}) {
       'pr.name as province_name',
       'pv.summary',
       'pv.goals',
-      'pg.progress_kind',
-      // The public_* columns read check-ins as if entries waiting for review (and
-      // hidden example entries) did not exist (§2.2, §2.3): sending an entry never
-      // moves the bar, the next due month or the last update; approving it does.
-      'pg.public_progress_pct as progress_pct',
-      'pg.public_progress_is_example',
-      'pg.public_next_due_date as next_due_date',
+      // The public_* columns read entries as if those waiting for review (and hidden
+      // example entries) did not exist (§2.2, §2.3): sending an entry never moves the
+      // goal or the last update; approving it does. The website reads only the goal
+      // view's public columns and start_year (MASTER_PLAN §3.20).
       'pg.public_last_approved_visit_date as last_approved_visit_date',
       'pg.public_last_update_is_example',
+      'gp.start_year',
+      'gp.public_goal_shown',
+      'gp.public_goal_total',
+      'gp.public_goal_label',
+      'gp.public_goal_is_example',
+      'gp.goal_target',
+      'gp.goal_date',
+      'gp.goal_value_type',
       'cm.id as cover_id',
       'cm.width as cover_width',
       'cm.height as cover_height',
@@ -425,13 +434,57 @@ function excerpt(text) {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), EXCERPT_CHARS / 2)).trimEnd()}…`;
 }
 
+// Labels written as titles ("Attendance") read better lower-cased inside a sentence,
+// unless they start with an abbreviation ("SBD sales"); the admin's sentence builder
+// (services/checkins.js inSentence) follows the same rule.
+function inSentence(label) {
+  const s = String(label ?? '');
+  if (s.length > 1 && /[A-Z]/.test(s[1])) return s;
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+/**
+ * What a project's progress shows on the website (brief 2.3.5, §3; DECISIONS "Project
+ * progress: a goal or ongoing"):
+ *   goal      the project works toward a goal (v_project_goal_progress public_goal_*:
+ *             approved entries only): "{count} of {target} {what}" with a bar, and
+ *             "by {month}" when it has a target date;
+ *   ongoing   active or paused otherwise: "Ongoing since {year}";
+ *   finished  completed otherwise: the "Completed" status word;
+ *   none      planned otherwise: "Progress not measured yet".
+ * Numbers come from the view; this only formats them (formatFigure, the site's one
+ * number format). The bar is capped at the target; the words keep the true total.
+ * @returns {{kind: 'goal'|'ongoing'|'finished'|'none', labelKey: string, vars: object|null,
+ *   byKey: string|null, byVars: object|null, value: number|null, max: number|null}}
+ */
+export function publicProgress(r) {
+  const target = Number(r.goal_target);
+  if (r.public_goal_shown && Number.isFinite(target) && target > 0) {
+    const total = Number(r.public_goal_total ?? 0);
+    const fmt = (v) => formatFigure(v, { unit: null, valueType: r.goal_value_type }).number;
+    const month = r.goal_date ? fmtMonth(String(r.goal_date).slice(0, 10)) : null;
+    return {
+      kind: 'goal',
+      labelKey: 'project_card.progress_goal',
+      vars: { count: fmt(total), target: fmt(target), what: inSentence(r.public_goal_label) },
+      byKey: month ? 'project_card.progress_goal_by' : null,
+      byVars: month ? { month } : null,
+      value: Math.min(Math.max(total, 0), target),
+      max: target,
+    };
+  }
+  const none = { vars: null, byKey: null, byVars: null, value: null, max: null };
+  if (r.status === 'completed') return { kind: 'finished', labelKey: 'project_card.status.completed', ...none };
+  if (r.status === 'planned') return { kind: 'none', labelKey: 'project_card.progress_none', ...none };
+  return { kind: 'ongoing', labelKey: 'project_card.progress_ongoing', ...none, vars: { year: r.start_year ?? '' } };
+}
+
 function toProject(r) {
   const cover = r.cover_id
     ? { id: r.cover_id, width: r.cover_width, height: r.cover_height, alt: r.cover_alt, caption: r.cover_caption, isExample: r.cover_is_example }
     : r.latest_id
       ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: r.latest_is_example }
       : null;
-  const pct = r.progress_pct;
   return {
     id: r.id,
     slug: r.slug,
@@ -448,22 +501,11 @@ function toProject(r) {
     summary: r.summary ?? null,
     excerpt: excerpt(r.summary),
     goals: r.goals ?? null,
-    progress: {
-      kind: r.progress_kind ?? 'on_schedule',
-      pct: pct ?? null,
-      // §6.3 "labelled to match": the words name the kind of measure the bar shows.
-      labelKey:
-        pct == null
-          ? 'project_card.progress_none'
-          : r.progress_kind === 'completion'
-            ? 'project_card.progress_completion'
-            : 'project_card.progress_on_schedule',
-    },
-    nextDueText: fmtMonth(r.next_due_date),
+    progress: publicProgress(r),
     lastUpdateText: fmtDate(r.last_approved_visit_date),
-    // A real project whose bar or last update rests on sample entries carries the
-    // "Example" badge too (§2.3); an example project has it already.
-    dataIsExample: !r.is_example && Boolean(r.public_progress_is_example || r.public_last_update_is_example),
+    // A real project whose goal total or last update rests on sample entries carries
+    // the "Example" badge too (§2.3); an example project has it already.
+    dataIsExample: !r.is_example && Boolean((r.public_goal_shown && r.public_goal_is_example) || r.public_last_update_is_example),
     photo: photoView(cover),
     featured: Boolean(r.featured),
     businessSlug: r.business_slug ?? null,
@@ -529,6 +571,12 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
 
 // --- Field updates (the project dashboard's carousel) ---------------------------------
 
+// The entry kinds the carousel can name: each has a project.updates.type.<kind> block
+// (src/content/pages/project.js). Read from the registry, so a kind gets its card as
+// soon as its block is declared.
+const UPDATE_TYPE_PREFIX = 'project.updates.type.';
+const UPDATE_TYPES = REGISTRY.filter((d) => d.key.startsWith(UPDATE_TYPE_PREFIX)).map((d) => d.key.slice(UPDATE_TYPE_PREFIX.length));
+
 /**
  * A project's approved field updates, newest first, for the carousel at the foot of its
  * page (user request, 2026-12-01): when each was made, what kind it was, the numbers it
@@ -541,7 +589,16 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
 async function loadUpdates(projectId, { limit = 24 } = {}) {
   const reports = await db('field_reports as r')
     .where({ 'r.project_id': projectId, 'r.status': 'approved' })
-    .whereNot('r.entry_type', 'story')
+    // Kinds with a public name (project.updates.type.<kind>) only: an entry of any
+    // other kind is left out rather than breaking the page, and stories (no such
+    // block) have their own consent and pages.
+    .whereIn('r.entry_type', UPDATE_TYPES)
+    // A photos-only entry is worth a card only with a photo the website may show.
+    .where((q) =>
+      q.whereNot('r.entry_type', 'photos').orWhereExists(
+        db('media as m').join('v_media_public_usable as u', 'u.media_id', 'm.id').whereRaw('m.report_id = r.id').andWhere('m.kind', 'field_photo'),
+      ),
+    )
     .andWhere(exampleVisible('r.is_example'))
     .orderBy([{ column: 'r.visit_date', order: 'desc' }, { column: 'r.reviewed_at', order: 'desc' }])
     .limit(limit)
@@ -577,94 +634,6 @@ async function loadUpdates(projectId, { limit = 24 } = {}) {
       .filter((m) => m.report_id === r.id)
       .map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example })),
   }));
-}
-
-// --- Check-in plan and recent check-ins ---------------------------------------------
-
-// The schedule half of "Checks in monthly with …" (§6.3), as a CMS key plus the number
-// for its {count}. Quarterly is "every 3 months" (scheduleText in services/checkins.js
-// words it the same way for staff), so it shares the months wording.
-function schedulePhrase(rule) {
-  const n = rule.interval_count ?? 1;
-  switch (rule.schedule) {
-    case 'once':
-      return rule.first_due_offset_days ? { key: 'project.plan.once_after', count: rule.first_due_offset_days } : { key: 'project.plan.once_start' };
-    case 'weekly':
-      return n === 1 ? { key: 'project.plan.weekly' } : { key: 'project.plan.weekly_n', count: n };
-    case 'monthly':
-      return n === 1 ? { key: 'project.plan.monthly' } : { key: 'project.plan.monthly_n', count: n };
-    case 'quarterly':
-      return { key: 'project.plan.monthly_n', count: 3 * n };
-    default:
-      return n === 1 ? { key: 'project.plan.yearly' } : { key: 'project.plan.yearly_n', count: n };
-  }
-}
-
-// Labels written as titles ("Attendance") read better lower-cased inside a sentence,
-// unless they start with an abbreviation ("SBD sales"); the admin's sentence builder
-// (services/checkins.js inSentence) follows the same rule.
-function inSentence(label) {
-  if (label.length > 1 && /[A-Z]/.test(label[1])) return label;
-  return label.charAt(0).toLowerCase() + label.slice(1);
-}
-
-/**
- * The project's current plan (active rules) as sentence parts. A number appears only
- * by its published label: a metric whose public text was never published is left out
- * of the sentence rather than named by an unreviewed draft.
- */
-async function loadPlan(projectId) {
-  const rules = await db('project_checkin_rules')
-    .where({ project_id: projectId, is_active: true })
-    .orderBy(['sort_order', 'id'])
-    .select('id', 'name', 'entry_type', 'schedule', 'interval_count', 'first_due_offset_days', 'photos_required', 'report_required');
-  if (!rules.length) return [];
-  const [ruleMetrics, metrics] = await Promise.all([
-    db('project_checkin_rule_metrics')
-      .whereIn(
-        'rule_id',
-        rules.map((r) => r.id),
-      )
-      .select('rule_id', 'metric_definition_id'),
-    db('metric_definitions as md').join('metric_definition_versions as mv', 'mv.id', 'md.published_version_id').select('md.id', 'md.key', 'mv.label'),
-  ]);
-  const catalog = { byId: new Map(metrics.map((m) => [m.id, m])), byKey: new Map(metrics.map((m) => [m.key, m])) };
-  return rules.map((rule) => {
-    const parts = [];
-    if (rule.photos_required === 1) parts.push({ key: 'project.plan.photo' });
-    else if (rule.photos_required > 1) parts.push({ key: 'project.plan.photos', count: rule.photos_required });
-    const ownIds = ruleMetrics.filter((m) => m.rule_id === rule.id).map((m) => m.metric_definition_id);
-    // Entry-type defaults plus the rule's own numbers: the same list the field app asks for.
-    for (const id of requiredMetricIds({ entryType: rule.entry_type, metricIds: ownIds }, catalog)) {
-      const m = catalog.byId.get(id);
-      if (m) parts.push({ metricId: m.id, label: inSentence(m.label) });
-    }
-    if (rule.report_required) parts.push({ key: 'project.plan.report' });
-    // A one-time phrase already ends in a clause ("once, when the project starts"), so
-    // a comma keeps "with 2 photos" from reading as part of it (as describeRule does).
-    return { id: rule.id, name: rule.name, phrase: schedulePhrase(rule), commaBeforeWith: rule.schedule === 'once', parts };
-  });
-}
-
-/**
- * §6.3: "recent check-ins as done or overdue (no names)".
- *
- * Read through v_checkins.public_state, the state as if entries waiting for review
- * (and hidden example entries) did not exist, which is what the public bar counts. So
- * an unreviewed entry never turns "Overdue" into nothing (§2.2: the public site
- * changes only on approval), and a check-in done only by sample entries says so (§2.3).
- */
-async function loadRecentCheckins(projectId, limit = 6) {
-  const rows = await db('v_checkins')
-    .where({ project_id: projectId, is_public_tracked: true })
-    .whereIn('public_state', ['done', 'overdue'])
-    .orderBy([
-      { column: 'due_date', order: 'desc' },
-      { column: 'id', order: 'desc' },
-    ])
-    .limit(limit)
-    .select('id', 'rule_name', 'due_date', 'public_state', 'public_done_by_example');
-  return rows.map((r) => ({ id: r.id, name: r.rule_name, state: r.public_state, isExample: Boolean(r.public_done_by_example), dueText: fmtDate(r.due_date) }));
 }
 
 // --- Businesses ---------------------------------------------------------------------
@@ -791,13 +760,18 @@ const impactQuerySchema = z.object({
     .catch(undefined),
 });
 
-/** Every tag of the given projects, keyed by project id, in the tags' list order. */
+/**
+ * Every tag of the given projects, keyed by project id, in the tags' list order. A
+ * retired tag (Tags & indicators → Remove while in use) leaves the website: no card
+ * pill, project page pill or Our impact chip (brief 2.3).
+ */
 async function tagsByProject(projectIds) {
   const out = new Map(projectIds.map((id) => [id, []]));
   if (!projectIds.length) return out;
   const rows = await db('project_tag_links as l')
     .join('project_tags as t', 't.id', 'l.tag_id')
     .whereIn('l.project_id', projectIds)
+    .whereNull('t.retired_at')
     .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
     .select('l.project_id', 't.id', 't.name', 't.slug');
   for (const r of rows) out.get(r.project_id)?.push({ id: r.id, name: r.name, slug: r.slug });

@@ -2,7 +2,9 @@
     with the name, the summary, the project's tags and "Help with this project"; then,
     on one screen where there is room, its photos to slide through, a results card with
     its key numbers (no "How we count this", "As of" date, next check-in or last update
-    date: user request, 2026-12-01), its progress bar and its place on the map. The status and
+    date: user request, 2026-12-01), its progress (a goal with its bar, or "Ongoing since
+    {year}" with the latest approved update's date: brief 2.3.5, DECISIONS "Project
+    progress: a goal or ongoing") and its place on the map. The status and
     "Featured on the map" badges, the area pill, the goals, the check-in plan and recent
     check-ins, stories and the business section are no longer shown (DECISIONS §49).
 
@@ -107,7 +109,7 @@
 <% if (p.dataIsExample) { -%>
       <p><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
-      <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}` }) %>
+      <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}`, lastUpdateText: p.lastUpdateText }) %>
     </section>
 
 <%# The small static map (§6.3, the canvas renderer of §7.6): the tour's basemap framed

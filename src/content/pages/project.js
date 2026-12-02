@@ -94,7 +94,7 @@ export const blocks = [
   heading({ key: 'project.photos.heading', page: PAGE, section: 'Photos', text: 'Photos' }),
   text('project.photos.alt', 'Photos', 'Description read out for a photo that has none of its own', 'Photo from {project}', {
     maxLength: 120,
-    help: '{project} is replaced by the project name. Better: describe each photo in Photos & files.',
+    help: '{project} is replaced by the project name. Better: give each photo its own description.',
   }),
   // The photo slider on the project dashboard (user request, 2026-12-01).
   text('project.photos.previous', 'Photos', 'Button to show the previous photo', 'Previous photo', { maxLength: 40 }),
@@ -106,6 +106,9 @@ export const blocks = [
   text('project.updates.type.visit', 'Field updates', 'Name of a site-visit update', 'Site visit', { maxLength: 40 }),
   text('project.updates.type.people_served', 'Field updates', 'Name of an update counting the people served', 'People served', { maxLength: 40 }),
   text('project.updates.type.business_metrics', 'Field updates', 'Name of an update with a business’s numbers', 'Business numbers', { maxLength: 40 }),
+  // A field app entry with photos only (brief 1.4); shown only with a photo the website
+  // may use (loadUpdates in src/routes/public.js).
+  text('project.updates.type.photos', 'Field updates', 'Name of an update with photos only', 'Photos', { maxLength: 40 }),
   text('project.updates.date', 'Field updates', 'The date on each update', '{date}', { maxLength: 40, help: '{date} is the day of the visit, for example "Nov 30, 2026".' }),
   text('project.updates.previous', 'Field updates', 'Button to show earlier updates', 'Earlier updates', { maxLength: 40 }),
   text('project.updates.next', 'Field updates', 'Button to show later updates', 'Later updates', { maxLength: 40 }),
