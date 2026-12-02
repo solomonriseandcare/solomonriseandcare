@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 
 const { db } = await createTestApp();
-const { loadJobs, runJobNow, listJobs, registerJob, jobLockKey } = await import('../../src/jobs.js');
+const { loadJobs, runJobNow, listJobs, registerJob, jobLockKey, nextRunAt } = await import('../../src/jobs.js');
 const users = await import('../../src/services/users.js');
 const email = await import('../../src/services/email.js');
 const settings = await import('../../src/services/settings.js');
@@ -44,9 +44,50 @@ test('every §12 job that exists so far is registered with its schedule', () => 
   const byName = Object.fromEntries(listJobs().map((j) => [j.name, j.schedule]));
   assert.deepEqual(byName['checkins.generate'], { every: 'day', at: '02:00', tz: 'staff' });
   assert.deepEqual(byName['holidays.refresh'], { every: 'day', at: '03:00', tz: 'UTC' });
-  assert.deepEqual(byName['digest.send'], { every: 'day', at: '08:00', tz: 'staff' });
+  // Weekly since the 2026-12 redesign (brief: a weekly summary on Mondays).
+  assert.deepEqual(byName['digest.send'], { every: 'week', day: 'mon', at: '08:00', tz: 'staff' });
   assert.deepEqual(byName['invites.expire'], { every: 'hour', minute: 0 });
   assert.deepEqual(byName['email_log.prune'], { every: 'week', day: 'sun', at: '04:00', tz: 'UTC' });
+  // New with the redesign: the batched entries email and the daily Cost Explorer reading.
+  assert.deepEqual(byName['notify.entries'], { every: 'minutes', step: 15 });
+  assert.deepEqual(byName['costs.fetch'], { every: 'day', at: '06:00', tz: 'UTC' });
+});
+
+describe('schedules', () => {
+  const at = (iso) => Date.parse(iso);
+  const iso = async (schedule, now) => new Date(await nextRunAt(schedule, at(now))).toISOString();
+
+  test('every N minutes runs on the UTC clock, strictly after now', async () => {
+    const q = { every: 'minutes', step: 15 };
+    assert.equal(await iso(q, '2026-12-01T10:14:59.999Z'), '2026-12-01T10:15:00.000Z');
+    assert.equal(await iso(q, '2026-12-01T10:15:00.000Z'), '2026-12-01T10:30:00.000Z', 'a slot just handled is not run again');
+    assert.equal(await iso(q, '2026-12-01T23:50:00.000Z'), '2026-12-02T00:00:00.000Z');
+    assert.equal(await iso({ every: 'minutes', step: 5 }, '2026-12-01T10:01:00.000Z'), '2026-12-01T10:05:00.000Z');
+    assert.equal(await iso({ every: 'minutes', step: 30 }, '2026-12-01T10:31:00.000Z'), '2026-12-01T11:00:00.000Z');
+  });
+
+  test('a minutes step that does not divide the hour is refused', () => {
+    for (const step of [0, 7, 45, 60, '15', undefined]) {
+      assert.throws(() => registerJob(`test.step.${step}`, { every: 'minutes', step }, async () => {}), /step must be one of/, String(step));
+    }
+    assert.throws(() => registerJob('test.every', { every: 'fortnight' }, async () => {}), /day, hour, week or minutes/);
+  });
+
+  test('weekly: the next Monday 08:00 in the given zone', async () => {
+    const mon = { every: 'week', day: 'mon', at: '08:00', tz: 'Pacific/Guadalcanal' };
+    // Tuesday 1 December 2026 in Honiara (UTC+11) → Monday 7 December 08:00 = 6 Dec 21:00 UTC.
+    assert.equal(await iso(mon, '2026-12-01T10:00:00Z'), '2026-12-06T21:00:00.000Z');
+    // Exactly at the slot → the following week.
+    assert.equal(await iso(mon, '2026-12-06T21:00:00Z'), '2026-12-13T21:00:00.000Z');
+  });
+
+  test('the new jobs run through the job runner', async () => {
+    // With no entries waiting (and Cost Explorer off in tests) neither sends anything.
+    const entries = await runJobNow('notify.entries');
+    assert.equal(entries.ran, true);
+    assert.equal(entries.result?.sent ?? 0, 0);
+    assert.equal((await runJobNow('costs.fetch')).ran, true);
+  });
 });
 
 describe('the job lock', () => {
