@@ -123,7 +123,9 @@ const replySchema = z.string({ error: 'Write your reply.' }).trim().min(1, 'Writ
 export async function replyToHelpMessage(id, body, { user, req } = {}) {
   const messageId = idOf(id);
   const text = replySchema.parse(body);
-  const msg = await db('field_help_messages as h').join('users as u', 'u.id', 'h.user_id').where('h.id', messageId).first('h.id', 'u.display_name', 'u.email');
+  // The same rule as the list and the panel: an example message is not there while
+  // example data is hidden, so nobody emails one by its address.
+  const msg = await db('field_help_messages as h').join('users as u', 'u.id', 'h.user_id').where('h.id', messageId).whereRaw(EXAMPLES).first('h.id', 'u.display_name', 'u.email');
   if (!msg) throw new HttpError(404, 'not_found', 'That message was not found.');
   const signer = user?.displayName?.trim() || user?.email || undefined;
   const sent = await sendEmail({
@@ -141,7 +143,13 @@ export async function replyToHelpMessage(id, body, { user, req } = {}) {
     const [reply] = await trx('field_help_replies').insert({ message_id: messageId, author_id: user.id, body: text, email_log_id: sent.id ?? null }).returning('id');
     await trx('field_help_messages')
       .where({ id: messageId })
-      .update({ status: 'answered', answered_by: user.id, answered_at: before.status === 'answered' ? trx.raw('coalesce(answered_at, now())') : trx.fn.now(), updated_at: trx.fn.now() });
+      // A further reply keeps who answered first and when, so "Answered by …, <day>"
+      // stays one true pair; each reply is listed with its own author below it.
+      .update(
+        before.status === 'answered'
+          ? { answered_by: trx.raw('coalesce(answered_by, ?)', [user.id]), answered_at: trx.raw('coalesce(answered_at, now())'), updated_at: trx.fn.now() }
+          : { status: 'answered', answered_by: user.id, answered_at: trx.fn.now(), updated_at: trx.fn.now() },
+      );
     await audit(
       req ?? null,
       { action: 'field_help.reply', entityType: 'field_help_message', entityId: messageId, before: { status: before.status }, after: { status: 'answered', replyId: Number(reply.id), emailLogId: sent.id ?? null }, actorUserId: user.id },
@@ -159,7 +167,7 @@ export async function setHelpStatus(id, status, { user, req, reason = null, trx 
   const messageId = idOf(id);
   if (!HELP_STATUSES.includes(status)) throw new HttpError(422, 'invalid_input', 'Choose New or Answered.', { field: 'status' });
   const run = async (t) => {
-    const before = await t('field_help_messages').where({ id: messageId }).forUpdate().first('status');
+    const before = await t('field_help_messages as h').where('h.id', messageId).whereRaw(EXAMPLES).forUpdate().first('h.status');
     if (!before) throw new HttpError(404, 'not_found', 'That message was not found.');
     if (before.status === status) return { changed: false };
     await t('field_help_messages')

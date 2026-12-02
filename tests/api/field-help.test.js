@@ -150,6 +150,32 @@ describe('Reply, status and Send new invite', () => {
     assert.match(shown.text, /Answered by /);
   });
 
+  test('a second reply keeps who answered first; a hidden example message takes no reply or status', async () => {
+    const id = await message(worker.id);
+    const other = await person(['admin']);
+    const page = await admin.a.get(`/admin/team/help?message=${id}`).expect(200);
+    await admin.a.post(`/admin/team/help/${id}/reply`).type('form').send({ _csrf: csrfFrom(page.text), body: 'First answer.' }).expect(303);
+    const first = await db('field_help_messages').where({ id }).first('answered_by', 'answered_at');
+    const page2 = await other.a.get(`/admin/team/help?message=${id}`).expect(200);
+    await other.a.post(`/admin/team/help/${id}/reply`).type('form').send({ _csrf: csrfFrom(page2.text), body: 'And a follow-up.' }).expect(303);
+    const after = await db('field_help_messages').where({ id }).first('answered_by', 'answered_at');
+    assert.deepEqual([after.answered_by, after.answered_at.getTime()], [first.answered_by, first.answered_at.getTime()]);
+    assert.equal((await db('field_help_replies').where({ message_id: id })).length, 2);
+
+    const example = await message(worker.id, { is_example: true });
+    const { setSetting } = await import('../../src/services/settings.js');
+    await setSetting('show_example_data', false, null);
+    try {
+      const before = sent.length;
+      await admin.a.post(`/admin/team/help/${example}/reply`).type('form').send({ _csrf: csrfFrom(page.text), body: 'Hello' }).expect(404);
+      await admin.a.post(`/admin/team/help/${example}/status`).type('form').send({ _csrf: csrfFrom(page.text), status: 'answered' }).expect(404);
+      assert.equal(sent.length, before, 'no email for a hidden example');
+      assert.equal((await db('field_help_messages').where({ id: example }).first()).status, 'new');
+    } finally {
+      await setSetting('show_example_data', true, null);
+    }
+  });
+
   test('when the email fails, nothing is stored and the reply stays in the box', async () => {
     const id = await message(worker.id);
     const page = await admin.a.get(`/admin/team/help?message=${id}`).expect(200);
