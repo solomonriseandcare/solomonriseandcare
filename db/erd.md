@@ -5,9 +5,10 @@ key markers, and every relationship with its cardinality and optionality.
 
 The diagrams were generated from the live catalog of a database built by
 `npm run db:reset` from `db/schema.sql` (not typed from the spec), so they match what the
-SQL actually creates: **74 tables, 716 columns and
-152 foreign keys** (regenerated for the admin and field app redesign of 2026-12-02: nine
-new tables, new columns on seven others and eleven new foreign keys). When `db/schema.sql` changes, this file must change with
+SQL actually creates: **80 tables, 799 columns and
+171 foreign keys** (updated for the final polish of 2026-12-04: six new tables, new columns
+on seven others and nineteen new foreign keys; before it, the admin and field app redesign
+of 2026-12-02 added nine tables and eleven foreign keys). When `db/schema.sql` changes, this file must change with
 it. The normalization reasoning for the same tables is in
 [`normalization.md`](normalization.md).
 
@@ -251,6 +252,11 @@ erDiagram
     bigint approval_requested_by FK "to users; nullable"
     timestamptz approval_requested_at "nullable"
     text approval_note "nullable"
+    boolean is_draft "final polish: a draft is never published"
+    timestamptz deleted_at "Recently deleted; nullable"
+    bigint deleted_by FK "to users; nullable"
+    boolean deleted_was_published "nullable"
+    bigint deleted_pin_id FK "to map_pins; nullable, set null"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -624,6 +630,10 @@ erDiagram
     bigint published_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
+    text description "R-DOCS; nullable"
+    date document_date "nullable"
+    smallint period_year "nullable"
+    integer sort_order
   }
   settings {
     text key PK
@@ -681,6 +691,8 @@ erDiagram
     text public_website "nullable"
     timestamptz last_activity_at
     boolean is_example
+    timestamptz archived_at "nullable"
+    bigint archived_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -694,6 +706,8 @@ erDiagram
     boolean is_primary "one true per record_id"
     boolean newsletter_opt_in
     timestamptz newsletter_opt_in_at "nullable"
+    text newsletter_opt_in_source "'form' or 'staff'; nullable"
+    bigint newsletter_opt_in_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -745,6 +759,9 @@ erDiagram
     bigint possible_duplicate_of FK "to inquiries; nullable"
     bigint possible_duplicate_record_id FK "to crm_records; nullable"
     boolean is_example
+    timestamptz archived_at "nullable"
+    bigint archived_by FK "to users; nullable"
+    boolean project_updates_opt_in
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -765,6 +782,7 @@ erDiagram
     bigint author_id FK "to users; nullable"
     text kind
     text body
+    boolean board_only
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -971,6 +989,10 @@ erDiagram
     timestamptz received_at
     text client_app_version
     boolean is_example
+    timestamptz read_at "nullable"
+    bigint read_by FK "to users; nullable"
+    timestamptz pinned_at "nullable"
+    bigint pinned_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -980,6 +1002,81 @@ erDiagram
     bigint author_id FK "to users"
     text body
     bigint email_log_id "no foreign key (section 5); nullable"
+    timestamptz created_at
+  }
+  %% Email out, the quarterly report and sharing (final polish)
+  field_help_reply_drafts {
+    uuid message_id PK, FK "to field_help_messages; cascade"
+    bigint author_id PK, FK "to users; cascade"
+    text body
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  project_followers {
+    bigint id PK
+    bigint project_id FK "to projects; cascade; unique with contact_id"
+    bigint contact_id FK "to crm_contacts; cascade"
+    bigint inquiry_id FK "to inquiries; nullable, set null"
+    timestamptz stopped_at "nullable"
+    text stop_reason "nullable"
+    timestamptz last_sent_through "the update emails' watermark"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  email_suppressions {
+    bigint id PK
+    text email_hash "SHA-256 of the address; unique with category, project_id"
+    text category "'all', 'news', 'project_updates' or 'automatic'"
+    bigint project_id FK "to projects; nullable, cascade"
+    text source "'link', 'one_click', 'staff' or 'mailto'"
+    timestamptz created_at
+  }
+  quarterly_reports {
+    bigint id PK
+    date period_start
+    date period_end
+    text title
+    text subject "nullable"
+    text preview "nullable"
+    jsonb body
+    text status "'draft', 'drafting', 'sending', 'sent' or 'cancelled'"
+    text source "'template', 'ai' or 'written'"
+    text model "nullable"
+    text prompt_version "nullable"
+    jsonb facts_snapshot "nullable"
+    timestamptz test_sent_at "nullable"
+    bigint test_sent_to_user FK "to users; nullable"
+    boolean edited_after_test
+    integer recipient_count "nullable"
+    integer sent_count
+    integer failed_count
+    bigint created_by FK "to users; nullable"
+    bigint updated_by FK "to users; nullable"
+    bigint sent_by FK "to users; nullable"
+    timestamptz started_at "nullable"
+    timestamptz finished_at "nullable"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  ai_requests {
+    bigint id PK
+    text purpose
+    bigint report_id FK "to quarterly_reports; nullable, set null"
+    text model "nullable"
+    text status "'queued', 'ok', 'refused', 'failed' or 'fallback_used'"
+    text stop_reason "nullable"
+    text refusal_category "nullable"
+    integer input_tokens "nullable"
+    integer output_tokens "nullable"
+    text error_class "nullable"
+    bigint created_by FK "to users; nullable"
+    timestamptz created_at
+    timestamptz finished_at "nullable"
+  }
+  share_click_counts {
+    date day PK
+    text platform PK
+    integer clicks
     timestamptz created_at
   }
   %% Relationships: parent on the left, child (the table holding the foreign key) on the right
@@ -1131,6 +1228,25 @@ erDiagram
   users ||..o{ field_help_messages : "user_id"
   users ||..o{ field_help_replies : "author_id"
   field_help_messages ||..o{ field_help_replies : "message_id"
+  users |o..o{ projects : "deleted_by"
+  map_pins |o..o{ projects : "deleted_pin_id"
+  users |o..o{ inquiries : "archived_by"
+  users |o..o{ crm_records : "archived_by"
+  users |o..o{ crm_contacts : "newsletter_opt_in_by"
+  users |o..o{ field_help_messages : "read_by"
+  users |o..o{ field_help_messages : "pinned_by"
+  field_help_messages ||--o{ field_help_reply_drafts : "message_id"
+  users ||--o{ field_help_reply_drafts : "author_id"
+  projects ||..o{ project_followers : "project_id"
+  crm_contacts ||..o{ project_followers : "contact_id"
+  inquiries |o..o{ project_followers : "inquiry_id"
+  projects |o..o{ email_suppressions : "project_id"
+  users |o..o{ quarterly_reports : "test_sent_to_user"
+  users |o..o{ quarterly_reports : "created_by"
+  users |o..o{ quarterly_reports : "updated_by"
+  users |o..o{ quarterly_reports : "sent_by"
+  quarterly_reports |o..o{ ai_requests : "report_id"
+  users |o..o{ ai_requests : "created_by"
 ```
 
 ---
@@ -1323,6 +1439,11 @@ erDiagram
     bigint approval_requested_by FK "to users; nullable"
     timestamptz approval_requested_at "nullable"
     text approval_note "nullable"
+    boolean is_draft "final polish: a draft is never published"
+    timestamptz deleted_at "Recently deleted; nullable"
+    bigint deleted_by FK "to users; nullable"
+    boolean deleted_was_published "nullable"
+    bigint deleted_pin_id FK "to map_pins; nullable, set null"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -1832,6 +1953,10 @@ erDiagram
     bigint published_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
+    text description "R-DOCS; nullable"
+    date document_date "nullable"
+    smallint period_year "nullable"
+    integer sort_order
   }
   settings {
     text key PK
@@ -1929,6 +2054,8 @@ erDiagram
     text public_website "nullable"
     timestamptz last_activity_at
     boolean is_example
+    timestamptz archived_at "nullable"
+    bigint archived_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -1942,6 +2069,8 @@ erDiagram
     boolean is_primary "one true per record_id"
     boolean newsletter_opt_in
     timestamptz newsletter_opt_in_at "nullable"
+    text newsletter_opt_in_source "'form' or 'staff'; nullable"
+    bigint newsletter_opt_in_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -1993,6 +2122,9 @@ erDiagram
     bigint possible_duplicate_of FK "to inquiries; nullable"
     bigint possible_duplicate_record_id FK "to crm_records; nullable"
     boolean is_example
+    timestamptz archived_at "nullable"
+    bigint archived_by FK "to users; nullable"
+    boolean project_updates_opt_in
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -2013,6 +2145,7 @@ erDiagram
     bigint author_id FK "to users; nullable"
     text kind
     text body
+    boolean board_only
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -2330,6 +2463,10 @@ erDiagram
     timestamptz received_at
     text client_app_version
     boolean is_example
+    timestamptz read_at "nullable"
+    bigint read_by FK "to users; nullable"
+    timestamptz pinned_at "nullable"
+    bigint pinned_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -2354,7 +2491,129 @@ erDiagram
   users ||..o{ field_help_replies : "author_id"
 ```
 
-Drawn only in the full diagram (staff "who did it" columns to `users`): `field_help_messages.answered_by`.
+Drawn only in the full diagram (staff "who did it" columns to `users`): `field_help_messages.answered_by`,
+`read_by` and `pinned_by`.
+
+### 3.13 Email out, the quarterly report and sharing (final polish)
+
+Tables: `field_help_reply_drafts`, `project_followers`, `email_suppressions`,
+`quarterly_reports`, `ai_requests`, `share_click_counts` (2026-12-04-final-polish.sql).
+
+A reply typed and not sent is kept per message and author (`field_help_reply_drafts`).
+`project_followers` records who asked for a project's update emails, with the watermark
+`last_sent_through`; `email_suppressions` records addresses that asked to stop a kind of
+email, by a SHA-256 fingerprint of the address only (no foreign key to the contact, so it
+outlives the contact's privacy delete). A quarterly report's text is one `jsonb` value
+read and written whole; `ai_requests` counts the AI drafting calls for the daily and
+monthly limits and never holds text. `share_click_counts` is a day and a platform, like
+`page_view_counts`.
+
+```mermaid
+erDiagram
+  field_help_reply_drafts {
+    uuid message_id PK, FK "to field_help_messages; cascade"
+    bigint author_id PK, FK "to users; cascade"
+    text body
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  project_followers {
+    bigint id PK
+    bigint project_id FK "to projects; cascade; unique with contact_id"
+    bigint contact_id FK "to crm_contacts; cascade"
+    bigint inquiry_id FK "to inquiries; nullable, set null"
+    timestamptz stopped_at "nullable"
+    text stop_reason "nullable"
+    timestamptz last_sent_through "the update emails' watermark"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  email_suppressions {
+    bigint id PK
+    text email_hash "SHA-256 of the address; unique with category, project_id"
+    text category "'all', 'news', 'project_updates' or 'automatic'"
+    bigint project_id FK "to projects; nullable, cascade"
+    text source "'link', 'one_click', 'staff' or 'mailto'"
+    timestamptz created_at
+  }
+  quarterly_reports {
+    bigint id PK
+    date period_start
+    date period_end
+    text title
+    text subject "nullable"
+    text preview "nullable"
+    jsonb body
+    text status "'draft', 'drafting', 'sending', 'sent' or 'cancelled'"
+    text source "'template', 'ai' or 'written'"
+    text model "nullable"
+    text prompt_version "nullable"
+    jsonb facts_snapshot "nullable"
+    timestamptz test_sent_at "nullable"
+    bigint test_sent_to_user FK "to users; nullable"
+    boolean edited_after_test
+    integer recipient_count "nullable"
+    integer sent_count
+    integer failed_count
+    bigint created_by FK "to users; nullable"
+    bigint updated_by FK "to users; nullable"
+    bigint sent_by FK "to users; nullable"
+    timestamptz started_at "nullable"
+    timestamptz finished_at "nullable"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  ai_requests {
+    bigint id PK
+    text purpose
+    bigint report_id FK "to quarterly_reports; nullable, set null"
+    text model "nullable"
+    text status "'queued', 'ok', 'refused', 'failed' or 'fallback_used'"
+    text stop_reason "nullable"
+    text refusal_category "nullable"
+    integer input_tokens "nullable"
+    integer output_tokens "nullable"
+    text error_class "nullable"
+    bigint created_by FK "to users; nullable"
+    timestamptz created_at
+    timestamptz finished_at "nullable"
+  }
+  share_click_counts {
+    date day PK
+    text platform PK
+    integer clicks
+    timestamptz created_at
+  }
+  %% Tables from other areas, shown by their key only
+  users {
+    bigint id PK
+  }
+  projects {
+    bigint id PK
+  }
+  crm_contacts {
+    bigint id PK
+  }
+  inquiries {
+    bigint id PK
+  }
+  field_help_messages {
+    uuid id PK
+  }
+  field_help_messages ||--o{ field_help_reply_drafts : "message_id"
+  users ||--o{ field_help_reply_drafts : "author_id"
+  projects ||..o{ project_followers : "project_id"
+  crm_contacts ||..o{ project_followers : "contact_id"
+  inquiries |o..o{ project_followers : "inquiry_id"
+  projects |o..o{ email_suppressions : "project_id"
+  quarterly_reports |o..o{ ai_requests : "report_id"
+```
+
+Drawn only in the full diagram (staff "who did it" columns to `users`):
+`quarterly_reports.test_sent_to_user`, `created_by`, `updated_by`, `sent_by`,
+`ai_requests.created_by`, `projects.deleted_by`, `inquiries.archived_by`,
+`crm_records.archived_by`, `crm_contacts.newsletter_opt_in_by`; and
+`projects.deleted_pin_id` to `map_pins` (what Restore puts back).
 
 ---
 
@@ -2525,6 +2784,25 @@ added (2026-12-02); they follow the others so the earlier numbers stay as they w
 | 150 | `field_help_messages.answered_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
 | 151 | `field_help_replies.message_id` | `field_help_messages.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
 | 152 | `field_help_replies.author_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 153 | `projects.deleted_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 154 | `projects.deleted_pin_id` | `map_pins.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
+| 155 | `inquiries.archived_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 156 | `crm_records.archived_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 157 | `crm_contacts.newsletter_opt_in_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 158 | `field_help_messages.read_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 159 | `field_help_messages.pinned_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 160 | `field_help_reply_drafts.message_id` | `field_help_messages.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 161 | `field_help_reply_drafts.author_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 162 | `project_followers.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 163 | `project_followers.contact_id` | `crm_contacts.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 164 | `project_followers.inquiry_id` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
+| 165 | `email_suppressions.project_id` | `projects.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | cascade |
+| 166 | `quarterly_reports.test_sent_to_user` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 167 | `quarterly_reports.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 168 | `quarterly_reports.updated_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 169 | `quarterly_reports.sent_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 170 | `ai_requests.report_id` | `quarterly_reports.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
+| 171 | `ai_requests.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
 
 ---
 
@@ -2631,9 +2909,21 @@ catalog):
 | `v_pillar_metric_entries` | `v_public_metric_entries`, `v_public_metrics`, `projects`, `focus_areas` |
 | `v_pillar_results` | `v_pillar_metric_entries`, `v_public_metrics` |
 | `v_business_figures` | `business_profiles`, `projects`, `field_metric_values`, `field_reports`, `metric_definitions` |
-| `v_media_public_usable` | `media`, `media_consents`, `consent_records`, `public_documents` |
-| `v_project_latest_photo` | `media`, `v_media_public_usable`, `field_reports` |
+| `v_media_public_usable` | `media`, `media_consents`, `consent_records`, `public_documents`; for an example project's media while example projects are shown, `projects`, `field_reports`, `project_versions`, `map_pins`, `map_pin_versions`, `business_profiles`, `business_profile_versions` |
+| `v_project_latest_photo` | `media`, `v_media_public_usable`, `field_reports`, `projects` |
 | `v_project_goal_progress` | `projects` (`progress_mode`, `goal_metric_id`, `goal_target`, `goal_date`, `start_date`), `metric_definitions`, `metric_definition_versions`, `field_reports`, `field_metric_values` (added by the 2026-12-02 redesign, DECISIONS §71) |
+
+Final polish (2026-12-04-final-polish.sql, D7 and D8): the setting `show_example_projects`
+(`srca_show_example_projects()`, false when the row is missing) lets example projects'
+rows into the project-level views (`v_public_metrics`, `v_public_metric_entries`,
+`v_project_results`, `v_checkins`' and `v_project_progress`'s public columns,
+`v_media_public_usable`, `v_project_latest_photo`, `v_business_figures`,
+`v_project_goal_progress`), while the totals (`v_public_results`, `v_pillar_metric_entries`,
+`v_pillar_results`) stay real-only unless `show_example_data` is on. Every public figure
+and public progress column also leaves out projects that are not live (`is_draft`, or
+`deleted_at` set), so deleting a project lowers the public totals and Restore brings them
+back. Self-approval of a field entry is no longer a CHECK: the trigger
+`field_reports_self_approval_admin_only` lets only an admin approve an entry they sent.
 
 `v_checkins` reads each check-in's requirements, window and weight from the rule row
 `checkins.rule_id` points at, which may be an inactive `project_checkin_rules` row: an

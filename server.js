@@ -97,6 +97,35 @@ async function missingColumns() {
     ['field_help_messages', 'id'],
     ['page_view_counts', 'day'],
     ['aws_cost_cache', 'month'],
+    // 2026-12-04-final-polish.sql: every column it adds and one column of every table it
+    // creates (tests/api/db-missing-columns.test.js keeps this list complete).
+    ['projects', 'is_draft'],
+    ['projects', 'deleted_at'],
+    ['projects', 'deleted_by'],
+    ['projects', 'deleted_was_published'],
+    ['projects', 'deleted_pin_id'],
+    ['inquiries', 'archived_at'],
+    ['inquiries', 'archived_by'],
+    ['inquiries', 'project_updates_opt_in'],
+    ['crm_records', 'archived_at'],
+    ['crm_records', 'archived_by'],
+    ['crm_contacts', 'newsletter_opt_in_source'],
+    ['crm_contacts', 'newsletter_opt_in_by'],
+    ['crm_notes', 'board_only'],
+    ['field_help_messages', 'read_at'],
+    ['field_help_messages', 'read_by'],
+    ['field_help_messages', 'pinned_at'],
+    ['field_help_messages', 'pinned_by'],
+    ['field_help_reply_drafts', 'message_id'],
+    ['project_followers', 'last_sent_through'],
+    ['email_suppressions', 'email_hash'],
+    ['quarterly_reports', 'status'],
+    ['ai_requests', 'status'],
+    ['share_click_counts', 'day'],
+    ['public_documents', 'description'], // R-DOCS
+    ['public_documents', 'document_date'],
+    ['public_documents', 'period_year'],
+    ['public_documents', 'sort_order'],
   ];
   const rows = await db('information_schema.columns').where('table_schema', 'public').select('table_name', 'column_name');
   const have = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
@@ -113,6 +142,9 @@ async function missingTriggers() {
     // Without its WHEN clause every last-active write (users.last_seen_at, every few
     // minutes) moves users.updated_at, the optimistic lock of Data -> Tables.
     ['users', 'users_set_updated_at', 'last_seen_at', '2026-12-03-users-last-seen-updated-at.sql'],
+    // Replaces the CHECK field_reports_no_self_approval: without it an admin's own entry
+    // could not be approved (and without the trigger nobody else would be stopped).
+    ['field_reports', 'field_reports_self_approval_admin_only', 'field_reports_self_approval_admin_only()', '2026-12-04-final-polish.sql'],
   ];
   const { rows } = await db.raw(
     `select c.relname as table_name, t.tgname as trigger_name, pg_get_triggerdef(t.oid) as def

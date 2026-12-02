@@ -21,7 +21,8 @@ export const ACTIVITY_AREAS = Object.freeze(
     // were, so an address like ?what=area:crm still works.
     // Team (brief §2.6): accounts, sign-in and the field app's Contact us messages.
     { key: 'accounts', label: 'Team', prefixes: ['auth', 'mfa', 'user', 'field_help'] },
-    { key: 'website', label: 'Website', prefixes: ['content', 'document'] },
+    // share: the Share kit's flyers (final polish R41).
+    { key: 'website', label: 'Website', prefixes: ['content', 'document', 'share'] },
     // Projects (brief §2.3): its tabs (To review's entries, photos and consent, Stories,
     // Tags & indicators, business profiles), and the map pins and check-in plans from
     // before the redesign. "entry.baseline": a program's starting figures, entered as an
@@ -32,6 +33,9 @@ export const ACTIVITY_AREAS = Object.freeze(
       prefixes: ['project', 'project_tag', 'metric', 'story', 'business', 'report', 'entry', 'media', 'consent', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'pin'],
     },
     { key: 'crm', label: 'Inquiries', prefixes: ['crm'] },
+    // Final polish: unsubscribes (email) and Inquiries → Quarterly reports. An area of
+    // their own, so "Anything in Inquiries" stays exactly the CRM's actions (crm.*).
+    { key: 'email_out', label: 'Unsubscribes and quarterly reports', prefixes: ['email', 'quarterly_report'] },
     // Applicants' own actions (sending an application or a progress report) are board events.
     { key: 'board', label: 'University board', prefixes: ['board', 'application', 'progress_report'] },
     { key: 'data', label: 'Data', prefixes: ['data'] },
@@ -48,6 +52,7 @@ export const ACTION_LABELS = Object.freeze({
   'auth.login_failure': 'Sign-in refused',
   'auth.lockout': 'Account locked after too many wrong tries',
   'auth.logout': 'Signed out',
+  'auth.unlock': 'Unlocked an account',
   'mfa.enrol': 'Set up a sign-in code app',
   'mfa.recovery_regenerate': 'Made new recovery codes',
   'mfa.recovery_used': 'Signed in with a recovery code',
@@ -85,6 +90,8 @@ export const ACTION_LABELS = Object.freeze({
   'document.delete': 'Deleted a document',
   'document.publish': 'Put a document on the website',
   'document.unpublish': 'Took a document off the website',
+  'document.reorder': 'Moved a document',
+  'share.flyer_save': 'Saved a flyer for sharing',
 
   // Map
   'pin.create': 'Added a map pin',
@@ -103,10 +110,19 @@ export const ACTION_LABELS = Object.freeze({
   'project.create': 'Added a project',
   'project.update': 'Changed a project’s details',
   'project.publish': 'Published a project’s public text',
-  'project.restore': 'Restored an earlier version of a project’s public text',
+  // Written by versions.js for a version, and (final polish R18) by Restore in Projects →
+  // Recently deleted: one name for both, so the label says both.
+  'project.restore': 'Restored a project from Recently deleted, or an earlier version of its public text',
   'project.request_approval': 'Sent a project’s public text for approval',
   'project.assign': 'Added someone to a field team',
   'project.unassign': 'Took someone off a field team',
+  // Final polish (R17-R19, R10-R12).
+  'project.save_draft': 'Saved a project as a draft',
+  'project.add_draft': 'Added a project from its draft',
+  'project.delete': 'Moved a project to Recently deleted',
+  'project.purge': 'Deleted a project for good',
+  'project.follow': 'Someone asked for update emails about a project',
+  'project.unfollow': 'Stopped someone’s update emails about a project',
   'project_tag.create': 'Added a project tag',
   'project_tag.update': 'Changed a project tag',
   'project_tag.delete': 'Deleted a project tag',
@@ -190,6 +206,20 @@ export const ACTION_LABELS = Object.freeze({
   'crm.reply_send': 'Sent a reply by email',
   'crm.inquiry_spam': 'Marked an inquiry as spam',
   'crm.inquiry_not_spam': 'Marked an inquiry as not spam',
+  // Final polish (R6, R7, R15).
+  'crm.inquiry_move': 'Moved a message to New, Replied or Spam',
+  'crm.inquiry_archive': 'Archived a message',
+  'crm.inquiry_unarchive': 'Unarchived a message',
+  'crm.inquiry_delete': 'Deleted a message for good',
+  'crm.record_archive': 'Archived a contact',
+  'crm.record_unarchive': 'Unarchived a contact',
+  'crm.news_consent': 'Recorded a person’s choice about news emails',
+  // Email out and the quarterly report (final polish R11, R14).
+  'email.unsubscribe': 'Someone unsubscribed from emails',
+  'quarterly_report.create': 'Started a quarterly report',
+  'quarterly_report.ai_draft': 'Drafted a quarterly report with AI',
+  'quarterly_report.test_send': 'Sent a test of a quarterly report',
+  'quarterly_report.send': 'Sent a quarterly report',
   'crm.export_csv': 'Downloaded CRM data as a spreadsheet',
 
   // University board
@@ -275,6 +305,7 @@ export const FAMILY_LABELS = Object.freeze({
   field_help: 'Field app help',
   content: 'Website text and images',
   document: 'Website documents',
+  share: 'Share kit',
   project: 'Projects',
   project_tag: 'Project tags',
   metric: 'Indicators',
@@ -291,6 +322,8 @@ export const FAMILY_LABELS = Object.freeze({
   checkin_plan: 'Applying check-in plan templates (before the redesign)',
   pin: 'Map pins (before the redesign)',
   crm: 'Contacts and messages',
+  email: 'Unsubscribes',
+  quarterly_report: 'Quarterly reports',
   board: 'University board',
   application: 'University applications',
   progress_report: 'University progress reports',
@@ -338,7 +371,7 @@ export const ENTITY_KINDS = Object.freeze({
   open_problem: { label: 'Open problem', table: 'open_problems' },
   rubric_criterion: { label: 'Scoring criterion', table: 'rubric_criteria' },
   business_profile: { label: 'Business profile', table: 'business_profiles' },
-  public_document: { label: 'Document', table: 'public_documents' },
+  public_document: { label: 'Report or document', table: 'public_documents' },
   metric_definition: { label: 'Indicator', table: 'metric_definitions' },
   content_block: { label: 'Website text or image', table: 'content_blocks' },
   content_list: { label: 'Website list', table: 'content_lists' },
@@ -351,6 +384,11 @@ export const ENTITY_KINDS = Object.freeze({
   setting: { label: 'Setting', table: 'settings' },
   // Team → Field app help (brief §2.6).
   field_help_message: { label: 'Field app help message', table: 'field_help_messages' },
+  // Final polish: email out and the quarterly report.
+  project_follower: { label: 'Project follower', table: 'project_followers' },
+  email_suppression: { label: 'Unsubscribe', table: 'email_suppressions' },
+  quarterly_report: { label: 'Quarterly report', table: 'quarterly_reports' },
+  ai_request: { label: 'AI drafting request', table: 'ai_requests' },
 });
 
 const KIND_BY_TABLE = new Map(Object.entries(ENTITY_KINDS).filter(([, k]) => k.table).map(([kind, k]) => [k.table, kind]));
@@ -430,6 +468,13 @@ const SETTING_LABELS = Object.freeze({
   field_wifi_only_default: 'Send photos on Wi-Fi only',
   field_upcoming_days: 'How far ahead to show upcoming check-ins, in days',
   require_mfa_for_field: 'Require sign-in codes for field accounts',
+  // Final polish (D5, D7, R14, R32, R41).
+  show_example_projects: 'Show example projects on the website',
+  key_figures: 'The three impact numbers',
+  share_kit: 'Share kit',
+  news_sending_enabled: 'Send news (quarterly reports)',
+  project_updates_enabled: 'Send project updates',
+  ai_features_enabled: 'AI drafting',
 });
 
 /** Snapshot keys the main screens write often, where splitting the name reads badly. */
@@ -501,6 +546,14 @@ const FIELD_LABELS = Object.freeze({
   changed: 'Fields changed',
   approvedBy: 'Approved by',
   userId: 'Person',
+  // Final polish (D9): ids and counts only.
+  ownEntry: 'An entry they sent themselves (approved as an admin)',
+  wasPublished: 'Was on the website',
+  recipientCount: 'Recipients',
+  sentCount: 'Sent',
+  failedCount: 'Could not be sent',
+  inputTokens: 'Tokens sent',
+  outputTokens: 'Tokens received',
 });
 
 /**
@@ -615,7 +668,7 @@ export function choiceLabel(table, key, value) {
  */
 export const ACTIVITY_GROUPS = Object.freeze(
   [
-    { key: 'website', label: 'Website', families: ['content', 'document'] },
+    { key: 'website', label: 'Website', families: ['content', 'document', 'share'] },
     {
       key: 'projects',
       label: 'Projects',
@@ -627,7 +680,9 @@ export const ACTIVITY_GROUPS = Object.freeze(
 );
 
 /** Families shown under Everything only: sign-ins, the university board, Data and Settings. */
-export const EVERYTHING_ONLY_FAMILIES = Object.freeze(['auth', 'board', 'application', 'progress_report', 'data', 'settings']);
+// email (unsubscribes) and quarterly_report sit in the Inquiries area's "What happened"
+// list, but the Inquiries chip stays the CRM's own actions.
+export const EVERYTHING_ONLY_FAMILIES = Object.freeze(['auth', 'board', 'application', 'progress_report', 'data', 'settings', 'email', 'quarterly_report']);
 
 /**
  * Routine sign-ins and sign-outs: most of the log, so Everything leaves them out; More
@@ -644,6 +699,38 @@ export const ROUTINE_ACTIONS = Object.freeze(['auth.login_success', 'auth.logout
  * during the redesign and later retired, so the test knows they are retired on purpose.
  */
 export const HISTORIC_ACTIONS = Object.freeze(new Set([]));
+
+/**
+ * Actions the final-polish foundation labelled before the lanes that write them were
+ * built (FINAL_POLISH_PROMPT.md F6, D9), so every lane finds its label already here.
+ * tests/api/activity.test.js accepts a label in this list that nothing writes yet;
+ * integration empties the list once every lane is merged (each name is then written).
+ */
+export const PLANNED_ACTIONS = Object.freeze(
+  new Set([
+    'auth.unlock',
+    'project.save_draft',
+    'project.add_draft',
+    'project.delete',
+    'project.purge',
+    'project.follow',
+    'project.unfollow',
+    'crm.inquiry_move',
+    'crm.inquiry_archive',
+    'crm.inquiry_unarchive',
+    'crm.inquiry_delete',
+    'crm.record_archive',
+    'crm.record_unarchive',
+    'crm.news_consent',
+    'email.unsubscribe',
+    'quarterly_report.create',
+    'quarterly_report.ai_draft',
+    'quarterly_report.test_send',
+    'quarterly_report.send',
+    'share.flyer_save',
+    'document.reorder',
+  ]),
+);
 
 const GROUP_BY_FAMILY = new Map(ACTIVITY_GROUPS.flatMap((g) => g.families.map((f) => [f, g])));
 

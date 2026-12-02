@@ -56,6 +56,9 @@ import { withoutOwnTransaction } from './lib/sqltx.mjs';
 const APP_ROLE = 'srca_app';
 const CA_FILE = path.join(ROOT_DIR, 'certs', 'rds-global-bundle.pem');
 const SAFE_DB_NAME = /^srca(_[a-z0-9_]{1,50})?$/; // same rule as dbsetup.mjs
+// Local databases holding someone's real content (final polish house rule 6): every mode
+// that writes is refused on them unless --i-mean-it is given. --check only reads.
+const PROTECTED_DATABASES = new Set(['srca_redesign_dev']);
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
 const INIT_LOCK = lockKey('srca.db-init');
 const EXIT_REFUSED = 2;
@@ -77,6 +80,7 @@ Options (each falls back to the environment variable shown):
   --master-secret <id>     master user secret (ARN or name)     SRCA_MASTER_SECRET_ID
   --app-secret <id>        srca_app secret, srca/prod/db-app    SRCA_APP_SECRET_ID
   --no-tls                 only for a database on localhost
+  --i-mean-it              allow a write to a protected local database (srca_redesign_dev)
 Without a secret id, the passwords come from SRCA_MASTER_USER/SRCA_MASTER_PASSWORD and
 SRCA_APP_PASSWORD, or from a prompt that does not echo. See infra/DB_INIT.md.
 `;
@@ -112,6 +116,7 @@ function readSettings(argv) {
       'sync-app-password': { type: 'boolean' },
       migrate: { type: 'string' },
       'no-tls': { type: 'boolean' },
+      'i-mean-it': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -133,6 +138,9 @@ function readSettings(argv) {
   const database = values.database ?? env('DB_NAME') ?? 'srca';
   if (!SAFE_DB_NAME.test(database)) {
     throw new Error(`Refusing database "${database}": the name must be srca or srca_<something>.`);
+  }
+  if (PROTECTED_DATABASES.has(database) && mode !== 'check' && !values['i-mean-it']) {
+    throw new Error(`Refusing to change "${database}": it holds real content. Use your own database, or add --i-mean-it if you really mean to change this one.`);
   }
   const tls = !values['no-tls'];
   if (!tls && !LOOPBACK.has(host)) throw new Error('--no-tls is only allowed for a database on localhost.');

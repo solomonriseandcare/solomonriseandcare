@@ -543,6 +543,9 @@ on conflict (label) do nothing;
 --   email_signature                 string   (services/settings.js) the team signature added to every
 --                                                    email; {name} = who sends a reply
 --   email_signature_logo            boolean  true   the logo under the signature
+--   show_example_projects           boolean  false  "Show example projects on the website" (Website page,
+--                                                    final polish D7): example projects on the public site,
+--                                                    never in the totals; srca_show_example_projects()
 -- "Empty" and "—" in §9.13 are stored as JSON null, meaning "not set".
 -- -----------------------------------------------------------------------------
 insert into settings (key, value) values
@@ -560,7 +563,8 @@ insert into settings (key, value) values
   ('online_giving_link',             'null'),
   ('notification_email',             'null'),
   ('email_signature',                to_jsonb(E'{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org'::text)),
-  ('email_signature_logo',           'true')
+  ('email_signature_logo',           'true'),
+  ('show_example_projects',          'false')
 on conflict (key) do nothing;
 
 -- >>> brand kit logos

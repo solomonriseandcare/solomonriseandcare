@@ -21,6 +21,18 @@ if (NODE_ENV === 'production') {
   process.exit(1);
 }
 
+// Databases holding someone's real content (house rule 6 of the final polish): a reset
+// would drop it and a demo seed would mix example rows into it. Refused unless the
+// person running it says so on purpose.
+const PROTECTED_DATABASES = new Set(['srca_redesign_dev']);
+if (PROTECTED_DATABASES.has(DB_NAME) && !process.argv.includes('--i-mean-it')) {
+  console.error(
+    `Refusing to ${seedDemo ? 'load demo data into' : 'reset'} "${DB_NAME}": it holds real content. ` +
+      'Use your own database (DB_NAME=srca_yourname), or add --i-mean-it if you really mean to change this one.',
+  );
+  process.exit(1);
+}
+
 const started = Date.now();
 const log = (msg) => console.log(`  ${msg}`);
 
