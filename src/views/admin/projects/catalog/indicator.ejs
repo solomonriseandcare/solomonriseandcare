@@ -37,7 +37,7 @@
   </div>
   <div class="field">
     <label class="field__label" for="ind-dedupe">How we avoid counting twice</label>
-    <span class="field__help" id="ind-dedupe-help">Optional: shown on the website with the number. Leave it empty for none. Text that starts “Needs SRCA definition” keeps it off the website.</span>
+    <span class="field__help" id="ind-dedupe-help">Optional: published with the number (the website’s public results data). Leave it empty for none. Text that starts “Needs SRCA definition” keeps it off the website.</span>
     <textarea class="control" id="ind-dedupe" name="dedupeRuleText" rows="3" maxlength="2000" aria-describedby="ind-dedupe-help<%= err('dedupeRuleText') ? ' ind-dedupe-error' : '' %>"<%- err('dedupeRuleText') ? ' aria-invalid="true"' : '' %>><%= values.dedupeRuleText ?? '' %></textarea>
     <% if (err('dedupeRuleText')) { %><p class="field__error" id="ind-dedupe-error"><%= err('dedupeRuleText') %></p><% } %>
   </div>
