@@ -573,6 +573,24 @@ describe('who may do what', () => {
     await form(viewer, '/admin/inquiries/emails/settings', { replyWithin: '5' }).expect(403);
   });
 
+  test('a contact’s University board application links to the board only for people who may open it', async () => {
+    const out = await crm.receiveInquiry(inquiry());
+    const pillar = await db('pillars').first('id');
+    const [problem] = await db('open_problems').insert({ slug: unique('crm-board').toLowerCase(), title: 'Board link problem', summary: 'S', details: 'D', pillar_id: pillar.id }).returning('id');
+    const [app] = await db('applications')
+      .insert({ problem_id: problem.id, kind: 'submission', record_id: out.recordId, contact_id: out.contactId, team_name: 'T', university_name: 'U', program: 'P', team_size: 2, proposal_summary: 'x'.repeat(60), status: 'submitted', access_token_hash: unique('h'), access_token_expires_at: new Date(Date.now() + 86_400_000) })
+      .returning('id');
+    const boardLink = `a[href="/admin/board/applications/${app.id}"]`;
+    const forViewer = parse((await page(viewer, `/admin/inquiries/contacts/${out.recordId}`).expect(200)).text);
+    assert.match(forViewer.querySelector('.inq-history').text, /University board: Board link problem/, 'the viewer still sees the application');
+    assert.equal(forViewer.querySelectorAll(boardLink).length, 0, 'no link a viewer would get 403 from');
+    await page(viewer, `/admin/board/applications/${app.id}`).expect(403);
+    for (const who of [admin, editor]) {
+      const doc = parse((await page(who, `/admin/inquiries/contacts/${out.recordId}`).expect(200)).text);
+      assert.equal(doc.querySelectorAll(boardLink).length, 1, 'board.view opens the application');
+    }
+  });
+
   test('field accounts cannot open Inquiries', async () => {
     const field = await session(['field']);
     const res = await page(field, '/admin/inquiries');

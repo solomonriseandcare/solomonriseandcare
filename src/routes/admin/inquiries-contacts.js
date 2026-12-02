@@ -10,6 +10,7 @@
 import { Router } from 'express';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
+import { can } from '../../middleware/roles.js';
 import { COUNTRIES, US_STATES, US_COUNTRY_CODE } from '../../data/countries.js';
 import { addNote, sendContactEmail } from '../../services/crm.js';
 import { RECORD_STATUSES, STATUS_LABELS, plural } from '../../services/crm-model.js';
@@ -70,7 +71,15 @@ export function parseContactForm(body = {}) {
   };
 }
 
-async function renderContacts(req, res, { contact = null, merge = null, form = null, errors = {}, values = {}, status = 200, mergeIds = [] } = {}) {
+// A University board application in a contact's history links to the board only for
+// people who may open it (board.view); a viewer sees the same line without the link.
+function historyFor(user, contact) {
+  if (!contact || can(user, 'board.view')) return contact;
+  return { ...contact, history: contact.history.map((h) => (h.kind === 'application' ? { ...h, href: null } : h)) };
+}
+
+async function renderContacts(req, res, { contact: shown = null, merge = null, form = null, errors = {}, values = {}, status = 200, mergeIds = [] } = {}) {
+  const contact = historyFor(req.user, shown);
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   const list = await listContacts({ q, page: req.query.page });
   res.status(status);
