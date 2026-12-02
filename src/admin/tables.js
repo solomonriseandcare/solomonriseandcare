@@ -41,7 +41,9 @@
 //   deleteHow what Delete does, shown before anyone confirms; tables without it are
 //             deleted for good, and only once nothing else refers to the row
 //   deleteNeedsReason  Delete asks why (it records a withdrawal or rejection)
-//   sensitive changes need a sign-in code from the last 15 minutes (§15: role changes)
+//   sensitive sign-in tables (§15: role changes). Every table's rows, read or changed,
+//             now need a sign-in code from the last 15 minutes (routes/admin/data-tables.js,
+//             routes/api/admin/data.js), so the routes no longer read this flag.
 //   versions  publishable records (§5.1): the table holding their saved versions
 //   mainScreen where people normally change these rows: { label, href, rowHref? };
 //             rowHref is one row's own page there, with ':key' standing for the

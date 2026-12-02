@@ -1,8 +1,8 @@
 // /api/admin/data/:table (§11.3, §9.14): list, get, create, update and delete rows of
 // any table that src/admin/tables.js describes. Admin only (data.manage, §4); already
 // behind an admin-site role (routes/api/admin.js) and the CSRF check (X-CSRF-Token on
-// every non-GET, app.js). Changes to sign-in tables (accounts, roles) also need a
-// sign-in code from the last 15 minutes, as Team's role changes do (§15).
+// every non-GET, app.js). Reading or changing any table's rows also needs a sign-in
+// code from the last 15 minutes, as the CSV downloads and Team's role changes do (§15).
 //
 // Shape: top-level keys are camelCase like every other admin API; a row's `values` are
 // keyed by column name, because the columns are this API's vocabulary (tables.js).
@@ -26,18 +26,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireCan, requireRecentMfa } from '../../../middleware/auth.js';
-import { TABLES_BY_NAME } from '../../../admin/tables.js';
 import { listTables, listRows, pickOptions, getRow, createRow, updateRow, deleteRow, getTable } from '../../../services/data.js';
 
 const router = Router();
 const canData = requireCan('data.manage');
+/**
+ * Every route below but the list of tables asks for a sign-in code from the last 15
+ * minutes, reading included (§15, verification low item): most tables hold personal
+ * details, and the CSV downloads already ask.
+ */
 const recentMfa = requireRecentMfa();
-
-/** Sign-in tables ask for a recent sign-in code before any change (§15). */
-function mfaIfSensitive(req, res, next) {
-  if (TABLES_BY_NAME.get(req.params.table)?.sensitive) return recentMfa(req, res, next);
-  return next();
-}
 
 // Column values are checked one by one against tables.js in services/data.js; here
 // only the body's outer shape and size.
@@ -51,7 +49,7 @@ router.get('/data', canData, async (req, res) => {
   res.json({ groups: await listTables() });
 });
 
-router.get('/data/:table', canData, async (req, res) => {
+router.get('/data/:table', canData, recentMfa, async (req, res) => {
   if (req.query.pick !== undefined) {
     const p = pickQuery.parse(req.query);
     return res.json({ options: await pickOptions(req.params.table, p.q ?? '') });
@@ -66,7 +64,7 @@ router.get('/data/:table', canData, async (req, res) => {
   });
 });
 
-router.get('/data/:table/:key', canData, async (req, res) => {
+router.get('/data/:table/:key', canData, recentMfa, async (req, res) => {
   const r = await getRow(req.params.table, req.params.key);
   res.json({
     table: tableSummary(r.table),
@@ -78,20 +76,20 @@ router.get('/data/:table/:key', canData, async (req, res) => {
   });
 });
 
-router.post('/data/:table', canData, mfaIfSensitive, async (req, res) => {
+router.post('/data/:table', canData, recentMfa, async (req, res) => {
   getTable(req.params.table);
   const body = rowBody.parse(req.body ?? {});
   const out = await createRow(req.params.table, body, { req, from: 'json' });
   res.status(201).json({ key: out.key, values: await valuesOf(req.params.table, out.key), ...(out.warning ? { warning: out.warning } : {}) });
 });
 
-router.patch('/data/:table/:key', canData, mfaIfSensitive, async (req, res) => {
+router.patch('/data/:table/:key', canData, recentMfa, async (req, res) => {
   const body = rowBody.parse(req.body ?? {});
   const out = await updateRow(req.params.table, req.params.key, body, { req, from: 'json' });
   res.json({ key: out.key, changed: out.changed, values: await valuesOf(req.params.table, out.key) });
 });
 
-router.delete('/data/:table/:key', canData, mfaIfSensitive, async (req, res) => {
+router.delete('/data/:table/:key', canData, recentMfa, async (req, res) => {
   const { reason } = deleteBody.parse(req.body ?? {});
   const out = await deleteRow(req.params.table, req.params.key, { req, reason });
   res.json({ deleted: true, soft: out.soft, message: out.message });

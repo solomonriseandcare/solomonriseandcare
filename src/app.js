@@ -25,7 +25,7 @@ import config, { ROOT_DIR } from './config.js';
 import logger, { scrubUrl, errSerializer } from './logger.js';
 import { pgPoolAdapter } from './db.js';
 import { httpsRedirect } from './middleware/https.js';
-import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS, SESSION_COOKIE, LEGACY_SESSION_COOKIE } from './middleware/auth.js';
+import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS, SESSION_COOKIE, LEGACY_SESSION_COOKIE, LEGACY_COOKIE_UNTIL } from './middleware/auth.js';
 import { ADMIN_SITE_ROLES } from './middleware/roles.js';
 import { csrf } from './middleware/csrf.js';
 import { cmsLocals } from './middleware/cmsLocals.js';
@@ -283,13 +283,13 @@ function privateWhenSettingCookies(req, res, next) {
 }
 
 /**
- * Until this date a session cookie under the old name (srca.sid, before the __Host-
- * prefix) is carried over once, so deploying the prefix signs nobody out: the request
- * is read as if it had sent the new cookie, the response sets the new one (sessions are
- * rolling) and clears the old. After it, the old name is only cleared. The window is
- * longer than the 30-day field idle limit, so a phone used once a month is carried over.
+ * Until LEGACY_COOKIE_UNTIL (middleware/auth.js: the prefix's deploy day plus the
+ * 90-day field-only absolute session lifetime, 2027-03-02) a session cookie under the
+ * old name (srca.sid, before the __Host- prefix) is carried over once, so deploying the
+ * prefix signs nobody out: the request is read as if it had sent the new cookie, the
+ * response sets the new one (sessions are rolling) and clears the old. After it, the old
+ * name is only cleared.
  */
-const LEGACY_COOKIE_UNTIL = Date.parse('2027-02-15T00:00:00Z');
 
 function adoptLegacySessionCookie(req, res, next) {
   if (SESSION_COOKIE === LEGACY_SESSION_COOKIE || !req.headers.cookie) return next();

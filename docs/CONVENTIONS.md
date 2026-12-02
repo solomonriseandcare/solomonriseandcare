@@ -129,11 +129,12 @@ that may quote a recipient (SES, `email_log` inserts) through `services/email.js
 | `requireRole(...roles)` | as above; signed in without a role → 403 (page via error handler, or JSON `forbidden`) |
 | `requireCan(capability)` | same, using `can()` from roles.js. **Prefer this in routes.** |
 | `requireFieldClient` | needs header `X-SRCA-Client: field`, else JSON 400 `field_client_required` |
-| `requireRecentMfa(minutes=15)` | MFA re-check (CSV export, role change, MFA reset): pages → `303 /mfa?next=<url>` (for a POST, `next` is the same-origin Referer page); API → 403 `mfa_required` |
+| `requireRecentMfa(minutes=15)` | MFA re-check (CSV export, role change, MFA reset, every Data → Tables row screen and `/api/admin/data/:table…`): pages → `303 /mfa?next=<url>` (for a POST, `next` is the same-origin Referer page); API → 403 `mfa_required` |
 
 Session lifetime: cookie `SESSION_COOKIE` (`__Host-srca.sid` in production, `srca.sid`
 in development and tests; `src/app.js` carries an old `srca.sid` cookie over once until
-2027-02-15), rolling. `applySessionLifetime(req, user)` (this file) sets 30 days
+`LEGACY_COOKIE_UNTIL`, 2027-03-02: `HOST_PREFIX_DEPLOYED_ON` plus the 90-day field-only
+absolute lifetime), rolling. `applySessionLifetime(req, user)` (this file) sets 30 days
 (`FIELD_SESSION_MS`) for field-only accounts and 12 h (`STAFF_SESSION_MS`) otherwise, at
 sign-in and on every request, so a role change takes effect on the next click. On top of
 that, `loadUser` ends a session once it is `STAFF_SESSION_ABSOLUTE_MS` (7 days) or

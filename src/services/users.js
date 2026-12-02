@@ -20,7 +20,10 @@ import QRCode from 'qrcode';
 import { z } from 'zod';
 import config, { ROOT_DIR } from '../config.js';
 import db from '../db.js';
-import { audit } from './audit.js';
+import { ipKeyGenerator } from 'express-rate-limit';
+import logger from '../logger.js';
+import { audit, hashIp } from './audit.js';
+import { sendEmail } from './email.js';
 import { getSetting } from './settings.js';
 import { ROLES } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
@@ -216,8 +219,9 @@ export async function mfaRequired(user) {
  * minutes, on top of the per-IP rate limit). The lock is per account AND client
  * address (services/signInThrottle.js): five wrong passwords from one address lock
  * the account for that address, doubling with each new lock, while the owner on any
- * other connection still signs in. Every outcome is audited; the caller shows the same
- * generic message for all failures.
+ * other connection still signs in. On top of it, an account-wide ceiling (below) refuses
+ * new addresses once an account has had about 30 wrong passwords in a day. Every
+ * outcome is audited; the caller shows the same generic message for all failures.
  * @returns {Promise<{ok: true, user: object} | {ok: false}>}
  */
 export async function authenticate(email, password, req) {
@@ -233,6 +237,14 @@ export async function authenticate(email, password, req) {
   if (row.status !== 'active' || !row.password_hash) {
     await burnPasswordCheck(password);
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: `account ${row.status}`, actorLabel: 'sign-in attempt' });
+    return { ok: false };
+  }
+  // The account-wide ceiling (below): past it, only addresses this account has signed
+  // in from before may try a password at all.
+  const ceiling = await passwordCeiling(row.id, req);
+  if (ceiling.refused) {
+    await burnPasswordCheck(password);
+    await refusedAttempt(row.id, req, CEILING_REFUSED_REASON);
     return { ok: false };
   }
   const key = throttle.passwordKey(row.id, req);
@@ -251,7 +263,8 @@ export async function authenticate(email, password, req) {
     throw err;
   }
   if (!right) {
-    await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: 'wrong password', actorLabel: 'sign-in attempt' });
+    await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: WRONG_PASSWORD_REASON, actorLabel: 'sign-in attempt' });
+    if (ceiling.failures + 1 >= ACCOUNT_PASSWORD_CEILING) await alertPasswordCeiling(row.id, req);
     if (attempt.lastTry && throttle.lockedUntil(key)) {
       await audit(req, {
         action: 'auth.lockout',
@@ -270,6 +283,130 @@ export async function authenticate(email, password, req) {
   // sign-in clears both.
   throttle.refund(key, attempt);
   return { ok: true, user: await getUser(row.id) };
+}
+
+// ---------------------------------------------------------------------------------
+// The account-wide ceiling on wrong passwords (verification item 7)
+//
+// The per-address lock above lets each new address start at zero, and a field-only
+// account may sign in with its password alone (DECISIONS §38), so a bot with many
+// addresses could keep guessing one account's password. On top of the per-address lock:
+//
+//   count      wrong passwords for this account in the last 24 hours, from every address,
+//              since its last completed sign-in: the audit_log rows authenticate already
+//              writes (auth.login_failure, reason 'wrong password'), so the count lives
+//              in the database and holds across instances and restarts. No new column.
+//   ceiling    at ACCOUNT_PASSWORD_CEILING (30) or more, a password from an address this
+//              account has never completed a sign-in from is refused without being
+//              checked (audited as a refused try, which does not add to the count).
+//              Addresses with an auth.login_success row for this account keep working,
+//              under their own per-address lock; IPv6 is matched by its /56 network, as
+//              the per-address lock does (after.ipHash on the success row, hidden on
+//              Activity).
+//   clears     on a completed sign-in (a known address, or accepting a new invite from
+//              Team, which is also how a password is reset), or as the failures age
+//              past 24 hours.
+//   alert      when an account reaches the ceiling, one auth.lockout row (scope
+//              'account') and one email to every active admin, at most once per account
+//              per 24 hours (an advisory lock makes parallel tries agree).
+//
+// It applies to every account; staff accounts also have their sign-in code, but their
+// password is still worth protecting from guessing.
+
+/** Wrong passwords for one account, across all addresses, in CEILING_HOURS (about 30; see above). */
+export const ACCOUNT_PASSWORD_CEILING = 30;
+export const CEILING_HOURS = 24;
+const WRONG_PASSWORD_REASON = 'wrong password';
+export const CEILING_REFUSED_REASON = 'too many wrong passwords for this account: refused from an address it has never signed in from';
+
+/** Salted hash of the client's network (IPv4 address, IPv6 /56), as the per-address lock groups them. */
+function networkHash(req) {
+  return req?.ip ? hashIp(ipKeyGenerator(req.ip)) : null;
+}
+
+/**
+ * Wrong passwords for this account in the last CEILING_HOURS since its last completed
+ * sign-in, and whether a password from this request's address is refused.
+ * @returns {Promise<{failures: number, refused: boolean}>}
+ */
+export async function passwordCeiling(userId, req) {
+  const id = String(userId);
+  const { rows } = await db.raw(
+    `select count(*)::int as n
+       from audit_log f
+      where f.entity_type = 'user' and f.entity_id = ? and f.action = 'auth.login_failure' and f.reason = ?
+        and f.at > now() - make_interval(hours => ?)
+        and f.at > coalesce((select max(s.at) from audit_log s
+                              where s.entity_type = 'user' and s.entity_id = ? and s.action = 'auth.login_success'), '-infinity')`,
+    [id, WRONG_PASSWORD_REASON, CEILING_HOURS, id],
+  );
+  const failures = rows[0].n;
+  if (failures < ACCOUNT_PASSWORD_CEILING) return { failures, refused: false };
+  return { failures, refused: !(await knownAddress(userId, req)) };
+}
+
+/** Has this account ever completed a sign-in from this request's address (or IPv6 network)? */
+async function knownAddress(userId, req) {
+  const exact = req?.ip ? hashIp(req.ip) : null;
+  const network = networkHash(req);
+  if (!exact && !network) return false;
+  const row = await db('audit_log')
+    .where({ entity_type: 'user', entity_id: String(userId) })
+    .where('action', 'auth.login_success')
+    .where((q) => q.where('ip_hash', exact).orWhereRaw("after ->> 'ipHash' = ?", [network]))
+    .first('id');
+  return Boolean(row);
+}
+
+/**
+ * The account just reached the ceiling: audit it and email every active admin, at most
+ * once per account per CEILING_HOURS. Never throws (a sign-in answer must not depend on
+ * an email).
+ */
+export async function alertPasswordCeiling(userId, req) {
+  try {
+    const fresh = await db.transaction(async (trx) => {
+      await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-password-ceiling', Number(userId)]);
+      const recent = await trx('audit_log')
+        .where({ entity_type: 'user', entity_id: String(userId) })
+        .where('action', 'auth.lockout')
+        .whereRaw("after ->> 'scope' = 'account'")
+        .whereRaw('at > now() - make_interval(hours => ?)', [CEILING_HOURS])
+        .first('id');
+      if (recent) return false;
+      await audit(
+        req,
+        {
+          action: 'auth.lockout',
+          entityType: 'user',
+          entityId: userId,
+          after: { scope: 'account', ceiling: ACCOUNT_PASSWORD_CEILING, hours: CEILING_HOURS },
+          reason: `${ACCOUNT_PASSWORD_CEILING} wrong passwords for this account within ${CEILING_HOURS} hours: addresses it has never signed in from are refused until it signs in`,
+          actorLabel: 'system',
+        },
+        trx,
+      );
+      return true;
+    });
+    if (!fresh) return;
+    const user = await getUser(userId);
+    const { rows: admins } = await db.raw(
+      `select distinct u.email::text as email
+         from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id
+        where u.status = 'active' and r.key = ?`,
+      [ROLES.ADMIN],
+    );
+    for (const { email } of admins) {
+      await sendEmail({
+        to: email,
+        templateKey: 'sign_in_alert',
+        data: { name: user?.displayName ?? `account ${userId}`, count: ACCOUNT_PASSWORD_CEILING, hours: CEILING_HOURS, link: `${config.publicBaseUrl}/admin/team` },
+        related: { type: 'user', id: Number(userId) },
+      });
+    }
+  } catch (err) {
+    logger.error({ err: { name: err?.name, message: err?.message }, userId }, 'sign-in: could not send the password ceiling alert');
+  }
 }
 
 // The account-wide lock below (users.failed_logins / locked_until) counts wrong sign-in
@@ -411,7 +548,10 @@ export async function failRecheck(userId, req, reason, attempt) {
 export async function recordLogin(userId, req, method) {
   if (req) throttle.clear(throttle.passwordKey(userId, req));
   await db('users').where('id', userId).update({ failed_logins: 0, locked_until: null, last_login_at: db.fn.now() });
-  await audit(req, { action: 'auth.login_success', entityType: 'user', entityId: userId, actorUserId: userId, after: { method } });
+  // ipHash: the client's network (IPv6 /56), so the password ceiling knows this place
+  // again (Activity never shows it).
+  const ipHash = networkHash(req);
+  await audit(req, { action: 'auth.login_success', entityType: 'user', entityId: userId, actorUserId: userId, after: { method, ...(ipHash ? { ipHash } : {}) } });
 }
 
 // ---------------------------------------------------------------------------------
