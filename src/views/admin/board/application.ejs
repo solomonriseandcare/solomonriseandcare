@@ -69,7 +69,7 @@
 <section class="admin-section" aria-labelledby="reviews-title" id="reviews">
   <h2 id="reviews-title">Reviews</h2>
   <% if (app.weighted) { %>
-  <p data-weighted-score><span class="home-card__count"><%= app.weighted.pct %>%</span> weighted score from <%= app.weighted.reviewCount %> submitted <%= app.weighted.reviewCount === 1 ? 'review' : 'reviews' %>.</p>
+  <p data-weighted-score><span class="score-figure"><%= app.weighted.pct %>%</span> weighted score from <%= app.weighted.reviewCount %> submitted <%= app.weighted.reviewCount === 1 ? 'review' : 'reviews' %>.</p>
   <% } else { %>
   <p data-weighted-score>No review has been submitted yet, so there is no weighted score.</p>
   <% } %>

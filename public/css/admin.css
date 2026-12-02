@@ -1769,6 +1769,25 @@ details[open] > .website-steps__title::before {
 /* Photos & files (§8.4). Thumbnails fill their card at a fixed 4:3 so the grid stays
    even whatever each picture's shape; media.js sets the same sizes, these rules make
    the grid right without script. */
+/* The grid and its cards have rules of their own: they used admin Home's card styles,
+   which went with Home (DECISIONS §62, §63). */
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.media-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--lagoon);
+  border-radius: var(--r);
+}
 .media-card__img,
 .media-card__file {
   display: block;
@@ -1808,6 +1827,14 @@ details[open] > .website-steps__title::before {
 }
 .media-upload__list:empty {
   display: none;
+}
+
+/* University board → an application: its weighted score, large (it used admin Home's
+   card figure style, which went with Home, DECISIONS §62, §63). */
+.score-figure {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.1;
 }
 
 /* Website → Brand: each logo choice sits on the top bar's dark colour, as visitors see

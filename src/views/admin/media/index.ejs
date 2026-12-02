@@ -68,9 +68,9 @@
 <section class="admin-section" aria-labelledby="media-grid-title">
   <h2 id="media-grid-title"><%= q ? `${headings[filter]} matching “${q}”` : headings[filter] %> (<%= total %>)</h2>
   <% if (items.length) { %>
-  <ul class="home-cards media-grid" data-media-grid>
+  <ul class="media-grid" data-media-grid>
     <% for (const i of items) { %>
-    <li class="home-card media-card<%= i.lock ? ' media-card--locked' : '' %>">
+    <li class="media-card<%= i.lock ? ' media-card--locked' : '' %>">
       <a class="media-card__link" href="/admin/media/<%= i.id %>">
         <% if (i.isPdf) { %>
         <svg class="media-card__file" width="<%= i.box.width %>" height="<%= i.box.height %>" viewBox="0 0 240 180" aria-hidden="true" focusable="false"><rect x="1" y="1" width="238" height="178" rx="12" fill="#eef6f4" stroke="#557079"/><path d="M96 40h36l20 20v80H96z" fill="#ffffff" stroke="#0b2f38" stroke-width="3"/><path d="M132 40v20h20" fill="none" stroke="#0b2f38" stroke-width="3"/><text x="124" y="118" text-anchor="middle" font-size="20" font-weight="700" fill="#0b2f38">PDF</text></svg>

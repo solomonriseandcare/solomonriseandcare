@@ -282,7 +282,7 @@ test('a team applies with a PDF, is scored, approved with milestones, reports fr
 
       const shown = editor.page.locator('[data-weighted-score]');
       await expect(shown).toContainText('from 1 submitted review');
-      const pct = Number((await shown.locator('.home-card__count').innerText()).replace('%', ''));
+      const pct = Number((await shown.locator('.score-figure').innerText()).replace('%', ''));
       expect(pct, 'the weighted average of the criteria, to one decimal').toBeCloseTo(expectedPct, 1);
     });
 
@@ -325,7 +325,7 @@ test('a team applies with a PDF, is scored, approved with milestones, reports fr
         { reviewer_id: testUser('reviewer2').id, conflict_of_interest: true, submitted: false, scores: 0 },
       ]);
       await second.page.reload();
-      const pct = Number((await second.page.locator('[data-weighted-score] .home-card__count').innerText()).replace('%', ''));
+      const pct = Number((await second.page.locator('[data-weighted-score] .score-figure').innerText()).replace('%', ''));
       expect(pct, 'the conflicted reviewer adds nothing to the weighted score').toBeCloseTo(expectedPct, 1);
     });
 
