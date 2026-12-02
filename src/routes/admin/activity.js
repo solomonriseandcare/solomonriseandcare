@@ -39,6 +39,8 @@ import {
   staffTimeZone,
   timeFormatters,
   whatChoices,
+  OWN_ENTRY_FILTER,
+  OWN_ENTRY_LABEL,
   websiteUndo,
   whoChoices,
 } from '../../services/activity.js';
@@ -73,6 +75,7 @@ function groupChips(filters) {
 function chipsFor(filters, who, fmt) {
   const person = (v) => [...who.people, ...who.others].find((o) => o.value === v)?.label ?? (/^\d+$/.test(v) ? `Staff account ${v}` : actorText(v));
   const whatText = (v) => {
+    if (v === OWN_ENTRY_FILTER) return OWN_ENTRY_LABEL;
     if (v.startsWith('area:')) return `Anything in ${areaByKey(v.slice(5))?.label ?? v}`;
     if (v.endsWith('.*')) return `Everything about ${familyLabel(v.slice(0, -2)) ?? v}`;
     const a = actionLabel(v);

@@ -674,7 +674,7 @@ describe('rate limits (§15)', () => {
     assert.equal((await inquiriesFor(email)).length, 3);
   });
 
-  test('a form sent back for fixing is not counted: six bounces, then five accepted posts (FP-1)', async () => {
+  test('a form sent back for fixing is not counted: six bounces, then twenty accepted posts (FP-1; call 26)', async () => {
     const email = uniqueEmail('bounce');
     const v = await visitor();
     for (let i = 0; i < 6; i += 1) {
@@ -687,13 +687,13 @@ describe('rate limits (§15)', () => {
       assert.equal(res.status, 303);
       assert.doesNotMatch(res.headers.location, /#inquiry-errors$/, `accepted post ${i}`);
     }
-    for (let i = 0; i < 2; i += 1) assert.equal((await send({}, v, { keepLimits: true })).res.status, 303);
+    for (let i = 0; i < 17; i += 1) assert.equal((await send({}, v, { keepLimits: true })).res.status, 303);
     assert.equal((await inquiriesFor(email)).length, 3);
-    assert.equal((await send({}, v, { keepLimits: true })).res.status, 429, 'the sixth accepted post is over the 5');
+    assert.equal((await send({}, v, { keepLimits: true })).res.status, 429, 'the 21st accepted post is over the 20');
   });
 
-  test('5 per hour per IP', async () => {
-    for (let i = 0; i < 5; i += 1) {
+  test('20 per hour per IP (call 26: was 5)', async () => {
+    for (let i = 0; i < 20; i += 1) {
       const { res } = await send({ email: uniqueEmail('limit-ip') }, undefined, { keepLimits: true });
       assert.equal(res.status, 303);
     }

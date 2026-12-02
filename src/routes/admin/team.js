@@ -44,12 +44,14 @@ import {
   createInvite,
   getUser,
   getUserByEmail,
+  lockState,
   mfaRequired,
   normalizeEmail,
   resetMfa,
   setUserRoles,
   setUserStatus,
   signOutEverywhere,
+  unlockAccount,
   updateUserDetails,
   withdrawInvite,
 } from '../../services/users.js';
@@ -70,7 +72,7 @@ async function findUser(rawId) {
   const parsed = idParam.safeParse(rawId);
   const user = parsed.success ? await getUser(parsed.data) : null;
   if (!user) throw new HttpError(404, 'not_found', 'That person was not found.');
-  return { ...user, name: user.displayName ?? user.email };
+  return { ...user, name: user.displayName ?? user.email, lock: await lockState(user.id) };
 }
 
 async function inviteFor(user) {
@@ -240,6 +242,28 @@ const ACTIONS = {
       return ended ? `The invite for ${u.email} was withdrawn. Its link no longer works.` : `The invite for ${u.email} had already stopped working.`;
     },
   },
+  // Final polish R27: Unlock now clears what can be cleared (services/users.js
+  // unlockAccount): the database-held locks and this server's own password locks. A lock
+  // another server holds lapses on its own, and the page says so.
+  unlock: {
+    mfa: true,
+    applies: (u) => u.status === 'active' && Boolean(u.lock?.locked),
+    confirm: (u) => ({
+      title: 'Unlock now',
+      heading: `Unlock ${u.name}'s account now?`,
+      lines: [
+        'This ends the lock from wrong sign-in codes, the limit on wrong passwords for the whole account, and the locks this server holds for wrong passwords from particular places.',
+        'If the website runs on more than one server, a lock another server holds for wrong passwords from one place ends on its own, at most 24 hours after it started.',
+        'Use it when you know it was them, for example after a phone call. If it might not have been them, ask them to change their password once they are in.',
+      ],
+      button: 'Unlock now',
+      danger: false,
+    }),
+    async apply(req, u) {
+      await unlockAccount(u.id, req);
+      return `${u.name}'s account is unlocked on this server. A lock another server holds for wrong passwords from one place ends on its own (at most 24 hours).`;
+    },
+  },
   // Deactivate and Reactivate change who can sign in, so they ask for a sign-in code
   // from the last 15 minutes, as the same change in Data → Tables → Staff accounts does
   // (finding BB-5). Sign out and withdraw only take access away, so they don't.
@@ -301,7 +325,7 @@ async function personPanel(req, person, { timeZone, fmt } = {}) {
     : Object.entries(ACTIONS)
         .filter(([, a]) => a.applies({ ...person, name: person.name }, invite))
         .map(([name, a]) => ({ name, href: `/admin/team/${person.id}/${name}`, label: a.confirm({ ...person, name: person.name }, invite).button, danger: a.confirm({ ...person, name: person.name }, invite).danger }));
-  const main = actions.filter((a) => ['new-link', 'resend', 'disable', 'enable'].includes(a.name));
+  const main = actions.filter((a) => ['unlock', 'new-link', 'resend', 'disable', 'enable'].includes(a.name));
   const other = actions.filter((a) => !main.includes(a));
   let signIn;
   if (person.signIn.mfaOn) signIn = 'On';
@@ -320,7 +344,7 @@ async function personPanel(req, person, { timeZone, fmt } = {}) {
     joinedText: new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone }).format(new Date(person.createdAt)),
     lastActiveText: lastActiveText(person.lastActiveAt, person.lastActiveApp, { timeZone, withApp: true }),
     signInText: signIn,
-    lockedText: person.lockedUntil ? `Locked after too many wrong tries, until ${fmt.dateTime(person.lockedUntil)}` : null,
+    lockedText: lockWords(person.lock, fmt),
     inviteText,
     entriesText: e.sent ? `${e.sent} · ${e.sentBack} sent back · ${e.waiting} waiting` : 'None yet',
     canChangeRole: !isSelf && person.status !== 'disabled',
@@ -328,6 +352,19 @@ async function personPanel(req, person, { timeZone, fmt } = {}) {
     mainActions: main,
     otherActions: other,
   };
+}
+
+const withLock = async (person) => (person ? { ...person, lock: await lockState(person.id) } : null);
+
+/** What the panel says about a locked account (R27), or null. */
+function lockWords(lock, fmt) {
+  if (!lock?.locked) return null;
+  const parts = [];
+  if (lock.lockedUntil) parts.push(`locked after too many wrong sign-in codes, until ${fmt.dateTime(lock.lockedUntil)}`);
+  if (lock.addressLocks) parts.push(`wrong passwords locked it from ${lock.addressLocks === 1 ? 'one place' : `${lock.addressLocks} places`}`);
+  if (lock.ceiling) parts.push('too many wrong passwords: it only signs in from places it has used before');
+  const text = parts.join('; ');
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
 }
 
 async function timeZoneOf() {
@@ -357,7 +394,7 @@ function fieldErrors(zodError) {
 async function renderPeople(req, res, { invite = { values: { email: '', role: 'field' }, errors: {} } } = {}) {
   const [people, helpCount, fmt, timeZone] = await Promise.all([listPeople(), countNewHelpMessages(), formatter(), timeZoneOf()]);
   const selectedId = /^\d{1,15}$/.test(String(req.query.person ?? '')) ? Number(req.query.person) : null;
-  const person = selectedId ? await getPerson(selectedId) : null;
+  const person = selectedId ? await withLock(await getPerson(selectedId)) : null;
   if (Object.keys(invite.errors).length) res.status(422);
   return res.renderPage(
     'admin/team/people',
@@ -385,7 +422,7 @@ router.get('/team', canManage, (req, res) => renderPeople(req, res));
 
 router.get('/team/:id/panel', canManage, async (req, res, next) => {
   if (!/^\d{1,15}$/.test(req.params.id)) return next();
-  const person = await getPerson(req.params.id);
+  const person = await withLock(await getPerson(req.params.id));
   if (!person) throw new HttpError(404, 'not_found', 'That person was not found.');
   const [fmt, timeZone] = await Promise.all([formatter(), timeZoneOf()]);
   res.set('Cache-Control', 'private, no-store');
