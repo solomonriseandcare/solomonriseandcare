@@ -1257,3 +1257,16 @@ html.cms-editing .cms-from-badge {
 .section-others__note {
   margin: 0;
 }
+.web-panel__back {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+.web-panel__back .button--link {
+  min-height: 2.75rem;
+}
+@media (min-width: 64rem) {
+  .web-panel__to-page {
+    display: none;
+  }
+}

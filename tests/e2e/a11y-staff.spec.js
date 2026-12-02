@@ -73,6 +73,18 @@ test.describe('the staff admin on a phone', () => {
     });
     testInfo.annotations.push({ type: 'admin screens', description: `${visited.length}: ${visited.join(' ')}` });
 
+    // The Website screen with a part open (brief §2.4, §5.3 "every new screen at phone
+    // and desktop sizes"): on a phone the panel sits under the page.
+    await page.goto('/admin/website?page=about');
+    const frame = page.frameLocator('iframe[data-editor-frame]');
+    await expect(frame.locator('html.cms-editing')).toHaveCount(1, { timeout: 15_000 });
+    await frame.locator('[data-cms-key="about.mission.body"]').tap();
+    await expect(page.locator('[data-editor-panel] [data-field="about.mission.body"]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website on a phone, a part open')));
+    await page.goto('/admin/website?page=projects');
+    await expect(page.locator('[data-projects-form]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website on a phone, Projects on the website')));
+
     await page.goto('/admin');
     const menu = page.locator('.admin-topbar__menu');
     await menu.tap();

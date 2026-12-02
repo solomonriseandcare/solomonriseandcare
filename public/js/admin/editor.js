@@ -1589,6 +1589,8 @@ class SectionEditor {
 // WebsiteEditor: the screen
 
 const SOURCE_FROM = { projects: 'From projects', board: 'From the University board', data: 'From Data', website: 'From the website' };
+const NARROW = window.matchMedia('(max-width: 63.99rem)');
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 class WebsiteEditor {
   constructor(root) {
@@ -1777,10 +1779,17 @@ class WebsiteEditor {
 
   async select({ part, key, source, section }) {
     await flushEditors();
-    if (part.startsWith('list:')) return this.showList(part.slice(5));
-    if (part === DOCUMENTS_PART) return this.showPart(DOCUMENTS_SECTION, null, { documents: true });
-    if (part.startsWith('source:')) return this.showSource(source);
-    return this.showPart(section, key);
+    if (part.startsWith('list:')) this.showList(part.slice(5));
+    else if (part === DOCUMENTS_PART) await this.showPart(DOCUMENTS_SECTION, null, { documents: true });
+    else if (part.startsWith('source:')) await this.showSource(source);
+    else await this.showPart(section, key);
+    this.revealPanel();
+  }
+
+  // Below 64rem the panel sits under the page: bring it into view once a part opens,
+  // or the tap would seem to do nothing.
+  revealPanel() {
+    if (NARROW.matches) this.panel.scrollIntoView({ block: 'start', behavior: REDUCED_MOTION.matches ? 'auto' : 'smooth' });
   }
 
   /**
@@ -1903,7 +1912,13 @@ class WebsiteEditor {
   }
 
   backToEverything() {
-    return h('p', { class: 'web-panel__back' }, h('button', { type: 'button', class: 'button button--link', text: 'Everything on this page', onclick: () => this.showEverything() }));
+    return h(
+      'p',
+      { class: 'web-panel__back' },
+      h('button', { type: 'button', class: 'button button--link', text: 'Everything on this page', onclick: () => this.showEverything() }),
+      // Phones and tablets: the page is above the panel.
+      this.frame ? h('button', { type: 'button', class: 'button button--link web-panel__to-page', text: 'Back to the page', onclick: () => this.stage.scrollIntoView({ block: 'start', behavior: REDUCED_MOTION.matches ? 'auto' : 'smooth' }) }) : null,
+    );
   }
 
   /** Sections and lists of this view's pages (the keyboard and hidden-text home). */

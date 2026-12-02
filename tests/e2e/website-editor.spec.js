@@ -175,3 +175,21 @@ test('Donate’s Give online: set the address, publish, the button appears; empt
     await admin.close();
   }
 });
+
+test('on a phone, tapping a part brings its panel into view, and "Back to the page" returns', async ({ browser, baseURL }) => {
+  const admin = await staffSession(browser, 'editor', { baseURL });
+  const { page } = admin;
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/website?page=about');
+    const frame = await editorFrame(page);
+    await frame.locator('[data-cms-key="about.mission.heading"]').click();
+    const panel = page.locator('[data-editor-panel]');
+    await expect(panel.locator('h2.web-panel__title')).toHaveText('Section heading');
+    await expect(panel.locator('h2.web-panel__title')).toBeInViewport();
+    await panel.getByRole('button', { name: 'Back to the page' }).click();
+    await expect(page.locator('[data-editor-stage]')).toBeInViewport();
+  } finally {
+    await admin.close();
+  }
+});
