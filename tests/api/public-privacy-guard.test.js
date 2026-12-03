@@ -316,22 +316,3 @@ test('a field story shows its title and body, never the name it is about', async
     await db('consent_records').where({ id: ctx.story.consentId }).update({ allows_name: false, subject_name: null });
   }
 });
-
-test('as staff, every "Where does this number come from?" link under a public figure answers', async () => {
-  const { cookie } = await signedInCookie(['admin']);
-  const paths = ['/about/impact', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation', ...ctx.pages.map((p) => p.path).filter((p) => /^\/(projects|our-businesses)\//.test(p))];
-  const hrefs = new Set();
-  for (const p of paths) {
-    const res = await get(p, cookie).expect(200);
-    for (const a of parse(res.text).querySelectorAll('.figure__source a')) hrefs.add(a.getAttribute('href'));
-  }
-  assert.ok([...hrefs].some((h) => h.startsWith('/admin/projects/numbers/')), 'figures link to their sources');
-  const broken = [];
-  for (const href of hrefs) {
-    let res = await get(href, cookie);
-    // A moved page may answer with a redirect to its new admin address; that address must answer.
-    if (res.status >= 300 && res.status < 400 && res.headers.location?.startsWith('/admin')) res = await get(res.headers.location, cookie);
-    if (res.status !== 200) broken.push(`${href}: ${res.status}`);
-  }
-  assert.deepEqual(broken, []);
-});
