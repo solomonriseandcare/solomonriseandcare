@@ -11,10 +11,24 @@
 //
 // The central table (src/admin/redirects.js + src/routes/admin/_redirects.js, admin
 // shell) imports this file as the Projects area's rows and serves them.
+//
+// Row fields: `from` is an Express path (":id" a parameter, "{/*rest}" any tail);
+// `to` is the new path (":id" filled from the request) or a function of the request;
+// `when` must be true for the row to apply; `keepQuery` passes the query string on
+// (true) or only the keys it lists (none of these rows uses it);
+// `why` is for people reading the table. The router answers 301 (moved for good), so
+// browsers and bookmarks learn the new address. Data only: no database, no audit.
 
+// A `when` test: the named route parameter is a plain number (a project id), so the
+// words "new", "review", "tags" and so on are never read as an id.
 const numeric = (name) => (req) => /^\d{1,15}$/.test(String(req.params?.[name] ?? ''));
 
-/** /admin/entries?show=… → To review with the matching status (and the project kept). */
+/**
+ * /admin/entries?show=… → To review with the matching status (and the project kept).
+ * The old Field entries list used show=needs_changes|approved and projectId=; To review
+ * calls them status=sent_back|approved and project=. Only a numeric project id is
+ * copied, so nothing a visitor typed reaches the new address unchecked.
+ */
 function reviewFromEntries(req) {
   const show = String(req.query?.show ?? '');
   const status = show === 'needs_changes' ? 'sent_back' : show === 'approved' ? 'approved' : null;

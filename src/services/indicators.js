@@ -7,6 +7,15 @@
 // Projects area adds the writes (MASTER_PLAN §3.15: these signatures stay).
 // Retired indicators (metric_definitions.retired_at) are left out: they are kept for
 // history but no longer asked for.
+//
+// Tables read: project_indicators (project_id, metric_definition_id, required,
+// sort_order) joined to metric_definitions (retired_at). Writes live in
+// services/projects.js setProjectIndicators (the project page's "What workers report").
+// Callers today: only the tests (tests/api/project-indicators, indicators). The field
+// app's bootstrap and entry checks (services/sync.js) and the project page
+// (services/projects.js) read project_indicators with their own queries, by the same
+// rules (retired left out, project order). Both functions take a transaction so they
+// can see uncommitted rows.
 
 import db from '../db.js';
 

@@ -12,6 +12,15 @@
 // The picture each project's cards show (its cover, else its newest approved photo)
 // can be framed here too (Julian, 2026-12-02; DECISIONS §62): the picture's own
 // framing, as the project page's Website section sets it (projects.setPictureFraming).
+//
+// Callers: routes/admin/website.js (Website → Projects on the website) and its view
+// admin/website/_projects.ejs. Needs website.publish (admins and Website editors);
+// checked here as well as at the route. Tables: projects, project_versions, media,
+// map_pins, map_pin_versions and v_project_progress (read); writes go through
+// projects.js (is_published, media framing) and pins.js (map_pins), each audited there,
+// all in one transaction per project (saveProjectWebsite). "Live at once": there is no
+// draft step for these switches; the CMS snapshot is cleared after a framing change
+// (after commit) so public pages pick it up.
 
 import db from '../db.js';
 import { can } from '../middleware/roles.js';
@@ -32,15 +41,6 @@ export const BLOCKER_TEXT = Object.freeze({
 export const WAITING_FOR_ENTRY_TEXT = 'Hidden on the public map until it has an approved entry';
 
 /**
- * Every project, by name, with what Projects on the website shows.
- * @param {{trx?: import('knex').Knex.Transaction}} [opts]
- * @returns {Promise<Array<{id: number, name: string, updatedAt: Date, thumbMediaId: string|null,
- *   thumbFocal: {x: number, y: number}|null, thumbIsCover: boolean,
- *   showOnWebsite: boolean, onMap: boolean, pinId: number|null, pinStatus: string|null,
- *   pinUpdatedAt: Date|null, cardText: string, tourOrder: number|null, mapBlockers: string[],
- *   waitingForEntry: boolean}>>}
- */
-/**
  * Example projects that could be on the website (live: not drafts, not deleted), for the
  * list's empty note: the list leaves them out while example data is off (D7), so "No
  * projects yet" would be wrong when the demo seed's examples exist (early verification
@@ -52,6 +52,21 @@ export async function countExampleProjects({ trx } = {}) {
   return Number(row?.n ?? 0);
 }
 
+/**
+ * Every project, by name, with what Projects on the website shows.
+ * Live projects only (not drafts, not deleted), and example projects only while the
+ * public site shows them (D7). The thumbnail is the cover of the newest text version
+ * when the public may see it, else the newest approved photo; its framing is the
+ * picture's own (media.focal_x / focal_y). mapBlockers says why "On the map" can't be
+ * switched on yet; waitingForEntry, that the public map hides the pin until the
+ * project has an approved entry.
+ * @param {{trx?: import('knex').Knex.Transaction}} [opts]
+ * @returns {Promise<Array<{id: number, name: string, updatedAt: Date, thumbMediaId: string|null,
+ *   thumbFocal: {x: number, y: number}|null, thumbIsCover: boolean,
+ *   showOnWebsite: boolean, onMap: boolean, pinId: number|null, pinStatus: string|null,
+ *   pinUpdatedAt: Date|null, cardText: string, tourOrder: number|null, mapBlockers: string[],
+ *   waitingForEntry: boolean}>>}
+ */
 export async function listWebsiteProjects({ trx } = {}) {
   const conn = trx ?? db;
   const rows = await conn('projects as p')
@@ -111,8 +126,10 @@ export async function listWebsiteProjects({ trx } = {}) {
   });
 }
 
+// Two timestamps (Date or ISO text) that are the same instant.
 const sameTime = (a, b) => a != null && b != null && new Date(a).getTime() === new Date(b).getTime();
 
+/** The 409 when the row changed since the screen was drawn. */
 function stale(name) {
   return new HttpError(409, 'stale_update', `Someone changed ${name} while you were working. Reload to see it.`);
 }
@@ -133,8 +150,25 @@ export const framingStaleText = (name) => `Someone changed the framing of ${name
 export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
   const actor = user ?? req?.user;
   if (!can(actor, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
-  const all = await listWebsiteProjects();
-  const row = all.find((p) => p.id === Number(projectId));
+  const id = Number(projectId);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(404, 'not_found', 'That project was not found. It may have been removed.');
+  // One transaction: the project row is locked first (the order the project page's Save
+  // uses: project, then the picture, then the pin), the row is read as the list shows
+  // it under that lock and compared with the screen's tokens, then the framing, Show on
+  // website and the pin are written. A refusal in any step (a stale token, a pin the map
+  // refuses) rolls back the whole project's change.
+  const out = await db.transaction((trx) => saveProjectWebsiteIn(trx, id, input, actor, req));
+  if (out.framed) clearCmsCache();
+  return { changed: out.changed };
+}
+
+/** saveProjectWebsite's body, inside its transaction; `framed` says the CMS cache needs clearing after commit. */
+async function saveProjectWebsiteIn(trx, projectId, input, actor, req) {
+  // The lock checkins.lockProject takes (FOR NO KEY UPDATE), with this screen's 404.
+  const locked = await trx('projects').where({ id: projectId }).forNoKeyUpdate().first('id');
+  if (!locked) throw new HttpError(404, 'not_found', 'That project was not found. It may have been removed.');
+  const all = await listWebsiteProjects({ trx });
+  const row = all.find((p) => p.id === projectId);
   if (!row) throw new HttpError(404, 'not_found', 'That project was not found. It may have been removed.');
   if (input.expectedUpdatedAt && !sameTime(input.expectedUpdatedAt, row.updatedAt)) throw stale(row.name);
   if (input.expectedPinUpdatedAt && row.pinUpdatedAt && !sameTime(input.expectedPinUpdatedAt, row.pinUpdatedAt)) throw stale(row.name);
@@ -150,29 +184,31 @@ export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
   if (onMap && !cardText) throw new HttpError(422, 'text_required', 'Add the text shown on the map card: one short sentence.', { field: 'cardText' });
 
   let changed = false;
+  let framed = false;
   // The framing first (a stale one refuses before anything else is written), only onto
   // the picture the screen showed (not one changed since), and only over the framing
   // the screen showed (`expected`, when given: else 409).
   if (input.framing && input.framing.mediaId === row.thumbMediaId) {
     const { focalX, focalY, expected } = input.framing;
     const framingOpts = { req, user: actor, reason: 'Framing set in Projects on the website', expected, staleMessage: framingStaleText(row.name) };
-    const framed = await db.transaction((trx) => setPictureFraming(trx, row.thumbMediaId, focalX, focalY, framingOpts));
-    if (framed) clearCmsCache();
+    framed = await setPictureFraming(trx, row.thumbMediaId, focalX, focalY, framingOpts);
     changed = changed || framed;
   }
   if (show !== row.showOnWebsite) {
-    // The project page's own switch (projects.setProjectShown): one audit row, the lock.
-    const out = await setProjectShown(row.id, show, { req, user: actor });
+    // The project page's own switch (projects.setProjectShown): one audit row, in this transaction.
+    const out = await setProjectShown(row.id, show, { req, user: actor, trx });
     changed = changed || out.changed;
   }
   const textChanged = cardText !== String(row.cardText ?? '').trim();
+  // Touch the pin when the switch moved, or when the card text changed on a pin that
+  // exists (kept as a draft when off, so the text is there when it goes on again).
   if (onMap !== row.onMap || (textChanged && (onMap || (row.pinId && cardText)))) {
     // The project page's Featured switch (pins.setProjectFeature): on = published at
     // once, hidden publicly until an approved entry; off = back to draft, text kept.
-    const out = await db.transaction((trx) => setProjectFeature(trx, row.id, { featured: onMap, cardText }, { req, user: actor }));
+    const out = await setProjectFeature(trx, row.id, { featured: onMap, cardText }, { req, user: actor });
     changed = changed || out.changed;
   }
-  return { changed };
+  return { changed, framed };
 }
 
 /**
@@ -185,6 +221,7 @@ export async function setTourOrder(pinIds, { req, user } = {}) {
   const actor = user ?? req?.user;
   if (!can(actor, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
   const current = await db('map_pins').whereNull('deleted_at').orderBy(['tour_order', 'id']).pluck('id');
+  // Only pins that exist, each once: an unknown or repeated id from the form is dropped.
   const wanted = pinIds.map(Number).filter((id, i, a) => current.includes(id) && a.indexOf(id) === i);
   const ids = [...wanted, ...current.filter((id) => !wanted.includes(id))];
   if (ids.join() === current.join()) return { changed: false };

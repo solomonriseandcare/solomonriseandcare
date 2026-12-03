@@ -5,8 +5,20 @@
 // record (/admin/consent/:id) keep their addresses and belong to Projects.
 // Final polish: Drafts (R19, projects.edit) after All projects and Recently deleted
 // (R18, admins: projects.delete) at the end, at the addresses the projects lane builds.
+//
+// How it is used: src/admin/nav.js collects one such file per sidebar item and the admin
+// shell (src/admin/shell.js) draws the sidebar and each page's tab row from it. A
+// sidebar item or tab shows only to someone holding one of its `capabilities`
+// (middleware/roles.js), so a View only person sees Projects but not Drafts or Recently
+// deleted. `aliases` keep the Projects item highlighted on the entry and consent pages,
+// which live at other addresses. `badges` names the counts (services/badges.js) the
+// sidebar shows beside the item. Nothing here grants access: every route checks its own
+// capability again (requireCan).
 
-/** @type {import('../nav.js').NavItem} */
+/**
+ * The Projects sidebar item and its tabs. Data only, read by src/admin/nav.js.
+ * @type {import('../nav.js').NavItem}
+ */
 export const item = {
   key: 'projects',
   label: 'Projects',
@@ -27,12 +39,21 @@ export const item = {
   ],
 };
 
+// "?a=1&b=2" from an object, leaving out empty values, or '' when nothing is left, so a
+// link never ends in a bare "?".
 const query = (params) => {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ''));
   const s = q.toString();
   return s ? `?${s}` : '';
 };
 
+/**
+ * Link builders for the Projects area. src/admin/nav.js publishes them as
+ * `adminLinks.projects` (for example adminLinks.projects.project(12, 'checkins')), so
+ * other areas and the redirect table link into Projects without writing the addresses
+ * by hand, and an address that moves changes in one place. Each returns a path under
+ * /admin.
+ */
 export const links = {
   home: () => '/admin/projects',
   newProject: () => '/admin/projects/new',

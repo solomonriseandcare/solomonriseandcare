@@ -2,6 +2,16 @@
 // (§10.2 bars) and, from phase 3, the Project board. The percentages are computed in
 // the view, never here, so every screen shows the same number; this module only
 // shapes the row and words its label.
+//
+// Two different "progress" readings live here:
+//   * check-in progress (progressFor, overallOnSchedule): how well the plan of
+//     check-ins is kept, from v_project_progress / v_checkins. Used by the field sync,
+//     exports, insights (Data) and the Dashboard's "Check-ins on schedule".
+//   * goal progress (goalProgressFor, the second half): how far a project is toward its
+//     goal on one indicator ("105 of 150 wash stations built"), for All projects and
+//     the project page.
+// Read-only: no writes, no audit. Tables and views: v_project_progress, v_checkins,
+// projects, field_reports, field_metric_values, metric_definitions (+ versions).
 
 import db from '../db.js';
 import { liveProjectSql } from './project-state.js';
@@ -36,6 +46,7 @@ export function progressLabel(p) {
   return p.pct == null ? 'No check-ins sent yet' : `On schedule ${p.pct}%`;
 }
 
+/** A v_project_progress row → the Progress object (see the typedef above), with its label. */
 function fromRow(r) {
   const p = {
     projectId: r.project_id,
@@ -189,6 +200,10 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
   const q = trx ?? db;
   const ids = [...new Set((projectIds ?? []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
   if (!ids.length) return new Map();
+  // CTEs: p = the projects asked for; vals = every approved value of each project's goal
+  // indicator; agg = their total and the latest one (by visit date, then arrival, then
+  // id, so ties are stable); last_visit = the newest approved entry of any kind, for
+  // "Latest update". The ids are one bound array (any(?::bigint[])), never interpolated.
   const { rows } = await q.raw(
     `with p as (
        select p.id, p.progress_mode, p.goal_metric_id, p.goal_target, p.goal_date::text as goal_date,
@@ -235,6 +250,8 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
   const out = new Map();
   for (const r of rows) {
     const target = r.goal_target == null ? null : Number(r.goal_target);
+    // An Ongoing project keeps its old goal stored (switching back restores it) but has
+    // no goal to show.
     const hasGoal = r.progress_mode === 'goal' && r.goal_metric_id != null && target > 0;
     const value = r.value == null ? 0 : Number(r.value);
     const g = {
@@ -250,6 +267,8 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
       target,
       date: r.goal_date ?? null,
       value,
+      // Floored and capped, so a bar never shows 100% before the target is reached and
+      // never overflows past it.
       pct: hasGoal ? Math.max(0, Math.min(100, Math.floor((100 * value) / target))) : null,
       sinceYear: r.since_year ?? null,
       lastApprovedVisitDate: r.last_date ?? null,

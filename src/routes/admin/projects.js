@@ -16,6 +16,30 @@
 // and redirects (303) with a flash; a refused Save draws the page again with the
 // person's input and every message (422), or says someone else saved first (409).
 // Viewers (projects.view) see every section read-only, without Save.
+//
+// Routes in this file (all mounted under /admin, after app.js's CSRF check on every
+// POST and its /admin role guard, requireRole, so field-only accounts and visitors
+// never get here):
+//   GET  /projects                         All projects (projects.view)
+//   GET  /projects/bulk/confirm            Delete confirmation page (projects.view + a
+//                                          sign-in code from the last 15 minutes)
+//   POST /projects/bulk                    Select more → Delete (projects.delete, checked
+//                                          by bulkRequest's policy)
+//   POST /projects/:id/delete              Delete one draft from Drafts (projects.delete)
+//   GET  /projects/drafts                  Drafts tab (projects.edit)
+//   GET  /projects/deleted                 Recently deleted tab (projects.delete)
+//   GET  /projects/deleted/bulk/confirm    Restore / Delete for good confirmation
+//   POST /projects/deleted/bulk            Restore or Delete for good
+//   GET  /projects/new, POST /projects     + New project and its first Save
+//   GET  /projects/:id, POST /projects/:id One project's page and its Save
+// Roles: projects.view is admins and View only; projects.edit and projects.delete are
+// admins only (middleware/roles.js). The services check again, so a script or another
+// screen calling them gets the same refusals.
+//
+// Tables: none directly. Everything goes through services/projects.js (projects,
+// project_tag_links, project_indicators, project_assignments, project_versions,
+// map_pins via pins.js, audit_log) and services/checkins.js (project_checkin_rules,
+// checkins).
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
@@ -47,18 +71,23 @@ import { projectTabsFor } from '../../admin/review-helpers.js';
 import { loadProjectSections } from './projects-review.js';
 
 const router = Router();
+// Each guard answers 403 before the handler runs when the person lacks the capability.
 const canView = requireCan('projects.view');
 const canEdit = requireCan('projects.edit');
 const canDelete = requireCan('projects.delete');
+// A GET guard: without a sign-in code entered in the last FRESH_CODE_MINUTES (15), it
+// sends the person to enter one and back here. The POSTs check the same with freshCodeOk.
 const freshCode = requireRecentMfa(FRESH_CODE_MINUTES);
 
 // ---------------------------------------------------------------------------------
 // Helpers
 
+/** Draw an admin/projects/* view inside the admin layout (sidebar, header, toast). */
 function render(res, view, locals) {
   return res.renderPage(`admin/projects/${view}`, locals, { layout: 'admin' });
 }
 
+/** A one-time message for the page the redirect lands on (status toast). */
 function flash(req, type, message) {
   req.session.flash = { type, message };
 }
@@ -78,6 +107,8 @@ function formErrors(err) {
   return null;
 }
 
+// A project id in the address: digits only. Anything else (a word such as "drafts")
+// makes the `/projects/:id` handlers call next(), so another route can answer it.
 const isProjectId = (v) => /^\d{1,15}$/.test(String(v ?? ''));
 
 /** The staff time zone: the Projects screens' dates and times are shown in it. */
@@ -86,11 +117,19 @@ const staffTz = () => getSetting('staff_time_zone');
 // ---------------------------------------------------------------------------------
 // All projects
 
-/** The Projects tabs with the Drafts and Recently deleted counts (R18, R19). */
+/**
+ * The Projects tabs with the Drafts and Recently deleted counts (R18, R19). Only people
+ * who can edit projects get the counts query; projectTabsFor decides which tabs show.
+ */
 async function tabsWithCounts(req, res) {
   return projectTabsFor(req, res, can(req.user, 'projects.edit') ? await projectStateCounts() : {});
 }
 
+/**
+ * GET /admin/projects: the All projects table (projects.view). Query: q (search in
+ * name, area and address, at most 100 characters) and website (all|on|hidden). Live
+ * projects only: drafts and deleted projects have their own tabs (D8). Read-only.
+ */
 router.get('/projects', canView, async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
   // R17 (call 2): All / On the website / Hidden from the website.
@@ -126,10 +165,17 @@ function withoutDialog(bulk) {
   return { ...bulk, actions: bulk.actions.map((a) => (a.value === 'delete' ? { ...a, confirm: null } : a)) };
 }
 
+/**
+ * The bulk confirmation page (bulk-confirm.ejs): what will happen, to which projects
+ * (by name), and a form that posts the same choice to `post`. Shared by Delete and by
+ * Recently deleted's Restore / Delete for good.
+ */
 function renderConfirm(req, res, { choice, post, names, message }) {
   return render(res, 'bulk-confirm', { title: choice.words.title, tabs: false, choice, post, names, message, guideAnchor: 'adding-a-project' });
 }
 
+// GET: the Delete confirmation page. bulkConfirmChoice reads ?action=&ids= and refuses
+// an action this person may not take (projects.delete) with 403.
 router.get('/projects/bulk/confirm', canView, freshCode, async (req, res) => {
   const choice = bulkConfirmChoice(req, 'projects');
   return renderConfirm(req, res, { choice, post: '/admin/projects/bulk', names: await projectNames(choice.ids) });
@@ -139,8 +185,16 @@ router.get('/projects/bulk/confirm', canView, freshCode, async (req, res) => {
 // refused before the form is read (editor-guards.test.js, R23).
 router.post('/projects/bulk', canView, bulkRequest('projects'), async (req, res) => {
   const { ids } = req.bulk;
+  // Only a selection made entirely of drafts may skip the fresh code (see above).
   const needed = !(await allDrafts(ids));
+  // freshCodeOk answers the request itself when the code is needed: a post that did not
+  // come from the confirmation page (no confirmed=1) is redirected there, and one whose
+  // code is older than 15 minutes is sent to enter a new one. Then this handler stops.
   if (!freshCodeOk(req, res, { needed })) return undefined;
+  // One transaction per project (deleteProject). A refusal (4xx: already deleted, say)
+  // is counted as skipped with its reason and the others still go; an unexpected error
+  // stops the run there (runBulk logs it). finishBulk flashes the summary ("2 deleted,
+  // 1 skipped: already deleted") and redirects back to the list.
   const results = await runBulk(ids, (id) => deleteProject(id, { req }), { log: req.log });
   return finishBulk(req, res, results);
 });
@@ -165,6 +219,8 @@ router.post('/projects/:id/delete', canDelete, async (req, res, next) => {
 // ---------------------------------------------------------------------------------
 // Drafts (R19): projects saved with "Save as draft", until Add project.
 
+// GET: the Drafts list (projects.edit): name, kind, last saved by and when (shown in
+// the staff time zone). Delete is offered only to admins (projects.delete).
 router.get('/projects/drafts', canEdit, async (req, res) => {
   const [drafts, tabs, tz] = await Promise.all([listDrafts(), tabsWithCounts(req, res), staffTz()]);
   return render(res, 'drafts', {
@@ -182,6 +238,8 @@ router.get('/projects/drafts', canEdit, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Recently deleted (R18, admins): Restore, and Delete for good with a fresh code.
 
+// GET: Recently deleted (admins): who deleted each project and when, the day it goes
+// for good (purgeDateFor), or "kept for the record" when it has approved entries.
 router.get('/projects/deleted', canDelete, async (req, res) => {
   const [rows, tabs, tz] = await Promise.all([listDeleted(), tabsWithCounts(req, res), staffTz()]);
   return render(res, 'deleted', {
@@ -195,11 +253,16 @@ router.get('/projects/deleted', canDelete, async (req, res) => {
   });
 });
 
+// GET: the confirmation page for Recently deleted's bulk actions (Delete for good always
+// comes here first, with a fresh sign-in code).
 router.get('/projects/deleted/bulk/confirm', canDelete, freshCode, async (req, res) => {
   const choice = bulkConfirmChoice(req, 'deleted-projects');
   return renderConfirm(req, res, { choice, post: '/admin/projects/deleted/bulk', names: await projectNames(choice.ids) });
 });
 
+// POST: Restore or Delete for good, for each chosen project. The bulk policy decides
+// when a fresh sign-in code is needed (src/admin/bulk.js 'deleted-projects'). Restore's
+// notes (still hidden and why, upcoming check-ins written) are added to the summary.
 router.post('/projects/deleted/bulk', canDelete, bulkRequest('deleted-projects'), async (req, res) => {
   const { ids, action } = req.bulk;
   if (!freshCodeOk(req, res, { needed: needsFreshCode(req.bulk.policy, { count: ids.length }) })) return undefined;
@@ -228,6 +291,11 @@ router.post('/projects/deleted/bulk', canDelete, bulkRequest('deleted-projects')
  * The Check-ins rows the section draws: the saved ones (new project: one Monthly update
  * Entry from the start), or the posted ones after a refusal, each with what the page
  * knows about its saved check-in (the "as now" schedule, extras, sent).
+ * `n` is the row's number on the page; the form's field names carry it (ckName-2,
+ * ckStart-2 …) so a message from the service lands beside the right row.
+ * @param {object} page getProjectPage / newProjectDefaults
+ * @param {object[]|null} posted the parsed rows of a refused Save, or null
+ * @param {string} startDate the project's start ('YYYY-MM-DD'), a new row's first day
  */
 function checkinValues(page, posted, startDate) {
   const saved = new Map(page.checkins.rows.map((r) => [String(r.id), r]));
@@ -252,7 +320,13 @@ function checkinValues(page, posted, startDate) {
   });
 }
 
-/** The page's values: the saved project, or what the person typed after a refusal. */
+/**
+ * The page's values: the saved project, or what the person typed after a refusal.
+ * Without a body, every field is read from `page` (getProjectPage / newProjectDefaults).
+ * With a body, the form is parsed again (parseProjectPageForm) but NOT validated, so
+ * whatever was typed, even an invalid value, goes back into its field beside its
+ * message. Exact coordinates are shown with 6 decimals, the precision stored.
+ */
 function valuesFrom(page, body) {
   const p = page.project;
   if (!body) {
@@ -333,6 +407,18 @@ function valuesFrom(page, body) {
   };
 }
 
+/**
+ * Draw + New project (projectId null → new.ejs) or one project's page (show.ejs), first
+ * time or again after a refused Save.
+ * @param {{projectId?: number|null, body?: object|null, errors?: Record<string,string>,
+ *   status?: number|null, stale?: boolean}} opts body: the refused form (its values are
+ *   drawn instead of the saved ones); errors: per-field messages (the status is 422 when
+ *   there are any); status: an explicit status (409 for a stale Save); stale: the page
+ *   says someone else saved first.
+ * getProjectPage answers 404 for a project in Recently deleted unless the person is an
+ * admin, who sees it read-only (R18). Entries and Stories sections come from
+ * projects-review.js loadProjectSections (none for a new project or a draft).
+ */
 async function renderPage(req, res, { projectId = null, body = null, errors = {}, status = null, stale = false } = {}) {
   const page = projectId == null ? await newProjectDefaults({ user: req.user }) : await getProjectPage(projectId, { user: req.user });
   if (status) res.status(status);
@@ -378,6 +464,9 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
       every: Object.entries(SCHEDULE_CHOICES).map(([key, c]) => ({ key, label: c.label })),
       names: CHECKIN_DEFAULT_NAMES,
     },
+    // The optimistic lock token: the project row's updated_at as the page was drawn,
+    // posted back by the form. After a refusal the token the person started from is
+    // kept, so a second Save still notices someone else's Save in between.
     expectedUpdatedAt: body?.expectedUpdatedAt ?? page.project.updatedAt?.toISOString?.() ?? '',
     tabs,
     // R18: a project in Recently deleted opens read-only (admins only; others get 404).
@@ -388,8 +477,18 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
   });
 }
 
+// GET: an empty + New project page (projects.edit): planned, starting today on the
+// staff clock, one Monthly update check-in.
 router.get('/projects/new', canEdit, (req, res) => renderPage(req, res));
 
+/**
+ * POST /admin/projects: the first Save of + New project (projects.edit). Either "Add
+ * project" (a live project: workers see it on their next sync) or "Save as draft"
+ * (saveAs=draft: in Drafts until added, invisible to workers, the website and the
+ * map). Success: 303 to the new project's page with a flash. A refusal (a service's
+ * 403, 409 or 422, or invalid input) draws the form again with the input and messages,
+ * status 422; anything else goes to the error page.
+ */
 router.post('/projects', canEdit, async (req, res) => {
   try {
     const out = await saveProjectPage(null, parseProjectPageForm(req.body), { req });
@@ -403,11 +502,23 @@ router.post('/projects', canEdit, async (req, res) => {
   }
 });
 
+// GET: one project's page (projects.view; viewers see it read-only).
 router.get('/projects/:id', canView, (req, res, next) => {
   if (!isProjectId(req.params.id)) return next();
   return renderPage(req, res, { projectId: Number(req.params.id) });
 });
 
+/**
+ * POST /admin/projects/:id: the page's one Save (projects.edit). Every section is saved
+ * in one transaction by saveProjectPage, guarded by expectedUpdatedAt (the row's
+ * updated_at when the page was drawn). Outcomes:
+ *   303 back to the page with "Saved." / "No changes" / "Project added…" (a draft
+ *       added) and the service's notes (a check-in removed, late ones skipped…);
+ *   409 the page again, the person's input kept, when someone else saved first
+ *       (stale_update), or the cover's framing changed elsewhere;
+ *   422 the page again with per-field messages (a service's 403, such as showing it on
+ *       the website without website.publish, is drawn the same way, with 422).
+ */
 router.post('/projects/:id', canEdit, async (req, res, next) => {
   if (!isProjectId(req.params.id)) return next();
   const projectId = Number(req.params.id);

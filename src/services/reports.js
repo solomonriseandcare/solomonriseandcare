@@ -1128,8 +1128,10 @@ const confirmStorySchema = decisionSchema.extend({
  * put on the website (the publish gate may refuse a name: then nothing is saved).
  * @param {string} reportId
  * @param {unknown} input confirmStorySchema
+ * `projectShown` (when published) is false while the project is hidden from the
+ * website: the story is published but not public until the project is shown.
  * @param {{req?: object, user?: object}} opts
- * @returns {Promise<{storyId: string, published: boolean, projectId: number}>}
+ * @returns {Promise<{storyId: string, published: boolean, projectShown: boolean, projectId: number}>}
  */
 export async function confirmFieldStory(reportId, input, opts = {}) {
   const id = parseReportId(reportId);
@@ -1162,9 +1164,11 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
     const project = await trx('projects').where({ id: r.project_id }).first('id', 'name', 'is_example');
     const story = await insertStoryIn(trx, { project, report: r, consent, title: p.title, body: p.body, changeNote: 'Confirmed from the field app' }, { user, req: opts.req });
     let published = false;
+    let projectShown = true;
     if (p.onWebsite) {
       const pub = await publishStoryIn(trx, story.id, { user, req: opts.req });
       published = pub.published;
+      projectShown = pub.projectShown;
     }
     await audit(
       auditRequest(opts.req, user),
@@ -1185,7 +1189,7 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
       },
       trx,
     );
-    return { storyId: story.id, published, projectId: r.project_id, recordsChanged: fallback.changed.length };
+    return { storyId: story.id, published, projectShown, projectId: r.project_id, recordsChanged: fallback.changed.length };
   });
   if (out.recordsChanged) clearCache();
   return out;
