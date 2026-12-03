@@ -1,6 +1,11 @@
 <%#
   An entry's status as a badge (words always shown, colour never the only signal).
   Locals: entry {status, statusLabel, isExample, hasOpenConflict, photosToReview}.
+  The badge classes map one-to-one to the statuses; an unknown status gets a plain
+  badge. Output is one line with no line breaks so it can sit inside a table cell or a
+  sentence. No template includes it at the moment: it served the old Field entries
+  list, which moved to To review (brief 2.13), and show.ejs builds the same badges
+  itself through the page head. Kept for a list that needs them again.
 %><%
   const statusClass = { pending_review: 'badge--waiting', needs_changes: 'badge--needs', approved: 'badge--ok', rejected: 'badge--off', withdrawn: 'badge--off' }[entry.status] ?? '';
 %><span class="badge <%= statusClass %>"><%= entry.statusLabel %></span><% if (entry.isExample) { %> <span class="badge badge--example">Example</span><% } %><% if (entry.hasOpenConflict) { %> <span class="badge badge--needs">Two versions to choose from</span><% } %><% if (entry.photosToReview) { %> <span class="badge badge--needs">New photos to review</span><% } %>

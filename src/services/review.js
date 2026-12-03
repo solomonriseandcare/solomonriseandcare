@@ -13,6 +13,23 @@
 // Consent records name community members and children: only people with
 // consent.manage get the consent pickers and names on a card (viewers see the
 // photo's verdict and how many records there are, never who).
+//
+// Who calls it: routes/admin/projects-review.js (the To review tab, the card's form
+// through parseReviewForm and reviewEntry, and the project page's Entries section
+// through reviewCardsForProject), routes/admin/projects-stories.js (Stories → Confirm:
+// fieldStoryToConfirm and parseReviewForm), routes/admin/entries.js (cardForEntry, the
+// entry page's card) and src/admin/review-helpers.js (projectsAttention, the sidebar
+// badge when the request has no cached count). The card itself is drawn by
+// src/views/admin/projects/review/_card.ejs and _photo.ejs.
+//
+// Which entries appear: drafts' and Recently deleted projects' entries never do
+// (LIVE_ENTRY_SQL, D8); example entries follow the example switch (EXAMPLE_RULE_SQL);
+// stories wait on the Stories tab, not here (DECISIONS §74 and the badge rule).
+//
+// Tables read: field_reports (with users, projects, media, media_consents,
+// consent_records through services/reports.js decorateAll), stories. Nothing is written
+// here: every decision goes through services/reports.js, which locks, checks and
+// audits.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -27,21 +44,30 @@ import { liveProjectSql } from './project-state.js';
 /** D8: entries of drafts and of projects in Recently deleted leave To review. On `field_reports as fr`. */
 const LIVE_ENTRY_SQL = `exists (select 1 from projects lp where lp.id = fr.project_id and ${liveProjectSql('lp')})`;
 
+/** The To review filter's choices and their labels. */
 export const REVIEW_STATUSES = Object.freeze({ waiting: 'Waiting', sent_back: 'Sent back', approved: 'Approved' });
+/** Example entries only while example data is shown (stories.js owns the rule). On `fr`. */
 export const EXAMPLE_RULE_SQL = REPORT_EXAMPLE_RULE_SQL;
 
 /** Entries waiting on a reviewer: the Projects badge's "entries" rule itself (badges.js, LE C.1 #10). On `field_reports as fr`. */
 export const ENTRIES_TO_REVIEW_SQL = ENTRIES_WAITING_WHERE;
+// The other two filters. Stories are left out of both: their place is the Stories tab.
 const SENT_BACK_SQL = `fr.status = 'needs_changes' and fr.entry_type <> 'story' and ${EXAMPLE_RULE_SQL}`;
 const APPROVED_SQL = `fr.status = 'approved' and fr.entry_type <> 'story' and ${EXAMPLE_RULE_SQL}`;
+// Filter name → where clause. Only these constants reach whereRaw, never request text.
 const WHERE = { waiting: ENTRIES_TO_REVIEW_SQL, sent_back: SENT_BACK_SQL, approved: APPROVED_SQL };
 /** Field stories waiting for consent: the Projects badge's "stories" rule (badges.js). */
 export const STORIES_TO_CONFIRM_SQL = STORIES_WAITING_WHERE;
 
 export const REVIEW_PAGE_SIZE = 20;
 
+// A project id from the query string; an empty box means "all projects".
 const optionalId = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional());
 
+/**
+ * The To review query (?status=&project=&page=). Every field falls back with .catch, so
+ * a hand-edited address shows the default list instead of an error page.
+ */
 export const reviewQuerySchema = z.object({
   status: z.enum(Object.keys(REVIEW_STATUSES)).catch('waiting'),
   project: optionalId.catch(undefined),
@@ -54,7 +80,9 @@ export const reviewQuerySchema = z.object({
 /**
  * Consents a photo of this project may be covered by: they allow photos and are in
  * force, and were given for one of this project's entries or entered without an entry
- * (a paper form). `include` adds records already linked to the card's photos.
+ * (a paper form). `include` adds records already linked to the card's photos, even
+ * withdrawn ones, so the picker can show what is linked now. At most 100, newest first.
+ * Names are in the labels: callers build these only for consent.manage.
  * @param {number} projectId
  * @param {{include?: string[]}} [opts]
  * @returns {Promise<Array<{id: string, label: string, allowsPhoto: boolean, allowsStory: boolean, withdrawn: boolean}>>}
@@ -94,6 +122,8 @@ export function initials(name) {
  * People from the phone's answer (nothing chosen when the worker did not say).
  */
 function cardPhoto(ph, n, { names, timeZone }) {
+  // Decided photos show their decision; an undecided one starts on OK only when the
+  // reports.js suggestion is "approve" and the worker did not keep it internal.
   const website = ph.reviewStatus === 'approved' ? 'ok' : ph.reviewStatus === 'rejected' ? 'no' : ph.suggested === 'approve' && !ph.keepInternal ? 'ok' : 'no';
   return {
     id: ph.id,
@@ -115,8 +145,14 @@ function cardPhoto(ph, n, { names, timeZone }) {
 
 /**
  * The card for one decorated entry (services/reports.js decorateAll).
+ * Modes: 'waiting' (the To review list, with controls), 'readonly' (Sent back and
+ * Approved filters, and an entry of a deleted project), 'detail' (the entry page, posting
+ * back to the entry). The can* flags only decide what the card offers; the services
+ * check the same rules again when the form is posted.
+ * `timeZone` dates the consent labels on the card's photos; without it they are dated
+ * in UTC (cardForEntry passes none, see there).
  * @param {object} e decorated entry
- * @param {{user: object, mode: 'waiting'|'readonly'|'detail', choices?: object[]}} opts
+ * @param {{user: object, mode: 'waiting'|'readonly'|'detail', choices?: object[], timeZone?: string}} opts
  */
 function toCard(e, { user, mode, choices = [], timeZone }) {
   const names = can(user, 'consent.manage');
@@ -127,6 +163,8 @@ function toCard(e, { user, mode, choices = [], timeZone }) {
   // R20: an admin may approve their own entry (flagged in Activity history).
   const ownAllowed = own && mayApproveOwn(user);
   const isStory = e.entryType === 'story';
+  // A waiting story is decided on Stories → Confirm with its subject's consent, never
+  // approved from a card.
   const canDecide = mode !== 'readonly' && reviewer && (waiting || photosOnly) && !(isStory && waiting);
   return {
     id: e.id,
@@ -164,6 +202,10 @@ function toCard(e, { user, mode, choices = [], timeZone }) {
   };
 }
 
+/**
+ * Cards for a page of baseSelect rows. Consent pickers are read once per distinct
+ * project and linked-consent set (memo), not once per card.
+ */
 async function cardsFor(rows, { user, mode }) {
   const names = can(user, 'consent.manage');
   const decorated = await decorateAll(db, rows, { consentDetails: names });
@@ -181,6 +223,7 @@ async function cardsFor(rows, { user, mode }) {
   return out;
 }
 
+/** field_reports of one filter, live projects only, optionally one project. */
 function filtered(status, projectId) {
   return db('field_reports as fr').modify((q) => {
     q.whereRaw(WHERE[status]);
@@ -190,7 +233,9 @@ function filtered(status, projectId) {
 }
 
 /**
- * The To review tab: one page of cards for a filter.
+ * The To review tab: one page of cards for a filter, the project filter's choices and
+ * the tab counts. Route: GET /admin/projects/review (entries.view; the cards carry
+ * controls only for entries.review). Reads only.
  * @param {unknown} query { status, project, page }
  * @param {{user: object}} opts
  */
@@ -199,13 +244,16 @@ export async function listReviewCards(query = {}, { user } = {}) {
   const { n } = await filtered(f.status, f.project).count({ n: '*' }).first();
   const total = Number(n);
   const pages = Math.max(1, Math.ceil(total / REVIEW_PAGE_SIZE));
+  // A page past the end (after decisions emptied it) shows the last page instead.
   const page = Math.min(f.page, pages);
+  // Waiting: newest arrival first. The other filters: most recently decided first.
   const rows = await baseSelect(filtered(f.status, f.project))
     .orderByRaw(f.status === 'waiting' ? 'fr.received_at desc, fr.id' : 'fr.reviewed_at desc nulls last, fr.received_at desc, fr.id')
     .limit(REVIEW_PAGE_SIZE)
     .offset((page - 1) * REVIEW_PAGE_SIZE);
   const [cards, projectChoices, counts] = await Promise.all([
     cardsFor(rows, { user, mode: f.status === 'waiting' ? 'waiting' : 'readonly' }),
+    // The project filter's choices: live projects that have any field entry.
     db('projects as p')
       .whereRaw(liveProjectSql('p'))
       .whereExists(db('field_reports as fr').whereRaw('fr.project_id = p.id').select(db.raw('1')))
@@ -231,6 +279,11 @@ export async function reviewCardsForProject(projectId, { user, limit = 10, reado
 
 /**
  * The entry page's card (mode "detail"): the same controls, posting back to the entry.
+ * Called by GET /admin/entries/:id (routes/admin/entries.js renderShow).
+ * Unlike cardsFor, it passes no timeZone to toCard, so the dates in the labels of the
+ * consents already linked to a photo are UTC days, while the picker's choices
+ * (photoConsentChoices) use the staff zone: before 11:00 in Honiara the two can show
+ * different days for the same record.
  * @param {object} entry getEntry() result (decorated)
  * @param {{user: object}} opts
  */
@@ -245,6 +298,8 @@ export async function cardForEntry(entry, { user }) {
 /**
  * Waiting entries and field stories per project, plus approved and sent-back entries
  * (All projects' "Waiting" column and a project's Entries section links).
+ * Unlike the tab counts, these do not apply LIVE_ENTRY_SQL: callers ask for projects
+ * they are showing, and a deleted project's page shows its own entries read-only.
  * @param {number[]} [projectIds] all projects when omitted
  * @returns {Promise<Map<number, {entries: number, stories: number, approved: number, sentBack: number}>>}
  */
@@ -288,6 +343,8 @@ export async function projectsAttention(user) {
 // ---------------------------------------------------------------------------------
 // The card's form
 
+// Form field names carry the photo id: website-<uuid>, people-<uuid>, consent-<uuid>,
+// photo-<uuid>. Anything else in the body is ignored (except checkin-<id>).
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const FIELD = new RegExp(`^(website|people|consent|photo)-(${UUID})$`);
 
@@ -304,6 +361,7 @@ export function parseReviewForm(body = {}) {
   const photoConsents = {};
   const checkinChoices = {};
   for (const [k, raw] of Object.entries(body ?? {})) {
+    // A repeated name (a radio and a hidden fallback) keeps the last value posted.
     const v = Array.isArray(raw) ? raw.at(-1) : raw;
     const m = FIELD.exec(k);
     if (m) {
@@ -325,6 +383,10 @@ export function parseReviewForm(body = {}) {
 /**
  * Approve from a card: a waiting or sent-back entry is approved with its photo
  * decisions; an approved entry with new photos gets only those photos decided.
+ * Called by the card's POST in routes/admin/projects-review.js (entries.review). The
+ * status read here is only to pick the path: approveEntry and reviewPendingPhotos lock
+ * the row and check everything again (own entry, version, open conflict, deleted
+ * project). 404 for a bad id, 409 for a waiting story or an entry already decided.
  * @param {string} reportId
  * @param {ReturnType<typeof parseReviewForm>} form
  * @param {{req?: object, user?: object}} opts
@@ -355,7 +417,9 @@ export async function reviewEntry(reportId, form, opts = {}) {
  * Everything the confirm page shows for one field story: the entry, its photos as
  * card photos, the story consents of its project (this entry's first) and the
  * starting title and text. 404 unless it is a story entry waiting or sent back with
- * no story yet.
+ * no story yet. Called by GET /admin/projects/stories/confirm/:id
+ * (routes/admin/projects-stories.js). The subject's first name (aboutName) and the
+ * consent choices are given only to consent.manage.
  * @param {string} reportId
  * @param {{user: object}} opts
  */

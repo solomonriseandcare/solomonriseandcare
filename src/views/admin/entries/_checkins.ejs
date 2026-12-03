@@ -6,6 +6,10 @@
   new plan asks for (services/reports.js keptUnderEarlierPlan). The ticks are
   decorative; screen readers hear "has" or "missing" instead.
   Locals: entry, linkOthers (link the other entries).
+  Included by show.ejs ("Check-ins it covers"). entry.checkins comes from
+  services/reports.js decorateAll: each {id, name, dueText, requirements [{ok, text}],
+  keptUnderEarlierPlan, planChangedText, others [{id, submittedByName, statusLabel}]}.
+  The data-checkin-id and data-earlier-plan attributes are hooks for tests.
 %>
 <% if (entry.checkins.length) { %>
 <ul class="check-list">

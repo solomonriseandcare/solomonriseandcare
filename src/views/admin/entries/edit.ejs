@@ -5,6 +5,12 @@
   shown side by side, so neither change is lost.
   Locals: entry, numbers [{id, label, unit, valueType, value}], values {visitDate,
   note, expectedVersion}, errors.
+  Rendered by GET and POST /admin/entries/:id/edit (routes/admin/entries.js renderEdit;
+  entries.review). Number boxes are named metric-<definition id>, the names the route
+  reads back; an emptied box removes that number. Each box's step and inputmode follow
+  the metric's type (whole numbers or decimals); the server checks again
+  (services/reports.js staffEdit). Errors sit under their field and are tied to it with
+  aria-describedby and aria-invalid; _errors shows the summary at the top.
 %>
 <%- include('../projects/_head', { head: {
   title: 'Correct this entry',

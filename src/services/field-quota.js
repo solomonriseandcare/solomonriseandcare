@@ -11,6 +11,16 @@
 // QUOTA_CODES), so honest work is never lost, and the rest of the sync (posts, the
 // download of projects and To do) carries on. Phones on 2.0.0 treat a 429 as "can't
 // reach SRCA" and retry later, which loses nothing either.
+//
+// Who calls it: routes/api/field.js (assertPhotoQuota, before multer), services/sync.js
+// storeFieldPhoto (lockUploads, assertUploadReserved, inside its transaction) and
+// services/field-help-intake.js (assertHelpQuota, overUploadQuota, reserveUpload).
+// Two layers on purpose: a cheap early check so a refused 3 MB body is never read into
+// memory, and the binding check under a per-account lock so parallel uploads can't
+// slip past together. Counts come from media (uploaded_by, created_at, byte_size) and
+// field_help_messages (user_id, received_at) over a rolling 24 hours (database clock),
+// not a calendar day, so no time zone is involved. DECISIONS §96 records the caps.
+// Nothing is written here; the lock is a transaction-level advisory lock.
 
 import db from '../db.js';
 import logger from '../logger.js';
@@ -29,6 +39,7 @@ export const FIELD_QUOTA = Object.freeze({
   retryAfterSeconds: 3600,
 });
 
+// The start of the rolling window, as SQL (a fresh raw each call: knex raws are single-use).
 const since = () => db.raw('now() - make_interval(hours => ?)', [FIELD_QUOTA.windowHours]);
 
 /**
@@ -46,7 +57,7 @@ export async function uploadUse(userId, conn = db) {
   return { count: Number(row?.count ?? 0), bytes: Number(row?.bytes ?? 0) };
 }
 
-/** True when this account has used its upload allowance for the window. */
+/** True when this account has used its upload allowance for the window (no lock: an early check). */
 export async function overUploadQuota(userId) {
   const use = await uploadUse(userId);
   return use.count >= FIELD_QUOTA.uploads || use.bytes >= FIELD_QUOTA.uploadBytes;
@@ -57,6 +68,10 @@ export function logQuota(userId, what) {
   logger.warn({ userId, quota: what }, 'field quota: an account reached its daily limit; the phone keeps the item and tries again later');
 }
 
+/**
+ * A 429 HttpError with Retry-After (middleware/errors.js copies err.headers onto the
+ * response). Logs the refusal.
+ */
 function quotaError(code, message, userId, what) {
   logQuota(userId, what);
   const err = new HttpError(429, code, message);
@@ -92,6 +107,8 @@ export async function reserveUpload(trx, userId, bytes) {
  * @param {number} userId
  */
 export async function lockUploads(trx, userId) {
+  // A 64-bit hash of a per-account key: accounts never share a lock in practice, and
+  // the xact variant is released by COMMIT or ROLLBACK, never left behind.
   await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`srca.field.upload_quota:${userId}`]);
 }
 
@@ -106,6 +123,7 @@ export async function assertUploadReserved(trx, userId, bytes) {
   if (!(await reserveUpload(trx, userId, bytes))) throw uploadQuotaError(userId);
 }
 
+/** The photo cap's 429 (`upload_quota`). */
 function uploadQuotaError(userId) {
   return quotaError('upload_quota', 'This phone has sent a lot of photos today. The rest wait on the phone and send later.', userId, 'uploads');
 }
@@ -134,7 +152,8 @@ export async function assertPhotoQuota(userId, photoId) {
 
 /**
  * 429 `too_many_messages` (Retry-After) when the account has sent its daily number of
- * Contact us messages.
+ * Contact us messages. Not under a lock: two messages sent at the same instant could
+ * both pass at 19, which is harmless for a cap meant to stop thousands.
  * @param {number} userId
  */
 export async function assertHelpQuota(userId) {

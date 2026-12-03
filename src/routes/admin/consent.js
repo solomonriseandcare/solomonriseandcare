@@ -8,8 +8,14 @@
 // The rules (children need a guardian, a withdrawal's one-transaction cascade, what a
 // link does to a photo's public use) are in services/consent.js; this file is the
 // screens around them. Every screen works without JavaScript: forms post here and
-// redirect (303) with a flash. "Record a withdrawal" and "Unlink" each have their own
-// page that says what will happen before anything changes, so a mis-tap costs nothing.
+// redirect (303) with a flash. "Record a withdrawal" has its own page that says what
+// will happen before anything changes, so a mis-tap costs nothing. (The "Unlink" page
+// went with photo linking; links are changed from the photo's details now,
+// services/media.js.)
+//
+// Routes (under /admin, consent.manage): GET /consent/:id (the record, views
+// admin/consent/show.ejs), GET and POST /consent/:id/withdraw (withdraw.ejs). Dates are
+// shown in the staff time zone (Pacific/Guadalcanal in production).
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
@@ -48,14 +54,17 @@ const KIND_LABELS = { field_photo: 'Field photo', site_image: 'Website image' };
 // ---------------------------------------------------------------------------------
 // Helpers
 
+/** Render one of src/views/admin/consent/* inside the admin layout. */
 function render(res, view, locals) {
   return res.renderPage(`admin/consent/${view}`, locals, { layout: 'admin' });
 }
 
+/** A one-time message for the next page. */
 function flash(req, type, message) {
   req.session.flash = { type, message };
 }
 
+/** "1 photo", "3 photos". */
 function plural(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -101,6 +110,7 @@ function subjectText(c) {
   return c.relationship === 'self' ? `${c.consenterName} (${kind})` : `Not named (${kind})`;
 }
 
+/** "Agreed to photos, stories and their name", or "Agreed to nothing". */
 function permissionsText(c) {
   const yes = [];
   if (c.allowsPhoto) yes.push('photos');
@@ -109,6 +119,7 @@ function permissionsText(c) {
   return yes.length ? `Agreed to ${listing(yes)}` : 'Agreed to nothing';
 }
 
+/** A linked picture with its kind, date and "why hidden" in words, plus thumbnail size. */
 function photoView(p, fmt) {
   return {
     ...p,
@@ -140,7 +151,11 @@ async function consentView(id) {
   };
 }
 
-/** What a withdrawal will change, in the words the confirmation page uses. */
+/**
+ * What a withdrawal will change, in the words the confirmation page uses. Counted from
+ * the same getConsent data the cascade reads, so the preview matches what happens
+ * (deleted photos left out of the count: they show nowhere already).
+ */
 function withdrawalImpact(c) {
   const photos = c.photos.filter((p) => !p.deletedAt);
   const publicPhotos = photos.filter((p) => p.usable);
@@ -156,6 +171,11 @@ function withdrawalImpact(c) {
   };
 }
 
+/**
+ * The flash after a withdrawal: what changed, and an error-styled message when some
+ * website place could not be moved off the picture automatically (needsAttention).
+ * `out.photos` counts every linked picture, deleted ones included.
+ */
 function withdrawalMessage(out) {
   const parts = [];
   if (out.photos) parts.push(`${plural(out.photos, 'photo')} ${out.photos === 1 ? 'is' : 'are'} now hidden from the website`);
@@ -172,6 +192,7 @@ function withdrawalMessage(out) {
 // ---------------------------------------------------------------------------------
 // One record
 
+// GET /admin/consent/:id: the record page. 404 for an unknown or malformed id.
 router.get('/consent/:id', canManage, async (req, res) => {
   const consent = await consentView(req.params.id);
   return render(res, 'show', { title: `Consent from ${consent.consenterName}`, consent });
@@ -180,6 +201,7 @@ router.get('/consent/:id', canManage, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Record a withdrawal (§9.9)
 
+/** The withdrawal page; `today` (staff zone) is the date box's maximum. */
 async function renderWithdraw(res, consent, values, errors = {}, status = 200) {
   res.status(status);
   return render(res, 'withdraw', {
@@ -192,6 +214,8 @@ async function renderWithdraw(res, consent, values, errors = {}, status = 200) {
   });
 }
 
+// GET /admin/consent/:id/withdraw: the confirmation page, or back to the record when
+// it is already withdrawn.
 router.get('/consent/:id/withdraw', canManage, async (req, res) => {
   const consent = await consentView(req.params.id);
   if (consent.withdrawnAt) {
@@ -201,6 +225,9 @@ router.get('/consent/:id/withdraw', canManage, async (req, res) => {
   return renderWithdraw(res, consent, { withdrawnOn: await staffToday(), reason: '' });
 });
 
+// POST /admin/consent/:id/withdraw: run the cascade (services/consent.js
+// withdrawConsent). A second person withdrawing at the same time gets "already
+// withdrawn"; a bad date or a missing reason redraws the page with the message (422).
 router.post('/consent/:id/withdraw', canManage, async (req, res) => {
   try {
     const out = await withdrawConsent(req.params.id, req.body, { req });
