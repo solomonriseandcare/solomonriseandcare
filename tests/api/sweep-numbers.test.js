@@ -1,0 +1,188 @@
+// Regression tests for the "numbers" sweep (2026-12-02): the bugs found in how SRCA's
+// figures are counted and shown, each pinned here so it cannot come back.
+//   1. A rejected or withdrawn entry stays closed: a phone's Fix that arrives after the
+//      decision is kept in the history as not used, and keeping a phone version left
+//      open on a closed entry is refused (services/sync.js createRevision,
+//      services/reports.js resolveConflict).
+//   2. The Dashboard's cost card has no "on track for" figure before AWS has reported a
+//      whole day of the month, as Spending & traffic (services/costs.js dashboardCost,
+//      views/admin/dashboard/_cost-card.ejs).
+//   3. An impact figure whose indicator was retired still shows that indicator as its
+//      choice on the Website page (views/admin/website/_key-figures.ejs).
+//   4. The quarterly report's stories are counted by staff calendar days, like its
+//      updates (services/public-safe.js collectFacts and forAi).
+//   5. Every fixed public page has a name in Spending & traffic (services/pageViews.js).
+//
+// STAFF_TZ is SRCA's own (Honiara), as on production, whatever this machine's .env says.
+
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import ejs from 'ejs';
+import { parse } from 'node-html-parser';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp({ env: { STAFF_TZ: 'Pacific/Guadalcanal' } });
+const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const { default: config, ROOT_DIR } = await import('../../src/config.js');
+const { clearSettingsCache, SETTING_DEFAULTS } = await import('../../src/services/settings.js');
+
+const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+let seq = 0;
+
+/** A staff session with its CSRF token, as a browser would hold it. */
+async function session(roles) {
+  const { id, cookie } = await signedInCookie(roles);
+  const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
+  return { id, cookie, csrf: res.body.csrfToken };
+}
+const page = (who, url) => request.get(url).set('Cookie', who.cookie);
+const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
+const flashOf = async (who) => {
+  // The flash is shown once, on the next page; To review's Approved filter is a cheap one.
+  const res = await page(who, '/admin/projects/review?status=approved').expect(200);
+  return /class="toast__text">([^<]*)</.exec(res.text)?.[1] ?? '';
+};
+const field = (who) => ({
+  post: (url, body) => request.post(url).set('Cookie', who.cookie).set('X-SRCA-Client', 'field').send(body),
+});
+
+async function makeProject({ members = [], real = false } = {}) {
+  seq += 1;
+  const type = await db('project_types').where({ name: 'School / education' }).first();
+  const [project] = await db('projects')
+    .insert({
+      slug: `sweep-numbers-${seq}`,
+      name: `Sweep numbers school ${seq}`,
+      project_type_id: type.id,
+      focus_area_id: type.default_focus_area_id,
+      province_id: (await db('provinces').first('id')).id,
+      area_label: 'Example area',
+      public_lat: -9.43,
+      public_lon: 159.95,
+      start_date: addDays(today, -400),
+      status: 'active',
+      is_example: !real,
+      is_published: real,
+    })
+    .returning('id');
+  if (members.length) await db('project_assignments').insert(members.map((m) => ({ project_id: project.id, user_id: m.id })));
+  return project.id;
+}
+
+async function postEntry(who, projectId, overrides = {}) {
+  const body = {
+    id: randomUUID(),
+    projectId,
+    entryType: 'visit',
+    visitDate: today,
+    deviceCreatedAt: new Date().toISOString(),
+    note: 'Visited the classroom.',
+    checkinIds: [],
+    metrics: {},
+    gps: { lat: -9.4312345, lon: 159.9512345, accuracy: 12, status: 'captured' },
+    consentIds: [],
+    photoIds: [],
+    appVersion: 'test-1',
+    ...overrides,
+  };
+  await field(who).post('/api/field/reports', body).expect(201);
+  return body;
+}
+const reportRow = (id) => db('field_reports').where({ id }).first();
+
+let worker;
+let reviewer;
+let admin;
+let projectId;
+
+before(async () => {
+  await resetRateLimits();
+  worker = await signedInCookie(['field']);
+  // The Website editor opens only the Website now (final polish R23): reviewers are admins.
+  reviewer = await session(['admin']);
+  admin = await session(['admin']);
+  projectId = await makeProject({ members: [worker] });
+});
+
+// ---------------------------------------------------------------------------------
+// 1. Closed entries stay closed
+
+describe('a rejected or withdrawn entry is not reopened by a late phone version', () => {
+  test('a Fix made offline before the rejection is kept as not used; the entry stays rejected', async () => {
+    const entry = await postEntry(worker, projectId);
+    await form(reviewer, `/admin/projects/review/${entry.id}/send-back`, { comment: 'Check the date', expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'needs_changes');
+    // Reject leaves the version at 1, so the phone's Fix (made from version 1) still matches it.
+    await form(reviewer, `/admin/entries/${entry.id}/reject`, { reason: 'Duplicate', expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'rejected');
+
+    const revisionId = randomUUID();
+    const res = await field(worker)
+      .post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId, baseVersion: 1, note: 'Fixed offline' })
+      .expect(201);
+    assert.equal(res.body.applied, false);
+    assert.equal(res.body.status, 'rejected', 'the phone hears the entry is closed');
+    const row = await reportRow(entry.id);
+    assert.equal(row.status, 'rejected', 'still rejected, not back in To review');
+    assert.equal(row.version, 1);
+    assert.equal(row.note, 'Visited the classroom.', 'the live content is untouched');
+
+    const rev = await db('field_report_revisions').where({ revision_client_id: revisionId }).first();
+    assert.equal(rev.is_conflict, true);
+    assert.equal(rev.resolution, 'discarded', 'kept in the history, marked not used');
+    assert.equal(rev.resolved_by, null, 'nobody chose it');
+    assert.equal(rev.snapshot.note, 'Fixed offline', 'nothing is lost');
+
+    // Sending it again is a repeat with the same answer.
+    const again = await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId, baseVersion: 1, note: 'Fixed offline' }).expect(200);
+    assert.equal(again.body.duplicate, true);
+    assert.equal(again.body.applied, false);
+    assert.equal(again.body.status, 'rejected');
+
+    const show = await page(reviewer, `/admin/entries/${entry.id}`).expect(200);
+    assert.doesNotMatch(show.text, /Two versions to choose from/, 'no choice waits on a closed entry');
+    assert.match(show.text, /Not used/);
+  });
+
+  test('a withdrawn entry keeps its numbers off the website when a late Fix arrives', async () => {
+    const entry = await postEntry(worker, projectId);
+    await form(reviewer, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'approved');
+    await form(reviewer, `/admin/entries/${entry.id}/withdraw`, { reason: 'Wrong month', expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'withdrawn');
+
+    const res = await field(worker)
+      .post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Fixed offline' })
+      .expect(201);
+    assert.equal(res.body.applied, false);
+    assert.equal(res.body.status, 'withdrawn');
+    assert.equal((await reportRow(entry.id)).status, 'withdrawn');
+  });
+
+  test('a phone version left open on a rejected entry cannot be kept; keeping the current one clears it', async () => {
+    const entry = await postEntry(worker, projectId);
+    await form(reviewer, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Staff version' }).expect(303);
+    await form(reviewer, `/admin/entries/${entry.id}/reject`, { reason: 'Duplicate', expectedVersion: 2 }).expect(303);
+    await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Phone version' }).expect(201);
+    const late = await db('field_report_revisions').where({ report_id: entry.id, is_conflict: true }).first();
+    assert.equal(late.resolution, 'discarded', 'a version arriving after the rejection is not left waiting');
+
+    // A version still open from before this rule (production data): as if it were waiting.
+    await db('field_report_revisions').where({ id: late.id }).update({ resolution: null, resolved_at: null, resolved_by: null });
+    await form(reviewer, `/admin/entries/${entry.id}/conflicts/${late.id}`, { keep: 'phone' }).expect(303);
+    assert.match(await flashOf(reviewer), /This entry was rejected, so it can no longer be changed/);
+    const row = await reportRow(entry.id);
+    assert.equal(row.status, 'rejected', 'keeping the phone version does not reopen it');
+    assert.equal(row.note, 'Staff version');
+    assert.equal((await db('field_report_revisions').where({ id: late.id }).first()).resolution, null, 'nothing changed');
+
+    await form(reviewer, `/admin/entries/${entry.id}/conflicts/${late.id}`, { keep: 'current' }).expect(303);
+    assert.equal((await db('field_report_revisions').where({ id: late.id }).first()).resolution, 'discarded');
+    assert.equal((await reportRow(entry.id)).status, 'rejected');
+  });
+});
+

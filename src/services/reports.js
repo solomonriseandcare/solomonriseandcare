@@ -1464,7 +1464,9 @@ function snapshotColumns(s) {
  * not used. Keeping the phone's version makes it the live content: it gets the next
  * version number (it was stored as "the version it would have become"), the version it
  * replaces is marked not used, and the entry waits for review again, because its
- * content changed. Both versions stay in the history either way.
+ * content changed. Both versions stay in the history either way. A rejected or
+ * withdrawn entry stays closed: keeping the phone's version there is refused (409
+ * not_editable), keeping the current one is allowed.
  * @param {string} id
  * @param {number|string} revisionId the conflict revision
  * @param {'phone'|'current'} keep
@@ -1493,6 +1495,13 @@ export async function resolveConflict(id, revisionId, keep, opts = {}) {
       return { kept: 'current', version: r.version };
     }
 
+    // Keeping the phone's version would put a closed entry back in To review. Reject
+    // and Withdraw mark waiting versions not used, and createRevision does the same
+    // for one that arrives later, so only a version left open before those rules
+    // existed reaches here; "Keep the current version" above still clears it.
+    if (['rejected', 'withdrawn'].includes(r.status)) {
+      throw new HttpError(409, 'not_editable', `This entry was ${STATUS_LABELS[r.status].toLowerCase()}, so it can no longer be changed.`);
+    }
     await keepOriginal(trx, r);
     await trx('field_report_revisions')
       .where({ report_id: reportId, version: r.version, is_conflict: false })

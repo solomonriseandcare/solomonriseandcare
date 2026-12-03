@@ -846,6 +846,8 @@ async function revisionRepeat(conn, prior, user, reportId, revisionId) {
  *   otherwise (staff or another device changed it since the phone last saw it) →
  *     stored as a conflict revision with its own snapshot; the live post is untouched
  *     and an editor picks a version (§9.7 "Keep this version"). Nothing is lost.
+ *   the post was rejected or withdrawn (closed) → stored like a conflict but already
+ *     marked not used, whatever its baseVersion: a closed post never reopens.
  * A conflict revision's `version` is the one it would have become (baseVersion + 1).
  * Before the first revision is applied, the original post is copied into the history
  * as version 1, so every version an editor might compare stays available.
@@ -906,6 +908,27 @@ export async function createRevision(user, reportId, input) {
       : undefined;
     const snapshot = snapshotOf(p, { gps: storedGps, checkinIds: storedCheckins });
     const base = { report_id: reportId, revision_client_id: p.revisionId, source: 'device', base_version: p.baseVersion, created_by: user.id };
+
+    // Rejected and withdrawn entries are closed (services/reports.js). Reject and
+    // Withdraw leave the version as it was, so a Fix the phone made offline before it
+    // heard about the decision still matches it, and applying it would put the entry
+    // back in To review (and its numbers on the website once approved). It is kept in
+    // the history as a phone version already marked not used, as closeOpenConflicts
+    // does for one that was waiting when the entry closed; nobody chose it, so
+    // resolved_by stays empty. The answer is still a 201 (the phone shows the entry as
+    // "Not used" from serverStatus); a 409 would park it on the phone as an error.
+    if (current.status === 'rejected' || current.status === 'withdrawn') {
+      const stored = await trx('field_report_revisions')
+        .insert({ ...base, version: p.baseVersion + 1, snapshot, is_conflict: true, resolution: 'discarded', resolved_at: trx.fn.now() })
+        .onConflict('revision_client_id')
+        .ignore()
+        .returning('id');
+      if (!stored.length) throw new HttpError(409, 'id_conflict', 'This change could not be sent. Contact support.');
+      return {
+        status: 201,
+        body: { id: reportId, revisionId: p.revisionId, applied: false, conflict: true, version: current.version, status: current.status },
+      };
+    }
 
     if (current.version !== p.baseVersion) {
       const stored = await trx('field_report_revisions')
