@@ -715,10 +715,13 @@ export async function mediaUses(conn, mediaId) {
  * @param {string} id
  * @param {{consentDetails?: boolean}} [opts]
  */
-export async function getLibraryItem(id, { consentDetails = false } = {}) {
+export async function getLibraryItem(id, { consentDetails = false, user = null } = {}) {
   const mid = parseMediaId(id);
   const row = await libraryFrom(db).where('m.id', mid).first(librarySelect(db).concat(['r.visit_date as report_visit_date', 'r.status as report_status']));
   if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
+  // Asked for by a person (the library API): a field photo waiting for review is theirs
+  // only with entries.view (D4).
+  if (user) assertFieldPhotoReachable(row, user);
   const consents = consentDetails
     ? await db('media_consents as mc')
         .join('consent_records as cr', 'cr.id', 'mc.consent_record_id')
@@ -908,6 +911,23 @@ function focalInput(v) {
 
 const usableNow = async (conn, id) => Boolean(await conn('v_media_public_usable').where({ media_id: id }).first('media_id'));
 
+// A field photo is part of a visit's record (final polish D4, R23; team review findings
+// 10 and 12). Through the library, as through /media/:id (routes/media.js
+// reviewOnlyFor), one not yet approved (pending or rejected) is there only for people
+// who may see entries (entries.view), and only those who review entries
+// (entries.review) change it; anyone else is told it is not there (404), as the library
+// list already behaves. Who is in a field photo is part of its review and its consent,
+// so only entries.review or consent.manage changes it, and only entries.review deletes
+// a field photo. Command-line scripts (no person) are not asked.
+const isPerson = (actor) => actor?.id != null;
+
+/** @param {{kind: string, review_status: string}} row @param {object} actor */
+function assertFieldPhotoReachable(row, actor, { change = false } = {}) {
+  if (row.kind !== 'field_photo' || !isPerson(actor) || row.review_status === 'approved') return;
+  if (!can(actor, 'entries.view')) throw new HttpError(404, 'not_found', NOT_FOUND);
+  if (change && !can(actor, 'entries.review')) throw new HttpError(403, 'forbidden', 'Only people who review field entries can change a photo that is waiting for review.');
+}
+
 /**
  * Change a file's description, caption, credit, whether people are in it, and which
  * consent records cover it (§8.4, §11.3 PATCH).
@@ -940,6 +960,7 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
   const consentChange = await db.transaction(async (trx) => {
     const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
+    assertFieldPhotoReachable(row, actor, { change: true });
     if (patch.expectedUpdatedAt != null) {
       const expected = new Date(patch.expectedUpdatedAt).getTime();
       if (Number.isNaN(expected) || expected !== new Date(row.updated_at).getTime()) {
@@ -970,7 +991,14 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
     for (const [key, column] of [['altText', 'alt_text'], ['caption', 'caption'], ['credit', 'credit']]) {
       if (patch[key] !== undefined && patch[key] !== row[column]) changes[column] = patch[key];
     }
-    if (patch.peopleInPhoto && patch.peopleInPhoto !== row.people_in_photo) changes.people_in_photo = patch.peopleInPhoto;
+    if (patch.peopleInPhoto && patch.peopleInPhoto !== row.people_in_photo) {
+      // Who is in a field photo decides whether it may go public without consent (D4):
+      // the reviewers' call, never the Website editor's.
+      if (row.kind === 'field_photo' && isPerson(actor) && !can(actor, 'entries.review') && !can(actor, 'consent.manage')) {
+        throw new HttpError(403, 'forbidden', 'Only people who review field entries can change who is in a field photo.', { field: 'peopleInPhoto' });
+      }
+      changes.people_in_photo = patch.peopleInPhoto;
+    }
     if (patch.focalX !== undefined && (patch.focalX !== row.focal_x || patch.focalY !== row.focal_y)) {
       if (row.kind === 'document') throw new HttpError(422, 'not_a_picture', 'A PDF document has no framing.', { field: 'focalX' });
       // New framing shows on the website at once (media has no draft), so while
@@ -1044,6 +1072,7 @@ export async function replaceLibraryFile(id, { data, thumb = null }, { user = nu
   const changed = await db.transaction(async (trx) => {
     const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
+    assertFieldPhotoReachable(row, actor);
     if (row.kind === 'field_photo') {
       throw new HttpError(422, 'cannot_replace', 'Field photos can’t be replaced: each is the record of a visit, and its consent covers that exact picture. Upload a new image instead.');
     }
@@ -1112,6 +1141,10 @@ export async function deleteLibraryItem(id, { user = null, req = null } = {}) {
   await db.transaction(async (trx) => {
     const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
+    assertFieldPhotoReachable(row, actor, { change: true });
+    if (row.kind === 'field_photo' && isPerson(actor) && !can(actor, 'entries.review')) {
+      throw new HttpError(403, 'forbidden', 'Only people who review field entries can delete a field photo: it is part of the visit’s record.');
+    }
     const uses = await mediaUses(trx, mid);
     if (uses.length) {
       throw new HttpError(

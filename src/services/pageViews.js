@@ -267,6 +267,7 @@ export async function topProjects({ from, to, limit = 5 }) {
     `select p.id, p.name, p.slug, sum(v.views)::int as views
        from page_view_counts v join projects p on v.path = '/projects/' || p.slug
       where v.day between ? and ? and ${liveProjectSql('p')}
+        and (srca_show_example_data() or not p.is_example)
       group by p.id order by views desc, p.name limit ?`,
     [from, to, limit],
   );

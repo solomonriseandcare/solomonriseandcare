@@ -12,6 +12,7 @@
 %>
 <%- include('../projects/_head', { head: { title: story.title || 'Untitled story', back: { href: backHref, label: project.name }, tabs: false } }) %>
 
+<% if (locals.projectDeleted) { %><p class="notice notice--warning" data-project-deleted>This project is in Recently deleted, so this page is read-only. Restore the project to change it.</p><% } %>
 <section class="admin-section" aria-labelledby="story-heading">
   <h2 id="story-heading">
     Where it stands

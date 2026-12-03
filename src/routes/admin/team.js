@@ -113,6 +113,10 @@ async function emailInvite(req, invite, { email, roleKeys }) {
     related: { type: 'invite', id: invite.inviteId },
   });
   if (result.status === 'sent') return { type: 'success', message: `Email sent to ${email}.` };
+  // House rule 19 (email-mail requests 12): mail not ready is not an error.
+  if (result.status === 'held') {
+    return { type: 'info', message: `Link created for ${email}. Email isn't set up yet, so it was not sent; copy the link.` };
+  }
   if (result.status === 'logged') {
     return {
       type: 'info',
@@ -635,7 +639,15 @@ router.post('/team/help/:id/reply', canManage, async (req, res) => {
   const body = String(req.body?.body ?? '');
   try {
     const out = await replyToHelpMessage(req.params.id, body, { user: req.user, req });
-    flash(req, out.emailStatus === 'sent' ? 'success' : 'info', out.emailStatus === 'sent' ? 'Reply sent.' : 'Reply saved. Email sending is not switched on here, so it was written to the server log instead of being sent.');
+    flash(
+      req,
+      out.emailStatus === 'sent' ? 'success' : 'info',
+      out.emailStatus === 'sent'
+        ? 'Reply sent.'
+        : out.emailStatus === 'held'
+          ? "Reply saved. Email isn't set up yet, so it was not sent."
+          : 'Reply saved. Email sending is not switched on here, so it was written to the server log instead of being sent.',
+    );
     return res.redirect(303, helpHref(req.params.id));
   } catch (err) {
     if (err instanceof z.ZodError) {

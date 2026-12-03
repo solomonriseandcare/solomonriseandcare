@@ -57,7 +57,7 @@ const MUST_REFUSE = [
  * MUST_REFUSE routes the web lane adds, not mounted on fp/team. Once a branch mounts one
  * the test fails and asks for it to be removed here: integration empties this list.
  */
-const NOT_MOUNTED_ON_THIS_BRANCH = ['POST /admin/website/key-figures', 'POST /admin/website/example-projects'];
+const NOT_MOUNTED_ON_THIS_BRANCH = [];
 
 /**
  * Routes another lane guards (D4: "each done by the lane that owns the file"). Until
@@ -274,15 +274,13 @@ describe('a Website editor and field photos (D4: /media/:id)', () => {
 // The library API (/api/admin/media/:id, allowlisted for the Website's pictures) keeps
 // the same rule as /media/:id, and leaves a field photo's people and record to those
 // who review entries (team review, findings 10 and 12). The fix is in files no lane
-// owns (src/services/media.js, src/routes/api/admin/media.js): team-requests.md item 12,
-// with the patch in NOTES/lanes/team-media-guards.patch, which also removes these todos.
-const MEDIA_FIX = 'integration: apply NOTES/lanes/team-media-guards.patch (team-requests 12), which removes this todo';
+// owns (src/services/media.js, src/routes/api/admin/media.js; team-requests.md item 12).
 
 describe('a Website editor and field photos through the library API (D4)', () => {
   const api = (s, method, url) => s.client[method](url).set('X-CSRF-Token', s.token);
   const usable = async (id) => Boolean(await db('v_media_public_usable').where({ media_id: id }).first());
 
-  test('a photo waiting for review (or rejected) is not there for a Website editor: read, change and delete answer 404, and it stays in its entry', { todo: MEDIA_FIX }, async () => {
+  test('a photo waiting for review (or rejected) is not there for a Website editor: read, change and delete answer 404, and it stays in its entry', async () => {
     for (const review of ['pending', 'rejected']) {
       const id = await makeFieldPhoto(review);
       await api(editor, 'get', `/api/admin/media/${id}`).expect(404);
@@ -295,7 +293,7 @@ describe('a Website editor and field photos through the library API (D4)', () =>
     }
   });
 
-  test('who is in a field photo is the reviewers’ call: a Website editor cannot re-mark “Yes, people” as “Nobody” and make it public', { todo: MEDIA_FIX }, async () => {
+  test('who is in a field photo is the reviewers’ call: a Website editor cannot re-mark “Yes, people” as “Nobody” and make it public', async () => {
     const id = await makeFieldPhoto('approved', { people: 'yes', keepInternal: false });
     assert.equal(await usable(id), false, 'people and no consent: not public');
     await request.get(`/media/${id}`).expect(404);
@@ -311,7 +309,7 @@ describe('a Website editor and field photos through the library API (D4)', () =>
     assert.equal(await usable(id), true);
   });
 
-  test('a field photo is part of a visit’s record: a Website editor cannot delete one, even approved and unused', { todo: MEDIA_FIX }, async () => {
+  test('a field photo is part of a visit’s record: a Website editor cannot delete one, even approved and unused', async () => {
     const id = await makeFieldPhoto('approved');
     await api(editor, 'delete', `/api/admin/media/${id}`).expect(403);
     assert.equal((await db('media').where({ id }).first('deleted_at')).deleted_at, null);

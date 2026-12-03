@@ -1777,6 +1777,9 @@ create index ix_audit_log_at on audit_log (at desc);
 create index ix_audit_log_actor on audit_log (actor_user_id, at desc);
 create index ix_audit_log_action on audit_log (action, at desc);
 create index ix_audit_log_entity on audit_log (entity_type, entity_id);
+-- Activity's sign-in tries with an unknown email, grouped by place and day (R27).
+create index ix_audit_log_unknown_signin on audit_log (ip_hash, at desc)
+  where action = 'auth.login_failure' and reason = 'unknown account' and entity_id is null;
 comment on column audit_log.before is
   'Intentional jsonb exception (§5.1): immutable snapshot of the changed row before the event, read whole.';
 comment on column audit_log.after is

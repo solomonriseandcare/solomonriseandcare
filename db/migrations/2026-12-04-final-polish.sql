@@ -71,6 +71,7 @@
 --        leave the public numbers.                              [web, examples]
 --   settings
 --    16. show_example_projects = false where missing (an admin's value is kept)
+--    16a. index ix_audit_log_unknown_signin (Activity's unknown-email rows)  [team]
 --   grants and triggers
 --    17. <table>_set_updated_at for the new tables with updated_at; srca_app
 --        SELECT/INSERT/UPDATE/DELETE and srca_readonly SELECT on every new table,
@@ -1085,6 +1086,15 @@ from reading g;
 -- 16. Settings (a reference row; an admin's own value is never overwritten)
 -- -----------------------------------------------------------------------------
 insert into settings (key, value) values ('show_example_projects', 'false') on conflict (key) do nothing;
+
+
+-- -----------------------------------------------------------------------------
+-- 16a. Activity: sign-in tries with an unknown email, grouped by place and day (Team
+-- R27, team review finding 11). The list reads those rows once per page view; this
+-- partial index keeps that read to the tries themselves as the audit log grows.
+-- -----------------------------------------------------------------------------
+create index if not exists ix_audit_log_unknown_signin on audit_log (ip_hash, at desc)
+  where action = 'auth.login_failure' and reason = 'unknown account' and entity_id is null;
 
 
 -- -----------------------------------------------------------------------------

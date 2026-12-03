@@ -59,6 +59,12 @@ function start() {
   // run() refs it while a job is in flight.
   worker.unref();
   worker.on('message', (msg) => {
+    // Only the reply to this worker's current job counts: under `node --watch` (npm run
+    // dev, dev:lane) Node also posts {"watch:import": [...]} from every new worker, and
+    // taking one of those as a reply resolved a job with undefined (a 500 on an invite,
+    // a wrong password accepted, a worker idle twice). Early verification finding 1.
+    if (!msg || typeof msg !== 'object' || worker.job == null || msg.id !== worker.job.id) return;
+    if (!Object.hasOwn(msg, 'result') && !Object.hasOwn(msg, 'error')) return;
     const { job } = worker;
     worker.job = null;
     worker.done += 1;
@@ -91,10 +97,13 @@ function start() {
   return worker;
 }
 
+let lastJobId = 0;
+
 function run(worker, job) {
+  job.id ??= ++lastJobId;
   worker.job = job;
   worker.ref();
-  worker.postMessage(job.msg);
+  worker.postMessage({ ...job.msg, id: job.id });
 }
 
 function next(worker) {
@@ -129,16 +138,20 @@ function submit(msg) {
  * @param {number} cost bcrypt work factor
  * @returns {Promise<string>}
  */
-export function hash(password, cost) {
-  return submit({ op: 'hash', password: String(password), cost });
+export async function hash(password, cost) {
+  const out = await submit({ op: 'hash', password: String(password), cost });
+  // A stray value must never be stored as a password hash.
+  if (typeof out !== 'string' || out.length !== 60 || !out.startsWith('$2')) throw new Error('Password hashing gave no hash.');
+  return out;
 }
 
 /**
  * Compare a password with a bcrypt hash on a worker thread.
  * @returns {Promise<boolean>} rejects with err.code 'busy' when the pool is full
  */
-export function compare(password, stored) {
-  return submit({ op: 'compare', password: String(password), hash: String(stored) });
+export async function compare(password, stored) {
+  // Only a real `true` accepts a password (a stray value never does).
+  return (await submit({ op: 'compare', password: String(password), hash: String(stored) })) === true;
 }
 
 /** Threads started and checks waiting (tests and diagnostics). */

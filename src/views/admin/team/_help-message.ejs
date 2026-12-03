@@ -60,7 +60,7 @@
 <ol class="team-help__replies">
   <% for (const r of m.replies) { %>
   <li>
-    <p class="muted"><%= r.authorName %> · <%= r.whenText %><% if (r.emailStatus === 'logged') { %> · Not delivered: email is switched off here<% } %></p>
+    <p class="muted"><%= r.authorName %> · <%= r.whenText %><% if (r.emailStatus === 'logged') { %> · Not delivered: email is switched off here<% } else if (r.emailStatus === 'held') { %> · Not delivered: email isn’t set up yet<% } %></p>
     <p class="team-help__text"><%= r.body %></p>
   </li>
   <% } %>

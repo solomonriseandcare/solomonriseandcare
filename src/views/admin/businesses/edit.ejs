@@ -23,6 +23,7 @@
     business.isExample ? { text: 'Example', kind: 'example' } : null,
   ].filter(Boolean),
 } }) %>
+<% if (locals.projectDeleted) { %><p class="notice notice--warning" data-project-deleted>This project is in Recently deleted, so this page is read-only. Restore the project to change it.</p><% } %>
 
 <section class="admin-section" aria-labelledby="business-heading">
   <h2 id="business-heading" class="visually-hidden">Where it shows</h2>

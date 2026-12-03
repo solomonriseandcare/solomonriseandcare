@@ -267,7 +267,7 @@ export async function authenticate(email, password, req) {
     throttle.refund(key, attempt); // never checked, so not a failure
     throw err;
   }
-  if (!right) {
+  if (right !== true) {
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: WRONG_PASSWORD_REASON, actorLabel: 'sign-in attempt' });
     // Decided from a count taken now that this failure is written, never from
     // ceiling.failures: that was read before the password check, and parallel tries all
@@ -1507,7 +1507,7 @@ export async function changePassword(userId, { current, next }, req) {
     throttle.refund(key, attempt); // never checked, so not a failure
     throw err;
   }
-  if (!right) {
+  if (right !== true) {
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'wrong current password (change password)', actorLabel: 'sign-in attempt' });
     if (attempt.lastTry && throttle.lockedUntil(key)) {
       await audit(req, {

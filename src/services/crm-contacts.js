@@ -102,7 +102,11 @@ export async function personForIntake(trx, recordId, { name, email, phone = null
       const patch = claimed ? { name, phone, role_title: role } : {};
       if (!claimed && !person.phone && phone) patch.phone = phone;
       if (!claimed && !person.role_title && role) patch.role_title = role;
-      if (newsletter && !person.newsletter_opt_in) Object.assign(patch, { newsletter_opt_in: true, newsletter_opt_in_at: trx.fn.now() });
+      // A form's tick is the person's own yes (email-mail requests 13): not an earlier staff
+      // member's spoken yes.
+      if (newsletter && !person.newsletter_opt_in) {
+        Object.assign(patch, { newsletter_opt_in: true, newsletter_opt_in_at: trx.fn.now(), newsletter_opt_in_source: 'form', newsletter_opt_in_by: null });
+      }
       if (Object.keys(patch).length) await trx('crm_contacts').where({ id: person.id }).update({ ...patch, updated_at: trx.fn.now() });
     }
     return { contactId: person.id, newPerson: false };

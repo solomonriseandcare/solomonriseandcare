@@ -143,7 +143,7 @@ describe('check-ins overdue (R34, LE C.1 #6)', () => {
   // deleted. The key figure's overallOnSchedule (src/services/progress.js) is not the
   // data lane's file: data-requests.md item 8 asks integration for its live rule, and
   // integration removes this `todo` when it applies it.
-  test('deleting a project, or making it a draft, lowers both cards: Check-ins overdue and Check-ins on schedule', { todo: 'integration: data-requests.md item 8 (progress.js overallOnSchedule live rule)' }, async () => {
+  test('deleting a project, or making it a draft, lowers both cards: Check-ins overdue and Check-ins on schedule', async () => {
     const { overallOnSchedule } = await import('../../src/services/progress.js');
     const gone = await aProject('Overdue then deleted');
     await overdueCheckin(gone.rule, 30);

@@ -4,6 +4,7 @@
 // shapes the row and words its label.
 
 import db from '../db.js';
+import { liveProjectSql } from './project-state.js';
 
 /**
  * @typedef {object} Progress
@@ -91,8 +92,12 @@ export async function projectProgress(projectId, { trx } = {}) {
  */
 export async function overallOnSchedule({ trx } = {}) {
   const q = trx ?? db;
+  // D8: drafts and projects in Recently deleted are out, as on the Check-ins overdue
+  // card and in the weekly summary (data-requests 8).
   const row = await q('v_checkins as c')
+    .join('projects as p', 'p.id', 'c.project_id')
     .where({ 'c.project_status': 'active', 'c.is_tracked': true })
+    .whereRaw(liveProjectSql('p'))
     .whereRaw("c.due_date > (c.today - interval '12 months')::date and c.due_date <= c.today")
     .andWhereRaw('(srca_show_example_data() or not c.project_is_example)')
     .first(
