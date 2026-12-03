@@ -253,6 +253,8 @@ router.get('/projects/deleted', canDelete, async (req, res) => {
   });
 });
 
+// GET: the confirmation page for Recently deleted's bulk actions (Delete for good always
+// comes here first, with a fresh sign-in code).
 router.get('/projects/deleted/bulk/confirm', canDelete, freshCode, async (req, res) => {
   const choice = bulkConfirmChoice(req, 'deleted-projects');
   return renderConfirm(req, res, { choice, post: '/admin/projects/deleted/bulk', names: await projectNames(choice.ids) });

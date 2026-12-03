@@ -363,6 +363,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** "a", "a and b", "a, b and c" (no serial comma, the house style). */
 function joinAnd(items) {
   if (items.length <= 1) return items.join('');
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
@@ -1849,6 +1850,7 @@ function daysBetween(fromIso, toIso) {
   return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400e3);
 }
 
+// 'YYYY-MM-DD' + n days (n may be negative).
 function isoPlusDays(iso, n) {
   return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
 }

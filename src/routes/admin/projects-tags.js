@@ -97,6 +97,8 @@ async function tagAction(req, res, fn, to = TAGS_HREF) {
   return res.redirect(303, to);
 }
 
+// POST + New tag. A name that exists only as a retired tag brings that tag back
+// instead of making a second one; a live namesake is refused (422).
 router.post('/projects/tags', canEdit, (req, res) =>
   tagAction(req, res, async () => {
     const tag = await createTag({ name: req.body?.name }, { req });
@@ -104,6 +106,7 @@ router.post('/projects/tags', canEdit, (req, res) =>
   }),
 );
 
+// POST Rename. The slug (the public filter address) is kept.
 router.post('/projects/tags/:tagId', canEdit, (req, res) =>
   tagAction(req, res, async () => {
     const tag = await renameTag(req.params.tagId, { name: req.body?.name }, { req });
@@ -111,6 +114,8 @@ router.post('/projects/tags/:tagId', canEdit, (req, res) =>
   }),
 );
 
+// POST Remove: retired when any project carries it (kept on those projects, no longer
+// offered or shown publicly), deleted when none does. The flash says which happened.
 router.post('/projects/tags/:tagId/remove', canEdit, (req, res) =>
   tagAction(req, res, async () => {
     const out = await removeTag(req.params.tagId, { req });
@@ -120,6 +125,7 @@ router.post('/projects/tags/:tagId/remove', canEdit, (req, res) =>
   }),
 );
 
+// POST Bring back a retired tag.
 router.post('/projects/tags/:tagId/restore', canEdit, (req, res) =>
   tagAction(req, res, async () => {
     const out = await restoreTag(req.params.tagId, { req });
@@ -130,6 +136,9 @@ router.post('/projects/tags/:tagId/restore', canEdit, (req, res) =>
 // ---------------------------------------------------------------------------------
 // Indicators
 
+// POST + New indicator (metrics.edit): a name and what it is counted in. A removed
+// namesake is brought back and an existing one reused; a new one starts off the website
+// until someone writes what it means and switches it on.
 router.post('/projects/indicators', canEditIndicators, (req, res) =>
   tagAction(
     req,
@@ -168,6 +177,7 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
   });
 }
 
+// GET an indicator's page: everyone who can see Projects; only metrics.edit gets Save.
 router.get('/projects/indicators/:id', canView, (req, res) => renderIndicator(req, res, req.params.id));
 
 // POST: save the edit page. A stale token (someone saved first) draws the page again
@@ -197,6 +207,9 @@ router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
   }
 });
 
+// POST Remove an indicator: retired when entries or projects use it (past entries keep
+// their numbers; it leaves the projects' forms and the public results), deleted when
+// nothing does.
 router.post('/projects/indicators/:id/remove', canEditIndicators, (req, res) =>
   tagAction(
     req,
@@ -211,6 +224,7 @@ router.post('/projects/indicators/:id/remove', canEditIndicators, (req, res) =>
   ),
 );
 
+// POST Bring back a removed indicator: offered on projects again.
 router.post('/projects/indicators/:id/restore', canEditIndicators, (req, res) =>
   tagAction(
     req,

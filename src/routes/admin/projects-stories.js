@@ -118,6 +118,7 @@ async function renderConfirm(req, res, reportId, { values = null, errors = {}, s
   });
 }
 
+// GET: the confirm page for one field story (entries.review + consent.manage: admins).
 router.get('/projects/stories/confirm/:reportId', canReview, canConsent, (req, res) => renderConfirm(req, res, String(req.params.reportId)));
 
 /**

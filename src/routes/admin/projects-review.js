@@ -199,6 +199,8 @@ async function renderConsentNew(req, res, { values = {}, errors = {}, status = 2
   });
 }
 
+// GET: the consent form as its own page (the card's "+ Record new consent" link when
+// JavaScript is off). consent.manage only: the form asks for names.
 router.get('/projects/consents/new', canConsent, (req, res) => renderConsentNew(req, res));
 
 /**

@@ -72,6 +72,9 @@ async function projectLocals(req, projectId) {
   return { project, projectDeleted: deleted, canEdit: can(req.user, 'projects.edit') && !deleted, backHref: `/admin/projects/${project.id}#stories` };
 }
 
+// Every address under a project's stories first checks the project is open (R18): a
+// project in Recently deleted is 404 for non-admins and read-only for admins (a POST,
+// or a page that only leads to a change, answers 409 "Restore it first").
 router.use('/projects/:id/stories', openProjectOnly);
 
 const GUIDE = 'stories-and-business-profiles';
@@ -153,6 +156,7 @@ router.get('/projects/:id/stories/:storyId/unpublish', canView, (req, res, next)
   return res.redirect(301, `/admin/projects/${req.params.id}/stories/${encodeURIComponent(req.params.storyId)}`);
 });
 
+// GET the new-story form (projects.edit + consent.manage: choosing a consent shows names).
 router.get('/projects/:id/stories/new', canEdit, canConsent, (req, res) => renderNew(req, res, parseIdParam(req.params.id, 'That project was not found.')));
 
 /**
@@ -224,6 +228,7 @@ async function renderStory(req, res, projectId, storyId, { values, errors = {} }
   });
 }
 
+// GET a story's page (projects.view: View only reads it, without the consent's names).
 router.get('/projects/:id/stories/:storyId', canView, (req, res) =>
   renderStory(req, res, parseIdParam(req.params.id, 'That project was not found.'), parseStoryParam(req.params.storyId)),
 );
