@@ -1395,6 +1395,7 @@ html.hc .table-wrap {
   justify-content: flex-end;
   margin: 1.5rem 0 0;
 }
+/* A full-page confirmation (board, businesses, field entries): a readable width. */
 .confirm-page {
   max-width: 40rem;
 }
@@ -1452,6 +1453,8 @@ html.hc .table-wrap {
   }
 }
 
+/* The browser's own "reduce motion" setting; Settings → Display adds the same choice for
+ * one account (html.reduce-motion above). */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1463,7 +1466,9 @@ html.hc .table-wrap {
 }
 
 /* ---------------------------------------------------------------------------------
- * Your account (src/views/admin/account/*)
+ * Your account and other label/value pages (src/views/admin/settings/account.ejs and
+ * recovery-codes.ejs; the old src/views/admin/account/* screens moved into Settings).
+ * .details-list is also used by Inquiries, field entries, businesses and the board.
  * ------------------------------------------------------------------------------- */
 /* Label beside value on wide screens, stacked on phones; no browser-default indent. */
 .details-list {
@@ -1600,6 +1605,7 @@ html.hc .table-wrap {
 .tabs__tab:focus-visible {
   outline-offset: -3px;
 }
+/* A tab's count badge (the same counts as the sidebar; aria-hidden, words follow). */
 .tabs__count {
   display: inline-grid;
   place-items: center;
@@ -1664,6 +1670,8 @@ html.hc .table-wrap {
 .panel h3:not([class]) {
   font-size: 1rem;
 }
+/* The card grid (the Dashboard and other summary screens): as many 18rem columns as fit;
+ * --3 caps it at two columns from 48rem and three from 75rem. */
 .card-grid {
   display: grid;
   gap: 1rem;
@@ -1679,6 +1687,7 @@ html.hc .table-wrap {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+/* A big number on a Dashboard card, with its note below. */
 .stat {
   margin: 0 0 0.375rem;
   font-size: 2.125rem;
