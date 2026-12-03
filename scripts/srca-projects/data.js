@@ -56,7 +56,9 @@ const HONIARA = 'Honiara (capital territory)';
 
 /**
  * The numbers SRCA counts. `existing` metrics are the seed's own (their text is
- * replaced); the others are created. Only `approve: true` metrics go on the website.
+ * replaced); the others are created, and found again on a later run by `createdKey`
+ * (the key createMetric derives from the label) before their label. Only
+ * `approve: true` metrics go on the website.
  */
 export const METRICS = Object.freeze([
   {
@@ -80,6 +82,9 @@ export const METRICS = Object.freeze([
     dedupeRuleText: 'Each person is counted once, whatever work they do.',
   },
   {
+    // The key metrics.createMetric gives this label, so a later run finds the number
+    // by it even after staff rename it (seed-demo.sql phase 9 uses the same key).
+    createdKey: 'wash_stations_built',
     label: 'Wash stations built',
     approve: true,
     order: 2, // "Position on Our impact": order in lists of public figures
@@ -88,6 +93,8 @@ export const METRICS = Object.freeze([
     dedupeRuleText: 'Each station is counted once, when it is finished.',
   },
   {
+    // The key metrics.createMetric gives this label (see the wash stations above).
+    createdKey: 'microloans_provided',
     label: 'Microloans provided',
     approve: true,
     order: 4, // "Position on Our impact": order in lists of public figures

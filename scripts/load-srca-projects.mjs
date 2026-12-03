@@ -49,19 +49,22 @@
 //   settings              show_example_data (setSetting)
 //   metric_definitions and metric_definition_versions   text, settings, approval
 //   projects, project_versions, project_tags links, project_checkin_rules, checkins,
-//     business_profiles (createProject; the slug and the planned-to-active switch are
-//     direct updates, audited by hand)
+//     business_profiles (createProject, given the fixed slug; the planned-to-active
+//     switch is a direct update, audited by hand)
 //   field_reports, field_metric_values   the baseline entries (direct inserts, audited
 //     as 'entry.baseline'; client_app_version 'srca-program-data' marks them as this
 //     loader's, which is how a re-run knows a figure is already recorded)
 //   map_pins, map_pin_versions   createPin, updatePin
-//   content_blocks, content_versions   saveBlock, publishChanges
+//   content_blocks, content_versions   saveBlock, publishChanges (in one transaction,
+//     the blocks locked and checked again first)
 //   audit_log             every step
 // Reads media and v_media_public_usable to find usable cover photos by SHA-256.
 //
 // Not one transaction: each step commits on its own, so a failure part-way leaves the
 // earlier steps done. Re-running is the recovery, because every step checks what is
-// already there first. Tested by tests/api/srca-projects.test.js.
+// already there first; a programme a stopped run left half-made (created, but its text
+// never published) is finished by the next run. Tested by
+// tests/api/srca-projects.test.js and tests/api/sweep-scripts.test.js.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -87,6 +90,8 @@ Usage: node scripts/load-srca-projects.mjs [--dry-run | --apply] [--as EMAIL] [-
 // numbers it puts on the website (db/seed-demo.sql phase 9): both are replaced by
 // SRCA's own words.
 const PLACEHOLDER_METRIC_TEXT = /^\s*(needs srca definition|example text for the demonstration)/i;
+/** A timestamp as milliseconds (null stays null), to compare updated_at values. */
+const time = (d) => (d ? new Date(d).getTime() : null);
 /** The change note metrics.createMetric gives a new number's first version. */
 const CREATED_NOTE = 'First version';
 
@@ -186,17 +191,20 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
   const pillarIds = new Map((await db('pillars').select('id', 'key')).map((p) => [p.key, p.id]));
   /** metric id by data.js name (key for seed metrics, label for created ones) */
   const metricIds = new Map();
-  // Seed numbers are found by their fixed key. Numbers this loader creates have no key,
-  // so they are found by their published label (case-insensitive). If staff rename one
-  // in the admin, a later run no longer finds it and would create the number again.
+  // Seed numbers are found by their fixed key. Numbers this loader creates have no key
+  // in data.js; they are found by the key createMetric gave them (createdKey), so a
+  // number staff renamed in the admin is still found, and failing that by their
+  // published label (case-insensitive), for one created under another key. `name`
+  // stays the label for them, so the figures below refer to them as before.
   for (const m of METRICS) {
     const name = m.key ?? m.label;
     let row = m.key
       ? await db('metric_definitions').where({ key: m.key }).first()
-      : await db('metric_definitions as md')
+      : ((m.createdKey && (await db('metric_definitions').where({ key: m.createdKey }).first())) ??
+        (await db('metric_definitions as md')
           .join('metric_definition_versions as v', 'v.id', 'md.published_version_id')
           .whereRaw('lower(v.label) = lower(?)', [m.label])
-          .first('md.*');
+          .first('md.*')));
     if (!row && m.existing) throw new Error(`The seed's number "${m.key}" is missing.`);
     if (!row) {
       note('number', name, 'create');
@@ -262,6 +270,19 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
   const provinces = new Map((await db('provinces').select('id', 'name')).map((p) => [p.name, p.id]));
   const tagIds = new Map((await db('project_tags').select('id', 'slug')).map((t) => [t.slug, t.id]));
 
+  // A new active programme is created as planned (no check-ins yet) and switched to
+  // active here, so its plan starts from today rather than from a start date long past.
+  // generateForProject skips projects that are not active, so the planned project got
+  // no check-ins; backfill: false writes only due dates from today (STAFF_TZ,
+  // srca_today()) on, so nothing starts out overdue. Also used to finish a programme an
+  // interrupted run left planned (below).
+  const activate = (projectId) =>
+    db.transaction(async (trx) => {
+      await trx('projects').where({ id: projectId }).update({ status: 'active' });
+      const generated = await generateForProject(projectId, { trx, backfill: false });
+      await audit({ user, id: null, ip: null, headers: {}, get: () => undefined }, { action: 'project.update', entityType: 'project', entityId: projectId, before: { status: 'planned' }, after: { status: 'active', generatedCheckins: generated, note: 'Check-ins from today on only' } }, trx);
+    });
+
   // A programme is known by its slug (its web address), fixed in data.js.
   for (const p of PROJECTS) {
     const existing = await db('projects').where({ slug: p.slug }).first();
@@ -294,13 +315,22 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       // project still showing this loader's text with no cover gets its cover then.
       const live = existing.published_version_id ? await db('project_versions').where({ id: existing.published_version_id }).first() : null;
       const draft = existing.draft_version_id && existing.draft_version_id !== existing.published_version_id;
-      const ownText = live && isLoaderNote(live.change_note) && !draft;
+      // Unfinished: an earlier run stopped part-way through creating this programme
+      // (after createProject, before its text was published), leaving it on the website
+      // with no text. It has never had live text, and either no draft or only this
+      // loader's own. It is finished now: switched to active if data.js says so and it
+      // is still planned, and its text saved and published. A draft a person wrote on it
+      // is left alone, as on any project.
+      const draftNote = draft ? (await db('project_versions').where({ id: existing.draft_version_id }).first('change_note'))?.change_note : null;
+      const unfinished = !live && (!draft || isLoaderNote(draftNote));
+      const ownText = unfinished || (live && isLoaderNote(live.change_note) && !draft);
       const cover = live?.cover_media_id ?? coverId ?? null;
       const textChanged = live && ((live.summary ?? '') !== p.summary || (live.goals ?? '') !== p.goals);
       const addCover = Boolean(coverId && live && !live.cover_media_id);
-      if (ownText && (textChanged || addCover)) {
-        note('project', p.name, textChanged ? 'write text' : 'add cover');
+      if (ownText && (unfinished || textChanged || addCover)) {
+        note('project', p.name, unfinished ? 'finish' : textChanged ? 'write text' : 'add cover');
         if (opts.apply) {
+          if (unfinished && p.status === 'active' && existing.status === 'planned') await activate(existing.id);
           await projects.saveProjectText(existing.id, { summary: p.summary, goals: p.goals, coverMediaId: cover ?? '' }, { user, changeNote: CHANGE_NOTE });
           await projects.publishProjectText(existing.id, { user });
         }
@@ -314,8 +344,10 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       const missingTag = p.tags.find((t) => !tagIds.has(t));
       if (missingTag) throw new Error(`Unknown tag "${missingTag}" for ${p.slug}.`);
       if (opts.apply) {
-        // Created as planned (no check-ins yet) and switched to active below, so the
-        // plan starts from today rather than from a start date long past.
+        // Created as planned (no check-ins yet) and switched to active below (activate),
+        // so the plan starts from today rather than from a start date long past. The
+        // fixed address (p.slug) is set in createProject's own transaction, so a run
+        // that stops after it still finds the programme by that address next time.
         const out = await projects.createProject(
           {
             name: p.name,
@@ -332,24 +364,13 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
             tagsSent: '1',
             tagIds: p.tags.map((t) => tagIds.get(t)),
           },
-          { user },
+          { user, slug: p.slug },
         );
         projectId = out.project.id;
-        // createProject made the slug from the name; this programme's address is fixed.
-        // This runs after createProject has committed: if the run stops between the two,
-        // the project keeps its name-based slug, and the next run (which looks up
-        // p.slug) does not find it and creates the programme a second time.
-        await db('projects').where({ id: projectId }).update({ slug: p.slug });
-        if (p.status === 'active') {
-          // generateForProject skips projects that are not active, so the planned
-          // project above got no check-ins. backfill: false writes only due dates from
-          // today (STAFF_TZ, srca_today()) on, so nothing starts out overdue.
-          await db.transaction(async (trx) => {
-            await trx('projects').where({ id: projectId }).update({ status: 'active' });
-            const generated = await generateForProject(projectId, { trx, backfill: false });
-            await audit({ user, id: null, ip: null, headers: {}, get: () => undefined }, { action: 'project.update', entityType: 'project', entityId: projectId, before: { status: 'planned' }, after: { status: 'active', generatedCheckins: generated, note: 'Check-ins from today on only' } }, trx);
-          });
-        }
+        // Each of the next steps commits on its own. A run that stops between them
+        // leaves the programme unfinished, and the next run finishes it (see
+        // `unfinished` above).
+        if (p.status === 'active') await activate(projectId);
         await projects.saveProjectText(projectId, { summary: p.summary, goals: p.goals, coverMediaId: coverId ?? '' }, { user, changeNote: CHANGE_NOTE });
         await projects.publishProjectText(projectId, { user });
       }
@@ -469,15 +490,30 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
     else if (!ours) note('text', b.key, 'kept (edited)');
     else {
       note('text', b.key, 'publish');
-      toPublish.push(b);
+      // The state this plan was made from, checked again under lock before writing.
+      toPublish.push({ ...b, planned: { liveVersionId: block.live?.versionId ?? null, draftVersionId: block.draft?.versionId ?? null, updatedAt: time(block.updatedAt) } });
     }
   }
-  // Saved one by one, then published together. Unlike the client-content loader there is
-  // no lock or expectedUpdatedAt here: an editor's save landing between the check above
-  // and this save would be replaced.
+  // Saved and published in one transaction, as the client-content loader does: the
+  // planned blocks are locked (in id order, as publishChanges locks them) and read
+  // again, and if anyone saved or published one since the plan above, nothing is
+  // written and the run stops. An editor's save is never replaced or published under
+  // this loader's note; running again plans from what is there now (a block with a
+  // waiting draft is reported as a conflict and left alone).
   if (opts.apply && toPublish.length) {
-    for (const b of toPublish) await website.saveBlock(b.key, { textValue: b.value, changeNote: CHANGE_NOTE }, { user });
-    await website.publishChanges({ keys: toPublish.map((b) => b.key) }, { user });
+    const keys = toPublish.map((b) => b.key);
+    await db.transaction(async (trx) => {
+      await trx('content_blocks').whereIn('key', keys).orderBy('id').forUpdate().pluck('id');
+      for (const b of toPublish) {
+        const now = await website.getBlock(b.key, { trx });
+        const same = b.planned
+          ? (now.live?.versionId ?? null) === b.planned.liveVersionId && (now.draft?.versionId ?? null) === b.planned.draftVersionId && time(now.updatedAt) === b.planned.updatedAt
+          : !now.hasDraft; // planned with no row: with --apply, syncRegistry has run, so only a key the registry does not declare (getBlock refuses it above)
+        if (!same) throw new Error(`${b.key} changed in the editor while this was running, so no website text was changed. Look at it, then run this again.`);
+      }
+      for (const b of toPublish) await website.saveBlock(b.key, { textValue: b.value, changeNote: CHANGE_NOTE }, { user, trx });
+      await website.publishChanges({ keys }, { user, trx });
+    });
     clearCache();
   }
 

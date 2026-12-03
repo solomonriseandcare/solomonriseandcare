@@ -373,7 +373,10 @@ export async function getProject(projectId, { trx } = {}) {
  * caller says how often), the business profile for a business, and its check-ins
  * (back to the start date: the plan is new).
  * @param {object} input projectSchema fields
- * @param {{req?: object, user?: object}} opts
+ * @param {{req?: object, user?: object, slug?: string}} opts slug: the address to use
+ *   instead of one made from the name (scripts/load-srca-projects.mjs gives each
+ *   programme its fixed address in the same transaction as the insert); it is passed
+ *   through slugify and made unique like a name-based one
  * @returns {Promise<{project: object, scheduleRuleId: number, generatedCheckins: number, businessProfileId: number|null}>}
  */
 export async function createProject(input, opts = {}) {
@@ -384,7 +387,7 @@ export async function createProject(input, opts = {}) {
   return db.transaction(async (trx) => {
     const type = await typeInfo(trx, data.projectTypeId);
     const focusAreaId = await checkReferences(trx, data, type);
-    const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
+    const slug = await uniqueSlug(trx, 'projects', slugify(opts.slug ?? data.name));
     const [row] = await trx('projects')
       .insert({
         slug,
