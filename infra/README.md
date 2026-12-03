@@ -672,11 +672,26 @@ Notes:
   [`../docs/DECISIONS.md`](../docs/DECISIONS.md) §42 now exists: an optional
   `MAIL_FROM_NAME` property without `&` (for example `Solomon Rise and Care
   Association`) that the app combines with the bare address (DECISIONS §81).
+  If the property is not set at all, `src/config.js` uses its own default, `SRCA
+  <contact@solomonriseandcare.org>`. So production, which must not send from contact@
+  before that mailbox exists, sets `MAIL_FROM=hello@solomonriseandcare.org`
+  explicitly until then ((k), the redesign release, item 9); never remove the option
+  to "go back to the default".
 - **STAFF_TZ** is `Pacific/Guadalcanal` (Solomon Islands time) since the admin redesign
   (DECISIONS §85); the database's `staff_time_zone` setting wins once it is readable.
 - **MAP_TILES_URL** (the satellite map's tile address with its key) is not set here: it
   is an environment secret added later, in (k) "The admin and field app redesign
   release", because property values cannot hold `{`, `}` or `?`.
+- **EMAIL_LINK_SECRET** and **ANTHROPIC_API_KEY** (the final polish) are not set here
+  either. Both are JSON keys of `srca/prod/app`, wired as environment secrets in
+  `aws:elasticbeanstalk:application:environmentsecrets` with the value
+  `<srca/prod/app ARN>:EMAIL_LINK_SECRET` and `<srca/prod/app ARN>:ANTHROPIC_API_KEY`:
+  (k), the redesign release, items 3 and 11. Never set `AI_MODE`, `AI_LIVE` or
+  `AI_MOCK_SCENARIO` in production. f.3 wires neither: on a new or rebuilt environment
+  made with f.3 and f.4, wire `EMAIL_LINK_SECRET` at once, before anyone uses it,
+  whenever `srca/prod/app` holds the key (item 3's second block in (k), the redesign
+  release). Until then the app starts without an error but derives the link key from
+  `SESSION_SECRET`, and every unsubscribe and alert link already emailed stops working.
 
 ```bash
 (
@@ -881,7 +896,7 @@ aws logs tail "/aws/elasticbeanstalk/$EB_ENV/var/log/eb-engine.log" --since 30m
 | Symptom | Likely cause |
 |---|---|
 | `Missing required secrets in production: …` in `web.stdout.log` | A secret ARN in f.3 is wrong, or the instance role cannot read it (step (d) simulator). |
-| `Invalid configuration:` and a variable name | A plain property has a value `src/config.js` rejects. |
+| `Invalid configuration:` and a variable name | A plain property has a value `src/config.js` rejects, or an environment secret does (`MAP_TILES_URL`, `EMAIL_LINK_SECRET`, `ANTHROPIC_API_KEY`), or `AI_MODE` is set. For those four: the rows naming them in `../docs/RUNBOOK.md`, troubleshooting. |
 | Green, but pages return 500 | Database not initialised (step (e)), or `srca_app`'s password does not match `srca/prod/db-app` (`DB_INIT.md`, `--sync-app-password`). |
 | 502/503 from the load balancer | The app did not start; read `web.stdout.log` and `eb-engine.log`. |
 | HTTPS times out | `alb-sg` missing port 443, or the 443 listener was not created (check `SSLCertificateArns` in f.3). |
@@ -1564,9 +1579,12 @@ nothing was changed, so run it again.
    `users.updated_at`; it refuses to run without the redesign's `users.last_seen_at`, and
    the redesign refuses to start without its trigger, `missingTriggers()` in `server.js`),
    and `2026-12-02-team-inbox.sql` only once the contact@solomonriseandcare.org mailbox
-   exists (see the redesign release below). This is the one place where name order is
-   not the order to apply: the team inbox file waits on the mailbox, and the 2026-12-03
-   file does not wait for it.
+   exists (see the redesign release below). The final polish (DECISIONS §101 to §149,
+   PR #12) adds `2026-12-04-final-polish.sql`, right after the 2026-12-03 file and also
+   before the deploy (it refuses to run without the redesign and 2026-12-03 files, and
+   the final polish refuses to start without its columns and its trigger). This is the
+   one place where name order is not the order to apply: the team inbox file waits on
+   the mailbox, and the 2026-12-03 and final-polish files do not wait for it.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`; if CloudShell names the upload `srca-web(1).zip`, rename it), then
@@ -1704,7 +1722,10 @@ Rolling back past the admin and field app redesign release costs two more things
   messages and pictures, Photos entries, the contacts' email and phone lists, page
   views, project goals and indicators. Nothing is lost; it is back when the newer
   version is deployed again. The settings the migration fixed stay as they are (approval
-  off, `Pacific/Guadalcanal`), and `STAFF_TZ` and `MAP_TILES_URL` need no change.
+  off, `Pacific/Guadalcanal`), and `STAFF_TZ`, `MAP_TILES_URL`, `EMAIL_LINK_SECRET`
+  and `ANTHROPIC_API_KEY` need no change (an older version reads at most `STAFF_TZ`
+  and `MAP_TILES_URL`, and ignores the final polish's two secrets). Never remove `EMAIL_LINK_SECRET` for a rollback: every link
+  emailed with it would stop working after the roll-forward.
 - **Contact details edited in the older version are only partly carried over.** At each
   start the newer version adds the email or phone the older version wrote to the
   contacts' lists (`syncLegacyContactDetails` in `src/services/crm-contacts.js`), but it
@@ -1717,6 +1738,14 @@ Rolling back past the admin and field app redesign release costs two more things
   migration (`crm.contact_update`, `crm.contact_delete`), and fix those contacts by hand
   in Inquiries → Contacts (Make main, remove the old address). Reconciling them in code
   from those audit rows is a known follow-up.
+
+**Rolling back past the final polish** has its own steps before and after the rollback
+block (the inquiry auto-reply and Show example projects off first; field phones that
+opened field app 2.2.0 cannot run the older field app; drafts and Recently deleted
+projects must not be published in the older admin): `../docs/RUNBOOK.md`, "Deploy and
+roll back". No database change is needed: 5bd0a58 runs on the database after all four
+files and phase 10 (rehearsed). No environment change either: leave `EMAIL_LINK_SECRET`
+and `ANTHROPIC_API_KEY` wired (above).
 
 **Database restore (last resort, 45 to 60 minutes).** Only if a migration damaged data
 and the damage cannot be repaired in place. **Everything written after the snapshot is
@@ -1796,7 +1825,39 @@ account and a field account and phone at hand for the checks. Tell staff not to 
 during item 4, and have field staff sync their phones before it: old and new instances
 serve side by side for a few minutes, and the new version renames the session cookie
 (`__Host-srca.sid`), so a request that reaches the old instance then looks signed out.
-In this order:
+
+**The final polish** (DECISIONS §101 to §149, PR #12; GitHub `main` at `d9a9c60` or a
+later `main` verified the same way) reaches production in the same deploy, so the items
+below cover both: a fourth migration, `EMAIL_LINK_SECRET`, example projects after the
+deploy, and the field app 2.2.0. Allow two to three hours. The quiet hour matters more:
+the final-polish migration gives up on a deadlock while pages are being read. Three
+decisions by Julian, recorded in the deploy notes. The first two come first: without
+them, do not start item 2 (no snapshot, no migration), so nothing has been changed if
+he declines. The third is made during item 2, before file 4:
+
+- **Staff emails start by themselves** at the deploy, through SES (the list is in
+  `../docs/RUNBOOK.md`, "Deploy and roll back"). Julian OKs them. `EMAIL_MODE=log` is
+  not a way to pause them: a logged email counts as sent.
+- **The preview address in typed staff email.** Every email sent from Inquiries (Reply,
+  or Email on a contact) ends with a "Stop automatic emails from SRCA" link on the
+  preview host, added by code. Julian chooses: accept it until launch (at launch the
+  preview record becomes a redirect for `/unsubscribe/*`, launch checklist), or have
+  staff reply from their own mailbox to anyone who did not write in through the
+  preview.
+- **Website editors.** From the deploy the `editor` role is "Website editor": Website
+  and Settings only, no Projects, Review, Inquiries, Team, Data or Spending. Item 2
+  lists production's editors and open `editor` invites; Julian decides for each whether
+  they stay so or become an admin after the deploy. No file 4 until he has.
+
+Tell staff before the deploy: emails to outside people now carry a preview-host link
+(if Julian chose the second option, reply from your own mailbox to anyone who did not
+write in through the preview, and add a note on the contact); do not press the footer
+share buttons or make or download flyers on the preview (they carry its address);
+Website editors see only Website and Settings, and no longer get the weekly summary;
+repeated wrong sign-in codes lock an account for 15 minutes, then 60, then 24 hours
+(Team → Unlock now), and a wrong code emails every admin; the public forms now allow 20
+sends an hour per network (was 5); inquiry "late" flags count Solomon Islands holidays,
+no longer US ones; example projects appear in Review's project filter. In this order:
 
 1. **Build, upload and record.** On the developer machine, on the release commit:
    `npm run zip` and `npm run bundle:db` (keep both `sha256` lines). In CloudShell,
@@ -1821,39 +1882,159 @@ In this order:
    `MAIL_FROM` is `hello@solomonriseandcare.org`, `STAFF_TZ` is `America/Denver`, and
    there is no `MAIL_REPLY_TO` and no `MAP_TILES_URL`. Environment secrets show as ARNs,
    never as values. `All 11 checks passed.` Do not go on if the environment is not
-   green or the smoke test fails.
+   green or the smoke test fails. Also write down `EMAIL_MODE` (production: `ses`), and
+   expect none of `EMAIL_LINK_SECRET`, `ANTHROPIC_API_KEY`, `AI_MODE`, `AI_LIVE`,
+   `AI_MOCK_SCENARIO` or `HOLIDAYS_FETCH`. **Stop and look** if `AI_MODE` is set:
+   `mock`, or `live` without a key, makes every new instance exit.
+
+   **`MAIL_FROM` stays set.** `src/config.js` defaults it to `SRCA
+   <contact@solomonriseandcare.org>` when the property is unset, so production sets
+   `MAIL_FROM=hello@solomonriseandcare.org` explicitly until the contact@ mailbox exists
+   (item 9). Never remove the option before then: the sender would switch to contact@.
+
+   For the final polish, also check the unpacked release (regular tab):
+
+   ```bash
+   grep -o "APP_VERSION = '[^']*'" ~/srca/public/field/version.js
+   grep -c '"@anthropic-ai/sdk"' ~/srca/package.json
+   unzip -l ~/srca-db-init.zip | grep -oE 'db/(migrations/.+\.sql|seed-demo\.sql)$' | sort
+   ```
+
+   Expect `APP_VERSION = '2.2.0'`, `1`, eight migration files, the last
+   `2026-12-04-final-polish.sql`, then `db/seed-demo.sql` (phase 10 needs it, item 5).
+   `@anthropic-ai/sdk` is a new production dependency (the Claude API client for the
+   quarterly report's optional drafting); the platform's `npm ci --omit=dev` installs it
+   from `package-lock.json` with the rest (236 packages; none of the new ones has an
+   install script). Nothing calls the Claude API unless `ANTHROPIC_API_KEY` is set
+   (item 11).
 
    Then paste the block of (j2) step 5. Until December 2026 the (j2) bundle block left
    `~/srca-content.zip`, SRCA's photos, in the regular home, and the 2026-12-01 run may
    have left it in the bucket too; the block removes both and says what is left.
 2. **Snapshot and migrations**: [`DB_INIT.md`](DB_INIT.md), "Applying a migration",
    steps 2 to 5 (the snapshot; the bundle, the endpoints and the VPC environment; the
-   numbers to record before the redesign file; the files; `--check`). The release's
-   files, in this order:
+   numbers to record before the redesign file and before the final-polish file, with
+   the Website editors decision; the files; `--check`). The release's files, in this
+   order:
 
    | # | File | When | What waits for it |
    |---|---|---|---|
    | 1 | `2026-12-01-website-image-framing.sql` | Before the deploy, unless `--check` already lists it | The redesign file refuses to run without it, and the new app refuses to start without its columns |
-   | 2 | `2026-12-02-admin-field-redesign.sql` | Before the deploy | The new app refuses to start without it (it logs the missing columns and exits: `missingColumns()` in `server.js`); files 3 and 4 refuse to run before it |
+   | 2 | `2026-12-02-admin-field-redesign.sql` | Before the deploy | The new app refuses to start without it (it logs the missing columns and exits: `missingColumns()` in `server.js`); files 3, 4 and 5 refuse to run before it |
    | 3 | `2026-12-03-users-last-seen-updated-at.sql` | Right after file 2, before the deploy | The new app refuses to start without it (it logs `The database is missing the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql` and exits: `missingTriggers()` in `server.js`, DECISIONS §97). The old app is unaffected |
-   | 4 | `2026-12-02-team-inbox.sql` | Only once the contact@solomonriseandcare.org mailbox exists and receives mail (item 9) | Nothing. Until then staff notifications go to nobody extra, as today |
+   | 4 | `2026-12-04-final-polish.sql` | Right after file 3, before the deploy, with nobody using the site | The final polish refuses to start without it (it logs 27 missing columns and `the trigger field_reports.field_reports_self_approval_admin_only of 2026-12-04-final-polish.sql` and exits). It refuses to run without files 2 and 3. The old app is unaffected (it still refuses self-approval in its own code; in the database an admin may now approve their own entry) |
+   | 5 | `2026-12-02-team-inbox.sql` | Only once the contact@solomonriseandcare.org mailbox exists and receives mail (item 9) | Nothing. Until then staff notifications go to nobody extra, as today. The final polish does not need it at boot |
+
+   First the read-only pre-flight queries of `DB_INIT.md`, "Applying a migration", step
+   4 (before the redesign file and before the final-polish file), copied into the deploy
+   notes, and Julian's decision for each Website editor and open `editor` invite: no file
+   4 without it. Then, in the VPC tab, one command per paste, `echo $?` after each
+   (expect 0). Before file 4, check that no other request is running (`srca_ro` is
+   defined in that step 4; expect `0`, otherwise wait a minute and ask again):
+
+   ```bash
+   node scripts/db-init.mjs --migrate db/migrations/2026-12-01-website-image-framing.sql   # skip if --check listed it
+   node scripts/db-init.mjs --migrate db/migrations/2026-12-02-admin-field-redesign.sql
+   node scripts/db-init.mjs --migrate db/migrations/2026-12-03-users-last-seen-updated-at.sql
+   srca_ro -c "select count(*) as other_app_sessions_busy from pg_stat_activity where usename = 'srca_app' and pid <> pg_backend_pid() and state <> 'idle'"
+   node scripts/db-init.mjs --migrate db/migrations/2026-12-04-final-polish.sql
+   node scripts/db-init.mjs --check
+   ```
 
    `db-init --check` lists only the migrations already applied, never the pending ones:
    compare its list with this table. Before this release production shows
    `Initialised: 119 tables, views and sequences in public` and the three 2026-12-01
-   files it already has (step 0); after file 3, `Initialised: 133 …` and six files. Each
-   `--migrate` run ends with `Checked: 119 …` (file 1), `Checked: 133 …` (file 2) and
-   `Checked: 133 …` (file 3). File 2 prints its notices under its `Running …` line
-   (`DB_INIT.md`, "Applying a migration", step 4: a `projects_public_point` notice is
-   expected, and a count of CRM addresses not copied when there are any). Every run waits
-   at most 5 s for each lock (2 s in files 2 and 3) and then stops with `canceling
-   statement due to lock timeout`, changing nothing: run it again. The release that
-   is live keeps working on the migrated database: run the smoke test again
-   (`source ~/srca-vars.sh && BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs`) and
-   do not deploy if it fails.
-3. **Environment settings, before the deploy.** `STAFF_TZ` becomes `Pacific/Guadalcanal`
+   files it already has (step 0); after file 3, `Initialised: 133 …` and six files;
+   after file 4, `Initialised: 143 …` and seven files, the last
+   `2026-12-04-final-polish.sql`. Each `--migrate` run ends with `Checked: 119 …` (file
+   1), `Checked: 133 …` (file 2), `Checked: 133 …` (file 3) and `Checked: 143 …` (file
+   4). File 2's `File:` line must say `sha256 c4f192dd…` and file 4's `sha256
+   8de8b46f8b2cb4dee477dd44e473b449554bdcf608da2710c9654770ff582ece`; stop if not (wrong
+   bundle). File 2 prints its notices under its `Running …` line (`DB_INIT.md`,
+   "Applying a migration", step 4: a `projects_public_point` notice is expected, and a
+   count of CRM addresses not copied when there are any). File 4 prints one: `NOTICE:
+   trigger "field_reports_self_approval_admin_only" for relation "field_reports" does
+   not exist, skipping` (expected). Every run waits at most 5 s for each lock (2 s in
+   files 2, 3 and 4) and then stops with `canceling statement due to lock timeout`,
+   changing nothing: look for the session holding the lock, then run it again, a minute
+   apart, at most three times (`DB_INIT.md`, "Before each file, and if one hangs"). File
+   4 can also stop with `deadlock detected` when pages are being read; nothing was
+   changed: run it again **at once**, up to five times, and if it still fails wait for a
+   quiet moment (`DB_INIT.md`, "Applying a migration", "When"). **No deploy while file 3 or file 4 is missing from `--check`.**
+   The release that is live keeps working on the migrated database: run the smoke test
+   again (`source ~/srca-vars.sh && BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs`)
+   and do not deploy if it fails.
+3. **Environment settings, before the deploy.**
+
+   **First, for the final polish, `EMAIL_LINK_SECRET`** (Julian pastes this block
+   himself, in the regular tab). It is the key that signs the unsubscribe and "stop these
+   alerts" links in every email. The block generates it inside CloudShell and writes it
+   straight into the existing secret `srca/prod/app` as the JSON key
+   `EMAIL_LINK_SECRET`: nobody sees or types the value, and it is never printed. It must
+   be in place, and wired by the next block, **before the first version that sends email
+   with these links is deployed**; once set it is **never replaced**. Without it the app
+   derives the key from `SESSION_SECRET`; adding it later, replacing it, or rotating
+   `SESSION_SECRET` while it is unset makes every link already emailed show "This link
+   doesn't work". So it must also exist before `SESSION_SECRET` is ever rotated ((l)).
+   The block writes nothing if the key is already there. **Once the final polish is
+   live, do not paste this block** except: after `srca/prod/app` was re-created ((l)),
+   to replace a malformed key (below), or knowingly, just before rotating
+   `SESSION_SECRET` when the key was skipped at the deploy (the links sent until then stop
+   working either way). For the map key later, paste only the second block (item 8).
+
+   ```bash
+   (
+   set -euo pipefail
+   umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp" "$tmp.new"' EXIT
+   aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text > "$tmp"
+   if jq -e 'has("EMAIL_LINK_SECRET")' "$tmp" >/dev/null; then echo "EMAIL_LINK_SECRET is already there: nothing written (never replace it)."; exit 0; fi
+   jq -r 'keys | join(",")' "$tmp"     # expect IP_HASH_SALT,MFA_ENC_KEY,SESSION_SECRET (plus map_tiles_url if added earlier)
+   NEWKEY="$(openssl rand -base64 48)" jq '.EMAIL_LINK_SECRET = env.NEWKEY' "$tmp" > "$tmp.new"
+   test "$(jq -r '.EMAIL_LINK_SECRET | length' "$tmp.new")" -ge 60 || { echo "generation failed; nothing written"; rm -f "$tmp.new"; false; }
+   aws secretsmanager put-secret-value --secret-id srca/prod/app --secret-string "file://$tmp.new" --query VersionId --output text
+   rm -f "$tmp.new"
+   aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text | jq -r 'keys | join(",")'
+   )
+   ```
+
+   Expect the key list, a `VersionId`, then the list again with `EMAIL_LINK_SECRET`
+   first. No value is printed. The live old version ignores the new key. The instance
+   role already reads `srca/prod/app`, so no IAM change. If Julian skips it, the next
+   block wires nothing for it, and adding it after the deploy breaks the links sent in
+   between.
+
+   **If `EMAIL_LINK_SECRET` is malformed** (every new instance stops at boot with
+   `Invalid configuration:` naming it; this block never writes such a value): this block
+   will not replace it ("already there"), and the next block would wire it again. No link
+   was ever signed with it, because the version that signs links cannot start with it,
+   so replacing it breaks nothing. Remove the option first (`../docs/RUNBOOK.md`,
+   troubleshooting), then take the key out of `srca/prod/app`. The block refuses unless
+   the stored value is under 32 characters, and prints only key names:
+
+   ```bash
+   (
+   set -euo pipefail
+   umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp" "$tmp.new"' EXIT
+   aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text > "$tmp"
+   jq -e 'has("EMAIL_LINK_SECRET") and (.EMAIL_LINK_SECRET | length) < 32' "$tmp" >/dev/null \
+     || { echo "srca/prod/app holds no EMAIL_LINK_SECRET under 32 characters: not malformed; nothing written."; false; }
+   jq 'del(.EMAIL_LINK_SECRET)' "$tmp" > "$tmp.new"
+   aws secretsmanager put-secret-value --secret-id srca/prod/app --secret-string "file://$tmp.new" --query VersionId --output text
+   aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text | jq -r 'keys | join(",")'
+   )
+   ```
+
+   Expect a `VersionId`, then the key list without `EMAIL_LINK_SECRET`. Then paste the
+   block above (it writes a fresh key) and the settings block below (it wires it), and
+   deploy again.
+
+   **Then the settings block.** `STAFF_TZ` becomes `Pacific/Guadalcanal`
    (only a fallback: the redesign migration already set the database's
-   `staff_time_zone`). If Julian has created the satellite map key (ArcGIS Location
+   `staff_time_zone`). If `srca/prod/app` holds `EMAIL_LINK_SECRET`, the block wires it
+   as an environment secret, like the others: the option `EMAIL_LINK_SECRET` in
+   `aws:elasticbeanstalk:application:environmentsecrets` with the value
+   `<srca/prod/app ARN>:EMAIL_LINK_SECRET` (the value never leaves Secrets Manager).
+   If Julian has created the satellite map key (ArcGIS Location
    Platform, his sign-in; the imagery basemap privilege only, referrers the production
    and preview addresses, a usage alert, no payment method), it goes in now too, as the
    environment secret `MAP_TILES_URL`: field phones keep the field app's content
@@ -1878,6 +2059,13 @@ In this order:
    srca_need APP_SECRET_ARN SITE_URL
    OPTS="$HOME/srca-redesign-options.json"
    jq -n '[{Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "STAFF_TZ", Value: "Pacific/Guadalcanal"}]' > "$OPTS"
+   # EMAIL_LINK_SECRET: wired only if the block above put the key in srca/prod/app (only the key names are read).
+   KEYS="$(aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text | jq -r 'keys | join(",")')"
+   if [[ ",$KEYS," == *,EMAIL_LINK_SECRET,* ]]; then
+     jq --arg arn "$APP_SECRET_ARN" \
+       '. + [{Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: "EMAIL_LINK_SECRET", Value: "\($arn):EMAIL_LINK_SECRET"}]' \
+       "$OPTS" > "$OPTS.new" && mv "$OPTS.new" "$OPTS"
+   else echo "No EMAIL_LINK_SECRET in srca/prod/app: not wired."; fi
    read -rp "Add the satellite map key now? (yes/no): " MAP
    if [ "$MAP" = yes ]; then
      cd ~/srca
@@ -1893,7 +2081,8 @@ In this order:
      umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
      aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
        | TILES="$TILES" jq '.map_tiles_url = env.TILES' > "$tmp"
-     test "$(jq -r 'keys | join(",")' "$tmp")" = "IP_HASH_SALT,MFA_ENC_KEY,SESSION_SECRET,map_tiles_url" \
+     # EMAIL_LINK_SECRET and ANTHROPIC_API_KEY may already be there (the final polish); anything else is a surprise.
+     test "$(jq -r 'keys - ["EMAIL_LINK_SECRET","ANTHROPIC_API_KEY"] | join(",")' "$tmp")" = "IP_HASH_SALT,MFA_ENC_KEY,SESSION_SECRET,map_tiles_url" \
        || { echo "srca/prod/app has unexpected keys; nothing written. Stop and look."; false; }
      aws secretsmanager put-secret-value --secret-id srca/prod/app --secret-string "file://$tmp" \
        --query VersionId --output text
@@ -1917,15 +2106,47 @@ In this order:
    ```
 
    Expect, with the key, `Accepted. Tile host for the CSP: https://ibasemaps-api.arcgis.com`
-   and a secret `VersionId`; then `STAFF_TZ = Pacific/Guadalcanal` (and `MAP_TILES_URL =
-   arn:…:secret:srca/prod/app-XXXXXX:map_tiles_url`), `Updating`, `Ready`, `Green`, the
-   live label unchanged, and `All 11 checks passed.` If the check prints `Invalid
-   configuration: MAP_TILES_URL: …`, nothing was written: fix the URL or answer `no`.
-   The key is in the secret before the option points at it, as it must be.
-4. **Deploy**: block f.1, then the deploy block (steps 2 and 3 above). If file 1, 2 or 3
+   and a secret `VersionId`; then `STAFF_TZ = Pacific/Guadalcanal`, `EMAIL_LINK_SECRET =
+   arn:…:secret:srca/prod/app-XXXXXX:EMAIL_LINK_SECRET` (if the first block ran) (and
+   `MAP_TILES_URL = arn:…:secret:srca/prod/app-XXXXXX:map_tiles_url`), `Updating`,
+   `Ready`, `Green`, the live label unchanged, and `All 11 checks passed.` If the check
+   prints `Invalid configuration: MAP_TILES_URL: …`, nothing was written: fix the URL or
+   answer `no`. The key is in the secret before the option points at it, as it must be.
+   **If the `EMAIL_LINK_SECRET` block ran, this block must finish before item 4**
+   (answer `no` to the map key if it is not ready), showing the `EMAIL_LINK_SECRET`
+   line and `Ready Green`; if `update-environment` fails, fix it and paste the block
+   again. Without it the new version would sign its links with the key derived from
+   `SESSION_SECRET`, and wiring the key later breaks every link sent in between.
+4. **Deploy**: block f.1, then the deploy block (steps 2 and 3 above), only with
+   Julian's OK on the staff emails (they start at this moment). First check, for the
+   final polish, that `EMAIL_LINK_SECRET` is wired whenever `srca/prod/app` holds it
+   (only key names are read):
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   KEYS="$(aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text | jq -r 'keys | join(",")')"
+   if [[ ",$KEYS," == *,EMAIL_LINK_SECRET,* ]]; then
+     WIRED="$(aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
+       --query "ConfigurationSettings[0].OptionSettings[?Namespace=='aws:elasticbeanstalk:application:environmentsecrets' && OptionName=='EMAIL_LINK_SECRET'].Value | [0]" --output text)"
+     [[ "$WIRED" == *:EMAIL_LINK_SECRET ]] \
+       || { echo "EMAIL_LINK_SECRET is in srca/prod/app but not wired: paste item 3's second block first. Do not deploy."; false; }
+     echo "EMAIL_LINK_SECRET is wired: go on."
+   else
+     echo "No EMAIL_LINK_SECRET in srca/prod/app: nothing to wire (links use the key derived from SESSION_SECRET): go on."
+   fi
+   )
+   ```
+
+   **Paste the deploy block only after a line ending `go on.`** Anything else (`Do not
+   deploy.`, or an error from `aws`) means stop and look. If file 1, 2, 3 or 4
    of item 2 is missing, the new version refuses to start (`The database is missing …`
-   in `web.stdout.log` names the columns or the trigger), the old version keeps serving,
-   and the deploy block stops with `NOT Ready, Green and on …`.
+   in `web.stdout.log` names the columns or the trigger, for file 4 `the trigger
+   field_reports.field_reports_self_approval_admin_only of 2026-12-04-final-polish.sql`),
+   the old version keeps serving, and the deploy block stops with `NOT Ready, Green and
+   on …`. So does a malformed `EMAIL_LINK_SECRET` (under 32 characters), `ANTHROPIC_API_KEY`
+   or `AI_MODE` (`Invalid configuration: …`).
 5. **After the first boot.** Run the partners check query in the redesign migration's
    header (About's partners and Donate's Give online link are copied into the website
    at that boot; its two counts must be equal), from the VPC tab with `srca_ro`
@@ -1933,18 +2154,44 @@ In this order:
    repeat `DB_INIT.md` "Step 5. VPC environment: download, unpack and check" and the
    `srca_ro` block). Then the post-deploy check in `../docs/RUNBOOK.md`, including the
    new cookie names (`__Host-srca.sid`; `__Host-srca.csrf` on a page with a form), and on a
-   field phone: the field app updates to 2.0.3, an entry with two photos arrives once,
-   and sending it back needs a reason. The warning `CMS blocks in the database that no
-   page declares any more` (about 172) is expected. Look over each project's indicators
+   field phone: the field app updates to 2.0.3 (2.2.0 with the final polish: Entry and
+   Story forms, no Photos form; "Update ready, tap to reload", not forced), an entry
+   with two photos arrives once, and sending it back needs a reason. The warning `CMS
+   blocks in the database that no page declares any more` (about 41 with the final
+   polish; about 172 for the redesign alone) is expected. Look over each project's indicators
    and Required switches (Projects → the project → Progress and indicators): the
    migration took them from the old check-in rules and, optional and last, from the
    numbers already in approved real entries. `DB_INIT.md`, "Applying a migration", step
    4, has the query and what each real project should show (16 indicators, 7 Required,
    none without one). If something stops staff or field
    work and no setting can fix it, roll back (above; everyone is signed out once).
+
+   For the final polish, also:
+   - the log since the deploy shows a jobs list of 11 names (`notify.entries`,
+     `holidays.refresh`, `project_updates.send` and `quarterly_report.send` among them),
+     `holidays refreshed` (or two `holidays: refresh failed` warnings if Nager.Date is
+     unreachable: not a failure; working days then count weekends only until the daily
+     03:00 UTC retry), `hosting costs: not connected to AWS Cost Explorer` until item 7,
+     and no `email:` lines;
+   - in Settings → Organization, **Send news**, **Send project updates** and **AI
+     drafting** are off, and in Website → Projects → Example projects, **Show example
+     projects on the website** is off. Send news and Send project updates stay off until
+     item 10, AI drafting until item 11, and Show example projects until Julian wants
+     the examples shown;
+   - a test field post emails every admin "Field entries to review" at the next quarter
+     hour, and a mistyped sign-in code emails that person and every other admin (both
+     covered by Julian's OK). Testing the Contact form sends the inquiry alert and the
+     auto-reply: do not submit public forms during the checks unless Julian wants that
+     email;
+   - **phase 10, the example projects**: from the VPC tab, `node scripts/db-init.mjs
+     --seed-demo-only --phase 10`, with the counts before and after (`DB_INIT.md`,
+     "Applying a migration", step 7). **Never the whole seed on production.** The
+     examples stay hidden until an admin turns on Show example projects (Julian's
+     choice); with it on, Home's map tour and Our impact show them with Example badges
+     and the totals stay the same.
 6. **Clean up**, the same day:
-   - in the VPC tab, `cd ~ && rm -rf srca-db-init srca-db-init.zip db-init.env`, then
-     **Actions → Delete** for `srca-dbinit` (unless item 9 follows today);
+   - in the VPC tab, `cd ~ && rm -rf srca-db-init srca-db-init.zip db-init.env phase10-check.sql`,
+     then **Actions → Delete** for `srca-dbinit` (unless item 9 follows today);
    - in the regular tab, `DB_INIT.md` step 7 (the endpoints stack, which bills by the
      hour, and the bucket; both `deleted` lines must appear), unless item 9 follows
      today;
@@ -1957,7 +2204,7 @@ In this order:
      with the deploy notes.
 7. **Cost Explorer**: Julian applies (d2), whenever convenient.
 8. **The satellite map after the deploy**, if item 3 went without it: paste item 3's
-   block again and answer `yes`. The admin gets the map at once; field phones only with
+   second block again and answer `yes`. The admin gets the map at once; field phones only with
    the next field app version (`APP_VERSION`). Until then, and without the key, the
    field app and the admin show the simple island map.
 9. **The contact@ mailbox**, once Julian confirms that
@@ -1989,6 +2236,83 @@ In this order:
    A sender name is optional: `MAIL_FROM_NAME`, letters, digits, spaces and `. , ' -`
    only (`Solomon Rise and Care Association`; an `&` stops the app at boot), set with
    the block in "Changing an option" below, which checks it first.
+10. **Email go-live for the final polish** (hand-over §6, DECISIONS §136), in this
+    order. Until it is done, Send news and Send project updates stay off (AI drafting
+    waits for item 11): sends are held and logged, never an error.
+    1. The contact@ mailbox and `2026-12-02-team-inbox.sql` (item 9).
+    2. SES account health: (g2) block 1 (`Production: True`, `Sending: True`,
+       `Enforcement: HEALTHY`). Read the quota with `aws sesv2 get-account --query
+       SendQuota --output table`: `Max24HourSend` and `MaxSendRate`. Pass both to the
+       developers for the report throttle: the quarterly report sends at most one email
+       a second until a release sets the rate from `MaxSendRate`, and its daily ceiling
+       of 25,000 (`QUARTERLY_DAILY_MAX` in `src/services/emailCaps.js`) leaves half the
+       quota for other mail only if `Max24HourSend` is at least 50,000.
+    3. One staff reply from Inquiries and one quarterly-report test, each **to Julian's
+       own address** and only with his OK: in **Show original**, SPF, DKIM and DMARC
+       pass, and the report carries `List-Unsubscribe` and `List-Unsubscribe-Post`.
+    4. Only then an admin turns on Send news and Send project updates (Settings →
+       Organization). The first real report send is SRCA's decision, after the test.
+       Bounces, complaints and unsubscribe replies are handled by hand.
+11. **`ANTHROPIC_API_KEY`** (optional: AI drafting of the quarterly report; without it
+    the template draft works). **Julian pastes the key himself**, and only after the
+    live `/privacy` names Anthropic (the new Privacy text reaches production only if
+    `privacy.body` was never edited there; if it was, put the new text in by hand
+    first, DECISIONS §92). It is a JSON key `ANTHROPIC_API_KEY` in `srca/prod/app` plus
+    the option `{Namespace: "aws:elasticbeanstalk:application:environmentsecrets",
+    OptionName: "ANTHROPIC_API_KEY", Value: "<srca/prod/app ARN>:ANTHROPIC_API_KEY"}`.
+    The block checks the key with the release's own `src/config.js` first, as item 3
+    does for the map key: it must start `sk-ant-` and be 40 to 300 letters, digits, `-`
+    and `_`, or every instance exits at boot. **Never set `AI_MODE`, `AI_LIVE` or
+    `AI_MOCK_SCENARIO` in production**: unset, the mode is `live` exactly when the key
+    is set, and `AI_MODE=mock` (or `live` without a key) stops every instance. After
+    it, an admin turns on AI drafting in Settings → Organization.
+
+    ```bash
+    (
+    set -euo pipefail
+    source ~/srca-vars.sh
+    srca_need APP_SECRET_ARN SITE_URL
+    cd ~/srca
+    [ -d node_modules ] || npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
+    read -rsp "Claude API key (not shown): " AIKEY; echo
+    # The app's own check, with throwaway values for everything else. Prints nothing secret; exits 1 if refused.
+    AIKEY="$AIKEY" node --input-type=module -e '
+      Object.assign(process.env, { NODE_ENV: "production", PUBLIC_BASE_URL: "https://example.org",
+        DB_PASSWORD: "x", SESSION_SECRET: "x".repeat(40), MFA_ENC_KEY: Buffer.alloc(32).toString("base64"),
+        IP_HASH_SALT: "x".repeat(20), ANTHROPIC_API_KEY: process.env.AIKEY });
+      const c = (await import("./src/config.js")).default;
+      console.log("Accepted. AI mode:", c.ai.mode);'
+    umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+    aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
+      | AIKEY="$AIKEY" jq '.ANTHROPIC_API_KEY = env.AIKEY' > "$tmp"
+    test "$(jq -r 'keys - ["EMAIL_LINK_SECRET","ANTHROPIC_API_KEY","map_tiles_url"] | join(",")' "$tmp")" = "IP_HASH_SALT,MFA_ENC_KEY,SESSION_SECRET" \
+      || { echo "srca/prod/app has unexpected keys; nothing written. Stop and look."; false; }
+    aws secretsmanager put-secret-value --secret-id srca/prod/app --secret-string "file://$tmp" \
+      --query VersionId --output text
+    unset AIKEY
+    jq -n --arg arn "$APP_SECRET_ARN" \
+      '[{Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: "ANTHROPIC_API_KEY", Value: "\($arn):ANTHROPIC_API_KEY"}]' \
+      > ~/srca-ai-options.json
+    jq -r '.[] | "\(.OptionName) = \(.Value)"' ~/srca-ai-options.json
+    aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
+      --option-settings "file://$HOME/srca-ai-options.json" --query Status --output text
+    rm -f ~/srca-ai-options.json
+    for i in 1 2 3; do
+      aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+      echo "Still updating after wait $i of 3."
+    done
+    aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+      --query 'Environments[0].{Status:Status,Health:Health,Version:VersionLabel}' --output table
+    BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
+    )
+    ```
+
+    Expect `Accepted. AI mode: live`, a secret `VersionId`, `ANTHROPIC_API_KEY =
+    arn:…:secret:srca/prod/app-XXXXXX:ANTHROPIC_API_KEY`, `Updating`, `Ready`, `Green`
+    and `All 11 checks passed.` If the check prints `Invalid configuration:
+    ANTHROPIC_API_KEY: …` (it names the problem, never the key), nothing was written.
+    To turn AI drafting off again, an admin switches it off in Settings; the key can
+    stay.
 
 **Changing an option.** An option set in f.3 overrides `.ebextensions` for good;
 editing `.ebextensions` will not change it. Change it on the environment instead, one
@@ -2015,8 +2339,10 @@ read -rp "Property name, exactly as in f.3's table (for example STAFF_TZ): " NAM
 read -rp "New value (shown; never a secret): " VALUE
 case "$NAME" in
   ''|*[!A-Z0-9_]*) echo "A property name is capital letters, digits and _ only."; false ;;
-  DB_USERNAME|DB_PASSWORD|SESSION_SECRET|MFA_ENC_KEY|IP_HASH_SALT|MAP_TILES_URL)
-    echo "$NAME is an environment secret: not with this block ((l); MAP_TILES_URL: item 3 of the redesign release)."; false ;;
+  DB_USERNAME|DB_PASSWORD|SESSION_SECRET|MFA_ENC_KEY|IP_HASH_SALT|MAP_TILES_URL|EMAIL_LINK_SECRET|ANTHROPIC_API_KEY)
+    echo "$NAME is an environment secret: not with this block ((l); MAP_TILES_URL and EMAIL_LINK_SECRET: item 3 of the redesign release; ANTHROPIC_API_KEY: item 11)."; false ;;
+  AI_MODE|AI_LIVE|AI_MOCK_SCENARIO)
+    echo "$NAME is never set in production (the AI mode follows ANTHROPIC_API_KEY)."; false ;;
 esac
 grep -qE "^  ${NAME}: z(\.|\$)" ~/srca/src/config.js \
   || { echo "src/config.js reads no property named $NAME: check the spelling."; false; }
@@ -2045,7 +2371,8 @@ BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
 ```
 
 If it prints `Invalid configuration:` and the property's name, `src/config.js reads no
-property named …`, or `… is an environment secret`, nothing was changed.
+property named …`, `… is an environment secret` or `… is never set in production`,
+nothing was changed.
 After changing `PUBLIC_BASE_URL` (the launch switch), the smoke test runs on the new
 address, so do that only once DNS points there (`../docs/RUNBOOK.md`, "Launch
 checklist", has its own block).
@@ -2064,19 +2391,26 @@ What each change does:
 
 | Secret | Effect of a new value |
 |---|---|
-| `SESSION_SECRET` | Signs everyone out, staff and field phones. Anything queued on a phone waits until that person signs in again. |
+| `SESSION_SECRET` | Signs everyone out, staff and field phones. Anything queued on a phone waits until that person signs in again. **Only once `EMAIL_LINK_SECRET` is in place** (in `srca/prod/app` and wired, (k) the redesign release, item 3): without it the unsubscribe and "stop these alerts" keys are derived from `SESSION_SECRET`, and every such link already emailed stops working. |
 | `MFA_ENC_KEY` | **Do not rotate unless it leaked.** Every stored TOTP secret is encrypted with it; after a change nobody can finish signing in until an admin resets their MFA, and the last admin needs `create-admin` (step (j)). |
 | `IP_HASH_SALT` | New IP hashes no longer match old ones (repeat-submitter and spam checks start over). |
+| `EMAIL_LINK_SECRET` | **Never rotate** (the block below is not for it). Every unsubscribe and "stop these alerts" link already emailed stops working ("This link doesn't work"). Set once, before the first version that sends those links: (k), the redesign release, item 3. |
+| `ANTHROPIC_API_KEY` | Only the AI drafting of the quarterly report changes. Replace it with the block of (k), the redesign release, item 11 (it checks the key first: a malformed key stops every instance at boot). |
 | `srca/prod/db-app` password | Must change in Postgres too (below). |
 | RDS master secret | RDS rotates it every 7 days by itself. The app does not use it; nothing to restart. Rotate now with `aws rds modify-db-instance --db-instance-identifier srca-prod-db --rotate-master-user-password --apply-immediately`. |
 
 **One key of `srca/prod/app`** (here `SESSION_SECRET`; for `IP_HASH_SALT` change the
-key name; the new value is never printed):
+key name and leave out the `EMAIL_LINK_SECRET` check; the new value is never printed):
 
 ```bash
 (
 set -euo pipefail
 source ~/srca-vars.sh
+# SESSION_SECRET only: refuse while EMAIL_LINK_SECRET is not wired (emailed links would stop working).
+aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
+  --query "ConfigurationSettings[0].OptionSettings[?OptionName=='EMAIL_LINK_SECRET'].Value | [0]" --output text \
+  | grep -q ':EMAIL_LINK_SECRET$' \
+  || { echo "EMAIL_LINK_SECRET is not wired: set it first ((k), the redesign release, item 3). Nothing changed."; false; }
 umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
   | NEW="$(openssl rand -base64 48)" jq '.SESSION_SECRET = env.NEW' > "$tmp"
@@ -2115,8 +2449,8 @@ working). Do it at a quiet hour and run the three steps back to back.
 If a secret is ever deleted and created again, its ARN suffix changes, and the
 environment's secret options must name the new ARN. Apply the environment secrets with
 the new ARNs (read from `~/srca-vars.sh`; f.3 is not needed). All of them go in one
-update, `MAP_TILES_URL` included when it is set, because an option still naming the
-deleted secret's ARN cannot be resolved:
+update, `MAP_TILES_URL`, `EMAIL_LINK_SECRET` and `ANTHROPIC_API_KEY` included when they
+are set, because an option still naming the deleted secret's ARN cannot be resolved:
 
 ```bash
 (
@@ -2129,24 +2463,27 @@ jq -n --arg db "$DB_APP_SECRET_ARN" --arg app "$APP_SECRET_ARN" '
    secret("SESSION_SECRET"; $app; "SESSION_SECRET"), secret("MFA_ENC_KEY"; $app; "MFA_ENC_KEY"),
    secret("IP_HASH_SALT"; $app; "IP_HASH_SALT")]' > ~/srca-secret-options.json
 REMOVE=""
-MAP_SET="$(aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
-  --query "length(ConfigurationSettings[0].OptionSettings[?OptionName=='MAP_TILES_URL'])" --output text)"
-if [ "$MAP_SET" != 0 ]; then
+# The optional environment secrets of srca/prod/app: option name, then its JSON key.
+for pair in MAP_TILES_URL:map_tiles_url EMAIL_LINK_SECRET:EMAIL_LINK_SECRET ANTHROPIC_API_KEY:ANTHROPIC_API_KEY; do
+  OPT="${pair%%:*}"; KEY="${pair#*:}"
+  SET="$(aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
+    --query "length(ConfigurationSettings[0].OptionSettings[?OptionName=='$OPT'])" --output text)"
+  [ "$SET" != 0 ] || continue
   # Reads only whether the key is there; the value is never printed.
   if aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
-      | jq -e 'has("map_tiles_url")' >/dev/null; then
-    jq --arg app "$APP_SECRET_ARN" \
-      '. + [{Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: "MAP_TILES_URL", Value: "\($app):map_tiles_url"}]' \
+      | jq -e --arg k "$KEY" 'has($k)' >/dev/null; then
+    jq --arg app "$APP_SECRET_ARN" --arg o "$OPT" --arg k "$KEY" \
+      '. + [{Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: $o, Value: "\($app):\($k)"}]' \
       ~/srca-secret-options.json > ~/srca-secret-options.new && mv ~/srca-secret-options.new ~/srca-secret-options.json
   else
-    echo "srca/prod/app holds no map_tiles_url: MAP_TILES_URL is removed in this update; add the key again afterwards with item 3 of the redesign release in (k)."
-    REMOVE="--options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL"
+    echo "srca/prod/app holds no $KEY: $OPT is removed in this update; add it again afterwards ((k), the redesign release: item 3 for MAP_TILES_URL and EMAIL_LINK_SECRET, item 11 for ANTHROPIC_API_KEY)."
+    REMOVE="$REMOVE Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=$OPT"
   fi
-fi
+done
 jq -r '.[] | "\(.OptionName) = \(.Value)"' ~/srca-secret-options.json
-# $REMOVE is unquoted on purpose: empty, or the option and its value.
+# The expansion is unquoted on purpose: nothing, or --options-to-remove and one word per option.
 aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
-  --option-settings "file://$HOME/srca-secret-options.json" $REMOVE --query Status --output text
+  --option-settings "file://$HOME/srca-secret-options.json" ${REMOVE:+--options-to-remove $REMOVE} --query Status --output text
 rm -f ~/srca-secret-options.json
 for i in 1 2 3; do
   aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
@@ -2158,8 +2495,13 @@ BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
 
 If `srca/prod/app` was re-created and the satellite map was set, the block removes
 `MAP_TILES_URL` in the same update (a secret created again by (c) holds only the three
-keys); add the key back afterwards with item 3 of the redesign release in (k). The
-instance role's policy matches any suffix and needs no change.
+keys); add the key back afterwards with item 3's second block (the settings block) of
+the redesign release in (k). The same goes for `ANTHROPIC_API_KEY` (item 11) and
+`EMAIL_LINK_SECRET`. A re-created secret has lost `EMAIL_LINK_SECRET`'s value, so
+every unsubscribe link already emailed stops working whatever is done (unless the old secret is restored instead, with `aws
+secretsmanager restore-secret` within its recovery window, which keeps the ARN). Put a
+new one in at once with both blocks of item 3, so links sent from then on keep working.
+The instance role's policy matches any suffix and needs no change.
 
 ---
 
@@ -2444,3 +2786,10 @@ Not recorded there, so still unverified until someone records the result:
   Explorer on for a member account of an Organization ((d2)). The `src/config.js`
   checks of `MAP_TILES_URL` and of single properties were run locally on the release's
   code.
+- Step (k), the final polish (added 2026-12-02): the migration, phase 10, the new app's
+  boot and the rollback were rehearsed locally on a production stand-in
+  (`DB_INIT.md`, "How this was tested"), and `src/config.js`'s checks of
+  `EMAIL_LINK_SECRET` and `ANTHROPIC_API_KEY` were run locally. Not run in AWS: the
+  `EMAIL_LINK_SECRET` block and its wiring (item 3), the deploy check of item 4, the
+  `ANTHROPIC_API_KEY` block (item 11), the loop over the optional secrets in (l), and
+  whether SES accepts the `List-Unsubscribe` headers (item 10's test email checks it).
