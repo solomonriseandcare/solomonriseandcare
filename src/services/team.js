@@ -10,46 +10,110 @@
 // (editor). View only (viewer) accounts keep their role; Change role offers it only to
 // someone who already has it. Website editor and View only may also work in the field
 // app ("Also works in the field app" adds field).
+//
+// Who calls it: src/routes/admin/team.js (every Team screen) and
+// src/services/field-help.js (initialsOf, for the Field app help list's avatars). Nothing
+// here writes: it only reads users, user_roles and roles, invites and invite_roles,
+// project_assignments and projects, and field_reports (counts only). The audited writes
+// are services/users.js's (createInvite, setUserRoles, setUserStatus and the rest).
+//
+// The main flow: the People tab calls listPeople() for the table; choosing a person calls
+// getPerson(id) for the panel; the routes turn both into words with roleText and
+// lastActiveText. A person's "main role" is the first of theirs in ROLE_ORDER (admin,
+// editor, viewer, field), so someone holding ['viewer', 'field'] reads as "View only +
+// field app" and is offered View only with "Also works in the field app" ticked.
+//
+// Surprising on purpose:
+//   - While someone is invited (status 'invited'), the role shown is the one their newest
+//     invite will grant (invite_roles), not user_roles: roles are granted only when the
+//     invite is accepted (services/users.js acceptInvite), so user_roles is empty until then.
+//   - "Projects" is "All" for anyone who works in the admin. Only field staff are limited
+//     to their assignments (project_assignments); admins see every project anyway.
+//   - Times ("Last active") are written in the staff time zone (settings.staff_time_zone,
+//     Pacific/Guadalcanal in production), never the server's.
 
 import db from '../db.js';
 import { ROLE_LABELS, ROLE_ORDER } from '../middleware/roles.js';
 import { mfaRequired, normalizeEmail } from './users.js';
 import { clockFormat } from '../admin/format.js';
 
-/** The choices of "They will be" (Invite) and Change role. */
+/**
+ * The choices of "They will be" (Invite) and Change role, with the help line under each.
+ * Order matters: it is the order of the chips on Invite someone and Change role. The
+ * value is the roles.key a choice grants (rolesForChoice adds 'field' for "Also works in
+ * the field app"); `existingOnly` hides View only from Invite (final polish R23) and from
+ * Change role unless the person already holds it (routes/admin/team.js heldRoles).
+ */
 export const ROLE_CHOICES = Object.freeze([
   Object.freeze({ value: 'field', label: 'Field staff', help: 'Uses the field app on a phone to send entries for their projects.' }),
   Object.freeze({ value: 'admin', label: 'Admin', help: 'Everything, including Team, Settings and Data.' }),
   Object.freeze({ value: 'editor', label: 'Website editor', help: 'Edits and publishes the website. Can\u2019t open the other parts of the admin.' }),
   Object.freeze({ value: 'viewer', label: 'View only', help: 'Reads the admin without changing anything.', existingOnly: true }),
 ]);
+// The values Invite someone accepts (routes/admin/team.js inviteSchema): every choice but
+// View only. Change role builds its own list per person.
 export const INVITE_CHOICES = Object.freeze(ROLE_CHOICES.filter((c) => !c.existingOnly).map((c) => c.value));
 
-/** A person's main role: the first of theirs in ROLE_ORDER. */
+/**
+ * A person's main role: the first of theirs in ROLE_ORDER (admin, editor, viewer, field),
+ * or null when they hold none (an invited account before acceptance, say).
+ * @param {string[]|null|undefined} roles role keys
+ * @returns {string|null}
+ */
 function mainRole(roles) {
   return ROLE_ORDER.find((r) => (roles ?? []).includes(r)) ?? null;
 }
 
-/** ['viewer', 'field'] → "View only + field app"; [] → "No role yet". */
+/**
+ * A set of roles in the Team screen's words: ['viewer', 'field'] → "View only + field
+ * app"; ['admin', 'field'] → "Admin" (admins open the field app anyway, so the extra
+ * role is not worth saying); [] → "No role yet". Also used by the invite email
+ * (routes/admin/team.js roleNames) and the person panel's "Invited as …" line.
+ * @param {string[]} roles
+ * @returns {string}
+ */
 export function roleText(roles) {
   const main = mainRole(roles);
   if (!main) return 'No role yet';
+    // "+ field app" only for Website editor and View only: field staff are in the field
+    // app already, and an admin may use it without the role.
   return main !== 'field' && main !== 'admin' && roles.includes('field') ? `${ROLE_LABELS[main]} + field app` : ROLE_LABELS[main];
 }
 
-/** The radio choice and the "also field" tick for a set of roles. */
+/**
+ * The radio choice and the "Also works in the field app" tick that a set of roles reads
+ * as, for drawing Change role with the person's current roles selected. No role at all
+ * starts on Field staff, the most common choice.
+ * @param {string[]} roles
+ * @returns {{role: string, alsoField: boolean}}
+ */
 export function choiceForRoles(roles) {
   const main = mainRole(roles) ?? 'field';
   return { role: main, alsoField: main !== 'field' && main !== 'admin' && roles.includes('field') };
 }
 
-/** The roles a choice grants: field → [field]; admin → [admin]; viewer/editor (+ field). */
+/**
+ * The roles a choice grants: field → [field]; admin → [admin]; viewer or editor, plus
+ * field when "Also works in the field app" is ticked. The tick is ignored for Field staff
+ * and Admin, which is why the form can always send it (the no-JavaScript case).
+ * @param {string} role one of ROLE_CHOICES' values (the caller has checked it)
+ * @param {boolean} alsoField
+ * @returns {string[]} role keys for services/users.js setUserRoles or createInvite
+ */
 export function rolesForChoice(role, alsoField) {
   if (role === 'field' || role === 'admin') return [role];
   return alsoField ? [role, 'field'] : [role];
 }
 
-/** "John Kiko" → "JK"; "julian@example.org" → "JU". */
+/**
+ * The two letters in a person's avatar: first and last name's initials ("John Kiko" →
+ * "JK"), the first two letters of a one-word name, or of the email's local part when
+ * there is no name yet ("julian@example.org" → "JU"). The avatar is aria-hidden, so
+ * these letters are decoration only; the name is always written beside it.
+ * @param {string|null} name display_name
+ * @param {string|null} email
+ * @returns {string}
+ */
 export function initialsOf(name, email) {
   const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
   if (words.length >= 2) return `${words[0][0]}${words.at(-1)[0]}`.toUpperCase();
@@ -60,6 +124,16 @@ export function initialsOf(name, email) {
 /**
  * "Now" (under 5 minutes), "Today, 10:42", "Yesterday", "Nov 26", "Nov 26, 2025" or
  * "Never", in the staff time zone; with `withApp`, " (field app)" / " (admin)".
+ *
+ * "Today" and "Yesterday" compare calendar days in `timeZone` (en-CA formats a day as
+ * YYYY-MM-DD, which sorts and compares as text), not 24-hour spans: at 00:30 in Honiara
+ * something from 23:50 the evening before is "Yesterday". The year is shown only when it
+ * is not this year. A time in the future (a clock that runs fast) skips "Now" and is
+ * named by its day.
+ * @param {Date|string|null} at the instant (lastActive().at)
+ * @param {'admin'|'field'|null} app where it was (users.last_seen_app)
+ * @param {{timeZone: string, now?: Date, withApp?: boolean}} opts
+ * @returns {string}
  */
 export function lastActiveText(at, app, { timeZone, now = new Date(), withApp = false } = {}) {
   if (!at) return 'Never';
@@ -76,7 +150,14 @@ export function lastActiveText(at, app, { timeZone, now = new Date(), withApp = 
   return `${new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(when)}${where}`;
 }
 
-/** The later of last_seen_at and last_login_at, with where it was. */
+/**
+ * The later of last_seen_at and last_login_at, with where it was. last_seen_at is
+ * written at most once every 5 minutes per session (services/users.js touchLastSeen,
+ * DECISIONS §82) with last_seen_app; a field session lasts 30 days, so the last sign-in
+ * alone would go stale. An older account with only a sign-in time has no "where".
+ * @param {{last_seen_at?: Date|null, last_login_at?: Date|null, last_seen_app?: string|null}} row
+ * @returns {{at: Date|null, app: string|null}}
+ */
 function lastActive(row) {
   const seen = row.last_seen_at ? new Date(row.last_seen_at) : null;
   const login = row.last_login_at ? new Date(row.last_login_at) : null;
@@ -87,6 +168,13 @@ function lastActive(row) {
 /**
  * The newest unaccepted invite for each address, with the roles it will grant. Read here
  * for display only; invites are created through services/users.js.
+ *
+ * DISTINCT ON (email) with the newest first keeps one row per address, open or not:
+ * `open` says whether its link still works (expires_at in the future; a withdrawn or
+ * replaced link has had its expires_at moved to the moment it ended). The roles come from
+ * invite_roles joined to roles, as an array of keys ('{}' when none). Both email columns
+ * are citext, so the match ignores capitals; the map is keyed by normalizeEmail (trimmed,
+ * lower case) so callers look up a user's address the same way.
  * @param {string[]} emails
  * @returns {Promise<Map<string, {id: number, roles: string[], expiresAt: Date, open: boolean}>>}
  */
@@ -107,6 +195,8 @@ export async function latestInvites(emails) {
   return new Map(rows.map((r) => [normalizeEmail(r.email), { id: r.id, roles: r.roles, expiresAt: r.expires_at, open: r.open }]));
 }
 
+// The users columns the list and the panel read. Never the password hash, the MFA
+// secret or recovery codes: those stay in services/users.js.
 const PEOPLE_COLUMNS = [
   'u.id',
   'u.email',
@@ -121,6 +211,13 @@ const PEOPLE_COLUMNS = [
   'u.created_at',
 ];
 
+/**
+ * One row per account with its role keys and how many projects it is assigned to. LEFT
+ * JOINs keep people with no role yet (invited accounts); the FILTER drops the null that a
+ * person with no roles would otherwise put in the array. project_count counts every
+ * assignment, including projects that are drafts or in Recently deleted.
+ * @returns {import('knex').Knex.QueryBuilder}
+ */
 function peopleQuery() {
   return db('users as u')
     .leftJoin('user_roles as ur', 'ur.user_id', 'u.id')
@@ -133,6 +230,12 @@ function peopleQuery() {
     );
 }
 
+/**
+ * A database row (peopleQuery) as the screens use it, with words already chosen.
+ * @param {object} row
+ * @param {{id: number, roles: string[], expiresAt: Date, open: boolean}|null} invite the
+ *   newest invite, for invited accounts only
+ */
 function toPerson(row, invite = null) {
   const roles = row.roles ?? [];
   // While invited, the role shown is the one the invite will grant.
@@ -156,6 +259,8 @@ function toPerson(row, invite = null) {
     // Anyone who works in the admin sees every project (only field staff are assigned).
     projectsText: fieldOnly ? (row.project_count ? String(row.project_count) : 'None') : 'All',
     mfaEnabled: row.mfa_enabled,
+        // Only a lock that has not run out yet. The full lock picture (wrong passwords per
+        // place, the account-wide ceiling) is services/users.js lockState, added by the route.
     lockedUntil: row.locked_until && new Date(row.locked_until).getTime() > Date.now() ? row.locked_until : null,
     lastActiveAt: active.at,
     lastActiveApp: active.app,
@@ -166,6 +271,10 @@ function toPerson(row, invite = null) {
 
 /**
  * Everyone who can sign in, active first, then invited, then deactivated, by name.
+ * The ORDER BY sorts on two booleans (false before true) and then the name, or the
+ * email when there is no name, case-insensitively. Invites are read in one query for all
+ * invited people, never one per row. Example accounts are listed like any other: they
+ * are real sign-in accounts.
  * @returns {Promise<Array<ReturnType<typeof toPerson>>>}
  */
 export async function listPeople() {
@@ -176,7 +285,16 @@ export async function listPeople() {
 
 /**
  * One person for the panel: + projects (field staff's assignments), entries sent, and
- * sign-in set-up. Null when there is no such account.
+ * sign-in set-up. Null when there is no such account (or the id is not a whole number,
+ * checked before any query so a hand-typed address can't reach the database).
+ *
+ * "Entries sent" counts field_reports by submitted_by: all of them, then those sent back
+ * (needs_changes) and those waiting (pending_review). Sign-in set-up says whether this
+ * account must use a sign-in code: for an active account services/users.js mfaRequired
+ * decides (always for staff; for field-only accounts the require_mfa_for_field setting,
+ * off by default, DECISIONS §44 and §130); for an invited or deactivated account the
+ * panel assumes the usual rule (staff yes, field staff no). The three reads run in
+ * parallel.
  * @param {number|string} id
  */
 export async function getPerson(id) {
@@ -186,6 +304,8 @@ export async function getPerson(id) {
   const invite = row.status === 'invited' ? ((await latestInvites([normalizeEmail(row.email)])).get(normalizeEmail(row.email)) ?? null) : null;
   const person = toPerson(row, invite);
   const [projects, entries, needed] = await Promise.all([
+        // Assigned projects by name. Drafts and Recently deleted projects stay listed (the
+        // assignment rows remain; the field app itself only offers live projects).
     db('project_assignments as pa').join('projects as p', 'p.id', 'pa.project_id').where('pa.user_id', person.id).orderByRaw('lower(p.name)').select('p.id', 'p.name'),
     db('field_reports')
       .where('submitted_by', person.id)

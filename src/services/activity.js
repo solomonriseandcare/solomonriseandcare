@@ -24,6 +24,34 @@
 // activity on it" on each row, a check-in's link to its project's plan, and its address
 // forms (?who=u12, ?who=l:system, ?action=crm.*, ?itemType=…&itemId=…), so its links
 // and bookmarks still work.
+//
+// Who calls it: src/routes/admin/activity.js (the list, the panel, the entry page and
+// Undo), src/routes/admin/dashboard.js (staffTimeZone only), and tests (the EXPLAIN
+// checks in tests/api/activity.test.js and auth-final-polish.test.js call
+// activityListQuery and distinctLogValuesQuery directly).
+//
+// Tables read: audit_log (as `a`), users (actor names, staff accounts named in a
+// snapshot), content_blocks (which blocks are an automatic email's words), and, to name
+// an item or link to it, the item's own table (TITLE_SOURCES for a page of rows,
+// describeItem through src/admin/tables.js for one entry; checkins joined to
+// project_checkin_rules for a check-in's project). Nothing here writes; Undo is
+// services/website-undo.js.
+//
+// Who sees what (scopeFor): 'all' with audit.view, 'website' with activity.website
+// alone, else nothing. Both capabilities are admin-only since DECISIONS §113, so the
+// 'website' scope (built for Website editors under §84) is dormant today.
+//
+// The flow for the list: parseActivityFilters(req.query) → listActivity(filters) →
+// activityListQuery (the log with unknown-email sign-in tries collapsed, then
+// applyActivityFilter) → count, then listRows (one page, with names and links). For one
+// entry: getActivityEntry(id) → the row, its kind-specific detail
+// (activity-detail.js), whether Undo applies (undoStateFor), the item (describeItem) and
+// the Before / After table (changeRows → presentValue).
+//
+// Times: `at` is timestamptz (an instant). Day filters and day grouping use the staff
+// time zone (settings.staff_time_zone, Pacific/Guadalcanal in production; config.staffTz
+// when the setting can't be read), so "2 December" means 2 December in Honiara, not in
+// UTC or on the server.
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -98,6 +126,8 @@ export const COVERAGE = Object.freeze({
 });
 
 /** Mirrors the CHECK on audit_log.action. */
+// Shapes accepted from the address, checked before anything reaches SQL (the values
+// are bound parameters anyway; these keep refusals in plain words).
 const ACTION = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
 /** Every action of one family: "crm.*". */
 const FAMILY = /^[a-z][a-z0-9_]*\.\*$/;
@@ -127,6 +157,8 @@ function isRealDay(iso) {
   return y >= 1970 && back.getUTCFullYear() === y && back.getUTCMonth() === mo - 1 && back.getUTCDate() === d;
 }
 
+// 'YYYY-MM-DD' → the next calendar day, worked out in UTC so no time zone or daylight
+// saving change can skip or repeat a day. Used to make "To" include its whole day.
 const nextDay = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
 /** Formatters for instants and calendar days in the staff time zone. */
@@ -157,12 +189,17 @@ export function timeFormatters(timeZone) {
 
 // One value per field: a repeated parameter (?who=1&who=2) counts as its first value,
 // as on the CRM list. Blank means "not filtered".
+// Express 5's simple query parser gives a string, or an array for a repeated key; an
+// object (possible only with an extended parser) is ignored rather than turned into
+// "[object Object]".
 const single = (v) => {
   const one = Array.isArray(v) ? v[0] : v;
   if (one === undefined || one === null || typeof one === 'object') return undefined;
   const s = String(one).trim();
   return s === '' ? undefined : s;
 };
+// A field schema that first reduces the raw query value with `single`, then lets "not
+// given" through.
 const optional = (schema) => z.preprocess(single, schema.optional());
 
 // Final polish R54 (Round 2: "each self-approval is flagged in Activity history"): an
@@ -248,6 +285,7 @@ const FIELD_SCHEMAS = {
   to: optional(z.string().max(10, DAY_MESSAGE).refine(isRealDay, DAY_MESSAGE)),
 };
 
+// All fields together, plus the one rule that spans two of them.
 const filterSchema = z.object(FIELD_SCHEMAS).superRefine((f, ctx) => {
   // The item index is (entity_type, entity_id): a number alone could match anything.
   if (f.entityId !== undefined && f.entityType === undefined) {
@@ -258,6 +296,7 @@ const filterSchema = z.object(FIELD_SCHEMAS).superRefine((f, ctx) => {
 /** Every key the list reads from its address, in the order links write them. */
 export const FILTER_KEYS = Object.freeze(['group', 'who', 'what', 'entityType', 'entityId', 'from', 'to']);
 
+// ?page= as a whole number from 1; anything else is page 1 (never an error).
 const pageSchema = z.coerce.number().int().min(1).max(1_000_000).catch(1);
 
 /**
@@ -320,11 +359,19 @@ export function parseActivityFilters(query) {
       if (one.success && one.data !== undefined) filters[key] = one.data;
     }
   }
+    // From after To is read as the same range written the other way round (ISO days
+    // compare correctly as text).
   if (filters.from && filters.to && filters.from > filters.to) [filters.from, filters.to] = [filters.to, filters.from];
   return { filters, values, errors, page: pageSchema.parse(single(source.page) ?? 1) };
 }
 
-/** The filter as a query string ('' when nothing is set), for links and paging. */
+/**
+ * The filter as a query string ('' when nothing is set), for links and paging. Keys are
+ * written in FILTER_KEYS order, so the same filter always makes the same address.
+ * @param {object} filters
+ * @param {number} [page]
+ * @returns {string} e.g. "group=team&from=2026-12-01&page=2"
+ */
 export function activityFilterParams(filters, page = 1) {
   const params = new URLSearchParams();
   for (const key of FILTER_KEYS) if (filters?.[key] !== undefined) params.set(key, String(filters[key]));
@@ -332,7 +379,11 @@ export function activityFilterParams(filters, page = 1) {
   return params.toString();
 }
 
-/** A `who` value as the query needs it: a staff account's number, or a label. */
+/**
+ * A `who` value as the query needs it: a staff account's number, or a label. A label
+ * ('system', 'sign-in attempt', 'applicant #12') is matched only on rows with no staff
+ * account, the way audit.js writes them (actor_label is null when a signed-in user acted).
+ */
 function whoTarget(who) {
   if (/^\d{1,15}$/.test(who)) return { userId: Number(who) };
   return { label: who };
@@ -345,6 +396,7 @@ function whoTarget(who) {
  * @param {string} timeZone
  */
 export function applyActivityFilter(qb, f, timeZone) {
+    // A chip is a fixed list of action names (exact values: ix_audit_log_action serves it).
   if (f.group !== undefined) qb.whereIn('a.action', actionsInGroup(f.group));
   // Everything leaves routine sign-ins and sign-outs out (they were most of the list);
   // asking for them under What happened, or for one item, still finds them.
@@ -355,6 +407,9 @@ export function applyActivityFilter(qb, f, timeZone) {
     else qb.whereNull('a.actor_user_id').where('a.actor_label', w.label);
   }
   if (f.what !== undefined) {
+        // R54's check: decisions an admin made on their own entry carry after.ownEntry true
+        // (jsonb ->> gives text, so it is compared with the string 'true'). No index serves
+        // this one: it reads the rows the other filters leave.
     if (f.what === OWN_ENTRY_FILTER) qb.whereRaw("a.after ->> 'ownEntry' = 'true'");
     else if (f.what.startsWith('area:')) qb.whereIn('a.action', actionsInArea(f.what.slice(5)));
     // A family is its labelled actions by name too, never a LIKE (the label scan makes
@@ -369,6 +424,9 @@ export function applyActivityFilter(qb, f, timeZone) {
     // Identifiers made on phones (uuids) are stored in lower case.
     if (f.entityId !== undefined) qb.where('a.entity_id', UUID.test(f.entityId) ? f.entityId.toLowerCase() : f.entityId);
   }
+    // Whole days in the staff time zone: from the first instant of From to the first
+    // instant of the day after To (services/holidays.js startOfDayIn), half-open, so an
+    // entry at 23:59:59.9 on To is in and one at midnight after is out.
   if (f.from) qb.where('a.at', '>=', startOfDayIn(timeZone, f.from));
   if (f.to) qb.where('a.at', '<', startOfDayIn(timeZone, nextDay(f.to)));
   return qb;
@@ -377,8 +435,12 @@ export function applyActivityFilter(qb, f, timeZone) {
 // ---------------------------------------------------------------------------------
 // Choices for the filter form
 
+// A user row's name, else its email (the Team screen's rule).
 const nameOf = (u) => (u.display_name && u.display_name.trim()) || u.email;
+// Added after a name in the Who list so a disabled or never-used account is not
+// mistaken for a current colleague.
 const ACCOUNT_NOTE = { disabled: ' (account disabled)', invited: ' (invited, not signed up yet)' };
+// "Ana 2" before "Ana 10", ignoring capitals and accents.
 const naturally = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
 
 /** How many distinct non-staff labels (mostly applicants) the Who list offers. */
@@ -387,6 +449,11 @@ const MAX_OTHER_ACTORS = 300;
 /**
  * Who list: every staff account, disabled and invited ones too, then everyone else
  * the log names (System and Visitor always, then sign-in attempts and applicants).
+ *
+ * The labels come from a DISTINCT over audit_log's rows with no staff account. No index
+ * leads with actor_label, so this reads every such row (system jobs, visitors, every
+ * sign-in try) on each load of the list: it grows with the log, unlike the action and
+ * item lists (distinctLogValuesQuery). See the team-activity findings.
  * @returns {Promise<{people: Array<{value: string, label: string}>, others: Array<{value: string, label: string}>}>}
  */
 export async function whoChoices() {
@@ -414,6 +481,9 @@ export async function whoChoices() {
  * that no label names (`unnamed`, from logOnlyChoices) come last, so every entry can
  * still be asked for from the form.
  * @param {{actions?: string[]}} [unnamed]
+ * @returns {Array<{label: string, value: string|null, allLabel: string|null,
+ *   families: Array<{value: string, label: string}>, actions: Array<{value: string, label: string}>}>}
+ *   one <optgroup> each; value is the "Anything in …" option (null: none)
  */
 export function whatChoices({ actions: unnamed = [] } = {}) {
   const groups = ACTIVITY_AREAS.map((a) => ({
@@ -443,6 +513,11 @@ export function whatChoices({ actions: unnamed = [] } = {}) {
 /**
  * Item kinds: the main screens' kinds, then the Data screen's other tables (a row
  * changed there carries its table's name).
+ * A table that a main-screen kind already covers (crm_records for "Contact") is not
+ * listed twice: choosing the kind finds both spellings (typesMatching). audit_log
+ * itself is left out (the log does not record changes to itself).
+ * @param {{types?: string[]}} [unnamed] item kinds found only in the log (logOnlyChoices)
+ * @returns {{kinds: object[], tables: object[], others: object[]}} the three <optgroup>s
  */
 export function itemKindChoices({ types: unnamed = [] } = {}) {
   const kinds = Object.entries(ENTITY_KINDS)
@@ -476,6 +551,8 @@ export async function logOnlyChoices() {
 
 /** The audit_log columns that lead an index of their own, with that index's name. */
 const DISTINCT_INDEXED = Object.freeze({ action: 'ix_audit_log_action', entity_type: 'ix_audit_log_entity' });
+// At most this many distinct values are read (a safety stop for a log full of names
+// nobody wrote on purpose).
 const DISTINCT_CAP = 1000;
 
 /**
@@ -484,6 +561,12 @@ const DISTINCT_CAP = 1000;
  * hops the column's index instead: each step asks for the first value greater than the
  * last one found, one index probe per distinct value, however many rows each value
  * has. Stops after DISTINCT_CAP values.
+ *
+ * How the recursive query works: the first row takes the smallest value (ORDER BY …
+ * LIMIT 1 on the index); each further row asks for the smallest value greater than the
+ * one before, again one index lookup; it stops when that answer is null (no greater
+ * value) or the count reaches the cap. The column name is interpolated into the SQL, so
+ * only the two names in DISTINCT_INDEXED are accepted; anything else throws.
  * @param {'action'|'entity_type'} column
  */
 export function distinctLogValuesQuery(column) {
@@ -514,7 +597,11 @@ async function distinctLogValues(column) {
 // ---------------------------------------------------------------------------------
 // The list
 
-/** A setting or a download is stored by its name in the system; these say it in words. */
+/**
+ * A setting or a download is stored by its name in the system; these say it in words
+ * ("staff_time_zone" → "Staff time zone", "hosting-costs" → "Hosting costs"). Null for
+ * every other kind (its id is a number or a uuid).
+ */
 function namedItem(type, id) {
   const kind = kindForType(type);
   if (kind === 'setting') return fieldLabel(id);
@@ -522,7 +609,15 @@ function namedItem(type, id) {
   return null;
 }
 
-/** "CRM record 12", "Setting: Staff time zone"; a long identifier (a uuid) is shortened for the list. */
+/**
+ * "CRM record 12", "Setting: Staff time zone"; a long identifier (a uuid) is shortened
+ * for the list ("Field entry 3f2a9c1e…"). `full` keeps it whole (the filter summary,
+ * where the person may need to compare it).
+ * @param {string|null} type audit_log.entity_type
+ * @param {string|null} id audit_log.entity_id
+ * @param {{full?: boolean}} [opts]
+ * @returns {string} '' when the entry is about no item
+ */
 export function itemText(type, id, { full = false } = {}) {
   if (!type) return '';
   const { label } = entityLabel(type);
@@ -533,6 +628,12 @@ export function itemText(type, id, { full = false } = {}) {
   return `${label} ${shown}`;
 }
 
+/**
+ * Who did it, in words: a staff account's name (else email, else "Staff account 12"
+ * when the account row is gone) with "account disabled" as a note, or the plain words
+ * for a label ("System", "Visitor (not signed in)", "Someone trying to sign in").
+ * @returns {{userId: number|null, text: string, note: string|null}}
+ */
 function actorOf(r) {
   if (r.actor_user_id) {
     const name = r.actor_name?.trim() || r.actor_email || `Staff account ${r.actor_user_id}`;
@@ -543,7 +644,12 @@ function actorOf(r) {
 
 /**
  * One page of the activity history for a filter. Asks nothing of before, after or
- * ip_hash: the list never shows them.
+ * ip_hash: the list never shows them (only the item's own name, see STORED_NAME_SQL).
+ *
+ * The count and the page run the same query (cloned). A page past the end is moved to
+ * the last page rather than drawing an empty list. `user` decides the scope
+ * (scopeFor); called without one (tests, scripts) it reads everything. With the
+ * 'website' scope the caller's filters are replaced by the Website chip alone.
  * @param {ReturnType<typeof parseActivityFilters>['filters']} filters
  * @param {{page?: number, timeZone?: string, pageSize?: number}} [opts]
  */
@@ -564,7 +670,9 @@ export async function listActivity(filters, { page = 1, timeZone, pageSize = ACT
 
 /**
  * How much of the Activity history someone sees: 'all' (audit.view, admins), 'website'
- * (activity.website, editors: website changes only, with Undo) or null (nothing).
+ * (activity.website without audit.view: website changes only, with Undo) or null
+ * (nothing). Since DECISIONS §113 both capabilities are admins', so in practice this
+ * answers 'all' or null; 'website' was the Website editor's scope under §84.
  * @returns {'all'|'website'|null}
  */
 export function scopeFor(user) {
@@ -573,7 +681,11 @@ export function scopeFor(user) {
   return null;
 }
 
-/** "John Kiko" → "JK"; "System" → "S". */
+/**
+ * The avatar letters in the list: "John Kiko" → "JK", "ana@example.org" → "AO" (an
+ * email splits at @ and dots, and the first and last parts are taken). Labels that are not staff accounts use their first
+ * letter instead ("System" → "S", in listRows). Punctuation is dropped first.
+ */
 export function initialsOf(text) {
   const words = String(text ?? '').replace(/[^\p{L}\p{N}\s@.]/gu, ' ').split(/[\s@.]+/).filter(Boolean);
   if (!words.length) return '?';
@@ -593,7 +705,13 @@ const EMAIL_WORDING_LABELS = Object.freeze({
 });
 const EMAIL_WORDING_AREA = Object.freeze({ key: 'crm', label: 'Inquiries' });
 
-/** Which of these rows' website text blocks are an automatic email's words. */
+/**
+ * Which of these rows' website text blocks are an automatic email's words: the
+ * content_blocks among them whose key starts "emails." (src/content/pages/emails.js).
+ * One query for the whole page of rows.
+ * @param {object[]} rows audit_log rows (action, entity_type, entity_id)
+ * @returns {Promise<Set<string>>} block ids as text
+ */
 async function emailBlockIds(rows) {
   const ids = [
     ...new Set(rows.filter((r) => EMAIL_WORDING_LABELS[r.action] && kindForType(r.entity_type) === 'content_block' && /^\d{1,15}$/.test(String(r.entity_id ?? ''))).map((r) => Number(r.entity_id))),
@@ -603,10 +721,24 @@ async function emailBlockIds(rows) {
   return new Set(found.map(String));
 }
 
-/** The name a change recorded for its item (label, name or title, after then before). */
+/**
+ * The name a change recorded for its item (label, name or title, after then before).
+ * Only these keys are read out of the snapshots, never the rest, and only as a fallback
+ * when the item's row can't be read (a deleted tag still reads "Clean water"). Snapshots
+ * of people's details hold no such keys (DECISIONS §54), so no name of a member of the
+ * public comes out this way.
+ */
 const STORED_NAME_SQL = `nullif(btrim(coalesce(a.after->>'label', a.before->>'label', a.after->>'name', a.before->>'name', a.after->>'title', a.before->>'title')), '') as stored_name`;
 
-/** One page of list rows, newest first, in plain words (never before, after or ip_hash beyond the item's name). */
+/**
+ * One page of list rows, newest first, in plain words (never before, after or ip_hash
+ * beyond the item's name). LEFT JOIN users names the actor (a null actor_user_id is a
+ * label instead). Then two lookups for the whole page, in parallel: the items' current
+ * names (itemTitles) and which website blocks are an automatic email's words.
+ * @param {import('knex').Knex.QueryBuilder} qb activityListQuery(…)
+ * @param {number} limit page size
+ * @param {number} offset rows to skip
+ */
 async function listRows(qb, limit, offset) {
   const rows = await qb
     .leftJoin('users as u', 'u.id', 'a.actor_user_id')
@@ -640,9 +772,13 @@ async function listRows(qb, limit, offset) {
     );
   const [titles, emailBlocks] = await Promise.all([itemTitles(rows), emailBlockIds(rows)]);
   return rows.map((r) => {
+        // NOTE: this tests the id alone. Another kind's row with the same id and one of the
+        // three actions (content.undo of a document, say) on the same page would borrow the
+        // email wording; see the team-activity findings.
     const emailWording = emailBlocks.has(String(r.entity_id)) ? EMAIL_WORDING_LABELS[r.action] : null;
     const what = emailWording ? { label: emailWording, known: true, area: EMAIL_WORDING_AREA } : actionLabel(r.action);
     const actor = actorOf(r);
+        // itemTitles keys its map "kind<NUL>id" (NUL can't occur in either part).
     const title = titles.get(`${kindForType(r.entity_type) ?? r.entity_type}\u0000${r.entity_id}`) ?? null;
     const group = groupOfAction(r.action);
     const tries = Number(r.unknown_tries ?? 0);
@@ -674,7 +810,9 @@ async function listRows(qb, limit, offset) {
  * website part is "page · part", a person their name, a CRM record its name, an
  * application its team, a field entry its project, a problem or project its title.
  * Kinds not listed keep their plain "Kind 12".
- * @returns {Promise<Map<string, string>>} keyed "kind\u0000id"
+ * Each source names its table, key column, whether ids are numbers or uuids, the
+ * columns to read and how to write the name; field_report has its own query (its name
+ * is its project and visit day). Ids are checked against that shape before any query.
  */
 const TITLE_SOURCES = {
   content_block: { table: 'content_blocks', key: 'id', numeric: true, cols: ['page', 'label'], text: (r) => `${r.page} · ${r.label}` },
@@ -692,6 +830,13 @@ const TITLE_SOURCES = {
   },
 };
 
+/**
+ * The current names of the items a page of rows is about. A kind whose query fails is
+ * logged and left unnamed (the row keeps "Kind 12"): a name is a nicety, never a reason
+ * for the list to fail.
+ * @param {object[]} rows audit_log rows (entity_type, entity_id)
+ * @returns {Promise<Map<string, string>>} keyed "kind\u0000id"
+ */
 export async function itemTitles(rows) {
   const byKind = new Map();
   for (const r of rows) {
@@ -723,6 +868,7 @@ export async function itemTitles(rows) {
 
 /** How much of a reason a list row shows; the entry page shows all of it. */
 const REASON_CLIP_AT = 160;
+// Shorten long text with an ellipsis (a reason, a stored name).
 const clip = (text, at) => (text.length > at ? `${text.slice(0, at)}…` : text);
 
 /**
@@ -786,7 +932,10 @@ const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'en
 
 /**
  * Where each kind of item is worked on, named as the top bar and its menus name the
- * place (DECISIONS §60). `needs` names a column of the item's own row that the address
+ * place (DECISIONS §60). Each entry: `href(id, row)` builds the address (from
+ * src/admin/nav.js adminLinks, so a moved screen is changed in one place), `label` names
+ * the place in the entry page's "Open …" link, and `noRow` marks a kind with no row to
+ * read (settings). `needs` names a column of the item's own row that the address
  * needs (the record a contact belongs to, say); the row is read once. When that column
  * is on a related row instead, `via(key)` reads it (one more query, on the entry page
  * only).
@@ -834,7 +983,11 @@ const SCREENS = {
   setting: { href: (id) => (id === 'notification_email' ? adminLinks.settings.organization() : null), label: 'Settings → Organization', noRow: true },
 };
 
-/** The columns that name a row of this kind, where the Data screen's own choice reads badly. */
+/**
+ * The columns that name a row of this kind, where the Data screen's own choice reads
+ * badly (an empty list: the kind has a better name elsewhere, or none worth reading).
+ * Keyed by table name; any other table uses its src/admin/tables.js `title` columns.
+ */
 const TITLE_OVERRIDES = {
   content_blocks: ['page', 'label'],
   metric_definitions: [],
@@ -843,6 +996,7 @@ const TITLE_OVERRIDES = {
   checkins: [],
   settings: [],
 };
+// Only these column types make a readable name (never a json column or a hash).
 const TITLE_TYPES = new Set(['text', 'longtext', 'email', 'choice', 'integer', 'date']);
 
 /** The value a key column needs, or null when `id` can't be one (so no query is made). */
@@ -858,6 +1012,12 @@ function keyValue(table, id) {
 /**
  * The item an entry is about: its plain kind, a name read from its row where there is
  * one, a link to the screen where it is worked on, and its row on the Data screen.
+ *
+ * Reads at most two rows: the item's own (only the key, the naming columns and the
+ * column the address needs), and for a check-in its plan rule's project. A row that no
+ * longer exists sets `gone`, so the page says "This item no longer exists" rather than
+ * linking to a 404. The Data screen link appears only for tables whose `view` action is
+ * on in src/admin/tables.js.
  * @param {string|null} type
  * @param {string|null} id
  */
@@ -921,6 +1081,9 @@ export async function describeItem(type, id) {
 
 // --- Before and after, as plain values (never JSON)
 
+// How much of a snapshot value is shown: text is clipped at CLIP_AT characters, lists
+// and objects at MAX_ITEMS entries, nesting at MAX_DEPTH levels; ISO_INSTANT spots a
+// stored time so it can be shown in the staff time zone.
 const CLIP_AT = 300;
 const MAX_ITEMS = 25;
 const MAX_DEPTH = 4;
@@ -932,7 +1095,12 @@ const HIDDEN_KEYS = /^(ip_?hash|ipHash)$/;
 // are its columns that refer to users).
 const PERSON_KEYS = new Set(['ownerId', 'userId', 'approvedBy']);
 
-/** Does this snapshot key hold a staff account's number? */
+/**
+ * Does this snapshot key hold a staff account's number? For a Data-screen row, a column
+ * that refers to users; elsewhere one of PERSON_KEYS.
+ * @param {string|null} table Data-screen table name, or null for a main-screen snapshot
+ * @param {string|null} key
+ */
 function isPersonKey(table, key) {
   if (key === null) return false;
   const column = table ? TABLES_BY_NAME.get(table)?.columnsByName.get(key) : null;
@@ -944,6 +1112,11 @@ function isPersonKey(table, key) {
  *   {empty: true} | {hidden: true} | {text, clipped?} | {list: [{label?, value}], more}
  * `people` names staff accounts by number (getActivityEntry reads them); `fieldsOf` is
  * the table whose columns a "changed" list names.
+ * The order of the tests matters: a missing value, a redacted credential ('[redacted]',
+ * written by audit.js) and a cut-off ('[truncated]') are said first; then a staff
+ * account number becomes a name; a known choice becomes its words; a stored instant is
+ * shown in the staff time zone; then lists and objects recurse with depth + 1. The view
+ * prints every text with <%= %>, so a stored value can never become markup.
  */
 export function presentValue(value, { fmt, table = null, key = null, depth = 0, people = null, fieldsOf = null } = {}) {
   if (value === null || value === undefined || value === '') return { empty: true };
@@ -990,7 +1163,10 @@ export function presentValue(value, { fmt, table = null, key = null, depth = 0, 
   return { text: String(value) };
 }
 
+// A JSON object (not null, not an array).
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Equal as stored JSON (key order inside nested objects counts; good enough to badge
+// "Changed").
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
@@ -1033,7 +1209,11 @@ export function changeRows(entry, fmt, people = null) {
   return [{ label: 'Details', before: presentValue(before, { fmt }), after: presentValue(after, { fmt }), changed: both && !same(before, after) }];
 }
 
-/** The staff accounts a snapshot names by number, as "Name" by account number. */
+/**
+ * The staff accounts a snapshot names by number, as "Name" by account number: one query
+ * for all of them, or null when the snapshot names none.
+ * @returns {Promise<Map<string, string>|null>}
+ */
 async function peopleIn(entry) {
   const table = entry.action?.startsWith('data.') && TABLES_BY_NAME.has(entry.entity_type) ? entry.entity_type : null;
   const ids = new Set();
@@ -1048,8 +1228,13 @@ async function peopleIn(entry) {
 
 /**
  * One entry for its page, or null when there is no such entry.
+ * Also null when `user` may not see it (no scope, or the 'website' scope and an entry
+ * outside the Website chip), so the route answers 404 rather than 403 and does not
+ * reveal that the entry exists. ip_hash is never selected (ENTRY_COLUMNS).
+ * A kind-specific detail that fails to load is logged and left out: the rest of the
+ * entry still shows.
  * @param {number|string} id
- * @param {{timeZone?: string}} [opts]
+ * @param {{timeZone?: string, user?: object}} [opts]
  */
 export async function getActivityEntry(id, { timeZone, user } = {}) {
   if (!/^\d{1,15}$/.test(String(id))) return null;
@@ -1068,6 +1253,7 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
   const what = emailWording ? { label: emailWording, known: true, area: EMAIL_WORDING_AREA } : actionLabel(row.action);
   const actor = actorOf(row);
   const [detail, undo] = await Promise.all([entryDetail(row).catch((err) => (logger.warn({ err, auditId: row.id }, 'activity detail not read'), null)), undoStateFor(row, user)]);
+    // detail and undo are independent reads, so they run together.
   // The contact a reply went to opens where Inquiries keeps contacts (its own address).
   if (detail?.kind === 'reply' && detail.recordId) detail.contactHref = directItemHref('crm_record', String(detail.recordId));
   return {
