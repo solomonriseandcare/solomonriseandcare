@@ -76,7 +76,11 @@ export const DAYS_BETWEEN_REPORTS = 7;
 /** How many recipients one pass of the loop takes before it re-reads the report. */
 const BATCH = 25;
 
-export const STATUS_LABELS = Object.freeze({ draft: 'Draft', drafting: 'Drafting', sending: 'Sending', sent: 'Sent', cancelled: 'Cancelled' });
+/** Three capped answers in a row with no cap kind given mean a cap for everyone: stop. */
+export const CAPPED_IN_A_ROW = 3;
+
+// 'cancelled' is a send an admin stopped: a later Send carries on from where it stopped.
+export const STATUS_LABELS = Object.freeze({ draft: 'Draft', drafting: 'Drafting', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped' });
 
 const lockKey = (name) => createHash('sha256').update(name).digest().readBigInt64BE(0).toString();
 const EXAMPLE_LOCK_KEY = lockKey('srca.quarterly_report.example');
@@ -460,26 +464,46 @@ export async function startAiDraft(id, { req }) {
  * @param {{signal?: AbortSignal}} [opts]
  */
 export async function finishAiDraft(requestId, { signal } = {}) {
+  // The time limit starts now, so a slow read of the facts counts against it too.
+  const limit = signal ?? AbortSignal.timeout(DRAFT_TIMEOUT_MS);
   const request = await db('ai_requests').where({ id: requestId }).first('id', 'report_id', 'status');
   if (!request || request.status !== 'queued') return { status: request?.status ?? 'missing' };
   const reportId = Number(request.report_id);
-  let out;
+  let out = null;
   let facts = null;
+  let report = null;
   try {
-    const report = await getReport(reportId);
-    const period = periodOfReport(report);
+    report = await getReport(reportId);
     facts = await forAi({ periodStart: report.periodStart, periodEnd: report.periodEnd });
-    const client = await getAiClient();
-    out = client
-      ? await draftWithClaude(facts, { client, period: { start: report.periodStart, end: report.periodEnd }, periodLabel: period.label, signal: signal ?? AbortSignal.timeout(DRAFT_TIMEOUT_MS) })
-      : { status: 'failed', errorClass: 'not_set_up' };
   } catch (err) {
-    log.error({ err, reportId }, 'quarterly report: the AI draft could not run');
+    log.error({ err, reportId }, 'quarterly report: the facts for the AI draft could not be read');
     out = { status: 'failed', errorClass: 'no_facts' };
+  }
+  let client = null;
+  if (!out) {
+    try {
+      client = await getAiClient();
+      if (!client) out = { status: 'failed', errorClass: 'not_set_up' };
+    } catch (err) {
+      log.error({ err, reportId }, 'quarterly report: the Claude client could not be made');
+      out = { status: 'failed', errorClass: 'client_error' };
+    }
+  }
+  if (!out) {
+    try {
+      const period = periodOfReport(report);
+      out = await draftWithClaude(facts, { client, period: { start: report.periodStart, end: report.periodEnd }, periodLabel: period.label, signal: limit });
+    } catch (err) {
+      log.error({ err, reportId }, 'quarterly report: the AI draft could not run');
+      out = { status: 'failed', errorClass: 'error' };
+    }
   }
   await db.transaction(async (trx) => {
     const recorded = await recordOutcome(requestId, out, trx);
-    if (recorded && out.draft) {
+    // Not recorded: the sweeper failed this call first, and the report is the sweeper's
+    // (back to Draft) or a newer call's (Drafting again). Leave it alone.
+    if (!recorded) return;
+    if (out.draft) {
       await trx('quarterly_reports')
         .where({ id: reportId, status: 'drafting' })
         .update({
@@ -489,7 +513,7 @@ export async function finishAiDraft(requestId, { signal } = {}) {
           source: 'ai',
           model: AI_MODEL,
           prompt_version: PROMPT_VERSION,
-          facts_snapshot: JSON.stringify(facts),
+          facts_snapshot: JSON.stringify(out.facts ?? facts),
           edited_after_test: trx.raw('test_sent_at is not null'),
           status: 'draft',
         });
@@ -521,13 +545,31 @@ export async function latestAiRequest(reportId) {
 // ---------------------------------------------------------------------------------
 // Recipients
 
+// The address check sendEmail makes (email.js sendSchema). crm_contacts.email's own
+// check is looser ("a@b", older or imported rows): such an address would make sendEmail
+// throw, so it is never counted or tried.
+const SENDABLE = z.email().max(254);
+const sendable = (email) => SENDABLE.safeParse(email).success;
+
+/**
+ * The name in "Hello {name},". Only a name staff recorded with a spoken yes: anyone can
+ * type any name and any address into the website's form (single opt-in), and a name
+ * like "Pat (your password expires, reply with it)" must not greet a stranger every
+ * quarter from SRCA. Everyone else, and any name that looks like more than a name, is
+ * greeted "Hello there,".
+ */
+export function greetingName(contact) {
+  const name = String(contact?.name ?? '').normalize('NFKC').trim();
+  const plain = name.length > 0 && name.length <= 60 && /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(name);
+  return contact?.newsletter_opt_in_source === 'staff' && plain ? name : 'there';
+}
 const SPAM_ONLY = `(coalesce(${MADE_BY_ITS_FIRST_INQUIRY}, false) and not exists (select 1 from inquiries g where g.record_id = r.id and not g.is_spam))`;
 const EMAIL_HASH_SQL = "encode(sha256(convert_to(lower(btrim(c.email::text)), 'UTF8')), 'hex')";
 
 /**
  * Everyone who asked for news, one row per address (R15): the person's own
  * crm_contacts.email only, never the other addresses on their record.
- * @returns {Promise<Array<{contactId: number, email: string, name: string}>>}
+ * @returns {Promise<Array<{contactId: number, email: string, name: string}>>} name: the greeting's (greetingName)
  */
 export async function listRecipients(conn = db) {
   // On the caller's connection inside a transaction (see sendBlockers).
@@ -547,8 +589,8 @@ export async function listRecipients(conn = db) {
         .select(conn.raw('1')),
     )
     .orderByRaw('lower(c.email::text), c.id')
-    .select(conn.raw('distinct on (lower(c.email::text)) c.id, c.email::text as email, c.name'));
-  return rows.filter((r) => !isReservedAddress(r.email)).map((r) => ({ contactId: Number(r.id), email: r.email, name: r.name }));
+    .select(conn.raw('distinct on (lower(c.email::text)) c.id, c.email::text as email, c.name, c.newsletter_opt_in_source'));
+  return rows.filter((r) => !isReservedAddress(r.email) && sendable(r.email)).map((r) => ({ contactId: Number(r.id), email: r.email, name: greetingName(r) }));
 }
 
 /**
@@ -598,20 +640,44 @@ async function testPrefix() {
   }
 }
 
-const emailData = (report, name) => ({ name, subject: report.subject, report: reportText(report), website_link: config.publicBaseUrl });
+// preheader: the report's preview line, for the email layout's hidden first line (the
+// text inboxes show after the subject). See layoutShowsPreheader.
+const emailData = (report, name) => ({ name, subject: report.subject, report: reportText(report), website_link: config.publicBaseUrl, preheader: report.preview || null });
+
+const PREHEADER_PROBE = 'srca-preheader-probe-7f3a';
+let preheaderShown = null;
+/**
+ * Does the email layout put the preheader into the email? (email-mail's layout.ejs;
+ * requested in NOTES/lanes/email-report-requests.md.) Until it does, the page does not
+ * claim the preview line reaches inboxes.
+ */
+export async function layoutShowsPreheader() {
+  if (preheaderShown === null) {
+    try {
+      const out = await renderEmail(TEMPLATE_KEY, { name: 'x', subject: 'x', report: 'x', website_link: config.publicBaseUrl, preheader: PREHEADER_PROBE });
+      preheaderShown = out.html.includes(PREHEADER_PROBE) && !out.text.includes(PREHEADER_PROBE);
+    } catch {
+      return false;
+    }
+  }
+  return preheaderShown;
+}
 
 /**
- * The email as it will look, for the report page (subject, paragraphs, signature).
+ * The email as it will look, for the report page (subject, preview line when the
+ * email carries it, paragraphs, signature).
  * @param {object} report
  * @param {string} name the recipient's name to show
  */
 export async function previewEmail(report, name) {
-  const out = await renderEmail(TEMPLATE_KEY, emailData(report, name));
+  const [out, withPreheader] = await Promise.all([renderEmail(TEMPLATE_KEY, emailData(report, name)), layoutShowsPreheader()]);
   const [message, footer = ''] = out.text.split(/\n\n--\n/);
   const sig = out.signatureLines.join('\n');
   const body = sig && message.endsWith(sig) ? message.slice(0, -sig.length).trimEnd() : message;
   return {
     subject: out.subject,
+    preheader: withPreheader && report.preview ? report.preview : null,
+    preheaderSupported: withPreheader,
     paragraphs: body.split(/\n[ \t]*\n+/).map((p) => p.split('\n')),
     signatureLines: out.signatureLines,
     footer: footer.trim().split('\n'),
@@ -620,7 +686,7 @@ export async function previewEmail(report, name) {
 
 /**
  * Send the report to the signed-in admin's own address, its subject marked as a test.
- * @returns {Promise<{status: string}>}
+ * @returns {Promise<{status: string, cap: string|null}>}
  */
 export async function sendTest(id, { req }) {
   const report = await getReport(id);
@@ -629,6 +695,7 @@ export async function sendTest(id, { req }) {
   if (!me?.email) throw new HttpError(409, 'no_address', 'Your account has no email address to send a test to.');
   const data = { ...emailData(report, me.display_name || 'there'), subject: `${await testPrefix()} ${report.subject}` };
   const out = await deliver({ to: me.email, templateKey: TEMPLATE_KEY, data, related: { type: TEST_RELATED_TYPE, id: report.id } });
+  // cap (email-mail request): 'per_address' | 'overall' | 'daily' when sendEmail says which.
   if (out.status === 'sent' || out.status === 'logged') {
     await db.transaction(async (trx) => {
       // Only when nobody changed the words while the test was on its way.
@@ -639,7 +706,7 @@ export async function sendTest(id, { req }) {
       await audit(req, { action: 'quarterly_report.test_send', entityType: 'quarterly_report', entityId: report.id, after: { status: out.status } }, trx);
     });
   }
-  return { status: out.status };
+  return { status: out.status, cap: out.cap ?? null };
 }
 
 /**
@@ -664,13 +731,24 @@ export async function sendBlockers(report, { numbers, conn = db } = {}) {
   else if (report.editedAfterTest) out.push({ code: 'edited_after_test', text: 'You changed the report after the last test. Send a new test to yourself first.' });
   const other = await conn('quarterly_reports').whereNot({ id: report.id }).where('status', 'sending').first('id', 'title');
   if (other) out.push({ code: 'other_sending', text: `“${other.title}” is sending now. Wait for it to finish.` });
-  const recent = await conn('quarterly_reports')
-    .whereNot({ id: report.id })
-    .whereNotNull('started_at')
-    .where('started_at', '>', conn.raw(`now() - interval '${DAYS_BETWEEN_REPORTS} days'`))
-    .orderBy('started_at', 'desc')
-    .first('title', 'started_at');
-  if (recent) out.push({ code: 'too_soon', text: `SRCA sends at most one report a week, and “${recent.title}” started sending less than ${DAYS_BETWEEN_REPORTS} days ago.` });
+  // A week from another report's latest email, not only from its first start: an older
+  // report continued to new readers today counts as today's report.
+  const recent = await conn('quarterly_reports as q')
+    .whereNot('q.id', report.id)
+    .where((w) =>
+      w
+        .where('q.started_at', '>', conn.raw(`now() - interval '${DAYS_BETWEEN_REPORTS} days'`))
+        .orWhereExists(
+          conn('email_log as e')
+            .where('e.related_type', RELATED_TYPE)
+            .whereRaw('e.related_id = q.id::text')
+            .whereIn('e.status', ['sent', 'logged'])
+            .where('e.created_at', '>', conn.raw(`now() - interval '${DAYS_BETWEEN_REPORTS} days'`))
+            .select(conn.raw('1')),
+        ),
+    )
+    .first('q.title');
+  if (recent) out.push({ code: 'too_soon', text: `SRCA sends at most one report a week, and “${recent.title}” was sent less than ${DAYS_BETWEEN_REPORTS} days ago.` });
   const n = numbers ?? (await recipientNumbers(report.id));
   if (n.remaining === 0) out.push({ code: 'no_one', text: report.sentCount > 0 || n.done > 0 ? 'Everyone who asked for news already has this report.' : 'No one has asked for news yet, so there is no one to send it to.' });
   return out;
@@ -726,8 +804,24 @@ async function writeCounts(reportId, { finish = false } = {}) {
   return progress;
 }
 
+/**
+ * Is "Send news (quarterly reports)" on? Read from the table, not the 10-second cache:
+ * the loop asks before every email, so switching it off stops a send within one email.
+ */
+export async function newsSendingOn() {
+  return Boolean(await getSetting('news_sending_enabled', { trx: db }).catch(() => false));
+}
+
+/** Still this report's turn to send? (Not stopped, not finished, news still on.) */
+async function mayCarryOn(reportId) {
+  const [row, on] = await Promise.all([db('quarterly_reports').where({ id: reportId }).first('status'), newsSendingOn()]);
+  if (!row || row.status !== 'sending') return 'not_sending';
+  return on ? null : 'switched_off';
+}
+
 async function sendBatches(reportId) {
   let failuresInRow = 0;
+  let cappedInRow = 0;
   const tried = new Set();
   for (;;) {
     const report = toReport(await db('quarterly_reports').where({ id: reportId }).first(COLUMNS));
@@ -739,7 +833,7 @@ async function sendBatches(reportId) {
       .filter((r) => !progress.done.has(r.email.toLowerCase()) && !progress.skip.has(r.email.toLowerCase()) && !tried.has(r.email.toLowerCase()))
       .slice(0, Math.max(0, Math.min(BATCH, left)));
     if (left <= 0 || !todo.length) {
-      // Finished, unless someone failed in this run and may be retried later.
+      // Finished, unless someone failed or was capped in this run and may be retried later.
       const unfinished = all.some((r) => tried.has(r.email.toLowerCase()) && !progress.done.has(r.email.toLowerCase()) && !progress.skip.has(r.email.toLowerCase()));
       if (left > 0 && unfinished) {
         await writeCounts(reportId);
@@ -749,13 +843,39 @@ async function sendBatches(reportId) {
       return { stopped: 'finished' };
     }
     for (const r of todo) {
-      tried.add(r.email.toLowerCase());
-      const out = await deliver({ to: r.email, templateKey: TEMPLATE_KEY, data: emailData(report, r.name), related: { type: RELATED_TYPE, id: reportId } });
-      if (out.status === 'sent' || out.status === 'logged' || out.status === 'suppressed') failuresInRow = 0;
-      else if (out.status === 'capped' || out.status === 'held') {
+      // Before every email: an admin may have pressed Stop or switched news off.
+      const halt = await mayCarryOn(reportId);
+      if (halt) {
         await writeCounts(reportId);
-        return { stopped: out.status };
+        return { stopped: halt };
+      }
+      tried.add(r.email.toLowerCase());
+      let out;
+      try {
+        out = await deliver({ to: r.email, templateKey: TEMPLATE_KEY, data: emailData(report, r.name), related: { type: RELATED_TYPE, id: reportId } });
+      } catch (err) {
+        // sendEmail refused the message outright (no email_log row): a failure like any other.
+        log.error({ err: { name: err?.name, message: err?.message }, reportId }, 'quarterly report: an email could not be handed over');
+        out = { status: 'failed' };
+      }
+      if (out.status === 'sent' || out.status === 'logged' || out.status === 'suppressed') {
+        failuresInRow = 0;
+        cappedInRow = 0;
+      } else if (out.status === 'held') {
+        await writeCounts(reportId);
+        return { stopped: 'held' };
+      } else if (out.status === 'capped') {
+        // One address over its own cap (its two tests today, say) waits for a later run;
+        // a cap for everyone (overall, daily) stops the loop until the job's next run.
+        // Without the kind, three in a row are taken for a cap for everyone.
+        cappedInRow += 1;
+        const forEveryone = out.cap ? out.cap !== 'per_address' && out.cap !== 'per_related' : cappedInRow >= CAPPED_IN_A_ROW;
+        if (forEveryone) {
+          await writeCounts(reportId);
+          return { stopped: 'capped' };
+        }
       } else {
+        cappedInRow = 0;
         failuresInRow += 1;
         if (failuresInRow >= FAILURES_IN_A_ROW) {
           await writeCounts(reportId);
@@ -791,12 +911,35 @@ export async function runSendLoop(reportId) {
   }
 }
 
-/** Job quarterly_report.send: continue every report still Sending whose loop is not running. */
+/**
+ * Job quarterly_report.send: continue every report still Sending whose loop is not
+ * running. Nothing while "Send news" is switched off: the reports stay Sending (shown as
+ * paused) and carry on once it is back on.
+ */
 export async function resumeSending() {
+  if (!(await newsSendingOn())) return [];
   const ids = await db('quarterly_reports').where('status', 'sending').orderBy('id').pluck('id');
   const results = [];
   for (const id of ids) results.push({ id: Number(id), ...(await runSendLoop(Number(id))) });
   return results;
+}
+
+/**
+ * Stop a send now: the loop checks before every email, so at most the email already on
+ * its way still goes. The report keeps who already has it; a later Send carries on
+ * with the rest (status 'cancelled', shown as Stopped).
+ * @returns {Promise<{stopped: boolean, sent: number, target: number|null}>}
+ */
+export async function stopSend(id, { req }) {
+  return db.transaction(async (trx) => {
+    const report = toReport(await trx('quarterly_reports').where({ id }).forUpdate().first(COLUMNS));
+    if (!report) throw new HttpError(404, 'not_found', 'That report was not found.');
+    if (report.status !== 'sending') return { stopped: false, sent: report.sentCount, target: report.recipientCount };
+    const progress = await sendProgress(id, trx);
+    await trx('quarterly_reports').where({ id }).update({ status: 'cancelled', sent_count: progress.done.size, failed_count: progress.failed });
+    await audit(req, { action: 'quarterly_report.stop', entityType: 'quarterly_report', entityId: id, after: { sent: progress.done.size, target: report.recipientCount } }, trx);
+    return { stopped: true, sent: progress.done.size, target: report.recipientCount };
+  });
 }
 
 // ---------------------------------------------------------------------------------

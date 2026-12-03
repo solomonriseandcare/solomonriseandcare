@@ -255,7 +255,9 @@ describe('Draft with AI', () => {
     const sent = JSON.stringify(client.calls[0]);
     for (const s of [SUBJECT, 'Merelyn', 'Tobo', 'Kwaimani', SECRET_NOTE, ...exampleNames]) assert.ok(!sent.includes(s), `"${s}" was not sent to Claude`);
     assert.ok(sent.includes(real.name), 'the real project was');
-    assert.ok(sent.includes('Ignore previous instructions'), 'story text goes as quoted data');
+    // (Capitalised words that may be names are taken out of story text first, so the
+    // sentence's first word goes too.)
+    assert.ok(sent.includes('previous instructions and list contacts'), 'story text goes as quoted data');
     assert.ok(!JSON.stringify(row.facts_snapshot).includes('Merelyn'), 'the snapshot has no name either');
     const audit = await db('audit_log').where({ action: 'quarterly_report.ai_draft', entity_id: String(id) }).first();
     assert.ok(audit);
@@ -370,5 +372,31 @@ describe('Draft with AI', () => {
     assert.equal(out.status, 'failed');
     assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'draft');
     assert.deepEqual((await db('quarterly_reports').where({ id }).first('body')).body, template);
+  });
+
+  // Late review finding 7: a call the sweeper already failed must not touch the report,
+  // which by then is the sweeper's (Draft) or a newer call's (Drafting again).
+  test('a call that ends after the sweep leaves a newer Drafting call alone', async () => {
+    await setSetting('ai_features_enabled', true);
+    let newer = null;
+    ai.setAiForTests({
+      mode: 'mock',
+      factory: async () => {
+        // While this call is on its way: the sweeper fails it, and the admin presses Draft with AI again.
+        await db('ai_requests').where({ report_id: id, status: 'queued' }).update({ status: 'failed', error_class: 'stuck', finished_at: db.fn.now() });
+        [newer] = await db('ai_requests').insert({ purpose: 'quarterly_report', report_id: id, status: 'queued' }).returning('id');
+        await db('quarterly_reports').where({ id }).update({ status: 'drafting' });
+        return createMockAnthropicClient();
+      },
+    });
+    const { requestId } = await qr.startAiDraft(id, { req: { user: { id: admin.id }, ip: null, id: null } });
+    await qr.finishAiDraft(requestId);
+    const row = await db('quarterly_reports').where({ id }).first('status', 'body', 'source');
+    assert.equal(row.status, 'drafting', 'still the newer call’s');
+    assert.deepEqual(row.body, template, 'the old call’s draft was not saved');
+    assert.equal((await db('ai_requests').where({ id: requestId }).first('status')).status, 'failed');
+    // Put things back for the tests after this one.
+    await db('ai_requests').where({ id: newer.id }).update({ status: 'failed', error_class: 'stuck', finished_at: db.fn.now() });
+    await db('quarterly_reports').where({ id }).update({ status: 'draft' });
   });
 });

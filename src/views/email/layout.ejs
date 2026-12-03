@@ -43,6 +43,7 @@
 </style>
 </head>
 <body>
+<% if (locals.preheader) { %><div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px"><%= preheader %></div><% } %>
 <div class="email">
 <% for (const para of paragraphs) { %>
 <p><% for (const n of para) { %><% if (n.t === 'br') { %><br><% } else if (n.t === 'a') { %><a href="<%= n.href %>"><%= n.v %></a><% } else { %><%= n.v %><% } %><% } %></p>

@@ -22,8 +22,25 @@ import { signIn } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { seriousViolations } from './helpers/axe.js';
 
+// The two settings as they were before this spec, put back afterwards (another lane's
+// spec in the same run may have set them): a row that did not exist is removed again.
+const SETTING_KEYS = ['ai_features_enabled', 'news_sending_enabled'];
+let savedSettings = null;
+
+test.beforeAll(async () => {
+  const rows = await query('select key, value from settings where key = any($1)', [SETTING_KEYS]);
+  savedSettings = new Map(rows.map((r) => [r.key, r.value]));
+});
+
 test.afterAll(async () => {
-  await query("delete from settings where key in ('ai_features_enabled', 'news_sending_enabled')").catch(() => {});
+  for (const key of SETTING_KEYS) {
+    if (!savedSettings) break;
+    if (savedSettings.has(key)) {
+      await query('update settings set value = $2::jsonb where key = $1', [key, JSON.stringify(savedSettings.get(key))]).catch(() => {});
+    } else {
+      await query('delete from settings where key = $1', [key]).catch(() => {});
+    }
+  }
   await closeDb();
 });
 

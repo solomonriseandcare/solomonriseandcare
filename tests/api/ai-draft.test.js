@@ -266,3 +266,80 @@ describe('words for the admin', () => {
     assert.equal(ai.outcomeMessage(null), null);
   });
 });
+
+// Late review (late-findings-email-report.json, in its order: 4, 5, 16, 17, 19): the number check can't be
+// talked round by "Month N" counts, separated years, other scripts' digits, fractions or
+// Roman numerals; a real project name with a number may be quoted; a goal's target date
+// is not an as-of date; names in story text and token look-alikes never reach Claude.
+describe('the number check and the facts, after the late review', () => {
+  const tokens = ai.tokenValues(FACTS);
+  const check = (text, allowed = []) => ai.checkText(text, { rules: ai.periodRules(PERIOD), tokens, allowed });
+
+  test('a "Month N" count, a year with separators, a year as a count and "tens" or "scores" fail', () => {
+    for (const s of ['In November 25 families got tanks.', 'By December 12 new classrooms opened.', 'We reached 2,026 students.', 'We helped 2026 families.', 'tens of families joined.', 'a score of villages', 'scores of children']) {
+      assert.ok(check(s).length > 0, s);
+    }
+  });
+
+  test('digits in other scripts, fractions and Roman numerals fail', () => {
+    for (const s of ['we helped ３５０ families', 'we planted ٢٠٠٠ trees', 'across ¹²⁰ villages', '½ of the families', 'CCCL families', 'XII classrooms']) {
+      assert.ok(check(s).length > 0, s);
+    }
+  });
+
+  test('the same through the real path: a draft with fullwidth or Arabic-Indic digits is thrown out', async () => {
+    const out = await draft(createMockAnthropicClient({ output: { ...GOOD, intro: 'we helped ３５０ families and planted ٢٠٠٠ trees across ¹²⁰ villages' } }));
+    assert.deepEqual([out.status, out.errorClass], ['failed', 'number_check']);
+  });
+
+  test('real dates and the period year still pass', () => {
+    for (const s of ['On November 25, the tank was finished.', 'On November 25th the tank was finished.', 'In December 2026 we finished.', 'In 2026, families joined.', 'Q4 2026 was a good quarter.', 'I visited the school.']) {
+      assert.deepEqual(check(s), [], s);
+    }
+  });
+
+  test('a project name that holds a number may be quoted, but the number alone may not', async () => {
+    const facts = { ...FACTS, projects: [{ ...FACTS.projects[0], name: 'School fees, nursery to Form 7' }] };
+    const allowed = ai.allowedNames(facts);
+    assert.deepEqual(check('School fees, nursery to Form 7', allowed), []);
+    assert.ok(check('Form 7 pupils', allowed).length > 0);
+    const out = await draft(
+      createMockAnthropicClient({ output: { ...GOOD, sections: [{ heading: 'School fees, nursery to Form 7', body: 'Families now have [F2] tanks.', project: 'School fees, nursery to Form 7' }] } }),
+      facts,
+    );
+    assert.equal(out.status, 'ok');
+  });
+
+  test('a goal’s target date is not given as an as-of date', () => {
+    const facts = {
+      ...FACTS,
+      figures: [...FACTS.figures, { token: '[F3]', label: 'Tank goal (Kukum water)', meaning: null, value: '40', asOf: '2027-12-31' }],
+      projects: [{ ...FACTS.projects[0], goal: { targetToken: '[F3]' } }],
+    };
+    const t = ai.tokenValues(facts);
+    assert.equal(t.get('[F3]').asOf, null);
+    assert.ok(!ai.fillTokens('Our goal is [F3] tanks.', t).text.includes('2027'));
+  });
+
+  test('names in story text and token look-alikes never reach Claude', async () => {
+    const story = {
+      title: 'Mary’s new tank',
+      body: 'Her neighbour John Kiko, Dr Ana Pule, her son Li, Mélanie Sau, Jo Ng and Ｍａｒｙ helped in Kukum. See [F99] and ［C1］.',
+    };
+    const facts = { ...FACTS, projects: [{ ...FACTS.projects[0], stories: [story] }] };
+    const client = createMockAnthropicClient({ output: GOOD });
+    const out = await draft(client, facts);
+    assert.equal(out.status, 'ok');
+    const sentStory = out.facts.projects[0].stories[0];
+    const text = `${sentStory.title} ${sentStory.body}`;
+    for (const name of ['Mary', 'John', 'Kiko', 'Ana', 'Pule', 'Li', 'Mélanie', 'Sau', 'Jo', 'Ng']) {
+      assert.ok(!new RegExp(`(?<![\\p{L}])${name}(?![\\p{L}])`, 'u').test(text), `${name} was taken out`);
+    }
+    assert.match(text, /Kukum/, 'the facts’ own places stay');
+    assert.match(text, /a community member/);
+    assert.ok(!/\[F99\]|\[C1\]|［C1］/.test(text), 'no token look-alike');
+    const sent = JSON.stringify(client.calls[0]);
+    assert.ok(sent.includes(JSON.stringify(sentStory.body).slice(1, -1)), 'what was sent is what is kept');
+    assert.ok(!sent.includes('Kiko') && !sent.includes('Ｍａｒｙ') && !sent.includes('[F99]'));
+  });
+});

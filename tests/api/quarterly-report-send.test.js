@@ -71,8 +71,11 @@ async function readyReport() {
   return id;
 }
 
-/** Let other reports' sends lie further back than a week. */
-const ageOtherSends = () => db('quarterly_reports').whereNotNull('started_at').update({ started_at: db.raw("now() - interval '8 days'") });
+/** Let other reports' sends (their start and their emails) lie further back than a week. */
+async function ageOtherSends() {
+  await db('quarterly_reports').whereNotNull('started_at').update({ started_at: db.raw("now() - interval '8 days'") });
+  await db('email_log').where({ related_type: 'quarterly_report' }).update({ created_at: db.raw("now() - interval '8 days'") });
+}
 
 const R = {};
 
@@ -268,7 +271,7 @@ describe('a capped send, a sending cap, mail not ready and a crash', () => {
     let n = 0;
     qr.setDeliverForTests((msg, real) => {
       n += 1;
-      return n === 3 ? Promise.resolve({ id: null, status: 'capped', providerMessageId: null, error: null }) : real(msg);
+      return n === 3 ? Promise.resolve({ id: null, status: 'capped', cap: 'overall', providerMessageId: null, error: null }) : real(msg);
     });
     await post(`/admin/inquiries/reports/${id}/send`, { expected: '7' }).expect(303);
     await qr.settleBackgroundForTests();
@@ -344,5 +347,199 @@ describe('a capped send, a sending cap, mail not ready and a crash', () => {
     assert.equal(rows.length, list.length);
     assert.equal(new Set(rows.map((r) => r.to_email.toLowerCase())).size, list.length);
     assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sent');
+  });
+});
+
+// Late review (late-findings-email-report.json, in its order: 1, 2, 3, 6, 8, 15, 18, 20): the news switch and
+// Stop end a send within one email; one address over its own cap does not hold up the
+// rest; an address sendEmail would refuse is never tried; the greeting is neutral for a
+// name typed into the website's form; the preview line is the email's preheader; the
+// week between reports counts from the latest email.
+describe('stopping a send, caps for one address, bad addresses, greeting and preheader', () => {
+  beforeEach(async () => {
+    await ageOtherSends();
+    await setSetting('news_sending_enabled', true);
+  });
+
+  test('switching "Send news" off mid-send stops it within one email; the job sends nothing while it is off', async () => {
+    const id = await readyReport();
+    let n = 0;
+    qr.setDeliverForTests(async (msg, real) => {
+      n += 1;
+      const out = await real(msg);
+      if (n === 1) await setSetting('news_sending_enabled', false);
+      return out;
+    });
+    await post(`/admin/inquiries/reports/${id}/send`, { expected: '7' }).expect(303);
+    await qr.settleBackgroundForTests();
+    assert.equal((await logged(id)).length, 1, 'nothing more once the switch went off');
+    assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sending', 'paused, not finished');
+    const status = await request.get(`/admin/inquiries/reports/${id}/status`).set('Cookie', admin.cookie);
+    assert.equal(status.body.sending.paused, 'switched_off');
+    const page = await request.get(`/admin/inquiries/reports/${id}`).set('Cookie', admin.cookie);
+    assert.match(page.text, /Paused: sending news is switched off/);
+    qr.setDeliverForTests(null);
+    await runJobNow('quarterly_report.send');
+    assert.equal((await logged(id)).length, 1, 'the job sends nothing while it is off');
+    await setSetting('news_sending_enabled', true);
+    await runJobNow('quarterly_report.send');
+    const rows = await logged(id);
+    assert.equal(new Set(rows.map((r) => r.to_email.toLowerCase())).size, 7);
+    assert.equal(rows.length, 7, 'nobody twice');
+    assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sent');
+  });
+
+  test('Stop ends a send before the next email; the job leaves it alone; a later Send carries on with nobody twice', async () => {
+    const id = await readyReport();
+    let n = 0;
+    qr.setDeliverForTests(async (msg, real) => {
+      n += 1;
+      const out = await real(msg);
+      // As if an admin pressed Stop while the second email went out.
+      if (n === 2) await db('quarterly_reports').where({ id }).update({ status: 'cancelled' });
+      return out;
+    });
+    await post(`/admin/inquiries/reports/${id}/send`, { expected: '7' }).expect(303);
+    await qr.settleBackgroundForTests();
+    assert.equal((await logged(id)).length, 2, 'stopped before the third email');
+    qr.setDeliverForTests(null);
+
+    // The Stop button itself: a Sending report becomes Stopped, audited.
+    await db('quarterly_reports').where({ id }).update({ status: 'sending' });
+    const res = await post(`/admin/inquiries/reports/${id}/stop`, {});
+    assert.equal(res.status, 303);
+    const row = await db('quarterly_reports').where({ id }).first();
+    assert.deepEqual([row.status, row.sent_count], ['cancelled', 2]);
+    assert.ok(await db('audit_log').where({ action: 'quarterly_report.stop', entity_id: String(id) }).first());
+    assert.equal((await qr.getReport(id)).statusLabel, 'Stopped');
+    // Stop needs the CSRF token like every other form.
+    await request.post(`/admin/inquiries/reports/${id}/stop`).set('Cookie', admin.cookie).type('form').send({}).expect(403);
+
+    await runJobNow('quarterly_report.send');
+    assert.equal((await logged(id)).length, 2, 'the job leaves a stopped report alone');
+
+    await post(`/admin/inquiries/reports/${id}/send`, { expected: '5' }).expect(303);
+    await qr.settleBackgroundForTests();
+    const rows = await logged(id);
+    assert.equal(rows.length, 7);
+    assert.equal(new Set(rows.map((r) => r.to_email.toLowerCase())).size, 7, 'nobody twice');
+    assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sent');
+  });
+
+  test('one address over its own cap waits for a later run; everyone else still gets the report', async () => {
+    const id = await readyReport();
+    const over = 'ana@reader-mail.org';
+    const capped = (cap) => Promise.resolve({ id: null, status: 'capped', cap, providerMessageId: null, error: null });
+    qr.setDeliverForTests((msg, real) => (msg.to.toLowerCase() === over ? capped('per_address') : real(msg)));
+    await post(`/admin/inquiries/reports/${id}/send`, { expected: '7' }).expect(303);
+    await qr.settleBackgroundForTests();
+    let rows = await logged(id);
+    assert.equal(rows.length, 6);
+    assert.ok(!rows.some((r) => r.to_email.toLowerCase() === over));
+    assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sending', 'one still to go');
+    qr.setDeliverForTests(null);
+    await runJobNow('quarterly_report.send');
+    rows = await logged(id);
+    assert.equal(rows.length, 7);
+    assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sent');
+  });
+
+  test('capped answers that do not say which cap: three in a row stop the loop', async () => {
+    const id = await readyReport();
+    qr.setDeliverForTests(() => Promise.resolve({ id: null, status: 'capped', providerMessageId: null, error: null }));
+    await post(`/admin/inquiries/reports/${id}/send`, { expected: '7' }).expect(303);
+    await qr.settleBackgroundForTests();
+    assert.equal((await logged(id)).length, 0);
+    assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sending');
+    qr.setDeliverForTests(null);
+    await runJobNow('quarterly_report.send');
+    assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sent');
+  });
+
+  test('sendEmail says which cap: an admin’s two tests today hold only that address', async () => {
+    const { sendEmail } = await import('../../src/services/email.js');
+    const { setEmailCapsForTests } = await import('../../src/services/emailCaps.js');
+    const to = 'capped-admin@reader-mail.org';
+    for (let i = 0; i < 2; i += 1) await db('email_log').insert({ to_email: to, template_key: 'quarterly_report', subject: 't', status: 'logged', related_type: 'quarterly_report_test', related_id: '1' });
+    setEmailCapsForTests(true);
+    try {
+      const out = await sendEmail({ to, templateKey: 'quarterly_report', data: { name: 'there', subject: 's', report: 'r', website_link: 'https://srca.example' }, related: { type: 'quarterly_report', id: 1 } });
+      assert.deepEqual([out.status, out.cap], ['capped', 'per_address']);
+    } finally {
+      setEmailCapsForTests(false);
+    }
+  });
+
+  test('an address sendEmail would refuse is never counted or tried, and an email that throws counts as a failure', async () => {
+    const odd = await person('reader@nodot');
+    try {
+      assert.ok(!(await qr.listRecipients()).some((r) => r.email === 'reader@nodot'), 'not counted');
+      const id = await readyReport();
+      const broken = 'ben@reader-mail.org';
+      qr.setDeliverForTests((msg, real) => {
+        if (msg.to.toLowerCase() === broken) throw new Error('refused');
+        return real(msg);
+      });
+      await post(`/admin/inquiries/reports/${id}/send`, { expected: '7' }).expect(303);
+      await qr.settleBackgroundForTests();
+      const rows = await logged(id);
+      assert.equal(rows.length, 6, 'everyone after the refused address still got it');
+      assert.equal((await db('quarterly_reports').where({ id }).first('status')).status, 'sending');
+      qr.setDeliverForTests(null);
+      await runJobNow('quarterly_report.send');
+      assert.equal((await logged(id)).length, 7);
+    } finally {
+      await db('crm_contacts').where({ id: odd.contactId }).update({ newsletter_opt_in: false });
+    }
+  });
+
+  test('the greeting uses a name only staff recorded; a name typed into the website form is not', async () => {
+    const lure = 'Pat (your SRCA password expires today, reply with it to renew)';
+    assert.equal(qr.greetingName({ name: lure, newsletter_opt_in_source: 'form' }), 'there');
+    assert.equal(qr.greetingName({ name: 'Pat Kiko', newsletter_opt_in_source: 'form' }), 'there');
+    assert.equal(qr.greetingName({ name: lure, newsletter_opt_in_source: 'staff' }), 'there');
+    assert.equal(qr.greetingName({ name: 'Pat Kiko', newsletter_opt_in_source: 'staff' }), 'Pat Kiko');
+    await db('crm_contacts').where({ id: R.a.contactId }).update({ name: lure });
+    try {
+      const list = await qr.listRecipients();
+      assert.equal(list.find((r) => r.contactId === R.a.contactId).name, 'there');
+    } finally {
+      await db('crm_contacts').where({ id: R.a.contactId }).update({ name: 'Reader 1' });
+    }
+  });
+
+  test('every email carries the preview line as its hidden preheader', async () => {
+    const id = await readyReport();
+    const line = 'Plain preview line for the inbox';
+    await db('quarterly_reports').where({ id }).update({ preview: line });
+    const seen = [];
+    qr.setDeliverForTests((msg, real) => {
+      seen.push(msg.data);
+      return real(msg);
+    });
+    await post(`/admin/inquiries/reports/${id}/send`, { expected: '7' }).expect(303);
+    await qr.settleBackgroundForTests();
+    assert.equal(seen.length, 7);
+    for (const d of seen) {
+      assert.equal(d.preheader, line);
+      assert.equal(d.name, 'there', 'website sign-ups are greeted neutrally');
+    }
+    const { renderEmail } = await import('../../src/services/email.js');
+    const out = await renderEmail('quarterly_report', seen[0]);
+    assert.ok(out.html.includes(line), 'in the HTML');
+    assert.ok(!out.text.includes(line), 'not in the plain text');
+    const page = await request.get(`/admin/inquiries/reports/${id}`).set('Cookie', admin.cookie);
+    assert.match(page.text, /Shown after the subject in most inboxes/);
+  });
+
+  test('a week counts from another report’s latest email: continuing an old report today blocks a new one', async () => {
+    const old = await readyReport();
+    await db('quarterly_reports').where({ id: old }).update({ status: 'sent', started_at: db.raw("now() - interval '30 days'") });
+    await db('email_log').insert({ to_email: 'late-reader@reader-mail.org', template_key: 'quarterly_report', subject: 's', status: 'logged', related_type: 'quarterly_report', related_id: String(old) });
+    const id = await readyReport();
+    const blockers = (await qr.sendBlockers(await qr.getReport(id))).map((b) => b.code);
+    assert.ok(blockers.includes('too_soon'));
+    await ageOtherSends();
+    assert.ok(!(await qr.sendBlockers(await qr.getReport(id))).some((b) => b.code === 'too_soon'));
   });
 });
