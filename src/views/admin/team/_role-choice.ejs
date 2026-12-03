@@ -5,6 +5,10 @@
   app.
   Locals: idPrefix, choices [{value, label, help}], selected {role, alsoField},
   error, withAlsoField (Change role only).
+  Included by _invite-card.ejs and roles.ejs. Each radio is a real <input> inside its
+  <label> (styled as a chip), grouped in a fieldset whose legend asks the question; each
+  choice's help line is tied to its radio with aria-describedby, and an error to the
+  whole fieldset. public/js/admin/team.js finds the group by data-role-choice.
 %>
 <fieldset class="fieldset team-roles" data-role-choice<% if (error) { %> aria-describedby="<%= idPrefix %>-role-error"<% } %>>
   <legend class="fieldset__legend">They will be</legend>

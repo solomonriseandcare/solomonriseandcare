@@ -7,19 +7,42 @@
 // just leaves its part out. Consent names never appear here: consent rows have no
 // kind-specific detail, and editors (the only non-admins with Activity) see website
 // rows only (activity.js scopeFor).
+// (Since DECISIONS §113 nobody but admins opens Activity at all, so that last guard is
+// a second line of defence.)
+//
+// Who calls it: services/activity.js getActivityEntry, for the panel and the entry page;
+// src/views/admin/activity/_detail.ejs draws what it returns. Each reader below handles
+// one action and answers an object with a `kind` the view switches on:
+//   content.publish on a content_block → 'website' (websiteDetail)
+//   crm.reply_send                     → 'reply'   (replyDetail)
+//   report.approve, report.needs_changes → 'entry' (entryDetail_)
+//   user.invite                        → 'invite'  (inviteDetail)
+//   field_help.reply                   → 'help_reply' (helpReplyDetail)
+// Tables read: content_blocks, crm_notes, crm_contacts, field_reports with projects and
+// users, field_metric_values with metric_definitions and their published version,
+// media (counts only), invites, field_help_replies and field_help_messages.
+// Long text is clipped (TEXT_CLIP, NOTE_CLIP) so one entry can't make the panel huge.
 
 import db from '../db.js';
 import { ROLE_LABELS } from '../middleware/roles.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { framingWords } from './approvals-website.js';
 
+// How much website text, and of a field worker's note, one entry shows.
 const TEXT_CLIP = 600;
 const NOTE_CLIP = 300;
+// Shorten text at `at` characters with an ellipsis; null or undefined becomes ''.
 const clip = (text, at) => (text && text.length > at ? `${text.slice(0, at).trimEnd()}…` : (text ?? ''));
+// A JSON object snapshot (audit_log.before/after are jsonb: object, array, value or null).
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// A user row's display name, else email, else null.
 const nameOf = (u) => (u?.display_name && u.display_name.trim()) || u?.email || null;
 
-/** ['viewer', 'field'] → "View only + field app" (the Team screen's words). */
+/**
+ * ['viewer', 'field'] → "View only + field app" (the Team screen's words). Much like
+ * services/team.js roleText, except that it would also say "Admin + field app" (Team's
+ * invites never grant that pair); "no role" when the invite named none.
+ */
 function rolesText(roles) {
   const list = Array.isArray(roles) ? roles : [];
   const main = ['admin', 'editor', 'viewer', 'field'].find((r) => list.includes(r));
@@ -50,6 +73,11 @@ function websiteSide(snap, image = null) {
   };
 }
 
+/**
+ * A website part's change: its page and label (content_blocks, by the entry's id) and
+ * each side of the change from the snapshots. A picture part says what shows with no
+ * picture of its own: the registry's original illustration, or nothing.
+ */
 async function websiteDetail(row) {
   const block = /^\d{1,15}$/.test(String(row.entity_id ?? ''))
     ? await db('content_blocks').where({ id: Number(row.entity_id) }).first('key', 'page', 'label', 'block_type')
@@ -66,6 +94,11 @@ async function websiteDetail(row) {
   };
 }
 
+/**
+ * A CRM email reply: who it went to (the contact named in after.contactId) and the text
+ * that was sent (the crm_notes row of kind email_out). Newer rows name the note
+ * (after.noteId); for older ones the note is found by time, below.
+ */
 async function replyDetail(row) {
   const after = isObj(row.after) ? row.after : {};
   const recordId = /^\d{1,15}$/.test(String(row.entity_id ?? '')) ? Number(row.entity_id) : null;
@@ -93,6 +126,13 @@ async function replyDetail(row) {
   };
 }
 
+/**
+ * A field entry that was approved or sent back: its visit day, project, who sent it,
+ * the numbers it carried (each indicator's published label, else its key), how many
+ * photos and how many may be used on the website (approved and not kept internal), the
+ * worker's note (clipped) and, when sent back, why. Field entry ids are uuids made on the
+ * phone; anything else answers null. A deleted entry answers {gone: true}.
+ */
 async function entryDetail_(row) {
   const id = String(row.entity_id ?? '');
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
@@ -130,6 +170,13 @@ async function entryDetail_(row) {
   };
 }
 
+/**
+ * An invite: the address and roles from the snapshot, and what became of the link. The
+ * invites row is matched by address and time (the newest one created no later than this
+ * entry: the invite and its audit row are written in one transaction, so they share
+ * now()). A link that was later withdrawn or replaced also reads as expired, because
+ * ending a link moves its expires_at to that moment.
+ */
 async function inviteDetail(row) {
   const after = isObj(row.after) ? row.after : {};
   if (!after.email) return null;
@@ -146,6 +193,12 @@ async function inviteDetail(row) {
   return { kind: 'invite', email: after.email, roleText: rolesText(after.roles), expiresAt, acceptedAt: invite?.accepted_at ?? null, outcome };
 }
 
+/**
+ * A reply to a field app help message: the reply's text (field_help_replies, by
+ * after.replyId) and the field worker it went to. The message id is the reply's, else the
+ * entry's own item id; a malformed one makes the query fail, which getActivityEntry
+ * catches and logs (the entry then shows without this part).
+ */
 async function helpReplyDetail(row) {
   const after = isObj(row.after) ? row.after : {};
   const reply = after.replyId ? await db('field_help_replies').where({ id: after.replyId }).first('body', 'message_id') : null;

@@ -8,6 +8,10 @@
   "Cancel"). The CRM export uses this page too; a download leaves the person on it,
   so there the way back is named for where it goes rather than "Cancel". backLabel
   (optional): the header's back link, default the area's name (F-11).
+  Rendered by routes/admin/team.js for each ACTIONS entry (GET /admin/team/:id/<action>):
+  the heading and lines come from that entry's confirm(), the button is red for a
+  destructive change. The heading is the page's h1 (titleId confirm-heading labels the
+  section).
 %>
 <section class="confirm-page" aria-labelledby="confirm-heading">
   <%- include('../../partials/admin/page-header', { title: heading, titleId: 'confirm-heading', tabs: false, back: { href: cancelHref, label: locals.backLabel ?? locals.adminShell?.area?.label ?? 'Back' } }) %>

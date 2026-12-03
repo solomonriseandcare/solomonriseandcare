@@ -3,6 +3,9 @@
   never the stored JSON. Nested values are lists (this partial includes itself for
   each item); '[redacted]' credentials show as "hidden"; long text is clipped.
   Locals: v {empty} | {hidden} | {text, clipped} | {list [{label, value}], more}.
+  The shapes come from services/activity.js presentValue, which also limits depth and
+  length, so the recursion here always ends. Written on few lines on purpose: it is
+  printed inside table cells, and the dash on the last tag keeps a stray newline out.
 %><% if (v.empty) { %><span class="field__help">Empty</span><% } else if (v.hidden) { %><span class="field__help">hidden</span><% } else if (v.list) { %>
 <ul>
   <% for (const item of v.list) { %>

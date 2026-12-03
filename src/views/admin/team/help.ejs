@@ -11,6 +11,11 @@
   Locals: tabs, list {rows [{id, name, email, status, read, pinned, hasDraft, excerpt,
   phone, hasPicture, whenText, panelHref, selected, isExample}], total, page, pageCount,
   prevHref, nextHref}, panel, panelMissing, replyValue, replyError.
+  Rendered by GET /admin/team/help (routes/admin/team.js renderHelp; admins). The row's
+  link carries data-dialog-link and data-dialog-src for detail-dialog.js; its ::after
+  covers the whole row (admin-team.css), so a click anywhere on the row opens it while
+  the accessible name stays the person's name. Scripts: detail-dialog.js (the dialog)
+  then team.js (reply drafts), both modules.
 %>
 <%- include('../_header', { title: 'Team', tabs, help: 'answering-field-app-help' }) %>
 
@@ -40,6 +45,7 @@
     <p class="muted">No messages yet. Field staff send these from Contact us in the field app.</p>
     <% } %>
   </section>
+<%# The panel: drawn by the server for ?message=; detail-dialog.js moves its content into the full-screen dialog and hides it. -%>
   <section class="split__detail detail-panel team-panel" id="message" data-panel data-dialog-panel="help-dialog" aria-labelledby="message-title" tabindex="-1">
     <% if (panel) { %>
     <%- include('_help-message', { panel, replyValue, replyError }) %>
@@ -49,6 +55,7 @@
     <% } %>
   </section>
 </div>
+<%# The empty full-screen dialog that rows open (srcTemplate fills it; listHref is where Close returns). -%>
 <%- include('../../partials/admin/detail-dialog', { id: 'help-dialog', variant: 'full', param: 'message', srcTemplate: '/admin/team/help/{id}/panel', listHref: '/admin/team/help', label: 'Message from the field app' }) %>
 <script type="module" src="<%= asset('/js/admin/detail-dialog.js') %>"></script>
 <script type="module" src="<%= asset('/js/admin/team.js') %>"></script>

@@ -4,6 +4,10 @@
   and for admins the full Before / After under "All details". Rendered inside the list
   page and alone by GET /admin/activity/:id/panel (split-panel.js).
   Locals: entry (services/activity.js getActivityEntry), canUndo, returnTo.
+  Its heading has id="entry-title", which the panel section (index.ejs) is labelled by
+  and split-panel.js focuses after swapping a new entry in. The "All details" table is a
+  native <details>, so it opens and closes without script; its caption is for screen
+  readers only. Links to other screens show only for the 'all' scope.
 %><%
   const e = entry;
   const item = e.item;
@@ -11,6 +15,7 @@
 <h2 id="entry-title" class="act-panel__title"><%= e.what %></h2>
 <p class="muted"><%= e.actor.text %> · <%= e.whenText %></p>
 <%- include('_detail', { entry: e, canUndo }) %>
+<%# Who, when, the item (linked to its screen for admins; "no longer exists" when its row is gone) and the reason. -%>
 <dl class="details-list act-panel__facts">
   <dt>Who</dt>
   <dd><% if (e.actor.href) { %><a href="<%= e.actor.href %>"><%= e.actor.text %></a><% } else { %><%= e.actor.text %><% } %><% if (e.actor.note) { %> <span class="muted">(<%= e.actor.note %>)</span><% } %></dd>
@@ -22,6 +27,7 @@
   <% } %>
   <% if (e.reason) { %><dt>Reason</dt><dd><%= e.reason %></dd><% } %>
 </dl>
+<%# Admins: everything recorded for this person or this item, then the full Before / After in plain words (never the stored JSON). -%>
 <% if (e.scope === 'all') { %>
 <ul class="action-list">
   <li><a href="<%= e.actor.historyHref %>">Everything recorded for <%= e.actor.userId ? 'this person' : e.actor.text %></a></li>
