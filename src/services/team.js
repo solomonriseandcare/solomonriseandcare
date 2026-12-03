@@ -65,8 +65,8 @@ function mainRole(roles) {
 }
 
 /**
- * A set of roles in the Team screen's words: ['viewer', 'field'] → "View only + Rise On
- * The Go"; ['admin', 'field'] → "Admin" (admins open the field app anyway, so the extra
+ * A set of roles in the Team screen's words: ['viewer', 'field'] → "View only + Rise
+ * OnTheGo"; ['admin', 'field'] → "Admin" (admins open the field app anyway, so the extra
  * role is not worth saying); [] → "No role yet". Also used by the invite email
  * (routes/admin/team.js roleNames) and the person panel's "Invited as …" line.
  * @param {string[]} roles
