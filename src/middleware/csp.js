@@ -9,6 +9,12 @@
 // The field shell is served from the service worker's cache, so a phone keeps the CSP
 // /field/ had when its shell was cached; a new tile host reaches phones with the next
 // field release (any APP_VERSION bump).
+//
+// Used once, by app.js when it builds helmet's img-src. The whole policy, for reference:
+// scripts, styles, fonts and fetches only from this site (no inline code or style, which
+// is why views carry no inline script code, only JSON data blocks, and no style=""
+// attributes); images from this
+// site, data: and blob:; frames and form posts only to this site; no plugins (<object>).
 
 import config from '../config.js';
 

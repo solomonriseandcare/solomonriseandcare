@@ -12,6 +12,7 @@
 %>
 <%- include('_header', { tabs }) %>
 
+<%# Card 1, the team inbox (form=inbox). Only the routes check that the person is an admin; this page is simply never rendered for anyone else. -%>
 <section class="card set-card" aria-labelledby="set-org-title">
   <h2 id="set-org-title" class="card__title">Organization</h2>
   <p class="muted">Admins only.</p>
@@ -31,6 +32,7 @@
   <p class="field__help">Times in the admin are Solomon Islands time.</p>
 </section>
 
+<%# Card 2, replies to forms (form=replies). The #set-replies anchor in the form action brings the person back to this card after saving. -%>
 <section class="card set-card" id="set-replies" aria-labelledby="set-replies-title">
   <h2 id="set-replies-title" class="card__title">Replies to forms</h2>
   <form method="post" action="/admin/settings/organization#set-replies" novalidate>
@@ -51,6 +53,7 @@
   </form>
 </section>
 
+<%# Card 3, the go-live switches (form=sending): one form, so saving sends all three; an unticked switch sends nothing and is saved as off. -%>
 <section class="card set-card" id="set-sending" aria-labelledby="set-sending-title">
   <h2 id="set-sending-title" class="card__title">Sending news, updates and AI drafting</h2>
   <p class="muted">These stay off until the checks below are done. Each change is recorded in Activity.</p>

@@ -8,6 +8,7 @@
 %>
 <%- include('_header', { tabs }) %>
 
+<%# data-prefs-form tells preferences.js which autosave this form uses. Text size is a radio group in a fieldset with a legend; the two switches are checkboxes with role="switch" and a visible label. The Save button is hidden by the js-hidden class only when the script runs. -%>
 <section class="card set-card" aria-labelledby="set-display-title">
   <h2 id="set-display-title" class="card__title">How the admin looks for you</h2>
   <% if (errors.textSize || errors._form) { %><p class="notice notice--error" role="alert"><%= errors.textSize ?? errors._form %></p><% } %>

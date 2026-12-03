@@ -6,6 +6,9 @@
 // It deliberately mirrors nginx: redirect only when the header is present and says
 // "http". ALB health checks reach the instance directly without that header and must
 // get a 200, not a redirect, or every instance would be marked unhealthy.
+//
+// Mounted by app.js (step 4) before helmet, static files and sessions, so a plain-HTTP
+// request is redirected before anything, a session cookie included, could be sent.
 
 import config from '../config.js';
 

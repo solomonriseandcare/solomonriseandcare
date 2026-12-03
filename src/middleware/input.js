@@ -19,6 +19,9 @@
 // All of them are removed from every string (and key) in the parsed body and query
 // here, after the body parsers (src/app.js), and from multipart fields after multer
 // (stripNulFrom, routes/site/universities.js).
+//
+// Characters are removed silently rather than refused: nothing a person meant to type is
+// lost, and the form needs no extra error message.
 
 const INVISIBLE = /[\u0000\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
 const HAS_INVISIBLE = /[\u0000\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/;
