@@ -3,6 +3,12 @@
 // toward the lockout, ends the other sessions), moving the sign-in code app to a new
 // phone, recovery codes and "sign out everywhere" (moved here from the old Your account
 // page, whose addresses answer 301).
+//
+// Set-up: one app and database for the file. Every person signs in through the real
+// /login and /mfa pages (createUser + signIn), because these screens depend on the
+// real session: the MFA time, other sessions on other devices, and the lockout
+// counters. staleMfa() ages the session's last code check, and confirm() follows a
+// confirmation page's form exactly as a browser would.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +18,7 @@ import { createUser, signIn, csrfFrom, freshTotp } from '../helpers/auth.js';
 
 const { request, agent, db } = await createTestApp();
 
+// A signed-in agent for a new account with these roles.
 async function person(roles, opts = {}) {
   const user = await createUser({ roles, ...opts });
   const a = agent();
@@ -85,6 +92,9 @@ describe('your details', () => {
   });
 });
 
+// Change password is a password check, so it shares the sign-in throttle: wrong
+// tries count per account and address, and a success ends every other session (a
+// stolen session cannot outlive the change).
 describe('Change password', () => {
   test('wrong current password counts toward the lockout; weak or same is refused; success ends the other sessions', async () => {
     const { user, a } = await person(['editor']);
@@ -142,6 +152,8 @@ describe('Change password', () => {
   });
 });
 
+// Moving the sign-in code app (TOTP) to a new phone needs a recent code from the old
+// one, then a code from the new one. After that only the new secret's codes work.
 describe('the sign-in code app', () => {
   test('moving it needs a recent check, then a code from the new phone; the old phone’s codes stop working; recovery codes stay', async () => {
     const { user, a } = await person(['admin'], { mfa: false }); // enrols at sign-in, so it has codes
@@ -214,6 +226,11 @@ describe('recovery codes and signing out everywhere (moved from Your account)', 
   });
 });
 
+// Last active, shown on Team: stamped by the session middleware (users.js) on any
+// signed-in admin or field request, at most once per 5 minutes per session to save
+// writes. The field calls here send the header value 'field-app', which the field
+// API answers with 400, so they show the stamp is written even before the field
+// guard runs.
 describe('last active (Team → People)', () => {
   test('an admin page stamps admin, the field API stamps field, at most once per 5 minutes per session', async () => {
     const { user, a } = await person(['admin']);
