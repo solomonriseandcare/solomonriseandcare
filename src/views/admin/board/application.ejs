@@ -325,7 +325,11 @@
   <h2 id="project-title">Project</h2>
   <p>Link the team to a project so its check-ins and the project’s public page track the work.</p>
   <% if (app.projectId) { %>
-  <p data-linked-project>Linked to <a href="/admin/projects/<%= app.projectId %>"><%= app.projectName %></a><% if (app.projectIsExample) { %> <span class="badge badge--example">Example</span><% } %>.</p>
+  <% if (app.projectNotLive === 'deleted') { %>
+  <p data-linked-project>Linked to <%= app.projectName %>, which is in Projects → Recently deleted. Restore it there, or choose another project below.</p>
+  <% } else { %>
+  <p data-linked-project>Linked to <a href="/admin/projects/<%= app.projectId %>"><%= app.projectName %></a><% if (app.projectIsExample) { %> <span class="badge badge--example">Example</span><% } %><% if (app.projectNotLive === 'draft') { %> (a draft, not on the website)<% } %>.</p>
+  <% } %>
   <% } else { %>
   <p>Not linked to a project yet.</p>
   <% } %>
@@ -337,7 +341,7 @@
       <label class="field__label" for="project-choice">Project</label>
       <select class="control" id="project-choice" name="projectId"<% if (pe.projectId) { %> aria-invalid="true" aria-describedby="project-choice-error"<% } %>>
         <option value="">No project</option>
-        <% for (const p of projects) { %><option value="<%= p.id %>"<% if (String(pv.projectId) === String(p.id)) { %> selected<% } %>><%= p.name %><%= p.isExample ? ' (example)' : '' %></option><% } %>
+        <% for (const p of projects) { %><option value="<%= p.id %>"<% if (String(pv.projectId) === String(p.id)) { %> selected<% } %>><%= p.name %><%= p.isExample ? ' (example)' : '' %><%= p.notLive === 'deleted' ? ' (in Recently deleted)' : p.notLive === 'draft' ? ' (draft)' : '' %></option><% } %>
       </select>
       <% if (pe.projectId) { %><p class="field__error" id="project-choice-error"><%= pe.projectId %></p><% } %>
     </div>

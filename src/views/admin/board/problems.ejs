@@ -10,8 +10,11 @@
   with its count. For admins each row has Edit (the problem's form, #details) and the
   next step of the problem's life as a button, each asking first (data-confirm) and
   posting to /admin/board/problems/:id/status: draft → Publish; open → Close; closed →
-  Reopen or Archive; archived → Unarchive (back as closed). Select more (D1): Close and
-  Archive, or Unarchive in the Archived view (partials/admin/select-bar.ejs).
+  Reopen or Archive; archived → Unarchive (back as closed, or as a draft when it was not
+  on the website when it was archived; the move's confirm says which). Select more (D1):
+  Close and Archive, or Unarchive in the Archived view (partials/admin/select-bar.ejs).
+  Select more takes what the rows offer: Archive skips drafts, which are archived from
+  their own page.
 
   Locals: archived, views [{key, label, count, href, current}], back, problems [{id,
   title, pillarName, statusLabel, status, closesText, applicationCount, waitingCount,
@@ -88,7 +91,7 @@
   <% } else if (archived) { %>
   <%- include('../../partials/admin/empty', {
         emptyTitle: 'No archived problems.',
-        emptyText: 'A problem you archive moves here, off the website and out of the main list. Unarchive brings it back as closed.',
+        emptyText: 'A problem you archive moves here, off the website and out of the main list. Unarchive brings it back as closed, or as a draft if it was a draft when you archived it.',
         emptyAction: { href: '/admin/board/problems', label: 'Back to the problems' } }) %>
   <% } else { %>
   <%- include('../../partials/admin/empty', {

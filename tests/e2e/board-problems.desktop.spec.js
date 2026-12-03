@@ -6,12 +6,14 @@
 //     back link returns there;
 //   - a new problem offers no Archived status; Edit opens the problem's form;
 //   - Select more with the keyboard alone (tests/e2e/helpers/select-more.js): Archive
-//     two drafts from the list, then Unarchive them from the Archived view, with axe
+//     two closed problems from the list (Archive skips drafts, as the row does), then
+//     Unarchive them from the Archived view (back as closed, as they were), with axe
 //     and the 24 px target check on ?select=1 at phone and desktop widths.
 //
-// The problems it changes are its own drafts, made through the New problem form; the
-// seeded example problems (which the university spec applies to) are only read, and
-// the run's own problems end archived, so no other spec sees them on the website.
+// The problems it changes are its own, made Closed through the New problem form (no
+// dates, so no other spec lists them as open); the seeded example problems (which the
+// university spec applies to) are only read, and the run's own problems end archived,
+// so no other spec sees their pages on the website.
 
 import { test, expect } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
@@ -24,14 +26,15 @@ test.afterAll(closeDb);
 
 const RUN = randomBytes(3).toString('hex');
 
-/** + New problem, saved as a draft; returns its id. */
-async function newDraft(page, title) {
+/** + New problem, saved Closed (Select more's Archive takes closed problems); returns its id. */
+async function newClosed(page, title) {
   await page.goto('/admin/board/problems/new');
   await page.locator('#problem-title').fill(title);
   await page.locator('#problem-summary').fill('A short summary for the board spec.');
   await page.locator('#problem-details').fill('Details for the board spec.');
   await page.locator('#problem-pillar').selectOption({ index: 1 });
   await expect(page.locator('#problem-status-draft')).toBeChecked();
+  await page.locator('#problem-status-closed').check();
   await Promise.all([page.waitForURL(/\/admin\/board\/problems\/\d+/), page.getByRole('button', { name: 'Save as a draft' }).click()]);
   return Number(/\/problems\/(\d+)/.exec(page.url())[1]);
 }
@@ -69,7 +72,7 @@ test('a new problem has no Archived choice; Edit opens the form; Select more arc
 
   const titles = [`Board spec ${RUN} first`, `Board spec ${RUN} second`];
   const ids = [];
-  for (const t of titles) ids.push(await newDraft(page, t));
+  for (const t of titles) ids.push(await newClosed(page, t));
   // The edit form keeps Archived.
   await expect(page.locator('#problem-status-archived')).toHaveCount(1);
 
@@ -80,7 +83,7 @@ test('a new problem has no Archived choice; Edit opens the form; Select more arc
   await Promise.all([page.waitForURL(new RegExp(`/admin/board/problems/${ids[0]}#details$`)), editLink.click()]);
   await expect(page.locator('#problem-title')).toHaveValue(titles[0]);
 
-  // Select more on the list, keyboard only: tick this run's two drafts, Archive, confirm.
+  // Select more on the list, keyboard only: tick this run's two problems, Archive, confirm.
   // (The helper ticks the first boxes in order; the seeded open problems come first and
   // must stay open, so the two boxes are reached by their labels here.)
   await page.goto('/admin/board/problems');

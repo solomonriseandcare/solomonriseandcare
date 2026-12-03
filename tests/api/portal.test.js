@@ -1204,7 +1204,7 @@ describe('submissions of finished work (problems with no funding)', () => {
     const problem = await makeProblem({ funding_available_usd: null });
     const { sent } = await apply(problem, submission(), { file: null });
     const [app] = await applicationsFor(sent.email);
-    const { cookie } = await signedInCookie(['editor']);
+    const { cookie } = await signedInCookie(['admin']);
     const page = parse((await request.get(`/admin/board/applications/${app.id}`).set('Cookie', cookie).expect(200)).text);
     assert.equal(page.querySelector('[data-work-link]').getAttribute('href'), 'https://drive.example.org/our-water-log');
     assert.match(page.querySelector('#proposal-title').text, /What they made/);

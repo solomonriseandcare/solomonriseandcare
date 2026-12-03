@@ -9,10 +9,11 @@
 // R29 (call 15): Open problems gets an Edit button, Select more (Close, Archive; Unarchive
 // in the Archived view, ?show=archived), and Archive only on the edit form.
 //
-// Who may do what is §4: admins and editors open the board and score (board.view,
-// board.score); only admins change problems, decide, and handle milestones, progress
-// reports and released funds (board.manage). Editors see the same screens without those
-// forms, and every POST checks the capability again, as does the service behind it.
+// Who may do what is §4 as narrowed by final polish D4 (R23): only admins open the board,
+// score, change problems, decide, and handle milestones, progress reports and released
+// funds (board.view, board.score, board.manage are admins' alone; a Website editor or a
+// View only account gets 403). The screens still read the three capabilities separately,
+// and every POST checks its capability again, as does the service behind it.
 // The rules themselves (conflict of interest, scoring closes at the decision, the
 // milestone order) live in services/board.js; this file is the screens.
 //
@@ -64,12 +65,14 @@ import {
   setConflictOfInterest,
   setProblemStatus,
   setPublished,
+  unarchiveProblem,
+  unarchiveStatuses,
   updateCriterion,
   updateMilestone,
   updateProblem,
 } from '../../services/board.js';
 import { dateTimeFormat } from '../../admin/format.js';
-import { bulkBarLocals, bulkList, bulkRequest, finishBulk, freshCodeOk, needsFreshCode, runBulk, safeBulkBack } from '../../admin/bulk.js';
+import { bulkBarLocals, bulkList, bulkRequest, bulkSummary, finishBulk, freshCodeOk, needsFreshCode, runBulk, safeBulkBack } from '../../admin/bulk.js';
 
 const router = Router();
 const canView = requireCan('board.view');
@@ -142,32 +145,58 @@ function emailSentence(email) {
 const APPLICATION_TONE = { submitted: 'badge--new', under_review: 'badge--waiting', approved: 'badge--ok', completed: 'badge--ok', declined: 'badge--off', withdrawn: 'badge--off' };
 const MY_REVIEW_TEXT = { none: 'Not started', draft: 'Draft saved', submitted: 'Submitted', conflict: 'Conflict of interest' };
 
+/** The row's and the bar's Unarchive post this instead of a status (unarchiveProblem picks one). */
+const UNARCHIVE = 'unarchive';
+
 /**
  * Which status buttons a problem's row offers (brief §2.7 "draft, publish, close"; final
  * polish R29, call 15): draft → Publish; open → Close; closed → Reopen or Archive;
- * archived (in the Archived view) → Unarchive, which brings it back closed.
+ * archived (in the Archived view) → Unarchive, which brings it back closed, or a draft
+ * when it was not on the website when it was archived (services/board.js
+ * unarchiveProblem), and its confirm says which.
+ *
+ * A closed problem's page is public (portal.js getPublicProblem) and an archived one's is
+ * not; funded teams shown on the website keep naming their problem (portal.js
+ * listFundedTeams), so Archive's confirm says so.
  */
 const PROBLEM_MOVES = {
   draft: [{ status: 'open', label: 'Publish', confirm: 'Publish this problem? It shows on Get involved → Universities until its closing day.' }],
   open: [{ status: 'closed', label: 'Close', confirm: 'Close this problem? Teams can no longer apply to it.' }],
   closed: [
     { status: 'open', label: 'Reopen', confirm: 'Reopen this problem for applications?' },
-    { status: 'archived', label: 'Archive', confirm: 'Archive this problem? It leaves the website and this list, and moves to Archived, where you can unarchive it.' },
+    {
+      status: 'archived',
+      label: 'Archive',
+      confirm: 'Archive this problem? Its page leaves the website, and it moves from this list to Archived, where you can unarchive it. Funded teams shown on the website still name it.',
+    },
   ],
-  archived: [{ status: 'closed', label: 'Unarchive', confirm: 'Unarchive this problem? It comes back to the list as closed, and its page shows on the website again.' }],
+};
+const UNARCHIVE_MOVES = {
+  closed: { status: UNARCHIVE, label: 'Unarchive', confirm: 'Unarchive this problem? It comes back to the list as closed, and its page shows on the website.' },
+  draft: { status: UNARCHIVE, label: 'Unarchive', confirm: 'Unarchive this problem? It was not on the website when it was archived, so it comes back as a draft and stays off the website.' },
 };
 
 /**
  * Select more on Open problems (D1, R29): each action, the status it sets, and why an item
- * in any other status is skipped. Close only closes an open problem (closing a draft
- * would put its page on the website); Archive takes drafts and closed problems (an open
- * one is closed first, as on its row); Unarchive brings an archived problem back closed.
+ * in any other status is skipped. It takes what the row offers and no more: Close only
+ * an open problem, Archive only a closed one (closing or archiving a draft here would
+ * let Unarchive or a closed page put it on the website without Publish's checks; a draft
+ * is archived from its own page), and Unarchive an archived one, through
+ * unarchiveProblem.
  */
 const BULK_PROBLEM_MOVES = {
   close: { status: 'closed', skip: { draft: 'still a draft', closed: 'already closed', archived: 'archived (unarchive it first)' } },
-  archive: { status: 'archived', skip: { open: 'still open (close it first)', archived: 'already archived' } },
-  unarchive: { status: 'closed', skip: { draft: 'not archived', open: 'not archived', closed: 'not archived' } },
+  archive: { status: 'archived', skip: { draft: 'still a draft (archive it from its page)', open: 'still open (close it first)', archived: 'already archived' } },
+  unarchive: { status: UNARCHIVE, skip: { draft: 'not archived', open: 'not archived', closed: 'not archived' } },
 };
+
+/** The flash's words for problems Unarchive brought back as drafts (n of them; 0 for a row's one). */
+function unarchivedAsDrafts(n = 0) {
+  if (!n) return 'Problem is unarchived as a draft: it was not on the website when it was archived, so it stays off the website.';
+  return n === 1
+    ? '1 came back as a draft: it was not on the website when it was archived, so it stays off the website.'
+    : `${n} came back as drafts: they were not on the website when they were archived, so they stay off the website.`;
+}
 
 /** The Open problems list's two views: ?show=archived, or everything else. */
 const archivedView = (req) => req.query?.show === 'archived';
@@ -179,6 +208,12 @@ router.get('/board/problems', canView, async (req, res) => {
   const manage = can(req.user, 'board.manage');
   const archivedCount = all.filter((p) => p.status === 'archived').length;
   const shown = all.filter((p) => (p.status === 'archived') === archived);
+  const comesBackAs = archived && manage ? await unarchiveStatuses(shown.map((p) => p.id)) : new Map();
+  const movesFor = (p) => {
+    if (!manage) return [];
+    if (p.status === 'archived') return [UNARCHIVE_MOVES[comesBackAs.get(p.id)] ?? UNARCHIVE_MOVES.closed];
+    return PROBLEM_MOVES[p.status] ?? [];
+  };
   return render(res, 'problems', {
     title: archived ? 'University board: archived problems' : 'University board: open problems',
     archived,
@@ -187,7 +222,7 @@ router.get('/board/problems', canView, async (req, res) => {
       { key: 'archived', label: 'Archived', count: archivedCount, href: problemsHref(true), current: archived },
     ],
     back: problemsHref(archived),
-    problems: shown.map((p) => ({ ...p, closesText: fmt.day(p.closesOn), moves: manage ? (PROBLEM_MOVES[p.status] ?? []) : [] })),
+    problems: shown.map((p) => ({ ...p, closesText: fmt.day(p.closesOn), moves: movesFor(p) })),
     waiting,
     totals,
     canManage: manage,
@@ -195,18 +230,25 @@ router.get('/board/problems', canView, async (req, res) => {
   });
 });
 
-// Select more (D1): one item at a time through setProblemStatus, each audited
-// board.problem_update like a row's own button. No action here needs a fresh sign-in
-// code; freshCodeOk is asked anyway, so a later change to bulk.js applies here too.
+// Select more (D1): one item at a time through setProblemStatus (Unarchive through
+// unarchiveProblem), each audited board.problem_update like a row's own button. No action
+// here needs a fresh sign-in code; freshCodeOk is asked anyway, so a later change to
+// bulk.js applies here too.
 router.post('/board/problems/bulk', bulkRequest('problems'), async (req, res) => {
   const { ids, action, policy } = req.bulk;
   if (!freshCodeOk(req, res, { needed: needsFreshCode(policy, { count: ids.length }) })) return undefined;
   const move = BULK_PROBLEM_MOVES[action];
   const from = PROBLEM_STATUSES.filter((s) => s !== move.status && !move.skip[s]);
+  let asDrafts = 0;
   const results = await runBulk(
     ids,
     async (id) => {
       try {
+        if (move.status === UNARCHIVE) {
+          const out = await unarchiveProblem(id, { req });
+          if (out.status === 'draft') asDrafts += 1;
+          return undefined;
+        }
         const out = await setProblemStatus(id, move.status, { req, from });
         return out.changed ? undefined : { skipped: move.skip[move.status] ?? 'nothing to change' };
       } catch (err) {
@@ -216,7 +258,10 @@ router.post('/board/problems/bulk', bulkRequest('problems'), async (req, res) =>
     },
     { log: req.log },
   );
-  return finishBulk(req, res, results);
+  if (!asDrafts) return finishBulk(req, res, results);
+  const summary = bulkSummary(results, policy, req.bulk.params);
+  flash(req, summary.type, `${summary.message} ${unarchivedAsDrafts(asDrafts)}`);
+  return res.redirect(303, req.bulk.back);
 });
 
 router.post('/board/problems/:id/status', canManage, async (req, res, next) => {
@@ -224,6 +269,11 @@ router.post('/board/problems/:id/status', canManage, async (req, res, next) => {
   // Back to the view the button was pressed in (Open problems or Archived), never elsewhere.
   const back = safeBulkBack(req.body?.back, bulkList('problems'));
   try {
+    if (req.body?.status === UNARCHIVE) {
+      const out = await unarchiveProblem(req.params.id, { req });
+      flash(req, 'success', out.status === 'draft' ? unarchivedAsDrafts() : 'Problem is unarchived: closed to new applications, with its page on the website.');
+      return res.redirect(303, back);
+    }
     const out = await setProblemStatus(req.params.id, req.body?.status, { req });
     const where = req.body.status === 'archived' ? ' It is under Archived now.' : '';
     flash(req, out.changed ? 'success' : 'info', out.changed ? `Problem is now ${PROBLEM_STATUS_LABELS[req.body.status].toLowerCase()}.${where}` : 'Nothing changed.');
@@ -412,7 +462,7 @@ async function renderApplication(req, res, id, problem = null, status = 200) {
   const user = req.user;
   const [app, fmt] = await Promise.all([getApplication(id, { user }), formatter()]);
   const manage = can(user, 'board.manage');
-  const projects = manage && app.funded ? await projectChoices() : [];
+  const projects = manage && app.funded ? await projectChoices({ currentId: app.projectId }) : [];
   res.status(status);
   return render(res, 'application', {
     title: `${app.teamName}: application`,

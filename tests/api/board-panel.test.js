@@ -12,6 +12,12 @@
 //   Unarchive (to closed); an Archived view (?show=archived) with its count, which the
 //   main list leaves out; Select more: Close and Archive (Unarchive in the Archived
 //   view), each item through setProblemStatus, audited board.problem_update.
+//
+//   Fixes after review (2026-12-02): Select more's Archive skips drafts (as the row,
+//   which offers Archive only on a closed problem), and Unarchive brings a problem that
+//   was not on the website when it was archived back as a draft, so Archive then
+//   Unarchive never gives a draft a public page past Publish's checks. D4 (R23): the
+//   board is admins' alone; a Website editor is refused every board page and post.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,6 +27,7 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const board = await import('../../src/services/board.js');
+const { getPublicProblem } = await import('../../src/services/portal.js');
 const { ADMIN_NAV, adminLinks, areaForPath } = await import('../../src/admin/nav.js');
 
 let seq = 0;
@@ -37,6 +44,7 @@ const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie
 let pillarId;
 let admin;
 let editor;
+let websiteEditor;
 let viewer;
 
 async function problem({ status = 'open', funding = 1500, dates = true, criteria = true, title } = {}) {
@@ -88,7 +96,9 @@ const rowOf = (html, id) => new RegExp(`<tr data-problem-id="${id}">[\\s\\S]*?</
 
 before(async () => {
   ({ id: pillarId } = await db('pillars').orderBy('id').first('id'));
-  [admin, editor, viewer] = await Promise.all([session(['admin']), session(['editor']), session(['viewer'])]);
+  // Final polish R23: the Website editor opens only the Website now; the board's reviewer
+  // here is an admin, and websiteEditor checks the refusals.
+  [admin, editor, viewer, websiteEditor] = await Promise.all([session(['admin']), session(['admin']), session(['viewer']), session(['editor'])]);
 });
 
 // ---------------------------------------------------------------------------------
@@ -106,11 +116,17 @@ describe('R28: the Applications page is gone', () => {
     // Anything that is not an id goes to the list, never somewhere made up.
     assert.equal(await to('/admin/board?app=../../x&problem=1e3'), '/admin/board/problems');
     assert.equal(await to('/admin/board?app=1&app=2'), '/admin/board/problems');
-    // The targets open (an editor scores, so they land on real pages too).
+    // The targets open for the board's reviewers (admins, D4).
     await page(editor, `/admin/board/applications/${app.id}`).expect(200);
     await page(editor, `/admin/board/problems/${p.id}`).expect(200);
-    // Still behind the board's own rule: a viewer is refused, a visitor sent to sign in.
-    await page(viewer, '/admin/board/problems').expect(403);
+    // Still behind the board's own rule: a viewer and a Website editor are refused at the
+    // target (the redirect itself is the staff guard's; editor-guards.test.js allows the
+    // 301 on legacy rows), a visitor sent to sign in.
+    for (const who of [viewer, websiteEditor]) {
+      await page(who, '/admin/board/problems').expect(403);
+      assert.equal((await page(who, `/admin/board?app=${app.id}`)).headers.location, `/admin/board/applications/${app.id}`);
+      await page(who, `/admin/board/applications/${app.id}`).expect(403);
+    }
     const visitor = await request.get('/admin/board');
     assert.equal(visitor.status, 303);
     // The panel route went with the list.
@@ -222,7 +238,7 @@ describe('R28: the Applications page is gone', () => {
     await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
     const { milestoneId } = await board.addMilestone(app.id, { title: 'Links', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
     const archived = await problem({ status: 'archived' });
-    for (const who of [admin, editor]) {
+    for (const who of [admin]) {
       for (const url of [
         '/admin',
         '/admin/board/problems',
@@ -234,8 +250,7 @@ describe('R28: the Applications page is gone', () => {
         `/admin/board/applications/${app.id}/milestones/${milestoneId}/edit`,
         `/admin/activity?type=application`,
       ]) {
-        const res = await page(who, url);
-        if (res.status !== 200) continue; // an editor's refused admin-only page
+        const res = await page(who, url).expect(200);
         assert.doesNotMatch(res.text, /["'](\/admin\/board(\?[^"']*)?)["']/, `${url} links to the removed list`);
       }
     }
@@ -284,9 +299,18 @@ describe('R29: Open problems', () => {
     assert.deepEqual(buttons(rowOf(arch, archived.id)), ['Unarchive']);
     assert.match(rowOf(arch, archived.id), /name="back" value="\/admin\/board\/problems\?show=archived"/);
 
-    // Editors see no Edit button and no status buttons.
-    const ed = (await page(editor, '/admin/board/problems').expect(200)).text;
-    assert.doesNotMatch(ed, /data-problem-edit|\/status"/);
+    // Unarchive posts "unarchive" (the service picks closed or draft), and its confirm says
+    // which: this one has no audit row and its applications opened yesterday, so closed.
+    assert.match(rowOf(arch, archived.id), /name="status" value="unarchive"/);
+    assert.match(rowOf(arch, archived.id), /data-confirm="Unarchive this problem\? It comes back to the list as closed, and its page shows on the website\."/);
+    // Archive's confirm says what leaves the website and what does not.
+    assert.match(rowOf(list, closed.id), /data-confirm="Archive this problem\? Its page leaves the website, and it moves from this list to Archived, where you can unarchive it\. Funded teams shown on the website still name it\."/);
+
+    // D4 (R23): a Website editor and a viewer open neither view.
+    for (const who of [websiteEditor, viewer]) {
+      await page(who, '/admin/board/problems').expect(403);
+      await page(who, '/admin/board/problems?show=archived').expect(403);
+    }
   });
 
   test('each step is one button, audited like any problem change; publishing needs a criterion and dates', async () => {
@@ -299,15 +323,20 @@ describe('R29: Open problems', () => {
     const row = await db('audit_log').where({ action: 'board.problem_update', entity_id: String(p.id) }).orderBy('id', 'desc').first();
     assert.deepEqual(row.before, { status: 'draft' });
     assert.deepEqual(row.after, { status: 'open' });
-    // Close, Archive, then Unarchive from the Archived view (back to closed, back to that view).
+    // Close, Archive, then Unarchive from the Archived view (back to closed, as it was
+    // when archived, and back to that view).
     await form(admin, `/admin/board/problems/${p.id}/status`, { status: 'closed' }).expect(303);
     const archivedRes = await form(admin, `/admin/board/problems/${p.id}/status`, { status: 'archived' }).expect(303);
     assert.equal(await statusOf(p.id), 'archived');
     const flashPage = await page(admin, archivedRes.headers.location).expect(200);
     assert.match(flashPage.text, /It is under Archived now\./);
-    await form(admin, `/admin/board/problems/${p.id}/status`, { status: 'closed', back: '/admin/board/problems?show=archived' })
+    const unarchived = await form(admin, `/admin/board/problems/${p.id}/status`, { status: 'unarchive', back: '/admin/board/problems?show=archived' })
       .expect(303)
       .expect('Location', '/admin/board/problems?show=archived');
+    assert.equal(await statusOf(p.id), 'closed');
+    assert.match((await page(admin, unarchived.headers.location).expect(200)).text, /Problem is unarchived: closed to new applications, with its page on the website\./);
+    // Unarchive on a problem that is not archived changes nothing.
+    await form(admin, `/admin/board/problems/${p.id}/status`, { status: 'unarchive' }).expect(303);
     assert.equal(await statusOf(p.id), 'closed');
     // `back` is only ever the list, in either view.
     await form(admin, `/admin/board/problems/${p.id}/status`, { status: 'open', back: 'https://evil.example/admin/board/problems' }).expect(303).expect('Location', '/admin/board/problems');
@@ -321,9 +350,14 @@ describe('R29: Open problems', () => {
     assert.equal(refused.headers.location, '/admin/board/problems');
     assert.equal(await statusOf(undated.id), 'draft');
 
-    // Editors can't post, through the screen or the service.
-    await form(editor, `/admin/board/problems/${p.id}/status`, { status: 'open' }).expect(403);
-    await assert.rejects(board.setProblemStatus(p.id, 'open', { user: editor.user }), (e) => e.status === 403);
+    // A Website editor (R23) and a viewer can't post, through the screen or the service.
+    for (const who of [websiteEditor, viewer]) {
+      await form(who, `/admin/board/problems/${p.id}/status`, { status: 'open' }).expect(403);
+      await form(who, `/admin/board/problems/${p.id}/status`, { status: 'unarchive' }).expect(403);
+      await assert.rejects(board.setProblemStatus(p.id, 'open', { user: who.user }), (e) => e.status === 403);
+      await assert.rejects(board.unarchiveProblem(p.id, { user: who.user }), (e) => e.status === 403);
+    }
+    assert.equal(await statusOf(p.id), 'closed');
   });
 
   test('the Archived view lists archived problems with its count; the main list leaves them out', async () => {
@@ -349,7 +383,7 @@ describe('R29: Open problems', () => {
     await page(editor, '/admin/board/problems?show=nonsense').expect(200);
   });
 
-  test('Select more: Close and Archive on the list, Unarchive in the Archived view, each audited; editors have none', async () => {
+  test('Select more: Close and Archive on the list, Unarchive in the Archived view; a Website editor has none', async () => {
     const off = (await page(admin, '/admin/board/problems').expect(200)).text;
     assert.match(off, /<a class="button select-toggle" href="\/admin\/board\/problems\?select=1"/);
     assert.match(off, /<form class="bulk-bar" id="bulk-form" method="post" action="\/admin\/board\/problems\/bulk"[^>]* hidden>/);
@@ -364,8 +398,9 @@ describe('R29: Open problems', () => {
     const archivedOn = (await page(admin, '/admin/board/problems?show=archived&select=1').expect(200)).text;
     assert.match(bar(archivedOn), /name="back" value="\/admin\/board\/problems\?show=archived"/);
 
-    const ed = (await page(editor, '/admin/board/problems?select=1').expect(200)).text;
-    assert.doesNotMatch(ed, /data-select-toggle|bulk-form|data-select-item/);
+    // D4 (R23): a Website editor and a viewer can't open the list to select from it.
+    await page(websiteEditor, '/admin/board/problems?select=1').expect(403);
+    await page(viewer, '/admin/board/problems?select=1').expect(403);
   });
 
   test('bulk Close: open ones close; drafts, closed and archived ones are skipped with the reason', async () => {
@@ -386,29 +421,89 @@ describe('R29: Open problems', () => {
     assert.match(next.text, /2 closed\. 2 skipped: 1 still a draft, 1 already closed\./);
   });
 
-  test('bulk Archive takes drafts and closed problems (an open one is skipped); Unarchive brings them back closed', async () => {
+  test('bulk Archive takes closed problems only (drafts and open ones are skipped); Unarchive brings them back closed', async () => {
     const c = await problem({ status: 'closed' });
     const d = await problem({ status: 'draft' });
     const o = await problem({ status: 'open' });
     const res = await form(admin, '/admin/board/problems/bulk', { action: 'archive', ids: [c.id, d.id, o.id].map(String) }).expect(303);
-    assert.deepEqual(await Promise.all([c, d, o].map((p) => statusOf(p.id))), ['archived', 'archived', 'open']);
-    assert.match((await page(admin, res.headers.location).expect(200)).text, /2 archived\. 1 skipped: still open \(close it first\)\./);
+    assert.deepEqual(await Promise.all([c, d, o].map((p) => statusOf(p.id))), ['archived', 'draft', 'open']);
+    assert.match((await page(admin, res.headers.location).expect(200)).text, /1 archived\. 2 skipped: 1 still a draft \(archive it from its page\), 1 still open \(close it first\)\./);
+    assert.equal((await db('audit_log').where({ action: 'board.problem_update', entity_id: String(d.id) })).length, 0, 'the draft is untouched');
     const arch = ids((await page(admin, '/admin/board/problems?show=archived').expect(200)).text, 'data-problem-id');
-    assert.ok(arch.includes(c.id) && arch.includes(d.id));
+    assert.ok(arch.includes(c.id) && !arch.includes(d.id));
 
     const back = await form(admin, '/admin/board/problems/bulk', { action: 'unarchive', ids: [c.id, d.id, o.id].map(String), back: '/admin/board/problems?show=archived&select=1' })
       .expect(303)
       .expect('Location', '/admin/board/problems?show=archived');
-    assert.deepEqual(await Promise.all([c, d, o].map((p) => statusOf(p.id))), ['closed', 'closed', 'open']);
-    assert.match((await page(admin, back.headers.location).expect(200)).text, /2 unarchived\. 1 skipped: not archived\./);
-    const audit = await db('audit_log').where({ action: 'board.problem_update', entity_id: String(d.id) }).orderBy('id');
-    assert.deepEqual(audit.map((r) => [r.before.status, r.after.status]), [['draft', 'archived'], ['archived', 'closed']]);
+    assert.deepEqual(await Promise.all([c, d, o].map((p) => statusOf(p.id))), ['closed', 'draft', 'open']);
+    assert.match((await page(admin, back.headers.location).expect(200)).text, /1 unarchived\. 2 skipped: not archived\./);
+    const audit = await db('audit_log').where({ action: 'board.problem_update', entity_id: String(c.id) }).orderBy('id');
+    assert.deepEqual(audit.map((r) => [r.before.status, r.after.status]), [['closed', 'archived'], ['archived', 'closed']]);
+  });
+
+  test('security: Archive then Unarchive never puts a draft on the website (no Publish step skipped)', async () => {
+    // The reported path: a draft with no criteria and no dates, bulk Archive, bulk
+    // Unarchive. Bulk Archive skips it now, so it stays a private draft.
+    const bare = await problem({ status: 'draft', criteria: false, dates: false });
+    const slugOf = async (id) => (await db('open_problems').where({ id }).first('slug')).slug;
+    const apply = async (id) => request.get(`/get-involved/universities/apply/${await slugOf(id)}`);
+    assert.equal((await apply(bare.id)).status, 404);
+    await form(admin, '/admin/board/problems/bulk', { action: 'archive', ids: [String(bare.id)] }).expect(303);
+    assert.equal(await statusOf(bare.id), 'draft');
+    await form(admin, '/admin/board/problems/bulk', { action: 'unarchive', ids: [String(bare.id)] }).expect(303);
+    assert.equal(await statusOf(bare.id), 'draft');
+    assert.equal(await getPublicProblem(await slugOf(bare.id)), null);
+    assert.equal((await apply(bare.id)).status, 404);
+
+    // A draft archived from its edit form (which the plan keeps): Unarchive, in bulk or
+    // from its row, brings it back a draft, never closed, so its page stays off the site.
+    // Dated in the past, so only the audit row that archived it tells it was a draft.
+    const fields = (p) => ({ title: p.title, summary: 'S.', details: 'D.', pillarId: String(pillarId), opensOn: '2026-01-01', closesOn: '2026-02-01' });
+    const viaForm = await problem({ status: 'draft', criteria: false, dates: false });
+    const viaRow = await problem({ status: 'draft', criteria: false, dates: false });
+    for (const p of [viaForm, viaRow]) {
+      await form(admin, `/admin/board/problems/${p.id}`, { ...fields(p), status: 'archived' }).expect(303);
+      assert.equal(await statusOf(p.id), 'archived');
+    }
+    const arch = (await page(admin, '/admin/board/problems?show=archived').expect(200)).text;
+    assert.match(rowOf(arch, viaRow.id), /comes back as a draft and stays off the website/);
+    const bulk = await form(admin, '/admin/board/problems/bulk', { action: 'unarchive', ids: [String(viaForm.id)], back: '/admin/board/problems?show=archived' }).expect(303);
+    assert.match((await page(admin, bulk.headers.location).expect(200)).text, /1 unarchived\. 1 came back as a draft: it was not on the website when it was archived, so it stays off the website\./);
+    const row = await form(admin, `/admin/board/problems/${viaRow.id}/status`, { status: 'unarchive' }).expect(303);
+    assert.match((await page(admin, row.headers.location).expect(200)).text, /Problem is unarchived as a draft: it was not on the website when it was archived, so it stays off the website\./);
+    for (const p of [viaForm, viaRow]) {
+      assert.equal(await statusOf(p.id), 'draft');
+      assert.equal(await getPublicProblem(await slugOf(p.id)), null, `problem ${p.id} has no public page`);
+      assert.equal((await apply(p.id)).status, 404);
+      const last = await db('audit_log').where({ action: 'board.problem_update', entity_id: String(p.id) }).orderBy('id', 'desc').first();
+      assert.deepEqual([last.before, last.after], [{ status: 'archived' }, { status: 'draft' }]);
+    }
+
+    // A problem that was on the website comes back closed, its page with it.
+    const pub = await problem({ status: 'closed' });
+    await form(admin, `/admin/board/problems/${pub.id}/status`, { status: 'archived' }).expect(303);
+    assert.equal(await getPublicProblem(await slugOf(pub.id)), null, 'archived: no page');
+    assert.deepEqual(await board.unarchiveProblem(pub.id, { user: admin.user }), { changed: true, status: 'closed' });
+    assert.ok(await getPublicProblem(await slugOf(pub.id)), 'closed again: its page is back');
+
+    // With no audit row (seeded or older data): teams applied or its applications
+    // opened → closed; neither → draft.
+    const seededOpened = await problem({ status: 'archived' });
+    const seededApplied = await problem({ status: 'archived', dates: false });
+    await application(seededApplied.id);
+    const seededNever = await problem({ status: 'archived', dates: false });
+    const seededFuture = await problem({ status: 'archived', dates: false });
+    await db('open_problems').where({ id: seededFuture.id }).update({ applications_open_at: db.raw("now() + interval '10 days'"), applications_close_at: db.raw("now() + interval '40 days'") });
+    const statuses = await board.unarchiveStatuses([seededOpened.id, seededApplied.id, seededNever.id, seededFuture.id]);
+    assert.deepEqual([seededOpened, seededApplied, seededNever, seededFuture].map((p) => statuses.get(p.id)), ['closed', 'closed', 'draft', 'draft']);
+    assert.deepEqual(await board.unarchiveProblem(seededNever.id, { user: admin.user }), { changed: true, status: 'draft' });
+    await assert.rejects(board.unarchiveProblem(seededNever.id, { user: admin.user }), (e) => e.status === 409 && e.code === 'status_not_allowed' && e.details.status === 'draft');
   });
 
   test('bulk refusals: role, CSRF, unknown action, bad or too many ids, a missing problem; nothing changes', async () => {
     const o = await problem({ status: 'open' });
-    // Editors and viewers: 403 before any item runs.
-    await form(editor, '/admin/board/problems/bulk', { action: 'close', ids: [String(o.id)] }).expect(403);
+    // A Website editor (R23) and a viewer: 403 before any item runs.
+    await form(websiteEditor, '/admin/board/problems/bulk', { action: 'close', ids: [String(o.id)] }).expect(403);
     await form(viewer, '/admin/board/problems/bulk', { action: 'close', ids: [String(o.id)] }).expect(403);
     // No CSRF token.
     await request.post('/admin/board/problems/bulk').set('Cookie', admin.cookie).type('form').send({ action: 'close', ids: [String(o.id)] }).expect(403);

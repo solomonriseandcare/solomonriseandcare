@@ -439,8 +439,9 @@ export async function updateProblem(id, input, opts = {}) {
 }
 
 /**
- * Publish, Close, Reopen, Archive or Unarchive from the Open problems list (admin, brief
- * §2.7 "draft, publish, close"; final polish R29), one at a time or through Select more.
+ * Publish, Close, Reopen or Archive from the Open problems list (admin, brief §2.7
+ * "draft, publish, close"; final polish R29), one at a time or through Select more
+ * (Unarchive is unarchiveProblem, below, which picks closed or draft).
  * Same rules and audit row as updateProblem: opening needs a scoring criterion and both
  * application dates.
  *
@@ -481,6 +482,80 @@ export async function setProblemStatus(id, status, opts = {}) {
   } catch (err) {
     throw fromCheckViolation(err);
   }
+}
+
+/**
+ * What Unarchive brings each archived problem back as. R29 says "to closed", and a
+ * closed problem has a page on the website (portal.js getPublicProblem), so closed is
+ * only for a problem that was published before it was archived; one archived as a
+ * draft comes back a draft, and Archive then Unarchive never puts a draft on the
+ * website past Publish's checks. The status it was archived from is read from the
+ * board.problem_update audit row that archived it (both the edit form and the list's
+ * buttons write one); with no such row (seeded or older data), a problem counts as
+ * published once teams applied to it or its applications opened.
+ * @param {import('knex').Knex} conn  db or a transaction
+ * @param {Array<{id: number, applications_open_at: Date|string|null}>} rows
+ * @returns {Promise<Map<number, 'closed'|'draft'>>}
+ */
+async function unarchiveTargets(conn, rows) {
+  const out = new Map();
+  if (!rows.length) return out;
+  const ids = rows.map((r) => Number(r.id));
+  const archives = await conn('audit_log')
+    .distinctOn('entity_id')
+    .where({ action: 'board.problem_update', entity_type: 'open_problem' })
+    .whereIn('entity_id', ids.map(String))
+    .whereRaw("after->>'status' = 'archived'")
+    .orderBy([{ column: 'entity_id' }, { column: 'id', order: 'desc' }])
+    .select('entity_id', conn.raw("before->>'status' as from_status"));
+  const applied = await conn('applications').whereIn('problem_id', ids).distinct('problem_id');
+  const archivedFrom = new Map(archives.map((r) => [Number(r.entity_id), r.from_status]));
+  const hasApplications = new Set(applied.map((r) => Number(r.problem_id)));
+  for (const r of rows) {
+    const id = Number(r.id);
+    const opened = Boolean(r.applications_open_at) && new Date(r.applications_open_at).getTime() <= Date.now();
+    const published = archivedFrom.has(id) ? archivedFrom.get(id) !== 'draft' : hasApplications.has(id) || opened;
+    out.set(id, published ? 'closed' : 'draft');
+  }
+  return out;
+}
+
+/**
+ * For the Archived view's Unarchive buttons: what each archived problem would come back
+ * as ('closed' or 'draft'), so the confirm says whether its page returns to the website.
+ * @param {number[]} ids
+ * @returns {Promise<Map<number, 'closed'|'draft'>>}
+ */
+export async function unarchiveStatuses(ids) {
+  if (!ids.length) return new Map();
+  const rows = await db('open_problems').whereIn('id', ids).where({ status: 'archived' }).select('id', 'applications_open_at');
+  return unarchiveTargets(db, rows);
+}
+
+/**
+ * Unarchive (R29), from the Archived view's row or Select more: back to closed when the
+ * problem was published before it was archived, else back to a draft (unarchiveTargets).
+ * Audited board.problem_update like any status change. A problem that is not archived
+ * changes nothing: 409 `status_not_allowed` with its status (Select more skips it).
+ * @returns {Promise<{changed: true, status: 'closed'|'draft'}>}
+ */
+export async function unarchiveProblem(id, opts = {}) {
+  requireManager(opts);
+  const pid = idOf(id, NO_PROBLEM);
+  return db.transaction(async (trx) => {
+    const before = await lockProblem(trx, pid);
+    if (before.status !== 'archived') {
+      throw new HttpError(409, 'status_not_allowed', 'Only an archived problem can be unarchived.', { field: 'status', status: before.status });
+    }
+    const next = (await unarchiveTargets(trx, [before])).get(pid);
+    await trx('open_problems').where({ id: pid }).update({ status: next, updated_at: trx.fn.now() });
+    await audit(
+      opts.req ?? null,
+      { action: 'board.problem_update', entityType: 'open_problem', entityId: pid, before: { status: 'archived' }, after: { status: next }, actorUserId: opts.user?.id },
+      trx,
+    );
+    return { changed: true, status: next };
+  });
 }
 
 // ---------------------------------------------------------------------------------
@@ -872,6 +947,7 @@ export async function getApplication(id, { user } = {}) {
       'r.relationship_type as record_type',
       'pj.name as project_name',
       'pj.is_example as project_is_example',
+      db.raw("case when pj.deleted_at is not null then 'deleted' when pj.is_draft then 'draft' end as project_not_live"),
       db.raw("coalesce(nullif(d.display_name, ''), d.email::text) as decided_by_name"),
     );
   if (!row) throw new HttpError(404, 'not_found', NO_APPLICATION);
@@ -1011,6 +1087,8 @@ export async function getApplication(id, { user } = {}) {
     projectId: row.project_id,
     projectName: row.project_name,
     projectIsExample: row.project_is_example ?? false,
+    // D8: a link kept to a project that later became a draft or went to Recently deleted.
+    projectNotLive: row.project_not_live ?? null,
     isPublished: row.is_published,
     isExample: row.is_example,
     updatedAt: row.updated_at,
@@ -1345,13 +1423,22 @@ export async function setPublished(applicationId, input = {}, opts = {}) {
   });
 }
 
-/** Projects an approved team can be linked to, for the form's list. */
 /**
  * The projects a funded team can be linked to: live ones only (D8: not a draft, not in
- * Recently deleted).
+ * Recently deleted), plus the project the team is linked to now (`currentId`) whatever
+ * its state, so the form shows that link as chosen and saving it again keeps it
+ * (linkProject changes nothing for the same id). `notLive` is 'draft' or 'deleted' for
+ * that one, else null.
+ * @param {{currentId?: number|null}} [opts]
  */
-export function projectChoices() {
-  return db('projects as p').whereRaw(LIVE_PROJECT_SQL).orderBy(['p.name', 'p.id']).select('p.id', 'p.name', 'p.status', 'p.is_example as isExample');
+export function projectChoices({ currentId = null } = {}) {
+  return db('projects as p')
+    .where((q) => {
+      q.whereRaw(LIVE_PROJECT_SQL);
+      if (currentId) q.orWhere('p.id', currentId);
+    })
+    .orderBy(['p.name', 'p.id'])
+    .select('p.id', 'p.name', 'p.status', 'p.is_example as isExample', db.raw("case when p.deleted_at is not null then 'deleted' when p.is_draft then 'draft' end as \"notLive\""));
 }
 
 /**

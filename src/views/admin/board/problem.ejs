@@ -115,7 +115,7 @@
         <% } %>
       </ul>
       <% if (errors.status) { %><p class="field__error" id="problem-status-error"><%= errors.status %></p><% } %>
-      <% if (!problem) { %><p class="field__help">A new problem has no scoring guide yet, so save it as a draft first.</p><% } else { %><p class="field__help">Archived takes the problem off the website and out of the Open problems list, into Archived. Its applications stay.</p><% } %>
+      <% if (!problem) { %><p class="field__help">A new problem has no scoring guide yet, so save it as a draft first.</p><% } else { %><p class="field__help">Archived takes the problem’s page off the website and the problem out of the Open problems list, into Archived. Its applications stay, and funded teams shown on the website still name it.</p><% } %>
     </fieldset>
     <p class="button-row"><button type="submit" class="button button--primary"><%= problem ? 'Save the problem' : 'Save as a draft' %></button>
       <a class="button" href="/admin/board/problems">Cancel</a></p>
