@@ -401,8 +401,7 @@ function cleanFileName(name) {
  * contact (type university)"), by the intake's rules (services/crm.js receiveInquiry):
  * the address finds the contact it belongs to by ANY of the contact's emails
  * (crm-contacts.js findContactByEmail); a new address makes a contact named after the
- * university with that address as its main email. Nothing detects duplicates: staff
- * merge two contacts by hand (Inquiries → Contacts).
+ * university with that address as its main email. Nothing detects duplicates.
  * Call inside the transaction holding the email's intake lock.
  */
 async function matchApplicant(trx, { name, email, university, countryCode, region, isExample }) {
@@ -595,9 +594,12 @@ export async function submitApplication(input, { proposal = null, proposalName =
       .returning(['id']);
     if (mediaId) await trx('application_files').insert({ application_id: application.id, media_id: mediaId });
 
+    // board_only (final polish R55): the line names the team and the problem, which are
+    // for people who may open the board; the contact timeline leaves it out for others.
     await trx('crm_notes').insert({
       record_id: match.recordId,
       kind: 'system',
+      board_only: true,
       body:
         data.kind === 'submission'
           ? `${data.name} submitted the team "${data.teamName}"'s work on the open problem "${problem.title}" (submission #${application.id}).`
@@ -893,6 +895,7 @@ export async function submitProgressReport(applicationId, milestoneId, input, { 
     await trx('crm_notes').insert({
       record_id: application.record_id,
       kind: 'system',
+      board_only: true,
       body: `${report ? 'An updated progress report' : 'A progress report'} arrived for the milestone "${milestone.title}" (application #${applicationId}).`,
     });
     await trx('crm_records').where({ id: application.record_id }).update({ last_activity_at: trx.fn.now(), updated_at: trx.fn.now() });
