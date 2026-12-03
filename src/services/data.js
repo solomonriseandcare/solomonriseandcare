@@ -156,13 +156,23 @@ function baseType(c) {
 
 // The shape each key type must have in an address. A value that doesn't match is a 404
 // before any query runs, so an edited address can't reach SQL with an odd value (the
-// value is a bound parameter anyway).
+// value is a bound parameter anyway). The shape is not the whole story: see keyShaped
+// and IMPOSSIBLE_KEY below for a day that doesn't exist and a number too big for its column.
 const KEY_PATTERNS = {
   integer: /^-?\d{1,16}$/,
   uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   date: /^\d{4}-\d{2}-\d{2}$/,
   text: /^[A-Za-z0-9_.-]{1,200}$/,
 };
+
+// Does `raw` have the shape of a key of this type? A date must also be a real day
+// (2026-02-30 has the shape but Postgres refuses it as a date).
+const keyShaped = (type, raw) => (KEY_PATTERNS[type] ?? KEY_PATTERNS.text).test(raw) && (type !== 'date' || realDate(raw));
+
+// SQLSTATEs for a key of the right shape that its column still can't hold: a number too
+// big for a smallint id (22003; eight reference tables have one) or a day that isn't one
+// (22008). No row can have such a key, so it is "not found", never a database error.
+const IMPOSSIBLE_KEY = new Set(['22003', '22008']);
 
 /** "5" or "2026-01-01,US" → { id: 5 } / { date, country_code }; 404 for anything else. */
 export function parseKey(t, param) {
@@ -172,7 +182,7 @@ export function parseKey(t, param) {
   t.key.forEach((name, i) => {
     const type = baseType(t.columnsByName.get(name));
     const raw = parts[i];
-    if (!(KEY_PATTERNS[type] ?? KEY_PATTERNS.text).test(raw)) throw notFound(t);
+    if (!keyShaped(type, raw)) throw notFound(t);
     out[name] = type === 'integer' ? Number(raw) : raw;
   });
   return out;
@@ -203,10 +213,16 @@ function hideRows(qb, t) {
   return qb;
 }
 
-// One row by key: the shown columns only, hidden rows left out. null when there is none.
-// `conn` lets a caller read inside its own transaction.
+// One row by key: the shown columns only, hidden rows left out. null when there is none,
+// including a key its column can't hold (IMPOSSIBLE_KEY). `conn` lets a caller read inside
+// its own transaction.
 async function fetchRow(t, key, conn = db) {
-  return (await hideRows(conn(t.name).where(key), t).first(selectList(t))) ?? null;
+  try {
+    return (await hideRows(conn(t.name).where(key), t).first(selectList(t))) ?? null;
+  } catch (err) {
+    if (IMPOSSIBLE_KEY.has(err?.code)) return null;
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------------
@@ -807,12 +823,19 @@ function applySearch(qb, t, q) {
     // ::text so an email (citext) or choice column compares as text; the column is a bound
     // identifier and the pattern a bound value.
     for (const c of shown(t).filter((x) => SEARCHABLE.has(x.type))) w.orWhereRaw('??::text ilike ?', [c.name, likePattern(q)]);
+    // The key is compared as text, in the form Postgres writes it, so a value its column
+    // can't hold (40000 on a smallint id, 2026-02-30) simply matches nothing instead of
+    // failing the whole search. The text search above already reads every row.
     for (const k of t.key) {
       const type = baseType(t.columnsByName.get(k));
-      if ((KEY_PATTERNS[type] ?? KEY_PATTERNS.text).test(q)) w.orWhere(k, type === 'integer' ? Number(q) : q);
+      if (!keyShaped(type, q)) continue;
+      const text = type === 'integer' ? BigInt(q).toString() : type === 'uuid' ? q.toLowerCase() : q;
+      w.orWhereRaw('??::text = ?', [k, text]);
     }
   });
 }
+
+const FILTER_FITS_NOTHING = 'That filter doesn’t match anything.';
 
 /** Exact filters from links like "Used by: 3 field entries" (?project_id=5). */
 function applyFilters(qb, t, query) {
@@ -823,7 +846,7 @@ function applyFilters(qb, t, query) {
     const raw = query?.[c.name];
     if (typeof raw !== 'string' || raw === '') continue;
     const type = baseType(c);
-    if (!(KEY_PATTERNS[type] ?? KEY_PATTERNS.text).test(raw)) throw new HttpError(404, 'not_found', 'That filter doesn’t match anything.');
+    if (!keyShaped(type, raw)) throw new HttpError(404, 'not_found', FILTER_FITS_NOTHING);
     const value = type === 'integer' ? Number(raw) : raw;
     qb.where(c.name, value);
     filters.push({ name: c.name, label: c.label, value });
@@ -842,7 +865,14 @@ export async function listRows(name, query = {}) {
   const base = hideRows(db(t.name), t);
   applySearch(base, t, p.q);
   const filters = applyFilters(base, t, query);
-  const [{ n: total }] = await base.clone().count({ n: '*' });
+  // A filter number too big for its column (?pillar_id=99999 on a smallint) fits no row:
+  // the same 404 as a filter of the wrong shape.
+  const [{ n: total }] = await base
+    .clone()
+    .count({ n: '*' })
+    .catch((err) => {
+      throw IMPOSSIBLE_KEY.has(err?.code) ? new HttpError(404, 'not_found', FILTER_FITS_NOTHING) : err;
+    });
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(p.page, pageCount);
   // Sort only by a real column of this table that isn't secret or JSON; anything else is
