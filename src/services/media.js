@@ -227,13 +227,15 @@ function pngKeyword(buf, start, length) {
  * chunks), JPEG APP13 and PNG raw-profile IPTC, and any data hidden after the image's
  * end (see trailerMetadata).
  *
- * Only the JPEG walk can answer ['unreadable']. The PNG and WebP walks stop quietly
- * when a chunk length runs past the end of the file, and then report only what they
- * found before that point (no 'trailing', no 'unreadable'), so a truncated PNG or WebP
- * passes this check where a truncated JPEG is refused (a known gap, not a choice).
+ * A file whose structure can't be walked to its end adds 'unreadable', as a truncated
+ * JPEG is refused: a PNG that never reaches IEND (cut off, or a chunk length that jumps
+ * past the end, which could hide an eXIf chunk behind it), and a WebP whose RIFF size or
+ * a chunk's size runs past the end. validateUpload refuses these as unreadable_image.
+ * A WebP's last chunk may still lack its pad byte (writers differ).
  * @param {Buffer} buf
  * @param {string} [mimeType] defaults to the detected type
- * @returns {string[]} e.g. ['exif'] or []; ['unreadable'] when a JPEG can't be walked
+ * @returns {string[]} e.g. ['exif'] or []; with 'unreadable' when the file can't be
+ *   walked to its end (only ['unreadable'] for a JPEG)
  */
 export function findMetadata(buf, mimeType = detectType(buf)) {
   if (mimeType === 'image/jpeg') {
@@ -243,7 +245,8 @@ export function findMetadata(buf, mimeType = detectType(buf)) {
   if (mimeType === 'image/png') {
     const found = [];
     // Chunks: length(4) type(4) data crc(4), from offset 8. The loop stops when fewer
-    // than 8 bytes remain, so a length that jumps past the end simply ends the walk.
+    // than 8 bytes remain, so a length that jumps past the end ends the walk without
+    // reaching IEND: unreadable.
     for (let i = 8; i + 8 <= buf.length; ) {
       const length = buf.readUInt32BE(i);
       const type = buf.toString('latin1', i + 4, i + 8);
@@ -257,19 +260,23 @@ export function findMetadata(buf, mimeType = detectType(buf)) {
       i += 12 + length;
       if (type === 'IEND') return [...found, ...trailerMetadata(buf.subarray(i))];
     }
-    return found;
+    return [...found, 'unreadable'];
   }
   if (mimeType === 'image/webp') {
     const found = [];
     // The RIFF header's size marks where the image ends for a decoder; the chunk walk
     // stops there and whatever follows is a trailer.
     const riffEnd = 8 + buf.readUInt32LE(4);
-    // RIFF chunks: fourcc(4) size(4, LE) data, padded to even length, from offset 12.
-    for (let i = 12; i + 8 <= Math.min(riffEnd, buf.length); ) {
+    if (riffEnd > buf.length) return ['unreadable'];
+    // RIFF chunks: fourcc(4) size(4, LE) data, padded to even length, from offset 12. A
+    // chunk whose data runs past the RIFF end is unreadable; its pad byte alone may be
+    // missing (the walk then steps just past riffEnd and stops).
+    for (let i = 12; i + 8 <= riffEnd; ) {
       const type = buf.toString('latin1', i, i + 4);
       const size = buf.readUInt32LE(i + 4);
       if (type === 'EXIF') found.push('exif');
       if (type === 'XMP ') found.push('xmp');
+      if (i + 8 + size > riffEnd) return [...found, 'unreadable'];
       i += 8 + size + (size % 2);
     }
     return [...found, ...trailerMetadata(buf.subarray(riffEnd))];
@@ -357,6 +364,10 @@ export function validateUpload(buf, { allowed, maxBytes, rejectMetadata = true, 
   }
   if (rejectMetadata) {
     const meta = findMetadata(buf, mimeType);
+    // A file that can't be walked to its end gets the broken-file message, not the
+    // hidden-data one: a camera or canvas never writes one, and what follows the break
+    // can't be checked.
+    if (meta.includes('unreadable')) throw new HttpError(422, 'unreadable_image', `The ${label} could not be read as an image.`);
     // XMP, IPTC and trailers are refused along with EXIF: each can hold the same GPS
     // tags. The field app's canvas re-encode (§10.4) writes none of them, so only an
     // unprocessed file trips this.

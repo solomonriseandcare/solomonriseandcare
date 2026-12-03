@@ -3,15 +3,20 @@
 //   - pins.setProjectFeature: two saves that create a project's first pin at once
 //     (Website → Projects on the website, a double Save, two tabs) both succeed with
 //     one live pin, instead of the second answering 500 on a unique violation.
+//   - media.findMetadata / validateUpload: a PNG that never reaches IEND, or a WebP whose
+//     RIFF size or a chunk size runs past the end, is refused as unreadable_image (as a
+//     JPEG without its end marker is), so metadata behind a lying length can't slip by.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
+import { makeJpeg, makePng, withExifGps } from '../fixtures/make-fixtures.mjs';
 
 const { request, db } = await createTestApp();
 const pinsService = await import('../../src/services/pins.js');
+const media = await import('../../src/services/media.js');
 
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
@@ -78,5 +83,62 @@ describe('setProjectFeature: two saves creating the first pin at once', () => {
     assert.equal(live.length, 1);
     assert.equal(live[0].status, 'published');
     assert.equal(results[0].value.pinId, results[1].value.pinId, 'the second save updated the first one’s pin');
+  });
+});
+
+describe('validateUpload: a PNG or WebP whose structure runs past the end is unreadable', () => {
+  const opts = { allowed: ['image/png', 'image/jpeg', 'image/webp'], maxBytes: 3 * 1024 * 1024 };
+  const unreadable = (e) => e.status === 422 && e.code === 'unreadable_image';
+
+  /** One PNG chunk: length, type, data, then a CRC the walker does not check. */
+  const pngChunk = (type, data, length = data.length) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(length, 0);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, data, Buffer.alloc(4)]);
+  };
+  const EXIF_DATA = Buffer.from('Exif\0\0MM\0*\0\0\0\x08', 'latin1');
+
+  /** A RIFF WebP from chunks; `riffSize` overrides the header's size. */
+  const webp = (chunks, { riffSize } = {}) => {
+    const body = Buffer.concat([Buffer.from('WEBP', 'latin1'), ...chunks]);
+    const head = Buffer.from('RIFF\0\0\0\0', 'latin1');
+    head.writeUInt32LE(riffSize ?? body.length, 4);
+    return Buffer.concat([head, body]);
+  };
+  const webpChunk = (type, data, { size = data.length, pad = true } = {}) => {
+    const head = Buffer.alloc(8);
+    head.write(type, 0, 'latin1');
+    head.writeUInt32LE(size, 4);
+    return Buffer.concat([head, data, pad ? Buffer.alloc(data.length % 2) : Buffer.alloc(0)]);
+  };
+  const VP8L = Buffer.from([0x2f, 0x3f, 0xc0, 0x0b, 0x00, 0, 0, 0, 0, 0]); // 64 × 48
+
+  test('whole files still pass, a missing last WebP pad byte included', () => {
+    assert.equal(media.validateUpload(makePng(), opts).mimeType, 'image/png');
+    assert.equal(media.validateUpload(webp([webpChunk('VP8L', VP8L)]), opts).mimeType, 'image/webp');
+    const odd = Buffer.concat([VP8L, Buffer.from([0])]); // 11 bytes: a pad byte is due
+    assert.equal(media.validateUpload(webp([webpChunk('VP8L', odd, { pad: false })]), opts).width, 64);
+  });
+
+  test('a PNG cut short is refused', () => {
+    const png = makePng();
+    assert.throws(() => media.validateUpload(png.subarray(0, png.length - 20), opts), unreadable);
+  });
+
+  test('a PNG chunk whose length jumps past the end cannot hide an eXIf chunk behind it', () => {
+    const png = makePng();
+    const beforeIend = png.subarray(0, png.length - 12);
+    const lying = Buffer.concat([beforeIend, pngChunk('tEXt', Buffer.alloc(0), 0x7fffffff), pngChunk('eXIf', EXIF_DATA), png.subarray(png.length - 12)]);
+    assert.throws(() => media.validateUpload(lying, opts), unreadable);
+    // Nor can a PNG without IEND carry a whole JPEG (with its GPS) after it.
+    assert.throws(() => media.validateUpload(Buffer.concat([beforeIend, withExifGps(makeJpeg({ seed: 7 }))]), opts), unreadable);
+  });
+
+  test('a WebP whose RIFF size or a chunk size runs past the end is refused', () => {
+    const clean = webp([webpChunk('VP8L', VP8L)]);
+    assert.throws(() => media.validateUpload(webp([webpChunk('VP8L', VP8L)], { riffSize: clean.length + 1000 }), opts), unreadable);
+    const lying = webp([webpChunk('VP8L', VP8L, { size: 0x10000 }), webpChunk('EXIF', EXIF_DATA)]);
+    assert.throws(() => media.validateUpload(lying, opts), unreadable);
   });
 });
