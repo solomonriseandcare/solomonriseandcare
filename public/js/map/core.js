@@ -178,17 +178,20 @@ const SITE_PATH = /^\/(projects|our-businesses)\/[a-z0-9][a-z0-9-]{0,99}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
 // Text is cut to the card's lengths here (title and area to 60, as the card form's own
 // limits). The server's area_label may be up to 120 characters and a title can fall
-// back to a project name of up to 120, so a long one is cut short on the card without
-// an ellipsis.
+// back to a project name of up to 120, so a longer title or area ends in "…" (still 60
+// at most): the card, the pin's label, the rail and the "Stop n of N" announcement then
+// show that words are missing. 60 stays the cap because the pin's label (.tip in
+// tour.css) does not wrap.
 export function clean(id, d) {
  d = d || {};
  const s = (v, n) => (typeof v === "string" ? v : "").trim().slice(0, n);
+ const cut = (v, n) => { const t = s(v, 10000); return t.length > n ? t.slice(0, n - 1).trimEnd() + "\u2026" : t; };
  const num = v => (typeof v === "number" && isFinite(v)) ? v : (typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : NaN);
  // A photo's pixel size, for the <img>'s width and height (§16); 0 when unknown.
  const px = v => { const n = num(v); return n >= 1 && n <= 10000 ? Math.round(n) : 0; };
  const lat = num(d.lat), lon = num(d.lon), m = d.metric && typeof d.metric === "object" ? d.metric : null;
  return {
-  id: String(id), title: s(d.title, 60), area: s(d.area, 60), desc: s(d.desc, 280),
+  id: String(id), title: cut(d.title, 60), area: cut(d.area, 60), desc: s(d.desc, 280),
   pillar: PILLARS[d.pillar] ? d.pillar : "edu", art: ART[d.art] ? d.art : "tank",
   lat: lat >= BOUNDS.lat0 && lat <= BOUNDS.lat1 ? lat : NaN, lon: lon >= BOUNDS.lon0 && lon <= BOUNDS.lon1 ? lon : NaN,
   span: isFinite(num(d.span)) ? clamp(num(d.span), 200, 700) : 330,

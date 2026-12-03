@@ -8,6 +8,8 @@
 //     JPEG without its end marker is), so metadata behind a lying length can't slip by.
 //   - media.updateLibraryItem: a Website editor refused linking consent records is told
 //     only admins can (consent.manage), not "admins and editors".
+//   - public/js/map/core.js clean(): a title or area longer than the card's 60
+//     characters ends in "…", so a cut name on the tour card, pin and rail shows it.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -157,5 +159,20 @@ describe('linking consent records: the refusal names who may', () => {
     const res = await api(people.editor, 'patch', `/api/admin/media/${up.body.item.id}`).send({ consentIds: [] }).expect(403);
     assert.equal(res.body.error.message, 'Only admins can link consent records.');
     assert.doesNotMatch(res.body.error.message, /editor/i);
+  });
+});
+
+describe('the map tour’s clean(): long titles and areas show they were cut', () => {
+  test('cut to 60 characters with an ellipsis; shorter text is unchanged', async () => {
+    const { clean } = await import('../../public/js/map/core.js');
+    const name = "Community water tank and rainwater harvesting for Malu'u Primary School"; // 71
+    const r = clean(1, { title: name, area: 'y'.repeat(100), lat: -9, lon: 160, status: 'published' });
+    assert.ok(r.title.length <= 60 && r.title.endsWith('…'), r.title);
+    assert.ok(name.startsWith(r.title.slice(0, -1)), 'the start of the name is kept');
+    assert.ok(r.area.length <= 60 && r.area.endsWith('…'), r.area);
+    const short = 'x'.repeat(40);
+    assert.equal(clean(1, { title: short, area: 'Malu’u, Malaita' }).title, short);
+    assert.equal(clean(1, { title: 'z'.repeat(60) }).title, 'z'.repeat(60), 'exactly 60 fits');
+    assert.equal(clean(1, { title: '  Padded title  ' }).title, 'Padded title');
   });
 });
