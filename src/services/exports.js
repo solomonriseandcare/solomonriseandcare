@@ -26,6 +26,27 @@
 // apostrophe so a spreadsheet never runs visitor-typed text as a formula. The route
 // counts and streams from one REPEATABLE READ snapshot, so the audit's row count is
 // exactly the file's.
+//
+// Who calls it: routes/admin/data.js (the confirmation page counts with countExport; the
+// POST builds the file with exportFile and streams it with services/csv.js sendCsv) and
+// the Data page's download card (downloadList). Spending & traffic links the
+// hosting-costs file too.
+//
+// Each SPECS entry describes one file:
+//   one, many, title, description   words for the page and the confirmation
+//   capability                      who may download it (checked again by the route)
+//   usesRange                       whether the page's period limits the rows
+//   personal                        false: the confirmation says it holds no names
+//   action, entityType              the audit entry written before the first byte
+//   base(conn, env)                 the FROM and WHERE: the rows that count (also counted)
+//   prepare(conn, env)              optional: extra reads before the file starts (the
+//                                   indicator columns, project progress)
+//   select(qb, conn, env)           joins, columns and order, added to base
+//   columns(extra)                  the CSV columns: header and key or value(row)
+// Tables read: inquiries, crm_records, crm_contacts, crm_contact_emails/phones,
+// crm_notes, inquiry_* lookups, field_reports, field_metric_values, metric_definitions
+// (+versions), projects, focus_areas, pillars, provinces, project_tags, project_assignments,
+// users (names only), media (a count), aws_cost_cache. Nothing is written here.
 
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
@@ -38,20 +59,28 @@ import { categoryFor, COST_CATEGORIES } from './costs.js';
 
 export const EXPORT_KINDS = Object.freeze(['inquiries', 'contacts', 'entries', 'projects', 'hosting-costs']);
 
+// SQL: the entry `fr` belongs to a live project (not a draft, not in Recently deleted, D8).
 const LIVE_REPORT_SQL = `exists (select 1 from projects lp where lp.id = fr.project_id and ${liveProjectSql('lp')})`;
 const COST_CATEGORY_LABELS = Object.freeze(Object.fromEntries(COST_CATEGORIES.map((c) => [c.key, c.label])));
-/** Postgres numeric arrives as a string: a number for the file, so a credit stays -12.34 (not '-12.34). */
+/**
+ * Postgres numeric arrives as a string: a number for the file, so a negative amount stays
+ * -12.34 rather than becoming text ('-12.34, see csv.js). Credits and refunds themselves
+ * are already left out of aws_cost_cache when it is copied (services/costs.js).
+ */
 const amountOf = (v) => {
   if (v === null || v === undefined) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
 
+// Plain words for the coded values the files show.
 const ENTRY_LABELS = Object.freeze({ ...ENTRY_TYPE_LABELS, photos: ENTRY_TYPE_LABELS.photos ?? 'Photos only' });
 const PROJECT_STATUS = Object.freeze({ planned: 'Planned', active: 'Active', completed: 'Completed', paused: 'Paused' });
 const yesNo = (b) => (b ? 'Yes' : 'No');
 
 /** "YYYY-MM-DD HH:MM" on the staff clock: a form every spreadsheet reads as a date. */
+// `column` and `as` are fixed strings written in this file, never from a request; the
+// time zone is a bound value.
 const stamp = (conn, column, tz, as) => conn.raw(`to_char(${column} at time zone ?, 'YYYY-MM-DD HH24:MI') as ${as}`, [tz]);
 
 /**
@@ -65,6 +94,8 @@ const overdueSql = (alias, clock) => ({
 });
 
 /** The indicators that have a value in the file's rows, in their public order. */
+// One query: every indicator with at least one value in the entries the filter keeps.
+// Its label is the published version's (or the key while none is published).
 async function indicatorColumns(conn, reportFilter) {
   const q = conn('field_metric_values as fmv')
     .join('field_reports as fr', 'fr.id', 'fmv.report_id')
@@ -76,8 +107,10 @@ async function indicatorColumns(conn, reportFilter) {
   return q;
 }
 
+// "Households reached (households)": the label and its unit, as the column heading.
 const metricHeader = (m) => `${m.label} (${m.unit})`;
 
+// The five files (fields explained in the header).
 const SPECS = Object.freeze({
   inquiries: {
     one: 'inquiry',
@@ -89,6 +122,7 @@ const SPECS = Object.freeze({
     action: 'crm.export_csv',
     entityType: 'crm_export',
     base: (conn, { win }) => {
+      // Real messages only; the period is by arrival time ([since, until) instants on the staff clock).
       const q = conn('inquiries as i').where('i.is_spam', false);
       if (win) q.andWhere('i.submitted_at', '>=', win.since).andWhere('i.submitted_at', '<', win.until);
       return q;
@@ -127,6 +161,7 @@ const SPECS = Object.freeze({
           conn.raw('(i.archived_at is not null) as archived'),
           conn.raw(`(select string_agg(pl.name, '; ' order by pl.sort_order, pl.id) from inquiry_pillars ip join pillars pl on pl.id = ip.pillar_id where ip.inquiry_id = i.id) as pillars`),
           conn.raw(`(select string_agg(st.label, '; ' order by st.id) from inquiry_support_types ist join support_types st on st.id = ist.support_type_id where ist.inquiry_id = i.id) as support_types`),
+          // Every reply staff sent for this message, oldest first, separated by a ---- line.
           conn.raw(`(select string_agg(n.body, E'\\n\\n----\\n\\n' order by n.created_at, n.id) from crm_notes n where n.inquiry_id = i.id and n.kind = 'email_out') as replies`),
           conn.raw(`${overdue.sql} as awaiting`, overdue.bindings),
           stamp(conn, 'i.submitted_at', tz, 'received'),
@@ -252,6 +287,9 @@ const SPECS = Object.freeze({
     action: 'data.export_csv',
     entityType: 'data_export',
     // Approved entries only, never story entries (they carry who a story is about).
+    // The rows the entries file covers, shared by the count, the rows and the indicator
+    // columns so all three always agree. The period is by visit_date (the day the work was
+    // done, a calendar day, both ends included), not by when the entry arrived.
     filter: ({ win }) => (qb) => {
       qb.where('fr.status', 'approved').andWhereNot('fr.entry_type', 'story').andWhereRaw(LIVE_REPORT_SQL);
       if (win) qb.andWhere('fr.visit_date', '>=', win.from).andWhere('fr.visit_date', '<=', win.to);
@@ -276,6 +314,7 @@ const SPECS = Object.freeze({
           'fr.is_example',
           conn.raw('(select count(*)::int from media m where m.report_id = fr.id and m.deleted_at is null) as photos'),
           conn.raw('exists (select 1 from field_report_checkins frc where frc.report_id = fr.id) as answered_todo'),
+          // { "<indicator id>": value } for this entry; columns() turns it into one column per indicator.
           conn.raw('(select jsonb_object_agg(v.metric_definition_id::text, v.value) from field_metric_values v where v.report_id = fr.id) as metric_values'),
           stamp(conn, 'fr.received_at', tz, 'received'),
           stamp(conn, 'fr.reviewed_at', tz, 'approved_on'),
@@ -311,9 +350,11 @@ const SPECS = Object.freeze({
     usesRange: false,
     action: 'data.export_csv',
     entityType: 'data_export',
+    // Live projects only. Published and unpublished both, with an "On the website" column.
     base: (conn) => conn('projects as p').whereRaw(liveProjectSql('p')),
     prepare: async (conn) => ({
       metrics: await indicatorColumns(conn, (qb) => qb.where('fr.status', 'approved').andWhereRaw(LIVE_REPORT_SQL)),
+      // Today's progress of every project (goal or ongoing), read on the export's snapshot.
       progress: await progressFor(null, { conn }),
     }),
     select: (qb, conn) =>
@@ -427,6 +468,7 @@ export function exportSpec(kind) {
 }
 
 /** How many rows the file will have. */
+// `conn` is the transaction the file will be read in, so the count matches it exactly.
 export async function countExport(conn, kind, env) {
   const row = await exportSpec(kind).base(conn, env).count({ n: '*' }).first();
   return Number(row?.n ?? 0);

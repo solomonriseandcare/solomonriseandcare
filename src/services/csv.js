@@ -1,5 +1,6 @@
 // CSV files for staff to open in a spreadsheet (§9.4 "Export CSV"). One writer for every
-// export, so the three CRM files (and any later one) share the same three guarantees:
+// export, so every file (the five Data downloads in services/exports.js today: inquiries,
+// contacts, field entries, projects, hosting costs) shares the same three guarantees:
 //
 // 1. RFC 4180: fields separated by commas, lines ended by CRLF, and a field quoted
 //    (with its own quotes doubled) whenever it holds a comma, a quote, CR or LF, so a
@@ -37,6 +38,11 @@
 // Files are streamed (§9.4 exports can grow with the CRM): rows come from a Postgres
 // cursor in batches and are written as they arrive, with the response's backpressure
 // respected, so memory stays flat whatever the row count.
+//
+// Who calls it: routes/admin/data.js (POST /admin/data/download/:kind) calls sendCsv
+// with the columns and the cursorRows generator that services/exports.js builds. This
+// file has no database access of its own beyond running the cursor it is given, and no
+// idea what the rows mean: what goes into a file is decided in exports.js.
 
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -106,6 +112,7 @@ export function csvRow(values) {
  * @property {(row: any) => unknown} [value] … or compute the cell from the row
  */
 
+// A column reads row[key], or computes its cell from the whole row.
 function cellValue(column, row) {
   return column.value ? column.value(row) : row[column.key];
 }
@@ -117,6 +124,8 @@ function cellValue(column, row) {
  * @returns {AsyncGenerator<string>}
  */
 export async function* csvChunks(columns, rows) {
+  // Small rows are joined into one chunk of about CHUNK_CHARS before it is yielded;
+  // pipeline() in sendCsv waits for the response to drain before asking for the next.
   let buffer = BOM + csvRow(columns.map((c) => c.header));
   for await (const row of rows) {
     buffer += csvRow(columns.map((c) => cellValue(c, row)));
@@ -167,6 +176,7 @@ export function csvFilename(...parts) {
 export async function sendCsv(res, { filename, columns, rows }) {
   if (!SAFE_FILENAME.test(filename)) throw new Error(`Unsafe CSV file name: ${filename}`);
   let count = 0;
+  // Counts the data rows as they pass, for the caller's log or audit.
   async function* counted() {
     for await (const row of rows) {
       count += 1;
@@ -179,6 +189,8 @@ export async function sendCsv(res, { filename, columns, rows }) {
     // Personal data: never kept by a shared cache or the browser's back button.
     'Cache-Control': 'private, no-store',
   });
+  // pipeline() ends the response after the last chunk, and destroys it if the rows throw
+  // or the person cancels, so a half file is never saved as if it were complete.
   await pipeline(Readable.from(csvChunks(columns, counted())), res);
   return count;
 }
@@ -199,9 +211,12 @@ export async function sendCsv(res, { filename, columns, rows }) {
  */
 export async function* cursorRows(trx, query, { batchSize = DEFAULT_BATCH } = {}) {
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 10_000) throw new Error('cursorRows: batchSize must be 1-10000');
+  // A random cursor name (12 hex characters): safe to put in the SQL text, and two
+  // downloads on one connection can never collide.
   const name = `csv_${randomBytes(6).toString('hex')}`;
   const { sql, bindings } = query.toSQL();
   await trx.raw(`declare ${name} no scroll cursor for ${sql}`, bindings);
+  // Fetch a batch at a time; a batch shorter than asked means the cursor is exhausted.
   for (;;) {
     const { rows } = await trx.raw(`fetch forward ${batchSize} from ${name}`);
     yield* rows;

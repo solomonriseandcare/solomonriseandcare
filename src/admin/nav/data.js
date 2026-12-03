@@ -3,6 +3,10 @@
 // read the figures before (insights.view: admin, editor, viewer), Tables, the advanced
 // table editor, for admins only (data.manage; overnight decision "Keep the generic
 // Data table editor as an advanced area under Data → Tables").
+//
+// Read by src/admin/nav.js, which builds the sidebar and the tab row: an item shows when
+// the person has any of its capabilities, and each tab when they have its own. Hiding a
+// link is only convenience; the routes check the same capabilities again.
 
 /** @type {import('../nav.js').NavItem} */
 export const item = {
@@ -19,6 +23,8 @@ export const item = {
   ],
 };
 
+// Addresses other areas link to, so a moved page changes here only. tableRow is a
+// pattern (":name", ":key") for a caller to fill in.
 export const links = {
   home: () => '/admin/data',
   downloads: () => '/admin/data#downloads',

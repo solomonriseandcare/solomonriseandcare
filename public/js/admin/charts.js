@@ -4,12 +4,19 @@
 // one shared tip. Positioned through CSSOM (el.style), which the CSP allows; the markup
 // has no style attributes. Guarded by a flag on <html> so a second copy of this module
 // does nothing.
+//
+// Runs on Data (src/views/admin/data/insights.ejs) and Spending & traffic. It finds the
+// marks by event delegation: any element inside a .chart with a data-tip attribute (the
+// columns.ejs partial writes the text there on the server). It sends nothing to the
+// server. Without JavaScript the charts, summaries and tables are all still there.
 
 const root = document.documentElement;
 if (!root.dataset.chartTips) {
   root.dataset.chartTips = '1';
   let tip = null;
 
+  // One shared tip element, made on first hover and hidden from assistive technology (the
+  // same words are in the chart's table).
   const ensureTip = () => {
     if (tip) return tip;
     tip = document.createElement('div');
@@ -25,6 +32,7 @@ if (!root.dataset.chartTips) {
     if (tip) tip.hidden = true;
   };
 
+  // Show the tip above the hovered mark, kept inside the window (4px from each edge).
   document.addEventListener('pointerover', (event) => {
     const mark = event.target instanceof Element ? event.target.closest('.chart [data-tip]') : null;
     if (!mark) return;
@@ -43,6 +51,7 @@ if (!root.dataset.chartTips) {
     if (mark) hide();
   });
 
+  // Escape hides the tip (WCAG 1.4.13: content on hover can be dismissed); so does scrolling.
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') hide();
   });

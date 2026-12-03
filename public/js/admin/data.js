@@ -4,6 +4,12 @@
 // only fills its <datalist> with matching rows as the person types, from
 // GET /api/admin/data/<table>?pick=1&q=… (names and numbers only, never secrets).
 // Loaded only by src/views/admin/data/form.ejs. No inline handlers (§15 CSP).
+//
+// How it finds its boxes: every <input data-ref-search="/api/admin/data/<table>?pick=1">
+// drawn by _field.ejs, each with list="<id>-options" naming its empty <datalist>.
+// adminFetch (shell.js) sends the session cookie and answers parsed JSON; the API needs
+// a sign-in code from the last 15 minutes, as the form itself did. Offline or refused,
+// the search simply finds nothing and the box still takes a typed number.
 
 import { adminFetch } from './shell.js';
 
@@ -11,6 +17,7 @@ import { adminFetch } from './shell.js';
 // the slow connections staff sometimes use.
 const DELAY_MS = 250;
 
+// One <option> for the datalist: the row's number as the value, its name as the label.
 function optionFor({ value, label }) {
   const option = document.createElement('option');
   option.value = value;
@@ -20,6 +27,9 @@ function optionFor({ value, label }) {
   return option;
 }
 
+// Wire one reference box: search after a pause in typing, and once on first focus.
+// `asked` remembers the last query sent, so the same text is never fetched twice; a newer
+// search aborts the one still on its way, so an old answer can't overwrite a new one.
 function wire(input) {
   const list = document.getElementById(input.getAttribute('list') ?? '');
   if (!list) return;

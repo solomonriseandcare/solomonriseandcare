@@ -2,9 +2,15 @@
 // (src/admin/tables.js, src/admin/tables/crm.js). Short on purpose: every table is
 // described with them. The column fields they produce are documented at the top of
 // src/admin/tables.js.
+//
+// Each builder returns a plain column object { name, label, type, ...extra }; nothing
+// here touches the database. The `extra` options (required, readOnly, fixed, help,
+// auditValue…) pass straight through.
 
 export const col = (name, label, type, extra = {}) => ({ name, label, type, ...extra });
+// An identity key the database makes: shown, never typed.
 export const idKey = (label = 'Number') => col('id', label, 'key', { readOnly: true });
+// A UUID key: made by the server or, for field entries and consent, by the phone offline.
 export const uuidKey = (label = 'Identifier') => col('id', label, 'uuid', { readOnly: true, help: 'Made by the system or the phone.' });
 export const text = (name, label, maxLength, extra) => col(name, label, 'text', { maxLength, ...extra });
 export const longtext = (name, label, maxLength, extra) => col(name, label, 'longtext', { maxLength, ...extra });
@@ -15,12 +21,15 @@ export const date = (name, label, extra) => col(name, label, 'date', extra);
 export const when = (name, label, extra) => col(name, label, 'datetime', extra);
 export const ref = (name, label, table, extra) => col(name, label, 'ref', { ref: table, ...extra });
 export const choice = (name, label, options, extra) => col(name, label, 'choice', { options, ...extra });
+// Never selected and never shown (passwords, MFA secrets, token fingerprints, file bytes).
 export const secret = (name, label) => col(name, label, 'secret', { readOnly: true });
 export const json = (name, label, extra) => col(name, label, 'json', extra);
 
+// The time stamps every table has, kept by the database and the services.
 export const createdAt = (label = 'Added') => when('created_at', label, { readOnly: true });
 export const updatedAt = () => when('updated_at', 'Last changed', { readOnly: true });
 export const stamps = () => [createdAt(), updatedAt()];
+// The demo-data flag (D7): example rows are labelled "Example" and kept out of totals.
 export const example = () => bool('is_example', 'Example data', { help: 'Sample data for the demo. The public site labels it “Example”.' });
 
 /** The state columns every publishable record shares (§5.1, db/schema.sql). */
