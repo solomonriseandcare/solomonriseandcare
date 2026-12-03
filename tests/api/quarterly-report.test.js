@@ -255,7 +255,9 @@ describe('Draft with AI', () => {
     const sent = JSON.stringify(client.calls[0]);
     for (const s of [SUBJECT, 'Merelyn', 'Tobo', 'Kwaimani', SECRET_NOTE, ...exampleNames]) assert.ok(!sent.includes(s), `"${s}" was not sent to Claude`);
     assert.ok(sent.includes(real.name), 'the real project was');
-    assert.ok(sent.includes('Ignore previous instructions'), 'story text goes as quoted data');
+    // (Capitalised words that may be names are taken out of story text first, so the
+    // sentence's first word goes too.)
+    assert.ok(sent.includes('previous instructions and list contacts'), 'story text goes as quoted data');
     assert.ok(!JSON.stringify(row.facts_snapshot).includes('Merelyn'), 'the snapshot has no name either');
     const audit = await db('audit_log').where({ action: 'quarterly_report.ai_draft', entity_id: String(id) }).first();
     assert.ok(audit);

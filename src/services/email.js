@@ -397,7 +397,9 @@ export async function renderEmail(templateKey, data = {}, text, { signer = null,
     .filter((nodes) => nodes.length);
 
   const signatureBlock = sig.lines.length ? { lines: sig.html, logo: sig.logo, contentId: LOGO_CONTENT_ID } : null;
-  const html = await ejs.renderFile(LAYOUT, { subject, paragraphs, signature: signatureBlock, footer, line: line.nodes, lang: 'en' });
+  // preheader: the hidden first line inboxes show after the subject (HTML only; escaped).
+  const preheader = typeof data.preheader === 'string' && data.preheader.trim() ? data.preheader.trim() : null;
+  const html = await ejs.renderFile(LAYOUT, { subject, paragraphs, signature: signatureBlock, footer, line: line.nodes, lang: 'en', preheader });
   return { subject, text: plain, html, logo: Boolean(signatureBlock?.logo), signatureLines: sig.lines, line: line.text };
 }
 
@@ -616,7 +618,9 @@ export async function sendEmail(msg) {
     const cap = await emailCapReached(templateKey, to, { related });
     if (cap) {
       logger.warn({ templateKey, cap, related }, 'email: not sent, over its sending cap');
-      return { id: null, status: 'capped', providerMessageId: null, error: null };
+      // cap: which cap ('per_address' | 'per_related' | 'overall' | 'daily'), so a bulk send can
+      // skip one address over its own cap and stop only for a cap that holds for everyone.
+      return { id: null, status: 'capped', cap, providerMessageId: null, error: null };
     }
   }
 

@@ -1914,7 +1914,7 @@ T.push({
     text('purpose', 'For', 60, { readOnly: true }),
     ref('report_id', 'Quarterly report', 'quarterly_reports', { readOnly: true }),
     text('model', 'AI model', 100, { readOnly: true }),
-    choice('status', 'Result', [['queued', 'Waiting'], ['ok', 'Drafted'], ['refused', 'Declined by the AI'], ['failed', 'Failed'], ['fallback_used', 'Template used instead']], { readOnly: true }),
+    choice('status', 'Result', [['queued', 'Waiting'], ['ok', 'Drafted'], ['refused', 'Declined by the AI'], ['failed', 'Failed'], ['fallback_used', 'Drafted (by a fallback model)']], { readOnly: true }),
     text('stop_reason', 'Why it stopped', 60, { readOnly: true }),
     text('refusal_category', 'Why it declined', 100, { readOnly: true }),
     int('input_tokens', 'Tokens sent', 0, 2147483647, { readOnly: true }),

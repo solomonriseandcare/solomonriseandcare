@@ -220,6 +220,7 @@ export const ACTION_LABELS = Object.freeze({
   'quarterly_report.ai_draft': 'Drafted a quarterly report with AI',
   'quarterly_report.test_send': 'Sent a test of a quarterly report',
   'quarterly_report.send': 'Sent a quarterly report',
+  'quarterly_report.stop': 'Stopped sending a quarterly report',
   'crm.export_csv': 'Downloaded CRM data as a spreadsheet',
 
   // University board
