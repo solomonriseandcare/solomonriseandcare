@@ -55,6 +55,8 @@ export const blocks = [
     maxLength: 60,
     required: true,
     help: '{page} is replaced by the number of this page, {pages} by how many pages the projects take. Keep both. Not shown when the projects all fit on one page.',
+    // Only these two: a {count} typed here would show as typed, so Publish warns about it.
+    fills: ['page', 'pages'],
   },
   { key: 'impact.projects.pages_label', page: PAGE, section: PROJECTS, label: 'Name of the page numbers under the projects, for screen readers', type: 'text', default: 'Project pages', maxLength: 60, required: true },
   { key: 'impact.projects.previous', page: PAGE, section: PROJECTS, label: 'Link to the previous page of projects', type: 'text', default: 'Previous', maxLength: 30, required: true },

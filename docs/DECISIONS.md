@@ -8349,7 +8349,11 @@ change to the schema, the seeds or the settings.
   typed into it is left showing as "{count}", like any placeholder a page doesn't fill, and
   never becomes a number. Both placeholders are in the default, so the Website editor's
   "missing token" warning names either one a draft drops, and the help says to keep both.
-  `TOKENS` names them for the editor ("this page’s number", "number of pages"); `{from}` and
+  The declaration also lists the two its page fills (`fills: ['page', 'pages']`, an optional
+  registry field), so Publish warns about any other placeholder a draft holds: "{count} is not
+  something this text can fill in, so visitors would see it exactly as typed." A text without
+  `fills` is not checked, because its page may fill more than its default shows (Home's
+  `{how_many}`); the check is per text, not site-wide. `TOKENS` names them for the editor ("this page’s number", "number of pages"); `{from}` and
   `{to}`, used only by the retired words, are dropped from it.
 - **Retired** (§49: the declarations are removed, the rows and their history are kept):
   `impact.projects.count` ("Projects shown: {count}"), `impact.projects.range` ("Showing {from}
@@ -8368,7 +8372,8 @@ change to the schema, the seeds or the settings.
   when the list fits on one page; no page states a number of projects; the line is plain text;
   the retired keys are undeclared and unprinted; an editor's wording renders with both numbers in
   either order and a typed `{count}` stays unfilled; the editor warns when either placeholder is
-  dropped. `tests/api/example-labels-invariants.test.js` (production's set-up: 18 cards, 16 of
+  dropped, and about a `{count}` the line doesn't fill (never about Home's `{how_many}`); the
+  registry refuses a `fills` that leaves out a placeholder of the default. `tests/api/example-labels-invariants.test.js` (production's set-up: 18 cards, 16 of
   them example projects) now asserts, with the labels off and on and for every tag, that each
   page of Our impact says "Page N of M" (or nothing on one page) and states no number of
   projects, and shows the check reports the old line. `tests/api/content-coverage.test.js` takes

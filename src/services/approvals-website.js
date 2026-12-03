@@ -966,7 +966,10 @@ function problemsFor(row, f, usable) {
   return out;
 }
 
-/** §8.7 "warn on links to unknown pages", plus a template token the text dropped. */
+/**
+ * §8.7 "warn on links to unknown pages", plus a template token the text dropped and,
+ * for a text that lists what its page fills (registry `fills`), a token it can't fill.
+ */
 function warningsFor(row, f, known) {
   const out = [];
   const hrefs = [];
@@ -983,6 +986,11 @@ function warningsFor(row, f, known) {
     const now = new Set(tokensIn(f.textValue).map((t) => t.name));
     for (const t of tokensIn(defaultText(decl))) {
       if (!now.has(t.name)) out.push({ code: 'missing_token', message: `This no longer includes the “${t.label}” that the website fills in, so that detail won’t show.` });
+    }
+    // The page leaves any other token as typed (cms.js fillTokens), e.g. a {count} on
+    // Our impact's "Page 2 of 3" line, which states no number of projects (§155).
+    for (const name of decl.fills ? now : []) {
+      if (!decl.fills.includes(name)) out.push({ code: 'unfilled_token', message: `{${name}} is not something this text can fill in, so visitors would see it exactly as typed.` });
     }
   }
   return out;

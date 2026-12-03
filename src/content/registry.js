@@ -104,6 +104,12 @@ const blockSchema = z
     // true = the default is an honest "needs SRCA content" placeholder (§8.8): seeded
     // with is_placeholder, shown publicly as a neutral sentence, badged in the editor.
     placeholder: z.boolean().default(false),
+    // The placeholders the page fills in this text ("page", "pages"), for a text whose
+    // page fills no others. With it, Publish warns about any other placeholder a draft
+    // holds, which visitors would see as typed (approvals-website.js warningsFor,
+    // DECISIONS §155). Left out (null), the page may fill more than its default shows
+    // (Home's {how_many}), so nothing is warned about.
+    fills: z.array(z.string().regex(/^[a-z_]+$/)).nullable().default(null),
   })
   .strict()
   .superRefine((b, ctx) => {
@@ -123,6 +129,12 @@ const blockSchema = z
     }
     if (b.placeholder && EDITOR_NOTE.test(visibleText(b.type, b.default))) {
       ctx.addIssue({ code: 'custom', path: ['default'], message: 'a placeholder default must be a neutral public sentence (no brackets or TODO)' });
+    }
+    if (b.fills && b.type === 'image') ctx.addIssue({ code: 'custom', path: ['fills'], message: 'a picture has no placeholders to fill' });
+    if (b.fills && b.type !== 'image') {
+      for (const m of visibleText(b.type, b.default).matchAll(/\{([a-z_]+)\}/g)) {
+        if (!b.fills.includes(m[1])) ctx.addIssue({ code: 'custom', path: ['fills'], message: `the default holds {${m[1]}}, which fills does not list` });
+      }
     }
   })
   .transform(withLinkLimit);

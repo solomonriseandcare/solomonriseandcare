@@ -254,10 +254,12 @@ Fields are camelCase (`{ textValue, mediaId, altText, decorative, href }`, `{ ca
 Exports `REGISTRY`, `LISTS`, `REGISTRY_BY_KEY`, `LISTS_BY_KEY`, collected from every
 `src/content/pages/*.js` (each exports `blocks` and `lists`; one owner per file).
 Validated at boot; duplicate keys stop the app.
-- Block: `{ key: 'page.section.name', page: 'Home', section: 'Top of page', label: 'Big headline at the top', type: 'text'|'rich_text'|'image'|'link', default, maxLength, required, help, placeholder }`.
+- Block: `{ key: 'page.section.name', page: 'Home', section: 'Top of page', label: 'Big headline at the top', type: 'text'|'rich_text'|'image'|'link', default, maxLength, required, help, placeholder, fills }`.
   `default` is a string (text, rich_text), `{label, href}` (link) or
   `{src, alt, width, height, decorative}` (image; `src` a path under `/img` or `/brand`, or null).
   `placeholder: true` marks an honest "needs SRCA content" default (§8.8).
+  `fills: ['page', 'pages']` (optional) lists every placeholder the page fills in a text that
+  takes no others; Publish then warns about any other `{token}` a draft holds (DECISIONS §155).
   `maxLength` is required for text and rich_text blocks and list fields (boot fails
   without it); a link with no `maxLength` gets 80. An image default's `src` is null or a
   path under `/img` or `/brand`; an illustration needs `width` and `height`, and `alt`

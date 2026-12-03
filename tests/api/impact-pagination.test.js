@@ -353,6 +353,38 @@ describe('the count line says the page, never a number of projects', () => {
       await website.discardBlock('impact.projects.position');
     }
   });
+
+  // The line fills {page} and {pages} and nothing else, so a {count} typed into it (the
+  // retired words had one) would reach visitors as "{count}": Publish says so first.
+  test('the Website editor warns about a placeholder the line doesn’t fill, such as {count}', async () => {
+    const website = await import('../../src/services/approvals-website.js');
+    await cms.syncRegistry();
+    const unfilled = async (key, textValue) => {
+      await website.saveBlock(key, { textValue }, { user });
+      const summary = await website.publishSummary({ keys: [key] }, { user });
+      return summary.warnings.filter((w) => w.code === 'unfilled_token').map((w) => w.message);
+    };
+    const line = 'impact.projects.position';
+    try {
+      const warned = await unfilled(line, 'Page {page} of {pages} ({count} projects)');
+      assert.equal(warned.length, 1, String(warned));
+      assert.match(warned[0], /^\{count\} is not something this text can fill in, so visitors would see it exactly as typed\./);
+      // Each one it can't fill, once; never {page} or {pages}.
+      const two = await unfilled(line, '{count} of {total}: page {page} of {pages}, {count}');
+      assert.deepEqual(two.map((m) => m.match(/^\{[a-z_]+\}/)[0]), ['{count}', '{total}']);
+      assert.deepEqual(await unfilled(line, 'Page {page} of {pages}'), [], 'the two it fills: no warning');
+      assert.deepEqual(await unfilled(line, '{pages} pages, this is {page}'), [], 'either order');
+    } finally {
+      await website.discardBlock(line);
+    }
+    // A text that doesn't list what its page fills is never warned: Home's line under
+    // the headline takes {how_many}, which its default doesn't use.
+    try {
+      assert.deepEqual(await unfilled('home.hero.lede', 'Scroll through {how_many} projects.'), []);
+    } finally {
+      await website.discardBlock('home.hero.lede');
+    }
+  });
 });
 
 describe('the pager’s markup', () => {
@@ -431,6 +463,19 @@ describe('the pager’s markup', () => {
     assert.deepEqual([...tokens].sort(), ['page', 'pages']);
     assert.equal(cms.declarationFor('impact.projects.position').default, 'Page {page} of {pages}');
     for (const t of tokens) assert.ok(cms.TOKENS[t], `{${t}} has a friendly name in TOKENS (src/services/cms.js)`);
+  });
+
+  test('the line declares the placeholders its page fills, and the registry checks such a list', async () => {
+    const { blockSchema } = await import('../../src/content/registry.js');
+    assert.deepEqual(cms.declarationFor('impact.projects.position').fills, ['page', 'pages']);
+    const base = { key: 'test.section.thing', page: 'Test', section: 'Test', label: 'Test', type: 'text', maxLength: 60 };
+    const ok = (b) => blockSchema.safeParse({ ...base, ...b }).success;
+    assert.equal(ok({ default: 'Page {page} of {pages}', fills: ['page', 'pages'] }), true);
+    assert.equal(ok({ default: 'Page {page}', fills: ['page', 'pages'] }), true, 'it may fill more than the default shows');
+    assert.equal(ok({ default: 'Page {page} of {pages}', fills: ['page'] }), false, 'the default would show {pages} as typed');
+    assert.equal(ok({ default: 'Page', fills: ['Page'] }), false, 'a placeholder name is lower case');
+    assert.equal(ok({ type: 'image', default: { src: null }, maxLength: undefined, fills: [] }), false, 'a picture has no placeholders');
+    assert.equal(blockSchema.parse({ ...base, default: 'Hello' }).fills, null, 'left out: the page may fill anything');
   });
 
   test('the pager comes after the cards, inside the projects section', async () => {
