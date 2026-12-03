@@ -129,6 +129,13 @@ sent on a try after that hour.
 - Website editor: the picture picker has no framing control (framing is in the picture panel,
   shown as soon as a picture is chosen, DECISIONS §100); "Projects on the website" is tight at
   1280 px.
+- Reports & documents: a legitimate photo-heavy PDF can be refused as active content ("This PDF
+  contains parts that run or open other files") about 1 time in 25 at 10 MB, because the safety
+  check scans picture bytes too and a photo's data can happen to read `/JS`. Exporting the same
+  file again gives the same bytes; the way round is an export that re-encodes the pictures (for
+  example Print, then "Save as PDF"). Skipping picture data would let a hidden script through;
+  relaxing only `/JS` (refuse it only when `/JavaScript` also appears) is Julian's call after a
+  security review, as it changes the refused names.
 - nginx still accepts 52 MB bodies on every address (narrowing it is a later, tested change);
   MapLibre 5.24.1 needs a network install (`scripts/vendor.mjs`).
 - Everyone behind one NAT shares the per-IP sign-in and visitor limits: during the graded run,
