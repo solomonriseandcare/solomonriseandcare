@@ -406,8 +406,8 @@ describe('infra/README.md "What is not verified"', () => {
 });
 
 // The final polish's docs (FINAL_POLISH_PROMPT R16, R36, R38, R50, R52; DECISIONS §101 on).
-// The final polish's documents. The DECISIONS test expects exactly §101 to §152: adding
-// §153 makes it fail on purpose, so whoever adds a decision also updates its count and
+// The final polish's documents. The DECISIONS test expects exactly §101 to §153: adding
+// §154 makes it fail on purpose, so whoever adds a decision also updates its count and
 // the comment above it.
 describe('the final polish documents', () => {
   const guide = read('docs/ADMIN_GUIDE.md');
@@ -419,11 +419,12 @@ describe('the final polish documents', () => {
   // §101-§138 are the polish's, §139 the build session's review fixes on main, §140 on
   // integration's (§148 the quarterly report's late decisions, §149 the final review's
   // changes, §150 Julian's approval of the open calls, §151 the field app's name, §152
-  // Reports and documents as a section of Accountability): one run, in order, no gap.
-  test('DECISIONS runs from §101 to §152 without a gap', () => {
+  // Reports and documents as a section of Accountability, §153 example projects without
+  // their label, Julian 2026-12-03): one run, in order, no gap.
+  test('DECISIONS runs from §101 to §153 without a gap', () => {
     const numbers = [...decisions.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
     const polish = numbers.filter((n) => n >= 101);
-    assert.deepEqual(polish, Array.from({ length: 52 }, (_, i) => 101 + i));
+    assert.deepEqual(polish, Array.from({ length: 53 }, (_, i) => 101 + i));
   });
 
   test('R16: the Admin guide says how bounces, complaints and unsubscribe replies are handled', () => {

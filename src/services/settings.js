@@ -73,6 +73,12 @@ export const SETTING_DEFAULTS = Object.freeze({
   // on the website"). The migration writes the row false; the SQL function
   // srca_show_example_projects() reads it.
   show_example_projects: false,
+  // Whether those example projects carry an "Example" label on the public site (Julian,
+  // 2026-12-03, DECISIONS §153; the same card, "Mark example projects with an Example
+  // label"). No row means true, so deploying it changes nothing until an admin turns it
+  // off. Read for each page by middleware/cmsLocals.js (res.locals.exampleLabels); the
+  // admin keeps its Example badges either way, and examples never count in the totals.
+  label_example_projects: true,
   // Website → Share kit (R41): the share text, hashtags, the link to share (a path on
   // the site's own origin), which buttons show, and the saved flyers.
   share_kit: Object.freeze({
@@ -217,6 +223,7 @@ export const SETTING_SCHEMAS = Object.freeze({
     .length(3, 'Choose exactly three figures.')
     .refine((list) => new Set(list.map((f) => f.id)).size === 3, 'Each figure needs its own slot.'),
   show_example_projects: z.boolean(),
+  label_example_projects: z.boolean(),
   share_kit: z
     .object({
       text: z.string().trim().max(500, 'Keep the share text under 500 characters.').nullable(),

@@ -34,6 +34,11 @@
   const p = project;
   const hasMap = p.publicLat != null && p.publicLon != null;
   const editing = cms.mode === 'edit';
+  // Example labels (§2.3) unless an admin turned them off (label_example_projects,
+  // DECISIONS §153; middleware/cmsLocals.js): then nothing here marks an example, and
+  // a sample picture's description loses its opening "Example illustration:"
+  // (withoutExampleWords).
+  const markExamples = locals.exampleLabels !== false;
 -%>
 <%# The banner: the project's own name and summary (its published version) over its
     cover photo, then its tags and "Help with this project" (to /get-involved with the
@@ -41,7 +46,7 @@
 <section class="page-hero surface-dark<%= bannerPhoto || bannerImageKey ? ' page-hero--photo' : '' %>">
   <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">
-<% if (p.isExample) { -%>
+<% if (markExamples && p.isExample) { -%>
     <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
     <h1 class="page-hero__title"<%- cms.source('project', p.id) %>><%= p.name %></h1>
@@ -86,11 +91,11 @@
           <li class="slider__slide">
             <figure<%- cms.source('media', photo.id) %>>
               <div class="slider__frame">
-                <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+                <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= (markExamples ? photo.alt : withoutExampleWords(photo.alt)) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
               </div>
-<% if (photo.caption || photo.isExample) { -%>
+<% if (photo.caption || (markExamples && photo.isExample)) { -%>
               <figcaption>
-<% if (photo.isExample) { -%>
+<% if (markExamples && photo.isExample) { -%>
                 <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
 <% if (photo.caption) { -%>
@@ -121,7 +126,7 @@
 <% for (const r of results) { -%>
         <li class="dash-figure figure"<%- cms.source('metric', r.metricId) %>>
           <p class="dash-figure__value"><span class="display dash-figure__number figure__number"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="dash-figure__unit"><%= r.display.unit %></span><% } %></p>
-          <p class="dash-figure__label figure__label"><%= r.label %><% if (r.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+          <p class="dash-figure__label figure__label"><%= r.label %><% if (markExamples && r.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
 <% if (locals.showSources && r.sourceHref) { -%>
           <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
 <% } -%>
@@ -136,7 +141,7 @@
     <section class="dash-card project-dash__progress" aria-labelledby="project-progress-heading">
       <%- cms.text('project.progress.heading', { tag: 'h2', attrs: { id: 'project-progress-heading', class: 'dash-card__title' } }) %>
 <%# A real project whose progress rests on sample entries says so here (§2.3). -%>
-<% if (p.dataIsExample) { -%>
+<% if (markExamples && p.dataIsExample) { -%>
       <p><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
       <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}`, lastUpdateText: p.lastUpdateText }) %>
@@ -176,16 +181,16 @@
       <li class="update-card"<%- cms.source('field_report', u.id) %>>
 <% const photo = u.photos[0]; if (photo) { -%>
         <figure class="update-card__photo"<%- cms.source('media', photo.id) %>>
-          <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+          <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= (markExamples ? photo.alt : withoutExampleWords(photo.alt)) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
         </figure>
 <% } -%>
         <div class="update-card__body">
           <%- cms.text('project.updates.date', { tag: 'p', attrs: { class: 'update-card__date' }, vars: { date: u.dateText } }) %>
-          <p class="update-card__meta"><%- cms.text(`project.updates.type.${u.type}`, { attrs: { class: 'badge' } }) %><% if (u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+          <p class="update-card__meta"><%- cms.text(`project.updates.type.${u.type}`, { attrs: { class: 'badge' } }) %><% if (markExamples && u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
 <% if (u.figures.length) { -%>
           <ul class="update-card__figures">
 <% for (const f of u.figures) { -%>
-            <li<%- cms.source('metric', f.metricId) %>><span class="update-card__number"><%= f.display.number %></span><% if (f.display.unit) { %> <span class="update-card__unit"><%= f.display.unit %></span><% } %> <span class="update-card__label"><%= f.label %></span><% if (f.isExample && !u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></li>
+            <li<%- cms.source('metric', f.metricId) %>><span class="update-card__number"><%= f.display.number %></span><% if (f.display.unit) { %> <span class="update-card__unit"><%= f.display.unit %></span><% } %> <span class="update-card__label"><%= f.label %></span><% if (markExamples && f.isExample && !u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></li>
 <% } -%>
           </ul>
 <% } -%>

@@ -54,7 +54,7 @@ import {
  setStage, setReduce, setPins, clearCache, buildTimeline, storyHeight, overview, evalState, snapTarget, toML,
  isPublic, byOrder, fromCollection, mapStyle, MAP_OPTIONS
 } from "./core.js";
-import { esc, fill, ARROW, artHTML, cardBody, exampleBadge } from "./art.js";
+import { esc, fill, ARROW, artHTML, cardBody, exampleBadge, withoutExampleWords } from "./art.js";
 import { drawCanvasBase, drawGraticule, drawLabels, accentRGB } from "./canvas.js";
 import { cardBox, drawConnector } from "./connector.js";
 
@@ -84,16 +84,22 @@ document.documentElement.classList.toggle("tour-reduced", reduce);
 
 /* ---------- State ---------- */
 const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d"), pinsEl = $("pins"), dotsEl = $("dots");
+// Whether example projects carry their "Example" label (§2.3). An admin can turn the
+// labels off (Website → Projects on the website, "Mark example projects with an Example
+// label"; DECISIONS §153): home.ejs then prints data-example-labels="0" on #story, and
+// the tour treats every stop and dot as a normal one: no badge on a card, no "(Example)"
+// after a dot's name, no hero chip, the usual closing words and no note.
+const LABEL_EXAMPLES = story.dataset.exampleLabels !== "0";
 // Every other published project as a small red dot, unnumbered and never flown to (user
 // request, 2026-12-01): name, point and example flag, from home.ejs's #project-dots.
 // Hovering one shows its name, followed by "(Example)" (global.example_badge) for an
-// example project (§2.3, D7: every example record is badged); they are decoration for
-// screen readers, who have Our impact's list.
+// example project (§2.3, D7: every example record is badged) while the labels are on
+// (LABEL_EXAMPLES); they are decoration for screen readers, who have Our impact's list.
 const DOTS = (readJSON("project-dots") || [])
  .map(d => ({name: typeof d.name === "string" ? d.name.slice(0, 120) : "", lat: Number(d.lat), lon: Number(d.lon), isExample: d.isExample === true}))
  .filter(d => d.name && Number.isFinite(d.lat) && Number.isFinite(d.lon));
 const dotExample = ` (${esc(S["global.example_badge"] || "Example")})`;
-if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}${d.isExample ? dotExample : ""}</span></span>`).join("");
+if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}${LABEL_EXAMPLES && d.isExample ? dotExample : ""}</span></span>`).join("");
 const dotEls = dotsEl ? [...dotsEl.children] : [];
 // §7.1 "Edit mode": in the visual editor the tour is laid out statically (tour.css
 // .story--static), so the script draws the map once and never drives anything by scroll.
@@ -312,7 +318,7 @@ function apply(st) {
 function rebuild() {
  const keep = lastSt && lastSt.seg.type === "hold" && pins[lastSt.seg.a] ? pins[lastSt.seg.a].id : null;
  setPins((all || []).filter(isPublic).sort(byOrder).map(r => { const [x, y] = proj(r.lon, r.lat); return Object.assign({}, r, {x, y}); }));
- const badge = p => exampleBadge(p, S["global.example_badge"]);
+ const badge = p => LABEL_EXAMPLES ? exampleBadge(p, S["global.example_badge"]) : "";
  // Port (porting map "Card body", §7.8): stop numbers on the card, the pin and the
  // footer; CMS words for the buttons and labels; data-i ties a card to its pin for the
  // two-way highlight. The previous/next arrows are back (user request, 2026-12-01,
@@ -337,7 +343,7 @@ function rebuild() {
  if (!staticMode) {
   setText($("lede"), all === null ? "home.hero.loading" : N ? (N === 1 ? "home.hero.lede_one" : "home.hero.lede") : "home.hero.lede_none", {how_many: word(N).toLowerCase()});
   setText($("outro-h"), N ? (N === 1 ? "home.outro.heading_one" : "home.outro.heading") : "home.outro.heading_none", {how_many: word(N)});
-  if (all !== null) showExamples(pins.some(p => p.isExample) ? (pins.every(p => p.isExample) ? "only" : "mixed") : "none");
+  if (all !== null) showExamples(LABEL_EXAMPLES && pins.some(p => p.isExample) ? (pins.every(p => p.isExample) ? "only" : "mixed") : "none");
  }
  buildTimeline(); setStoryHeight(); clearCache(); lastActive = -2; hl = -1;
  const j = keep ? pins.findIndex(p => p.id === keep) : -1;
@@ -351,6 +357,8 @@ function rebuild() {
 // kind (final polish D7, R39): "none", "only" (every stop is an example: the example
 // text) or "mixed" (example stops beside SRCA's own: the usual text and, under it, the
 // note tour-stage.ejs printed, "Projects marked Example are samples, not real SRCA work.").
+// With the labels off (LABEL_EXAMPLES false) rebuild always asks for "none", and the
+// page has no note to show.
 function showExamples(kind) {
  const on = kind !== "none";
  const kick = heroEl.querySelector(".kick"), chip = kick.querySelector(".chip");
@@ -547,7 +555,16 @@ const polls = !staticMode;
 let etag = null, lastBody = null, lastPoll = 0;
 // Port: a photo without its own description is read as the CMS's "Photo from
 // {project}" (project.photos.alt), as on the project pages; the API has no CMS words.
-function onData(list) { all = list.map(r => r.photo && !r.photoAlt ? Object.assign(r, {photoAlt: t("project.photos.alt", {project: r.title})}) : r); rebuild(); }
+// With the example labels off (LABEL_EXAMPLES false) a sample picture's description is
+// read without its opening "Example illustration:" (withoutExampleWords, art.js), as
+// the server does on the pages; the API's own copy stays as stored.
+function onData(list) {
+ all = list.map(r => {
+  const alt = LABEL_EXAMPLES ? r.photoAlt : withoutExampleWords(r.photoAlt);
+  return Object.assign(r, {photoAlt: r.photo && !alt ? t("project.photos.alt", {project: r.title}) : alt});
+ });
+ rebuild();
+}
 // Only a real change rebuilds: the first poll usually returns what the page embedded.
 function accept(fc) {
  const body = JSON.stringify((fc && fc.features) || []);

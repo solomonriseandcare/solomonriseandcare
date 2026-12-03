@@ -13,11 +13,15 @@
   the note home.outro.example_note under it ("Projects marked Example are samples, not
   real SRCA work."). The note is printed here, hidden unless both kinds show, so
   tour.js only has to show or hide it when the pins change while the page is open.
+  With the example labels off (label_example_projects, DECISIONS §153; tour.labels
+  false) none of this shows: no chip, the usual closing words, no note at all, and
+  #story carries data-example-labels="0" so tour.js badges no card or dot either.
 
   public/js/map/tour.js fills #cards, #pins and #rail and drives the rest by scroll;
   the ids are the prototype's, which the script reads. Without JavaScript, or in the
   editor, tour.css lays the hero, cue and outro out one under another instead.
-    tour  the model home.ejs builds: items, known, n, howMany, examples, isStatic, preview
+    tour  the model home.ejs builds: items, known, n, howMany, labels, examples,
+          isStatic, preview
 
   Included by public/home.ejs only. What each element is for:
     #map     MapLibre's container (added after first paint on fast links with WebGL;
@@ -44,7 +48,7 @@
   // 'none' | 'only' | 'mixed': which kinds of stop the tour shows (D7).
   const exampleKind = !tour.examples ? 'none' : tour.items.every((p) => p.isExample === true) ? 'only' : 'mixed';
 -%>
-<section class="story surface-dark<%= tour.isStatic ? ' story--static' : '' %>" id="story" aria-label="<%= cms.value('home.tour.region_label') %>"<% if (tour.preview) { %> data-preview="1"<% } %>>
+<section class="story surface-dark<%= tour.isStatic ? ' story--static' : '' %>" id="story" aria-label="<%= cms.value('home.tour.region_label') %>"<% if (tour.preview) { %> data-preview="1"<% } %><% if (tour.labels === false) { %> data-example-labels="0"<% } %>>
   <div class="stage" id="stage">
     <div id="map" aria-hidden="true"></div>
     <canvas id="ov" role="img" aria-label="<%= cms.value('home.tour.map_label') %>" data-cms-key="home.tour.map_label"></canvas>
@@ -69,7 +73,9 @@
     <div class="outro" id="outro">
       <%- cms.text(outroKey, { tag: 'h2', attrs: { id: 'outro-h' }, vars: { how_many: tour.howMany } }) %>
       <%- cms.text(exampleKind === 'only' ? 'home.outro.text_example' : 'home.outro.text', { tag: 'p', attrs: { id: 'outro-p' } }) %>
+<% if (tour.labels !== false) { -%>
       <%- cms.text('home.outro.example_note', { tag: 'p', attrs: { id: 'outro-note', class: 'outro-note', hidden: exampleKind !== 'mixed' } }) %>
+<% } -%>
       <div class="btns">
         <%- cms.text('home.outro.get_involved', { tag: 'a', attrs: { class: 'btn pri', href: '/get-involved' } }) %>
         <%- cms.text('home.outro.see_projects', { tag: 'a', attrs: { class: 'btn', href: '/about/impact#our-work' } }) %>

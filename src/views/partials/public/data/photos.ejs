@@ -8,18 +8,20 @@
   Included by public/business.ejs. (The project page shows its photos in its own
   slider instead.) Alt text: the photo's own description when staff wrote one, else
   the CMS sentence project.photos.alt naming the project, so no photo is ever silent
-  for a screen reader. Thumbnails load lazily with their width and height set, so the
+  for a screen reader; with the example labels off (DECISIONS §153) a sample picture's
+  opening "Example illustration:" is left out (withoutExampleWords,
+  middleware/cmsLocals.js). Thumbnails load lazily with their width and height set, so the
   grid does not jump as they arrive (CLS, §16).
 -%>
 <div class="card-grid photo-grid">
 <% for (const photo of photos) { -%>
   <figure class="content-card photo-grid__item"<%- cms.source('media', photo.id) %>>
     <div class="content-card__media">
-      <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+      <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= (locals.exampleLabels === false ? withoutExampleWords(photo.alt) : photo.alt) ?? cms.value('project.photos.alt', { vars: { project: name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
     </div>
-<% if (photo.caption || photo.isExample) { -%>
+<% if (photo.caption || (locals.exampleLabels !== false && photo.isExample)) { -%>
     <figcaption class="content-card__body">
-<% if (photo.isExample) { -%>
+<% if (locals.exampleLabels !== false && photo.isExample) { -%>
       <span><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></span>
 <% } -%>
 <% if (photo.caption) { -%>

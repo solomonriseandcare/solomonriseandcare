@@ -30,7 +30,7 @@
 <% for (const p of board.problems) { const titleId = `problem-title-${p.id}`; -%>
       <article class="content-card"<%- cms.source('open_problem', p.id) %>>
         <div class="content-card__body">
-<% if (p.isExample) { -%>
+<% if (locals.exampleLabels !== false && p.isExample) { -%>
           <p class="content-card__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
           <h3 class="content-card__title"><a id="<%= titleId %>" href="<%= p.applyHref %>"><%= p.title %></a></h3>
@@ -76,7 +76,7 @@
 <% for (const t of board.funded) { const progressId = `funded-progress-${t.id}`; -%>
       <article class="content-card"<%- cms.source('application', t.id) %>>
         <div class="content-card__body">
-<% if (t.isExample) { -%>
+<% if (locals.exampleLabels !== false && t.isExample) { -%>
           <p class="content-card__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
           <h3 class="content-card__title"><%= t.teamName %></h3>

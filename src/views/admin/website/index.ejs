@@ -89,7 +89,7 @@
       <%- include('_share-kit', { shareKit: locals.shareKit, canPublish }) %>
 <% } else if (current.kind === 'projects') { -%>
       <%- include('_projects', { projects, errors, values, canPublish, cardTextMax, canOpenProjects: locals.canOpenProjects }) %>
-      <%- include('_example-projects', { showExampleProjects: locals.showExampleProjects, canManageSettings: locals.canManageSettings }) %>
+      <%- include('_example-projects', { showExampleProjects: locals.showExampleProjects, labelExampleProjects: locals.labelExampleProjects !== false, canManageSettings: locals.canManageSettings }) %>
       <%- include('_key-figures', { keyFigures: locals.keyFigures, indicators: locals.indicators, pillars: locals.pillars, canManageSettings: locals.canManageSettings }) %>
 <% } else { -%>
       <div class="web-words" data-words-canvas>

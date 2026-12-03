@@ -163,7 +163,7 @@
 <% } -%>
           <span class="choice__title"><%= p.name %></span>
           <span class="choice__text"><%= p.area %></span>
-<% if (p.isExample || p.photo?.isExample) { -%>
+<% if (locals.exampleLabels !== false && (p.isExample || p.photo?.isExample)) { -%>
           <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
         </label>
@@ -368,8 +368,11 @@
     <%- help('project') %>
     <select class="control" id="inq-project" name="project"<%- describedBy('project', true) %>>
       <option value="" data-cms-key="forms.inquiry.project_none"><%= cms.value('forms.inquiry.project_none') %></option>
-<% const exampleProjects = f.projects.filter((p) => p.isExample); -%>
-<% for (const p of f.projects.filter((x) => !x.isExample)) { -%>
+<%# Sample projects (§2.3) sit apart, under the "Example" wording, unless an admin
+    turned the example labels off (DECISIONS §153): then they join the one list. -%>
+<% const groupExamples = locals.exampleLabels !== false; -%>
+<% const exampleProjects = groupExamples ? f.projects.filter((p) => p.isExample) : []; -%>
+<% for (const p of f.projects.filter((x) => !groupExamples || !x.isExample)) { -%>
       <option value="<%= p.slug %>"<%= chosenProject === p.slug ? ' selected' : '' %><%- cms.source('project', p.id) %>><%= p.name %></option>
 <% } -%>
 <% if (exampleProjects.length) { -%>

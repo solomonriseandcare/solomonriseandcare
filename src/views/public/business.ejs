@@ -16,7 +16,7 @@
   <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">
     <p class="page-hero__meta">
-<% if (business.isExample) { -%>
+<% if (locals.exampleLabels !== false && business.isExample) { -%>
       <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
       <%- cms.text(`businesses.stage.${business.stage}`, { attrs: { class: 'badge' } }) %>

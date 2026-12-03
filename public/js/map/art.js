@@ -183,6 +183,23 @@ export const artHTML = (r, size = "full", defer = false) => {
  */
 export const exampleBadge = (p, label) => p.isExample && label ? `<span class="badge badge--example fig-badge" data-cms-key="global.example_badge">${esc(label)}</span>` : "";
 
+// The opening words of every sample picture's description in db/seed-demo.sql.
+const EXAMPLE_WORDS = /^\s*example illustration\s*:\s*/i;
+/**
+ * A picture description without the opening "Example illustration:" that the sample
+ * pictures' descriptions carry (db/seed-demo.sql), its first letter then capitalised;
+ * null when nothing else is left. tour.js uses it on the cards' pictures while an admin
+ * has the example labels off (DECISIONS §153). Any other value comes back unchanged.
+ * The server's twin for the pages is withoutExampleWords in src/middleware/cmsLocals.js
+ * (tests/api/example-labels.test.js checks they agree).
+ * @param {string|null|undefined} alt
+ */
+export const withoutExampleWords = alt => {
+ if (typeof alt !== "string" || !EXAMPLE_WORDS.test(alt)) return alt;
+ const rest = alt.replace(EXAMPLE_WORDS, "");
+ return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : null;
+};
+
 /**
  * The card body shared by tour cards (tag h2), Featured list items (h3) and the pin
  * editor's preview (only the tour remains): the prototype's cardBody plus the porting

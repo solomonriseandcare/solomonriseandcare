@@ -22,7 +22,7 @@
   <div class="business-figures__item">
     <%- cms.text('businesses.profile.people_employed', { tag: 'dt', attrs: { id: ids.employed } }) %>
 <% if (b.employees) { -%>
-    <dd class="business-figures__value"><span class="display figure__number"><%= b.employees.display %></span><% if (b.employees.isExample && !b.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></dd>
+    <dd class="business-figures__value"><span class="display figure__number"><%= b.employees.display %></span><% if (locals.exampleLabels !== false && b.employees.isExample && !b.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></dd>
     <%- cms.text('impact.results.as_of', { tag: 'dd', attrs: { class: 'as-of' }, vars: { date: b.employees.asOfText } }) %>
 <% if (locals.showSources) { -%>
     <dd class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: b.employees.sourceHref } }) %></dd>
@@ -34,7 +34,7 @@
   <div class="business-figures__item">
     <%- cms.text('businesses.profile.self_sustaining', { tag: 'dt', attrs: { id: ids.sustaining } }) %>
 <% if (b.selfSustaining) { -%>
-    <dd class="business-figures__value"><span class="display figure__number"><%= b.selfSustaining.display %></span><% if (b.selfSustaining.isExample && !b.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></dd>
+    <dd class="business-figures__value"><span class="display figure__number"><%= b.selfSustaining.display %></span><% if (locals.exampleLabels !== false && b.selfSustaining.isExample && !b.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></dd>
     <dd class="progress"><progress max="100" value="<%= b.selfSustaining.pct %>" aria-labelledby="<%= ids.sustaining %>"></progress></dd>
     <%- cms.text('impact.results.as_of', { tag: 'dd', attrs: { class: 'as-of' }, vars: { date: b.selfSustaining.asOfText } }) %>
 <% if (locals.showSources) { -%>

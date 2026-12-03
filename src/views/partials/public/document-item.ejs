@@ -38,9 +38,9 @@
 <% if (d.description) { -%>
   <p class="doc-item__description"><%= d.description %></p>
 <% } -%>
-<% if (d.isExample || (editMode && d.isHidden)) { -%>
+<% if ((locals.exampleLabels !== false && d.isExample) || (editMode && d.isHidden)) { -%>
   <p class="doc-item__badges">
-<% if (d.isExample) { -%>
+<% if (locals.exampleLabels !== false && d.isExample) { -%>
     <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
 <% if (editMode && d.isHidden) { -%>

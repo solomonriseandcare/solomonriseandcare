@@ -51,7 +51,7 @@
 -%>
 <section class="page-hero surface-dark">
   <div class="wrap">
-<% if (a.isExample) { -%>
+<% if (locals.exampleLabels !== false && a.isExample) { -%>
     <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
     <%- cms.text('universities.portal.title', { tag: 'h1', attrs: { class: 'page-hero__title' } }) %>

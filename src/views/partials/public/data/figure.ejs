@@ -19,7 +19,7 @@
 -%>
 <article class="content-card figure"<%- cms.source('metric', r.metricId) %>>
   <div class="content-card__body">
-<% if (r.isExample) { -%>
+<% if (locals.exampleLabels !== false && r.isExample) { -%>
     <p class="content-card__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
     <h3 class="figure__label"><%= r.label %></h3>
