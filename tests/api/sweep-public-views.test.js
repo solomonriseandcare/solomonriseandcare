@@ -194,3 +194,20 @@ describe('4. a field-only account’s 403 under /admin', () => {
     assert.equal(button.text.trim(), 'Go to the Dashboard');
   });
 });
+
+describe('5. the footer’s copyright year', () => {
+  test('on 1 January in Honiara (31 December UTC) the footer already shows the new year', async () => {
+    assert.equal(config.staffTz, 'Pacific/Guadalcanal');
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T22:00:00Z') });
+    let res;
+    try {
+      res = await request.get('/about').expect(200);
+    } finally {
+      mock.timers.reset();
+    }
+    const line = html(res).querySelector('footer [data-cms-key="global.footer.copyright"]');
+    assert.ok(line, 'the copyright line');
+    assert.match(line.text, /2027/);
+    assert.doesNotMatch(line.text, /2026/);
+  });
+});
