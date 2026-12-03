@@ -15,6 +15,18 @@
 // srca_readonly may not read) are listed, and the test fails if the database withholds
 // anything else, so DB_ROLES.md and the grants change together.
 
+// The three roles, in one line each: srca_owner owns every object and cannot log in
+// (migrations run as it); srca_app is the only login, the one the web app uses, with
+// read and write on data but no DDL and no way to rewrite audit_log; srca_readonly is
+// for reporting tools, reads almost everything but never credentials, and cannot log
+// in by itself.
+//
+// Set-up: createTestApp() builds the database and connects the app's pool as srca_app.
+// A second, superuser connection (`su`, from DB_ADMIN_URL) reads the catalog and plays
+// srca_readonly; it is closed through registerTeardown so it ends before the database
+// is dropped. Every probe that tries a write runs in a transaction that is rolled back,
+// so nothing a test attempts can stick. A red test here usually means db/roles.sql or a
+// migration's GRANT lines changed without docs/DB_ROLES.md (or the other way round).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -64,6 +76,8 @@ async function asApp(sql, params = []) {
   return { ok: true };
 }
 
+// Postgres's error code for "permission denied": the refusal must come from the grants,
+// not from some other error that would also make the statement fail.
 const INSUFFICIENT_PRIVILEGE = '42501';
 const ident = (name) => su.escapeIdentifier(name);
 
@@ -80,6 +94,9 @@ const READONLY_HIDDEN_COLUMNS = {
 // a credential).
 const CREDENTIAL_COLUMN = /(password|secret|token_hash|code_hash|_enc$)/;
 
+// Every table, view and sequence in public, read once at load (extension-owned objects
+// are left out). The tests below loop over these lists, so new objects are covered
+// automatically.
 const relations = await q(
   `select c.relname as name, c.relkind as kind, pg_get_userbyid(c.relowner) as owner
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -91,6 +108,8 @@ const tables = relations.filter((r) => r.kind === 'r' || r.kind === 'p').map((r)
 const views = relations.filter((r) => r.kind === 'v' || r.kind === 'm').map((r) => r.name);
 const sequences = relations.filter((r) => r.kind === 'S').map((r) => r.name);
 
+// Guards against a vacuous pass: if the catalog query found nothing, every "no table
+// breaks the rule" check below would succeed.
 describe('the catalog this test reads', () => {
   test('finds the schema (so an empty list can never pass)', () => {
     assert.ok(tables.length >= 60, `tables: ${tables.length}`);
@@ -173,6 +192,9 @@ describe('database and schema', () => {
   });
 });
 
+// The app's login: full data rights except on audit_log (insert and read only), no
+// TRUNCATE, REFERENCES or TRIGGER, read-only views, no DDL, and no setval on sequences.
+// Each important refusal is proved twice: in the catalog and by running the statement.
 describe('srca_app (§5.4)', () => {
   const priv = (t, p) => q('select has_table_privilege($1, $2, $3) as ok', ['srca_app', `public.${ident(t)}`, p]).then((r) => r[0].ok);
 
@@ -298,6 +320,10 @@ describe('srca_app (§5.4)', () => {
   });
 });
 
+// The reporting role reads every table and view except a short, documented list:
+// photo bytes, sessions and recovery codes entirely, and the credential columns of
+// users, invites and applications. A view owned by srca_owner would read past those
+// grants, so no view may touch a withheld table.
 describe('srca_readonly (§5.4 reporting)', () => {
   const tablePriv = (t, p) => q('select has_table_privilege($1, $2, $3) as ok', ['srca_readonly', `public.${ident(t)}`, p]).then((r) => r[0].ok);
   const columns = async (t) =>
@@ -383,6 +409,8 @@ describe('srca_readonly (§5.4 reporting)', () => {
   });
 });
 
+// A table a future migration adds must get the same baseline grants without anyone
+// remembering to write them (ALTER DEFAULT PRIVILEGES in db/roles.sql).
 describe('default privileges (tables srca_owner creates later)', () => {
   test('a new table gets the srca_app and srca_readonly baseline; a new sequence gets srca_app USAGE', async () => {
     await su.query('begin');

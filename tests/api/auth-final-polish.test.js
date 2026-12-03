@@ -11,6 +11,14 @@
 //   - Activity shows repeated tries with an unknown email once per place per day;
 //   - Activity reads an admin's decision on their own entry as such, and filters them.
 
+// Set-up: one database (plain seed). `admin` is a real signed-in admin (through the
+// pages) used to open Team and Activity. Many tests call the users service directly
+// (startAttempt and failAttempt are what /login and /mfa call per try) with a fake
+// request object, so lock lengths can be driven without dozens of HTTP round trips.
+// The in-memory throttle and the rate limiters are reset before each test. Alert
+// emails are sent after the sign-in answer, in the background: settleSignInAlerts()
+// waits for them before a test reads email_log. In EMAIL_MODE=log they are only
+// logged; one test swaps in a slow fake SES client to prove the answer never waits.
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -24,6 +32,7 @@ const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const { hashIp } = await import('../../src/services/audit.js');
 const emailService = await import('../../src/services/email.js');
 
+// An account signed in through the real pages, with its agent.
 async function person(roles, opts = {}) {
   const user = await createUser({ roles, ...opts });
   const a = agent();
@@ -33,6 +42,8 @@ async function person(roles, opts = {}) {
 async function staleMfa(userId) {
   await db.raw(`update "session" set sess = jsonb_set(sess::jsonb, '{mfaAt}', '0')::json where sess ->> 'userId' = ?`, [String(userId)]);
 }
+// The request fields the users service reads (address, request id); enough to call it
+// directly without Express.
 const fakeReq = (ip = '203.0.113.77') => ({ ip, id: `test-${randomBytes(3).toString('hex')}`, get: () => undefined, headers: {}, session: null, user: null });
 const minutesLeft = async (userId) => {
   const row = await db('users').where({ id: userId }).first('locked_until');
@@ -65,6 +76,10 @@ beforeEach(async () => {
 
 // ---------------------------------------------------------------------------------
 
+// An admin can unlock a person straight away instead of making them wait. It needs a
+// recent sign-in code (it weakens a protection), is audited with what was cleared, and
+// is honest that a per-address lock held in another server's memory cannot be reached
+// and will lapse on its own.
 describe('Unlock now (R27)', () => {
   test('clears the database locks, the ceiling count and this instance’s address locks; needs a fresh code; audited; says what it cannot reach', async () => {
     const target = await createUser({ roles: ['editor'], displayName: 'Lola Locked' });
@@ -120,6 +135,9 @@ describe('Unlock now (R27)', () => {
   });
 });
 
+// Repeated code lockouts within a day lengthen the lock (15 min, 1 hour, 24 hours), so a
+// slow guesser gains nothing by waiting. The count is read from earlier auth.lockout
+// rows in audit_log, which is why tests insert back-dated rows to set the clock.
 describe('escalating code locks (R27)', () => {
   test('15 minutes, then 1 hour, then 24 hours within a day; a sign-in or Unlock now starts again', async () => {
     const u = await createUser({ roles: ['admin'] });
@@ -168,6 +186,9 @@ describe('escalating code locks (R27)', () => {
   });
 });
 
+// The owner and every other admin are emailed on a lockout and on a wrong code after the
+// right password (someone may have the password). At most 3 alerts an hour about one
+// account, so an attacker cannot flood anyone's inbox, while every try stays in Activity.
 describe('security alerts (R27)', () => {
   test('a password lockout from one place: the owner and every other admin are told, with the reason in words', async () => {
     const owner = await createUser({ roles: ['field'], displayName: 'Paul Password', mfa: false });
@@ -273,6 +294,9 @@ describe('security alerts never hold the sign-in answer (R27 review: timing)', (
 
 // ---------------------------------------------------------------------------------
 
+// Bots trying random emails would bury the history. Tries with an unknown email from one
+// place (the hashed address) on one day collapse into one row with a count; the hash
+// itself is never shown.
 describe('Activity: unknown emails once per place per day (R27)', () => {
   test('repeated tries from one place on one day are one row with their count', async () => {
     const placeA = hashIp(`198.51.100.${Math.floor(Math.random() * 200)}`);
@@ -299,6 +323,8 @@ describe('Activity: unknown emails once per place per day (R27)', () => {
   });
 });
 
+// An admin may approve an entry they sent themselves (a small team), but it must be
+// visible: such rows read in words and have their own filter.
 describe('Activity: an admin’s decision on their own entry (R54)', () => {
   test('each row reads “… an entry they sent themselves”; the filter returns only those', async () => {
     const own = (action, after = {}) => ({ action, entity_type: 'field_report', entity_id: `${randomBytes(4).toString('hex')}-own`, actor_user_id: admin.user.id, after: { ownEntry: true, status: 'approved', ...after } });
@@ -328,6 +354,9 @@ describe('Activity: an admin’s decision on their own entry (R54)', () => {
   });
 });
 
+// A performance guard: 6,000 junk rows must not slow the list. Every query the list runs
+// is captured and EXPLAINed; a per-row subquery or a nested loop over the whole log
+// would grow with the flood, so either fails the test.
 describe('Activity after a flood of unknown-email tries (R27 review: no subquery per row)', () => {
   test('3,000 tries from one place and 3,000 from rotating places: listed in well under a second, the plan runs no subquery per row, one row per place and day', async () => {
     const { listActivity } = await import('../../src/services/activity.js');

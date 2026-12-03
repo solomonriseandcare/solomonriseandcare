@@ -4,6 +4,17 @@
 // took; Delete for good keeps consent records and the audit log) and the deleted.purge
 // job's exact predicate.
 
+// How deleting works: Delete is a soft delete. It stamps projects.deleted_at (and
+// remembers whether the project was on the website and which map pin it had), takes it
+// off every public page, the map and the public totals, and stops its check-ins. It
+// sits in Recently deleted, where Restore puts everything back. Delete for good, or the
+// nightly deleted.purge job 30 days on, removes it for real, but consent records and
+// the audit log are always kept.
+//
+// Set-up: one database with seed-demo.sql (the test uses the seeded, published and
+// featured "Books by canoe" project). Sessions come from signedInCookie(); staleCode and
+// freshCode move the session's mfaAt to test the sign-in-code rule without waiting.
+// Each test makes its own projects with makeProject().
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -105,6 +116,8 @@ before(async () => {
   };
 });
 
+// The list's words and filter for projects that are kept but not on the website, and the
+// follower count (people who asked for updates and have not stopped).
 describe('All projects: words, filter and followers (R17)', () => {
   test('"Hidden from the website" replaces "Archived", with a filter All / On the website / Hidden from the website', async () => {
     const shown = await makeProject({ published: true });
@@ -161,6 +174,9 @@ describe('All projects: words, filter and followers (R17)', () => {
   });
 });
 
+// Bulk delete: more than one project always goes through a confirmation page, every
+// Delete except a draft's needs a fresh sign-in code, ids are checked (no SQL in them),
+// and a project already deleted is skipped and reported, not deleted twice.
 describe('Select more → Delete (R17, D1)', () => {
   test('three chosen, one already deleted: two project.delete rows and "2 deleted. 1 skipped: already deleted."', async () => {
     const [a, b, c] = [await makeProject(), await makeProject({ published: true }), await makeProject()];
@@ -219,6 +235,9 @@ describe('Select more → Delete (R17, D1)', () => {
   });
 });
 
+// The full round trip on a real published project: everything Delete takes away (page,
+// pin, public totals, To review, check-ins) and Restore must put back. Delete for good
+// is checked for what it keeps: the consent records (unlinked) and the audit trail.
 describe('Recently deleted (R18)', () => {
   test('a published, featured project with approved entries: Delete takes it off the site, the map and the totals; Restore puts it all back', async () => {
     const p = await db('projects').where({ slug: 'books-by-canoe' }).first();
@@ -334,6 +353,9 @@ describe('Recently deleted (R18)', () => {
   });
 });
 
+// The job only purges projects deleted more than 30 days ago that have no approved
+// entries (those are kept for the record). The clock is passed in, and the race test
+// proves a Restore that commits while the purge waits on the row lock wins.
 describe('the deleted.purge job (R18): the exact predicate', () => {
   test('purges a deleted draft and a deleted project without entries 31 days on; leaves every other case alone', async () => {
     const deletedDraft = await makeProject({ draft: true });
