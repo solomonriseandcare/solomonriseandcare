@@ -31,7 +31,7 @@ async function metric(key, { unit = 'people', aggregation = 'sum', label, exampl
   return Number(row.id);
 }
 
-async function project(name, { pillar = 'education', example = false, deleted = false, draft = false, goal = null } = {}) {
+async function project(name, { pillar = 'education', example = false, deleted = false, draft = false, goal = null, mode = 'goal' } = {}) {
   const focus = await db('focus_areas as f').join('pillars as pl', 'pl.id', 'f.pillar_id').where('pl.key', pillar).first('f.id');
   const type = await db('project_types').first('id');
   const province = await db('provinces').first('id');
@@ -48,7 +48,9 @@ async function project(name, { pillar = 'education', example = false, deleted = 
       is_example: example,
       is_draft: draft,
       deleted_at: deleted ? new Date() : null,
-      ...(goal ? { progress_mode: 'goal', goal_metric_id: goal.metric, goal_target: goal.target } : {}),
+      // mode 'ongoing' with a goal: switched to Ongoing, the old goal kept stored
+      // (services/projects.js keeps it so switching back restores it).
+      ...(goal ? { progress_mode: mode, goal_metric_id: goal.metric, goal_target: goal.target } : {}),
     })
     .returning('id');
   return Number(row.id);
@@ -159,6 +161,32 @@ describe('readings by each indicator’s own rule (as of the period’s last day
   });
 });
 
+describe('targets: only projects working toward the goal (v_project_goal_progress’s goal_countable)', () => {
+  test('an Ongoing project’s stored goal is no target; a project with no goal adds to Now, not to the %', async () => {
+    m.reached = await metric('reached', { label: `Families reached ${tag}` });
+    const goalProject = await project(`Ind Goal G ${tag}`, { goal: { metric: m.reached, target: 100 } });
+    const ongoing = await project(`Ind Ongoing O ${tag}`, { goal: { metric: m.reached, target: 900 }, mode: 'ongoing' });
+    const noGoal = await project(`Ind No goal N ${tag}`);
+    await entry(goalProject, '2026-10-10', { reached: 50 });
+    await entry(ongoing, '2026-10-10', { reached: 20 });
+    await entry(noGoal, '2026-10-11', { reached: 500 });
+
+    const r = rowOf(await readings.indicatorReadings(WIN), 'reached');
+    assert.equal(r.now, 570, 'every live project’s reading counts in Now');
+    assert.equal(r.target, 100, 'the Ongoing project’s stored 900 is not a target');
+    assert.equal(r.targetPct, 50, 'the goal project’s 50 of 100, not 570 of the target');
+    const o = r.projects.find((x) => x.id === ongoing);
+    assert.deepEqual([o.reading, o.target, o.targetText, o.pct], [20, null, null, null], 'no “Goal target” on the Ongoing row');
+    const n = r.projects.find((x) => x.id === noGoal);
+    assert.deepEqual([n.reading, n.target, n.pct], [500, null, null]);
+    const g = r.projects.find((x) => x.id === goalProject);
+    assert.deepEqual([g.reading, g.target, g.pct], [50, 100, 50]);
+
+    const res = await request.get(`/admin/data?range=custom&from=${WIN.from}&to=${WIN.to}&q=${encodeURIComponent(`Families reached ${tag}`)}`).set('Cookie', admin.cookie).expect(200);
+    assert.match(res.text, /100 people <span class="muted">\(50% of the goal\)<\/span>/);
+  });
+});
+
 describe('filters', () => {
   test('project: only that project’s readings and indicators', async () => {
     const out = await readings.indicatorReadings(WIN, { project: p.b });
@@ -223,9 +251,34 @@ describe('the page', () => {
     assert.match(res.text, /<label class="field__label" for="ind-pillar">Area of work<\/label>/);
     assert.match(res.text, /<label for="ind-removed">Show removed<\/label>/);
     assert.match(res.text, /<input type="hidden" name="range" value="custom">/);
-    assert.match(res.text, /Clear the filters/);
+    // The filter that is on is a chip inside the form (a folded phone toolbar opens
+    // and counts it), its link keeps the period; "Clear all filters" keeps it too.
+    const form = res.text.slice(res.text.indexOf('<form class="toolbar ind-filters"'), res.text.indexOf('</form>', res.text.indexOf('<form class="toolbar ind-filters"')));
+    assert.match(form, new RegExp(`<a class="filter-chip" href="/admin/data\\?range=custom&amp;from=${WIN.from}&amp;to=${WIN.to}#indicators" data-filter-chip="q"><span>Search: <strong>People reached ${tag}</strong>`));
+    assert.match(form, new RegExp(`<a class="filter-chips__clear" href="/admin/data\\?range=custom&amp;from=${WIN.from}&amp;to=${WIN.to}#indicators">Clear all filters</a>`));
     assert.doesNotMatch(res.text, /\sstyle="/);
     assert.ok(!res.text.includes(`Ind Deleted ${tag}`) && !res.text.includes(`Ind Draft ${tag}`), 'drafts and deleted projects are not offered or listed');
+  });
+
+  test('on a phone the active filters are chips the folded toolbar counts (area of work, Show removed)', async () => {
+    const res = await page(`/admin/data?range=30d&pillar=basic_needs&removed=1`).expect(200);
+    const start = res.text.indexOf('<form class="toolbar ind-filters"');
+    const form = res.text.slice(start, res.text.indexOf('</form>', start));
+    const chips = [...form.matchAll(/data-filter-chip="([a-z]+)"/g)].map((x) => x[1]);
+    assert.deepEqual(chips, ['pillar', 'removed']);
+    assert.match(form, /<span>Area of work: <strong>Basic human needs<\/strong><\/span>/);
+    assert.match(form, /href="\/admin\/data\?range=30d&amp;removed=1#indicators" data-filter-chip="pillar"/, 'removing one keeps the other and the period');
+    assert.match(form, /href="\/admin\/data\?range=30d&amp;pillar=basic_needs#indicators" data-filter-chip="removed"/);
+    const none = await page('/admin/data?range=30d').expect(200);
+    assert.doesNotMatch(none.text, /data-filter-chip=/, 'no filter on, no chips: the fold stays closed');
+  });
+
+  test('no figure: the dash is hidden from screen readers, the words read instead', async () => {
+    await metric('empty', { unit: 'employees', aggregation: 'latest', label: `Nothing counted ${tag}` });
+    const res = await page(`/admin/data?range=custom&from=${WIN.from}&to=${WIN.to}&q=${encodeURIComponent(`Nothing counted ${tag}`)}`).expect(200);
+    assert.match(res.text, /<dd class="ind__now"><span aria-hidden="true">–<\/span><span class="visually-hidden">No approved entries yet<\/span><\/dd>/);
+    assert.match(res.text, /<dt>In this period<\/dt><dd><span aria-hidden="true">–<\/span><span class="visually-hidden">Nothing yet<\/span><\/dd>/);
+    assert.doesNotMatch(res.text, /<dd[^>]*>–<span class="visually-hidden">/, 'no bare dash before the hidden words');
   });
 
   test('editors and View only see it too (insights.view); a filter with no match says so', async () => {

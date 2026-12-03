@@ -11,7 +11,9 @@
 //     `latest`, `max` and percentages, how far the reading moved from the day before
 //     the period started.
 //   - Target: the goal targets of the projects whose goal is this indicator, combined
-//     by the same rule (added up; the highest for `max`; averaged for a percentage).
+//     by the same rule (added up; the highest for `max`; averaged for a percentage),
+//     and how far those projects are toward it (their own readings only). Only a
+//     project in goal mode counts (v_project_goal_progress's goal_countable).
 //   - As of: the latest approved entry behind the reading.
 //   - Each project's reading, its goal target and how far along it is.
 //
@@ -156,12 +158,16 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
     [win.to, ...pf.bindings, win.from, win.from, win.from, win.from, win.from, win.from, win.from, win.from],
   );
 
-  // Projects whose goal is an indicator, and the indicators each project tracks.
+  // Projects whose goal is an indicator (v_project_goal_progress's goal_countable: a
+  // project that works toward a goal, on an indicator that exists, with a positive
+  // target; an Ongoing project keeps its old goal stored but has none), and the
+  // indicators each project tracks.
   const [goals, tracked] = await Promise.all([
     conn('projects as p')
       .whereRaw(pf.sql, pf.bindings)
-      .whereNotNull('p.goal_metric_id')
-      .whereNotNull('p.goal_target')
+      .where('p.progress_mode', 'goal')
+      .where('p.goal_target', '>', 0)
+      .whereRaw('exists (select 1 from metric_definitions gm where gm.id = p.goal_metric_id)')
       .select('p.id', 'p.goal_metric_id', 'p.goal_target', db.raw('p.goal_date::text as goal_date')),
     conn('project_indicators as pi')
       .join('projects as p', 'p.id', 'pi.project_id')
@@ -230,6 +236,11 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
     else inPeriod = now === null ? null : round(now - (before ?? 0), m.percent ? 1 : 4);
     const targets = gs.map((g) => num(g.goal_target));
     const target = targets.length ? combine({ ...m, aggregation: d.aggregation === 'max' ? 'max' : 'sum' }, targets) : null;
+    // How far the goal projects are: their own readings against their targets (a
+    // project without this goal adds to Now but not to the goal).
+    const goalIds = new Set(gs.map((g) => Number(g.id)));
+    const goalRows = rs.filter((r) => goalIds.has(Number(r.project_id)));
+    const goalNow = combine(m, goalRows.map((r) => projectReading(m, r, 'now')), goalRows.flatMap((r) => (r.all_values ?? []).map(Number)));
     const asOf = rs.reduce((a, r) => (r.as_of > a ? r.as_of : a), '') || null;
 
     const perProject = new Map(rs.map((r) => [Number(r.project_id), { reading: projectReading(m, r, 'now'), asOf: r.as_of, entries: r.entries }]));
@@ -277,7 +288,7 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
       periodEntries: rs.reduce((a, r) => a + r.period_count, 0),
       target,
       targetText: fmt(target, m),
-      targetPct: target && now !== null ? Math.max(0, Math.floor((100 * now) / target)) : null,
+      targetPct: target && goalNow !== null ? Math.max(0, Math.floor((100 * goalNow) / target)) : null,
       asOf,
       projects: projectRows,
       projectCount: rs.length,

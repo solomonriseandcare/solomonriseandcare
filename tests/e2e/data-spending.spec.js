@@ -44,4 +44,21 @@ test.describe('Data and Spending & traffic on a phone', () => {
       expect(overflowOpen).toBeLessThanOrEqual(0);
     });
   }
+
+  // R31 review: the Indicators filters fold behind "Filters" on a phone; with filters
+  // on, the fold opens by itself and counts them (the chips inside the form).
+  test('Indicators filters: folded when none is on, open and counted when some are', async ({ page }) => {
+    await page.goto('/admin/data?range=year#indicators');
+    const fold = page.locator('#indicators .toolbar__fold');
+    await expect(fold).toHaveText('Filters');
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#ind-pillar')).toBeHidden();
+
+    await page.goto('/admin/data?range=year&pillar=education&removed=1#indicators');
+    await expect(fold).toHaveText('Filters (2 on)');
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#ind-pillar')).toBeVisible();
+    await expect(page.locator('#ind-removed')).toBeChecked();
+    await expect(page.locator('#indicators [data-filter-chip]')).toHaveCount(2);
+  });
 });

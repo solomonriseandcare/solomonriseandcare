@@ -390,9 +390,6 @@ html.hc .bar-list rect:not(.bar-list__track) {
   height: 1.5rem;
   width: 1.5rem;
 }
-.ind-clear {
-  margin: 0 0 0.75rem;
-}
 .ind-list {
   list-style: none;
   margin: 1rem 0;
