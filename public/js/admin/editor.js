@@ -1110,6 +1110,10 @@ class BlockEditor {
 
     const href = v.href ?? '';
     const dests = DATA.destinations ?? [];
+    // Which choice starts selected, from the saved address: mailto: is an email,
+    // http(s): and tel: go in the web address box, anything else (a path) is a page.
+    // With no address saved yet the page list shows its first page; that page is
+    // saved only once something here changes.
     const mode = /^mailto:/i.test(href) ? 'email' : /^(https?:|tel:)/i.test(href) ? 'web' : 'page';
     const name = uid('dest');
     const pageSel = h('select', { id: `${id}-page`, 'aria-label': 'Page', disabled: this.readOnly }, dests.map((d) => h('option', { value: d.path, text: d.label })));
@@ -1120,6 +1124,7 @@ class BlockEditor {
     const error = h('p', { class: 'field__error', role: 'alert', hidden: true });
     const radios = ['page', 'web', 'email'].map((m) => h('input', { type: 'radio', name, id: `${id}-r-${m}`, value: m, checked: m === mode, disabled: this.readOnly }));
     const parts = { page: pageSel, web, email };
+    // The address the chosen choice gives, as it will be saved ('' for none).
     const currentHref = () => {
       const m = radios.find((r) => r.checked)?.value ?? 'page';
       if (m === 'page') return pageSel.value;
