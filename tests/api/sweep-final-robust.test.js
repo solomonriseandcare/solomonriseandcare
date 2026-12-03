@@ -6,6 +6,8 @@
 //     a new address at once answer no 500 (services/users.js createInvite);
 //   - MFA set-up turns on once: a second copy of the request never replaces the
 //     recovery codes another page shows (services/users.js enableMfa, routes/auth.js);
+//   - the same new indicator added several times at once answers no 500, and two new
+//     numbers at once get different keys (services/metrics.js lockCreates);
 // (The once-only submit guard itself is a browser behaviour: tests/e2e/sweep-final-robust.spec.js.)
 
 import { test, describe, before, after } from 'node:test';
@@ -18,6 +20,7 @@ const { agent, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const email = await import('../../src/services/email.js');
 const users = await import('../../src/services/users.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const metrics = await import('../../src/services/metrics.js');
 
 const FROM = 'SRCA <hello@solomonriseandcare.org>';
 // Log mode with a sender: every email gets an email_log row with status 'logged'.
@@ -198,5 +201,29 @@ describe('MFA set-up turns on once', () => {
       const codes = [...res.text.matchAll(/<li><code>([A-Z0-9-]+)<\/code><\/li>/g)].map((m) => m[1]);
       for (const code of codes) assert.ok(stored.has(hashOf(code)), 'a recovery code on the page works');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('new indicators and numbers made at the same moment', () => {
+  test('three identical Add indicator posts at once: no 500, one indicator', async () => {
+    const label = `Final robust wells ${process.pid}`;
+    const page = await admin.get('/admin/projects/tags').expect(200);
+    const token = csrfFrom(page.text);
+    const answers = await Promise.all([1, 2, 3].map(() => admin.post('/admin/projects/indicators').type('form').send({ _csrf: token, label, unit: 'wells' })));
+    assert.deepEqual(answers.map((r) => r.status), [303, 303, 303]);
+    const rows = await db('metric_definitions as md')
+      .join('metric_definition_versions as v', 'v.id', 'md.published_version_id')
+      .whereRaw('lower(v.label) = lower(?)', [label])
+      .select('md.id');
+    assert.equal(rows.length, 1);
+  });
+
+  test('two createMetric with one label at once: two numbers with different keys, no unique-key error', async () => {
+    const label = `Final robust people ${process.pid}`;
+    const input = { label, definitionText: 'People who came.', unit: 'people', valueType: 'integer', aggregation: 'sum', period: 'all_time' };
+    const out = await Promise.all([metrics.createMetric(input, { user: { id: adminUser.id } }), metrics.createMetric(input, { user: { id: adminUser.id } })]);
+    assert.notEqual(out[0].key, out[1].key);
   });
 });

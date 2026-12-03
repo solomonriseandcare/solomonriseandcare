@@ -284,12 +284,20 @@ export async function pillarChoices() {
 }
 
 /**
+ * New numbers are made one at a time (createMetric, createIndicator): a transaction
+ * advisory lock, held until the caller's transaction ends, so the second of two at once
+ * sees the first's committed row (its key, or for an indicator its name to reuse).
+ */
+const lockCreates = (trx) => trx.raw("select pg_advisory_xact_lock(hashtextextended('srca.metric_definitions.create', 0))");
+
+/**
  * lower_snake key from a label, made unique with a number when needed. "People reached"
  * → people_reached, then people_reached_2. Anything outside a-z and 0-9 becomes one
  * underscore (NFKD splits an accented letter, so its accent mark does too: "é" → "e_");
  * a label that starts with a digit gets a number_ prefix (the key must start with a
- * letter, a CHECK on the column). Two creates racing for the same key would meet the
- * column's unique index, and the second would fail rather than share a key.
+ * letter, a CHECK on the column). Callers hold lockCreates first: without it two
+ * creates racing for the same key would both pick it, and the second would fail on the
+ * column's unique index (a 500).
  */
 async function keyFor(trx, label) {
   let base = label
@@ -324,6 +332,7 @@ export async function createMetric(input, opts = {}) {
   const settings = settingsResult.data;
   const text = textResult.data;
   return db.transaction(async (trx) => {
+    await lockCreates(trx);
     if (settings.pillarId && !(await trx('pillars').where({ id: settings.pillarId }).first('id'))) {
       throw new HttpError(422, 'unknown_pillar', 'Choose one of the pillars.', { field: 'pillarId' });
     }
@@ -603,6 +612,9 @@ export async function createIndicator(input, opts = {}) {
   // an indicator on the way), so the new indicator and the project change commit or
   // roll back together.
   const run = async (trx) => {
+    // First, so that of two creates of one name at once (a double-click on Add
+    // indicator, two editors) the second finds the first's row and reuses it.
+    await lockCreates(trx);
     // Look for the same name, any case, in the working label or the live one. Example
     // and retired indicators are included: a retired one is brought back rather than
     // duplicated.
