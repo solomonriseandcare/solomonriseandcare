@@ -67,8 +67,8 @@ test('every §12 job that exists so far is registered with its schedule', () => 
 });
 
 // nextRunAt() answers when a schedule next fires after a given moment. Staff-zone jobs
-// are computed in the organization's own time zone, so 08:00 means 08:00 in Honiara,
-// whatever the server's clock says.
+// are computed in the staff time zone (STAFF_TZ, Honiara by default), so 08:00 means
+// 08:00 there, whatever the server's clock says.
 describe('schedules', () => {
   const at = (iso) => Date.parse(iso);
   const iso = async (schedule, now) => new Date(await nextRunAt(schedule, at(now))).toISOString();

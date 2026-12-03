@@ -164,7 +164,8 @@ describe('the Website editor: which version is shown', () => {
 });
 
 // "Make it so you can frame all pictures": a picture's own framing (media.focal_x /
-// focal_y), set in Photos & files, is used wherever the picture appears outside a
+// focal_y), set through the library API (Photos & files was its screen until brief
+// §2.13), is used wherever the picture appears outside a
 // website image block (project banners, cards and photo grids, business pages, partner
 // logos, Donate choices, the map tour), and inside a block that has no framing of its
 // own. A block's own framing still wins in that one place.
