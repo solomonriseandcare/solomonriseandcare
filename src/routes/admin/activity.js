@@ -177,6 +177,8 @@ router.get('/activity', canView, async (req, res) => {
     clearHref,
     // "More filters" opens while any of its filters is on or refused.
     moreFiltersOn: ['who', 'what', 'from', 'to', 'entityType', 'entityId'].filter((k) => values[k] !== '' || errors[k]).length,
+    // "Filter by item", inside it, opens only while the item filter itself is on or refused.
+    itemFiltersOn: ['entityType', 'entityId'].filter((k) => values[k] !== '' || errors[k]).length,
     anyFilter: summary.length > 0 || refused,
     pageSize: ACTIVITY_PAGE_SIZE,
     entry,

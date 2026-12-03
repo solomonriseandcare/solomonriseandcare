@@ -10,7 +10,7 @@
   practice scope is always 'all'.
   Rendered by src/routes/admin/activity.js. Locals: scope ('all'|'website'), groups[],
   group, values, errors, who, what, items, coverage, timeZone, summary[], chips,
-  clearHref, moreFiltersOn, anyFilter, pageSize, entry, entryMissing, canUndo,
+  clearHref, moreFiltersOn, itemFiltersOn, anyFilter, pageSize, entry, entryMissing, canUndo,
   list {total, page, pageCount, prevHref, nextHref, rows [{id, href, panelHref,
   whenText, actor, initials, groupLabel, what, known, action, item, itemHref,
   historyHref, reason, selected}]} or null when a filter was refused.
@@ -95,9 +95,9 @@
     <p class="toolbar__help" id="filter-what-help">What happened: one kind of change, or everything in one part of the admin.</p>
     <p class="toolbar__help" id="filter-dates-help">Whole days in the staff time zone (<%= timeZone %>). Both days are included.</p>
   </div>
-<%# The item filter (kind and number) sits one level further in. -%>
-  <details class="toolbar__more"<% if (moreFiltersOn) { %> open<% } %>>
-    <summary>More filters<% if (moreFiltersOn) { %> (<%= moreFiltersOn %> on)<% } %></summary>
+<%# The item filter (kind and number) sits one level further in, under its own name (not a second "More filters"), open only while it is set or refused. -%>
+  <details class="toolbar__more"<% if (itemFiltersOn) { %> open<% } %>>
+    <summary>Filter by item<% if (itemFiltersOn) { %> (<%= itemFiltersOn %> on)<% } %></summary>
     <div class="toolbar__row">
       <div class="toolbar__field">
         <label class="field__label" for="filter-entityType">Kind of item</label>

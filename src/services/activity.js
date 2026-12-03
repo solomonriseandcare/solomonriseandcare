@@ -775,10 +775,9 @@ async function listRows(qb, limit, offset) {
     );
   const [titles, emailBlocks] = await Promise.all([itemTitles(rows), emailBlockIds(rows)]);
   return rows.map((r) => {
-        // NOTE: this tests the id alone. Another kind's row with the same id and one of the
-        // three actions (content.undo of a document, say) on the same page would borrow the
-        // email wording; see the team-activity findings.
-    const emailWording = emailBlocks.has(String(r.entity_id)) ? EMAIL_WORDING_LABELS[r.action] : null;
+    // Only a website text block's row: content.undo is also written for list items, lists
+    // and documents (services/website-undo.js), whose ids can equal an email block's.
+    const emailWording = kindForType(r.entity_type) === 'content_block' && emailBlocks.has(String(r.entity_id)) ? EMAIL_WORDING_LABELS[r.action] : null;
     const what = emailWording ? { label: emailWording, known: true, area: EMAIL_WORDING_AREA } : actionLabel(r.action);
     const actor = actorOf(r);
         // itemTitles keys its map "kind<NUL>id" (NUL can't occur in either part).
