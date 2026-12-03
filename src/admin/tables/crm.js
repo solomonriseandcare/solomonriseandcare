@@ -173,6 +173,8 @@ export const CRM_TABLES = [
       when('submitted_at', 'Sent', { fixed: true, help: 'When it arrived (left empty: now). It can’t change later, because reply times are counted from it.' }),
       // §9.4: only an email reply or a logged call or meeting is a staff response, and
       // the CRM sets this when one happens; typing a date would clear "Awaiting response".
+      // Since final polish R6, Messages → Move to also changes it: to Replied sets it
+      // (when empty), to New clears it. The help text below predates that.
       when('first_staff_response_at', 'First answered', { readOnly: true, help: 'Set when someone replies by email or saves “Answered another way” in Inquiries.' }),
       bool('is_spam', 'Suspected spam'),
       text('spam_reason', 'Why it looks like spam', 200),
