@@ -10,6 +10,10 @@
 //     only admins can (consent.manage), not "admins and editors".
 //   - public/js/map/core.js clean(): a title or area longer than the card's 60
 //     characters ends in "…", so a cut name on the tour card, pin and rail shows it.
+// And one finding left as it is (no code change, see REDESIGN_HANDOVER "Known limits"):
+//   - pdf-safety.js scans the raw bytes of pictures too, so a photo whose data happens to
+//     read "/JS " refuses a legitimate PDF. Skipping picture data would open a hole, which
+//     the first test below pins down; the second pins today's false refusal.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,6 +25,7 @@ import { makeJpeg, makePng, withExifGps } from '../fixtures/make-fixtures.mjs';
 const { request, db } = await createTestApp();
 const pinsService = await import('../../src/services/pins.js');
 const media = await import('../../src/services/media.js');
+const { checkPublicPdf } = await import('../../src/services/pdf-safety.js');
 
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
@@ -174,5 +179,50 @@ describe('the map tour’s clean(): long titles and areas show they were cut', (
     assert.equal(clean(1, { title: short, area: 'Malu’u, Malaita' }).title, short);
     assert.equal(clean(1, { title: 'z'.repeat(60) }).title, 'z'.repeat(60), 'exactly 60 fits');
     assert.equal(clean(1, { title: '  Padded title  ' }).title, 'Padded title');
+  });
+});
+
+describe('PDF safety: picture data is scanned like the rest of the file', () => {
+  /**
+   * A one-page PDF whose object 5 is a DCTDecode picture with `data`; `hidden` names an
+   * object number the xref points into that data (at the "N 0 obj" the data holds), as a
+   * viewer finds objects by their xref offsets, not by reading the file in order.
+   */
+  function pdfWithPicture(data, { hidden = null, openAction = '' } = {}) {
+    const parts = [Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
+    const offsets = {};
+    let length = parts[0].length;
+    const add = (n, buf) => {
+      offsets[n] = length;
+      parts.push(buf);
+      length += buf.length;
+    };
+    const obj = (n, body) => Buffer.from(`${n} 0 obj\n${body}\nendobj\n`, 'latin1');
+    add(1, obj(1, `<< /Type /Catalog /Pages 2 0 R ${openAction} >>`));
+    add(2, obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+    add(3, obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im1 5 0 R >> >> >>'));
+    const head = Buffer.from(`5 0 obj\n<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${data.length} >>\nstream\n`, 'latin1');
+    add(5, Buffer.concat([head, data, Buffer.from('\nendstream\nendobj\n', 'latin1')]));
+    if (hidden != null) offsets[hidden] = offsets[5] + head.length + data.indexOf(Buffer.from(`${hidden} 0 obj`, 'latin1'));
+    const entry = (n) => (offsets[n] == null ? '0000000000 65535 f \n' : `${String(offsets[n]).padStart(10, '0')} 00000 n \n`);
+    const xref = `xref\n0 6\n${[0, 1, 2, 3, 4, 5].map(entry).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`;
+    return Buffer.concat([...parts, Buffer.from(xref, 'latin1')]);
+  }
+  const jpegData = (middle) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from('JFIF\0\x01\x01', 'latin1'), Buffer.from(middle, 'latin1'), Buffer.from([0xff, 0xd9])]);
+
+  test('a script object hidden inside a picture’s data, reached through the xref, is refused', () => {
+    const pdf = pdfWithPicture(jpegData('\n4 0 obj\n<< /S /JavaScript /JS (app.alert\\(1\\)) >>\nendobj\n'), { hidden: 4, openAction: '/OpenAction 4 0 R' });
+    assert.throws(() => checkPublicPdf(pdf), (e) => e.status === 422 && e.code === 'pdf_active_content');
+    // The same picture without the script passes, so the refusal is about the script.
+    assert.deepEqual(checkPublicPdf(pdfWithPicture(jpegData('\x10\x20 plain picture bytes \x30'))), { tagged: false });
+  });
+
+  // The known limit, pinned as it is today: about 1 time in 25 for a 10 MB photo-heavy
+  // PDF (REDESIGN_HANDOVER "Known limits"; the admin's way round is an export that
+  // re-encodes the pictures). Relaxing /JS is a change to the refused names, so Julian's
+  // call after a security review: change this test with it.
+  test('known limit: a photo whose bytes happen to read "/JS " is refused today', () => {
+    assert.throws(() => checkPublicPdf(pdfWithPicture(jpegData('\x10\x20/JS \x30'))), (e) => e.code === 'pdf_active_content');
+    assert.deepEqual(checkPublicPdf(pdfWithPicture(jpegData('\x10\x20/JT \x30'))), { tagged: false });
   });
 });
