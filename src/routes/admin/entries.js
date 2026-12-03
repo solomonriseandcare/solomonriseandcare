@@ -116,6 +116,7 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
   });
 }
 
+// GET /admin/entries/:id: the entry page (entries.view; viewers read only).
 router.get('/entries/:id', canView, (req, res) => renderShow(req, res, req.params.id));
 
 // The old "needs changes" page (brief 2.13): Send back is on the entry's review card.
@@ -185,6 +186,8 @@ async function renderDecide(req, res, action, entry, { value = '', error = null 
 
 // GET and POST /entries/:id/reject and /entries/:id/withdraw (entries.review).
 for (const [action, d] of Object.entries(DECISIONS)) {
+  // The page with the reason box, or back to the entry with a note when the entry's
+  // status no longer allows this decision.
   router.get(`/entries/:id/${action}`, canReview, async (req, res) => {
     const entry = await openEntry(req, res);
     if (!entry) return undefined;
@@ -195,6 +198,9 @@ for (const [action, d] of Object.entries(DECISIONS)) {
     return renderDecide(req, res, action, entry);
   });
 
+  // The decision itself. A missing or too long reason (ZodError) redraws the page;
+  // a 403/409/422 (decided meanwhile, changed, own entry) goes back to the entry with
+  // the reason; anything else is a real error for the error page.
   router.post(`/entries/:id/${action}`, canReview, async (req, res) => {
     const entry = await openEntry(req, res);
     if (!entry) return undefined;
@@ -257,6 +263,7 @@ function editAllowed(req, entry) {
   return null;
 }
 
+// GET /entries/:id/edit (entries.review): the correction form, or back with the reason.
 router.get('/entries/:id/edit', canReview, async (req, res) => {
   const entry = await openEntry(req, res);
   if (!entry) return undefined;

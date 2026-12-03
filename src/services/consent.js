@@ -202,7 +202,9 @@ function parseConsentId(value) {
   return r.data;
 }
 
+// Form helpers. An empty box arrives as '' (or null from JSON) and means "not given".
 const blank = (v) => (v === '' || v === null ? undefined : v);
+// An optional text box, trimmed, with a length limit worded for the screen.
 const optionalText = (max) => z.preprocess(blank, z.string().trim().max(max, `Use at most ${max} characters.`).optional());
 // An HTML checkbox sends "on" when ticked and nothing at all when not.
 const checkbox = z.preprocess((v) => v === true || v === 'on' || v === 'true' || v === '1', z.boolean());
@@ -210,6 +212,7 @@ const checkbox = z.preprocess((v) => v === true || v === 'on' || v === 'true' ||
 // the list still shows, just unfiltered on that one field.
 const filterEnum = (values) => z.preprocess(blank, z.enum(values).optional().catch(undefined));
 
+// One ticked checkbox arrives as a string, several as an array: always an array here.
 const toList = (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : [v]);
 
 /**
