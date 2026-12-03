@@ -74,15 +74,27 @@ function shareSecrets() {
   process.env.IP_HASH_SALT ||= randomBytes(32).toString('base64');
 }
 
+/**
+ * The environment create-users.mjs runs with. NODE_ENV=test: silent logger (stdout
+ * carries only the JSON) and cheap bcrypt (cost 4); the server checks any cost the hash
+ * records. AI_MODE=off: the script uses no AI, and src/config.js refuses AI_MODE=live
+ * under NODE_ENV=test, so a developer's local live trial in .env (AI_MODE=live with
+ * AI_LIVE=on) would otherwise stop the whole run here.
+ * @param {string} dbName
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function usersEnv(dbName, env = process.env) {
+  return { ...env, NODE_ENV: 'test', DB_NAME: dbName, DB_POOL_MAX: '2', AI_MODE: 'off' };
+}
+
 // Run tests/e2e/helpers/create-users.mjs against this run's database. It prints JSON
 // (the accounts with their passwords and MFA secrets) as its last line of output, which
 // becomes E2E_USERS for signIn() and testUser().
 function createUsers(dbName) {
   const out = execFileSync(process.execPath, [path.join('tests', 'e2e', 'helpers', 'create-users.mjs')], {
     cwd: ROOT_DIR,
-    // NODE_ENV=test: silent logger (stdout carries only the JSON) and cheap bcrypt
-    // (cost 4); the server checks any cost the hash records.
-    env: { ...process.env, NODE_ENV: 'test', DB_NAME: dbName, DB_POOL_MAX: '2' },
+    env: usersEnv(dbName),
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
   });

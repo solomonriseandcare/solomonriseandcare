@@ -14,8 +14,9 @@
 // The two settings (AI drafting, Send news) are switched on Settings → Organization,
 // which the inbox lane builds; until that screen exists this spec writes the setting
 // row directly (the app reads settings with a 10-second cache, so it waits for it).
-// Run the server with AI_MODE=mock to cover step 3 (the e2e helper passes AI_MODE
-// through); with AI off the spec checks the "isn't set up yet" words instead.
+// The e2e helper runs the server with AI_MODE=mock, which covers step 3, whatever .env
+// says (never live); it passes AI_MODE=off through, and with AI off the spec checks the
+// "isn't set up yet" words instead.
 // (Settings → Organization now exists and is opened by team-settings.spec.js; this spec
 // still writes the rows directly, which keeps it independent of that screen's layout.)
 //
