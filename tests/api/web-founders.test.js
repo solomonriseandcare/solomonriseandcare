@@ -5,6 +5,13 @@
 // take those blocks' published words and photos once, so an edit made on the live site
 // is kept; the committed photos (public/img/about) still show where nobody replaced
 // them. SRCA adds and removes founders in Website → About.
+//
+// Set-up: one app and database for the file, with the CMS registry synced (as at
+// boot). The About page is fetched anonymously and parsed into simple card objects.
+// Editor actions use one admin session (signedInCookie) against the content APIs.
+// Two helpers rebuild old states: publishBlock() writes a published version of a
+// fixed block, and dropList() removes the founders list so the next syncRegistry()
+// behaves like the first boot after the upgrade on production.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +25,7 @@ const cms = await import('../../src/services/cms.js');
 
 const LIST = 'about.founders.items';
 const about = async () => parse((await request.get('/about').expect(200)).text, { comment: false });
+// Each founder card as {name, role, bio, src}; src is null when no photo is drawn.
 const cards = (doc) =>
   doc.querySelectorAll('.founder').map((f) => ({
     name: f.querySelector('.founder__name').text.trim(),
@@ -143,6 +151,8 @@ describe('adding and removing a founder in the Website editor', () => {
   });
 });
 
+// Each kind of image edit writes a new version with no library photo; the card must
+// fall back to the committed portrait every time, not draw an empty image.
 // The starting items keep their committed portrait through every later edit (review
 // finding): an image save, a decorative tick, framing and a Restore all write new
 // versions with no library photo, and the card must still draw the portrait.

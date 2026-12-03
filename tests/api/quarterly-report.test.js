@@ -9,6 +9,16 @@
 //     the earlier draft kept on a refusal, ten presses make one call, the daily and
 //     monthly limits, the stuck-call sweeper, no person's name or staff-only text in
 //     what Claude is sent, and HTML in the output shown as text.
+//
+// Set-up: createTestApp with the demo seed. before() turns one demo project into a
+// real one with Q4 2026 activity and plants markers: a worker note (SECRET_NOTE), a
+// named story subject and consenter, and a prompt-injection sentence in the story
+// text. Every other project stays example data. The tests then prove what reaches the
+// report and the AI prompt. No real AI call is ever made: ai.setAiForTests injects
+// the built-in mock client (createMockAnthropicClient, which records every call and
+// can act out a refusal, a hang or a chosen output) or turns AI off; the outbound
+// block would stop a real call anyway. settleBackgroundForTests waits for the draft
+// the POST starts in the background.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +32,8 @@ const { createMockAnthropicClient } = await import('../../src/services/ai-client
 const { clearSettingsCache } = await import('../../src/services/settings.js');
 const { default: config } = await import('../../src/config.js');
 
+// The demo project made real for this file, and the markers that must never reach
+// Claude or the report.
 const SLUG = 'solar-classroom-and-teacher-training';
 const SUBJECT = 'Merelyn Tobo';
 const SECRET_NOTE = 'SECRET-NOTE-4417';
@@ -81,6 +93,9 @@ describe('who may open it', () => {
   }
 });
 
+// The first visit to an empty Quarterly reports screen makes one example draft, so
+// staff see what a report looks like. An advisory lock makes it exactly one even when
+// two people open the screen at once.
 describe('the example report', () => {
   test('the first open of an empty table makes exactly one Q4 2026 template draft, even with two opens at once', async () => {
     assert.equal((await db('quarterly_reports').count({ n: '*' }))[0].n, 0);
@@ -131,6 +146,8 @@ describe('the example report', () => {
   });
 });
 
+// Editing uses a "seen" stamp from the page: a save based on a stale page answers
+// 409, so one person's save never silently overwrites another's.
 describe('new reports and editing', () => {
   let id;
 
@@ -195,6 +212,9 @@ describe('new reports and editing', () => {
   });
 });
 
+// Draft with AI. Every path must leave a usable report: a refusal, a made-up number,
+// a hang or a stuck call keeps the earlier draft. The limits are checked before any
+// call, and only one call runs per report however many times the button is pressed.
 describe('Draft with AI', () => {
   let id;
   let template;
@@ -233,6 +253,9 @@ describe('Draft with AI', () => {
     assert.deepEqual((await db('quarterly_reports').where({ id }).first('body')).body, template);
   });
 
+  // The privacy check on the prompt: the recorded call must not contain the story
+  // subject's name, the consenter's name, a worker note or any example project. The
+  // injected sentence travels as quoted data, not as instructions.
   test('a good draft replaces the words; Claude was sent no name, note or example project', async () => {
     await setSetting('ai_features_enabled', true);
     const client = createMockAnthropicClient();
@@ -282,6 +305,8 @@ describe('Draft with AI', () => {
     assert.match(page.text, /Claude declined to write this draft/);
   });
 
+  // The output is checked against the facts: a number that is not in the facts sent
+  // (here 350 families) fails the draft instead of reaching readers.
   test('a number Claude made up keeps the earlier draft', async () => {
     await setSetting('ai_features_enabled', true);
     const output = { subject: 'News', preview: 'Line', intro: 'We helped 350 families.', sections: [{ heading: 'A', body: 'B', project: null }], closing: 'Thanks' };

@@ -5,6 +5,16 @@
 // projects, consent names), then every output is searched as a string, with
 // show_example_projects off and on. The forAi shape has no person's name and no media
 // id. The project page's updates (the moved loadUpdates) keep their own example rule.
+//
+// Why one projection: emails, the quarterly report and flyers leave the website, so
+// they are built only from src/services/public-safe.js, which selects named public
+// columns of live, real projects. One place to audit instead of every sender.
+// Set-up: createTestApp with the demo seed. before() makes one demo project real and
+// plants markers in every staff-only place: a note, a review comment, an about_name,
+// GPS, an exact point and street address (SECRETS and NUMBERS below), a pending entry,
+// a private indicator's value, an unreviewed photo, and a named consenter. Each test
+// then serialises the outputs to JSON and searches for every marker as a plain string,
+// so a leak through any field, nested object or new property is caught.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -81,6 +91,7 @@ before(async () => {
   await db('media').insert({ ...usable, id: unusableMediaId, sha256: randomBytes(32).toString('hex'), review_status: 'pending', created_at: undefined, updated_at: undefined });
 });
 
+// Every output of the projection in one object, for one string search.
 async function everything() {
   const projects = await ps.listPublicProjects();
   const ids = projects.map((p) => p.id);
@@ -96,6 +107,7 @@ async function everything() {
   };
 }
 
+// Fails with a message naming exactly what leaked and where.
 function assertClean(json, label) {
   for (const s of SECRETS) assert.ok(!json.includes(s), `${label}: "${s}" leaked`);
   for (const n of NUMBERS) assert.ok(!json.includes(n), `${label}: ${n} leaked`);
@@ -145,6 +157,9 @@ describe('nothing staff-only and no example data, whichever example switch is on
   });
 });
 
+// A static check of the column lists the projection selects: none may be a
+// staff-only column (two consent name columns are allowed in because they only feed
+// the name rule and the AI scrubber, proven clean above).
 describe('the selected columns', () => {
   test('no list selects a staff-only column', () => {
     // c.subject_name and c.consenter_name feed publicNameFor (the name the site shows)
@@ -163,6 +178,10 @@ describe('the selected columns', () => {
   });
 });
 
+// What is sent to the AI: no person's name, no id of any kind, and every number as
+// a token ([F1], [C1]) so the draft can be checked against the facts afterwards.
+// scrubNames replaces whole names and their whole-word parts; a longer word that
+// merely starts with a name (Merelynne) is kept, a known limit of this simple rule.
 describe('the forAi shape (R14)', () => {
   test('no person’s name, no media or entry id, numbers only as tokens', async () => {
     await setSetting('show_example_projects', false);

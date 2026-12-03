@@ -15,6 +15,12 @@
 //
 // Goals are set by writing the columns the admin's Progress section writes, so these
 // tests pin what the public sees whichever screen set them.
+//
+// Set-up: one app and database for the file; nobody signs in except for the two
+// editor-view checks. Projects, metrics, goals and entries are written straight to
+// the tables with unique slugs and keys, so each test builds its own project and
+// never depends on another test's rows. Every assertion reads the same project in its
+// three public places (places() below), so the three can never drift apart.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,6 +32,8 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const { REGISTRY_BY_KEY } = await import('../../src/content/registry.js');
 
+// Parse helpers: fetch a page that must answer 200, and an element's visible text
+// with white space collapsed.
 const html = (res) => parse(res.text, { comment: false });
 const get = async (path, cookie) => {
   const r = request.get(path);
@@ -38,6 +46,7 @@ async function setShowExamples(on) {
   await db('settings').insert({ key: 'show_example_data', value: JSON.stringify(on) }).onConflict('key').merge();
 }
 
+// ctx holds the two user ids entries point at; seq makes slugs and keys unique.
 const ctx = {};
 let seq = 0;
 
@@ -64,6 +73,8 @@ async function makeProject({ focusKey = 'water', status = 'active', isExample = 
   return { id: p.id, slug };
 }
 
+// A metric with its published label. isPublic false means "not on Our impact", which
+// the goal test below shows does not hide a goal built on it.
 async function makeMetric({ isPublic = true, aggregation = 'sum', period = 'all_time', unit = 'stations', label, isExample = false } = {}) {
   seq += 1;
   const key = `progress_metric_${seq}`;
@@ -83,6 +94,8 @@ async function setGoal(projectId, metricId, target, goalDate = null) {
   await db('projects').where({ id: projectId }).update({ progress_mode: 'goal', goal_metric_id: metricId, goal_target: target, goal_date: goalDate });
 }
 
+// A field entry as the phone sends it. status 'needs_changes' carries a comment, as
+// the database requires for a sent-back entry.
 async function entry({ projectId, visitDate = '2026-03-10', status = 'pending_review', values = {}, isExample = false, entryType = 'visit' }) {
   const id = randomUUID();
   await db('field_reports').insert({
@@ -105,6 +118,7 @@ async function entry({ projectId, visitDate = '2026-03-10', status = 'pending_re
   return id;
 }
 
+// Moves an entry through review the way the review screen does.
 const setStatus = (id, status) =>
   db('field_reports')
     .where({ id })
@@ -129,6 +143,7 @@ async function places(project) {
   return { card, impact, page };
 }
 
+// The <progress> element's value and max, or null when the card has no bar.
 const bar = (scope) => {
   const el = scope.querySelector('progress');
   return el ? { value: el.getAttribute('value'), max: el.getAttribute('max') } : null;
@@ -145,6 +160,8 @@ before(async () => {
   ctx.reviewer = users[1].id;
 });
 
+// Goal mode: the words "{count} of {target} {what}" and a bar. Only approved entries
+// count; a sum adds them, any other aggregation shows the latest approved value.
 describe('a project working toward a goal', () => {
   test('"105 of 150 …" with a bar: approved entries only, everywhere the project shows', async () => {
     const project = await makeProject();
@@ -275,6 +292,8 @@ describe('a project working toward a goal', () => {
   });
 });
 
+// Ongoing mode: the line follows the project's status and never shows a bar. Only
+// active or paused projects show the date of their latest approved update.
 describe('a project without a goal', () => {
   test('active: "Ongoing since {year}" and, on Our impact and its page, the latest approved update', async () => {
     const project = await makeProject({ startDate: '2025-06-01' });
@@ -342,6 +361,8 @@ describe('a project without a goal', () => {
   });
 });
 
+// The words come from CMS blocks with tokens filled in, the bar is named by its
+// own label (aria-labelledby, unique per card) and user text is always escaped.
 describe('words and markup', () => {
   test('every word is a CMS block with its tokens filled; each Our impact card has one progress block with its own id', async () => {
     // One project of each kind, so the check holds whichever tests ran before it.
@@ -419,6 +440,9 @@ describe('words and markup', () => {
   });
 });
 
+// Tags and the field updates carousel. A retired tag must vanish everywhere; an
+// update card needs a usable photo or a public figure, so the carousel never shows an
+// empty card or a private number.
 describe('tags and field updates', () => {
   test('a retired tag leaves the cards, the project page and Our impact’s filter', async () => {
     const project = await makeProject();

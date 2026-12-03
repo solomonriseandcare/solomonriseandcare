@@ -1,6 +1,10 @@
 // PDFs for the Reports & documents tests (final polish R-DOCS), built in memory so no
 // binary is committed. Each is a small, well-formed PDF (catalog, one page, an xref
 // table with real offsets) that a viewer opens; the variants add exactly the part a
+//
+// These build the hostile shapes the upload check (src/services/pdf-safety.js and the
+// Reports & documents upload) must refuse, so the tests can prove each refusal
+// without keeping real malware in the repository. Every builder returns a Buffer.
 // test is about.
 
 import zlib from 'node:zlib';
@@ -16,6 +20,9 @@ let seq = 0;
  *   trailer: extra trailer entries; padTo: grow the file to this many bytes with a comment;
  *   unique (default true): a comment that makes each file's bytes (and SHA-256) new
  */
+// The file layout: header, a binary comment (marks the file as binary for old
+// tools), an optional unique comment, the objects, then the cross-reference table
+// and trailer with real byte offsets, so pdf.js and other readers accept it.
 export function buildPdf(bodies, { trailer = '', padTo = 0, unique = true } = {}) {
   const parts = [Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
   if (unique) parts.push(Buffer.from(`% fixture ${process.pid}-${Date.now()}-${++seq}\n`, 'latin1'));
@@ -65,6 +72,9 @@ export function cleanPdf({ tagged = true, openAction = false, uri = false, padTo
 /** A catalog whose open action is the given dictionary text (plain, uncompressed). */
 const withCatalogEntry = (entry) => buildPdf([`<< /Type /Catalog /Pages 2 0 R ${entry} >>`, PAGES, PAGE]);
 
+// The script action every object-stream variant hides: object 4, written as an
+// object stream's content (a header "4 0 " then the dictionary). first is where the
+// dictionary starts, which is the stream's /First value.
 /** The objects of an object stream holding a script action (object 4), and its /First. */
 const SCRIPT_OBJECTS = (() => {
   const header = '4 0 ';

@@ -1,10 +1,19 @@
 // Admin → Team → People (brief §2.6, §9.11): who may open it (§4), the list (name,
 // role, projects, last active), the person panel, Invite someone (Field staff, Admin,
-// View only), Change role, Edit details, the MFA re-check before invites, role changes
-// and MFA resets (§15), the invite email and its link (§13), "Sign out all devices" for
-// a lost phone (§10.10), and an audit row for every change (§15). Everyone signs in
-// through the real pages, MFA included. Your account moved to Settings
-// (settings-account.test.js); Field app help has field-help.test.js.
+// Website editor; View only is no longer offered, R23), Change role, Edit details, the
+// MFA re-check before invites, role changes and MFA resets (§15), the invite email and
+// its link (§13), "Sign out all devices" for a lost phone (§10.10), and an audit row
+// for every change (§15). Everyone signs in through the real pages, MFA included. Your
+// account moved to Settings (settings-account.test.js); Field app help has
+// field-help.test.js.
+//
+// Set-up: one app and database for the file. Unlike most admin tests, accounts here
+// are made with createUser and signed in with signIn (GET /login, POST /login, /mfa
+// with a fresh TOTP code), because Team changes depend on the session's real MFA time
+// and on sessions being ended. Each "person" is a supertest agent that keeps its
+// cookies. Email uses a stand-in SES client (below), so the invite link can be read
+// back and opened. Groups: who can open Team; inviting; Change role; Edit details;
+// lost phone, deactivate and MFA reset.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,6 +40,7 @@ before(() =>
 );
 after(() => email.setEmailTransportForTests());
 
+// Unique addresses per run on SRCA's own domain (see above).
 let seq = 0;
 const newAddress = () => `team-test-${process.pid}-${++seq}@solomonriseandcare.org`;
 
@@ -44,6 +54,8 @@ function lastInviteLink(to) {
 }
 
 /** Make the agent's last MFA check older than 15 minutes, as if time had passed. */
+// Sets mfaAt to 0 in the session row, so the next sensitive action asks for a new
+// code, as it would 15 minutes after sign-in.
 async function staleMfa(userId) {
   await db.raw(`update "session" set sess = jsonb_set(sess::jsonb, '{mfaAt}', '0')::json where sess ->> 'userId' = ?`, [String(userId)]);
 }
@@ -57,6 +69,8 @@ async function person(roles, opts = {}) {
 }
 
 /** GET a confirmation page and submit its form (action and hidden fields), as a person would. */
+// Most Team actions are a GET confirmation page followed by a POST of its form; this
+// follows the form exactly as a browser would, CSRF token included.
 async function confirm(a, path) {
   const page = await a.get(path).expect(200);
   const form = /<section class="confirm-page"[\s\S]*?<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/.exec(page.text);
@@ -70,8 +84,11 @@ async function auditRows(action, entityId) {
   return db('audit_log').where({ action, entity_id: String(entityId) }).orderBy('id');
 }
 
+// The admin who performs most of the changes below, signed in once for the file.
 const admin = await person(['admin']);
 
+// Team is admin-only (§4). Visitors go to sign-in; editors, viewers and field
+// accounts get 403 on the list, the panel and every change.
 describe('who can open Team', () => {
   test('anonymous visitors are sent to sign in', async () => {
     const res = await request.get('/admin/team').expect(303);
@@ -163,6 +180,9 @@ describe('who can open Team', () => {
   });
 });
 
+// An invite creates the user as 'invited', an invites row with a 7-day expiry and
+// its roles, emails a one-time link, and is audited. Re-sending replaces the link
+// (the old one answers 410); withdrawing ends it.
 describe('inviting', () => {
   test('sends the staff invite with a working 7-day link, and audits it', async () => {
     const to = newAddress();
@@ -250,6 +270,9 @@ describe('inviting', () => {
   });
 });
 
+// Role changes are audited one row per role granted or revoked, need a recent MFA
+// check, take effect on the person's next request, and can never remove your own
+// Admin role (so an organisation cannot lock itself out).
 describe('Change role', () => {
   test('field staff, admin, Website editor; Website editor may also work in the field app; one audit row per role', async () => {
     const target = await createUser({ roles: ['field'] });
@@ -341,6 +364,8 @@ describe('Change role', () => {
   });
 });
 
+// Email changes are audited with before and after; the phone number is personal
+// data, so it is never written to the audit log.
 describe('Edit details', () => {
   test('name, email and phone; the email change is audited with before and after, the phone never', async () => {
     const target = await createUser({ roles: ['field'], displayName: 'Peter Sale' });
@@ -380,6 +405,10 @@ describe('Edit details', () => {
   });
 });
 
+// The controls for a lost phone or a departing person. Each ends sessions or stops
+// sign-in at once, stops any open sign-up link, and is audited. Actions that widen
+// or restore access need a recent MFA check; "Sign out all devices" only reduces
+// access, so it does not.
 describe('lost phone, disable, reset MFA', () => {
   test('Sign out all devices ends every session of that person; their next request is signed out (§10.10)', async () => {
     const { user, a } = await person(['field']);

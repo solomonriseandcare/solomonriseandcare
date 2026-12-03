@@ -2,6 +2,12 @@
 // numbers, a view's tiles, screen ↔ point, decimal-exact rounding that matches Postgres
 // round(numeric, 2) (checked against the database in location.test.js), coordinate
 // parsing and the Directions links.
+//
+// Set-up: none. tilemath.js is a browser module with no imports, so the test loads it
+// straight from public/field and calls its functions; no database, app or network.
+// Why it matters: the field map must place a project on the right satellite tile, the
+// staff must see the same rounded public point the database stores, and a pasted
+// coordinate must be read exactly, or the public map would show a different place.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +16,8 @@ import {
   toMicro, roundExact, roundPublic, formatCoord, inBounds, parseCoordPair, platformOf, directionsUrl,
 } from '../../public/field/tilemath.js';
 
+// An independent formula for the tile row, so tileXY is checked against a second
+// derivation rather than against itself.
 /** The other textbook form: y from asinh(tan φ). */
 function tileByAsinh(lat, lon, z) {
   const n = 2 ** z;
@@ -17,6 +25,8 @@ function tileByAsinh(lat, lon, z) {
   return { x: Math.floor(((lon + 180) / 360) * n), y: Math.floor(((1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2) * n) };
 }
 
+// Web Mercator tiles: which 256-pixel tile holds a point at a zoom level, and which
+// tiles cover the visible map.
 describe('tiles', () => {
   test('tileXY matches known tiles and the asinh form', () => {
     const cases = [
@@ -93,6 +103,9 @@ describe('tiles', () => {
   });
 });
 
+// The public point must equal what Postgres stores: values are rounded to 6
+// decimals as numeric(9,6) and then to 2, half away from zero, using integer
+// millionths so floating-point error never moves a point to the wrong side.
 describe('rounding (Postgres numeric semantics)', () => {
   test('toMicro is decimal-exact, half away from zero at the 7th decimal', () => {
     assert.equal(toMicro('-9.4312345'), -9431235);
@@ -138,6 +151,8 @@ describe('rounding (Postgres numeric semantics)', () => {
   });
 });
 
+// What a field worker types or pastes, and the Directions link that opens the
+// phone's own maps app (Android geo:, Apple Maps, or Google Maps elsewhere).
 describe('typed and pasted coordinates, Directions', () => {
   test('parseCoordPair reads Google Maps copies and refuses the rest', () => {
     assert.deepEqual(parseCoordPair('-9.431234, 159.955678'), { lat: -9.431234, lon: 159.955678 });

@@ -4,6 +4,17 @@
 // page /about/reports and Accountability's short part. Accept items 2-9 of
 // NOTES/R-DOCS.md §2 (item 1, the migration, is final-polish-migration.test.js; item 10
 // is tests/e2e/reports-documents.spec.js). PDFs are built by tests/helpers/pdf-fixtures.js.
+//
+// Set-up: one app and database for the file; the CMS registry is synced first so the
+// page keys exist. Four ready sessions (admin, editor, viewer, field) come from
+// signedInCookie. Documents are added three ways, as in real life: the JSON API
+// (multipart, CSRF in the header), the no-script screen form (multipart, CSRF in the
+// action address) and rows written straight to the tables (to stand for older rows or
+// a script that skipped the checks). Every PDF is built in memory by pdf-fixtures.js.
+// The groups follow the acceptance items: refused uploads leave nothing behind;
+// field rules; role guards and CSRF; how a PDF is served; Move up and down; the public
+// page; every other way a PDF can reach a published document; Accountability's short
+// part; old addresses, Activity and the editor panel.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +30,7 @@ const media = await import('../../src/services/media.js');
 const { clearSettingsCache } = await import('../../src/services/settings.js');
 const { LEGACY_REDIRECTS } = await import('../../src/admin/redirects.js');
 
+// A ready staff session with its CSRF token.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -31,11 +43,15 @@ const form = (who, url) => request.post(`${url}?_csrf=${encodeURIComponent(who.c
 const post = (who, url, fields = {}) => request.post(url).set('Cookie', who.cookie).type('form').send({ _csrf: who.csrf, ...fields });
 const html = (res) => parse(res.text);
 
+// Rows in the two tables an upload writes. A refused upload must leave both counts
+// exactly as they were: no orphan PDF in media and no half-made document.
 const counts = async () => ({
   documents: Number((await db('public_documents').count({ n: '*' }))[0].n),
   pdfs: Number((await db('media').where({ kind: 'document' }).count({ n: '*' }))[0].n),
 });
 
+// Flips the example-data switch and clears both caches, because the settings and
+// CMS caches would otherwise keep the old value for the rest of the file.
 async function setShowExamples(on) {
   await db('settings').where({ key: 'show_example_data' }).update({ value: JSON.stringify(on) });
   clearSettingsCache();
@@ -67,6 +83,8 @@ async function clearDocuments() {
   cms.clearCache();
 }
 
+// Fetches a public page (anonymously unless a cookie is given) after clearing the
+// CMS cache, so the page reflects the rows the test just wrote.
 const publicPage = async (path = '/about/reports', cookie) => {
   cms.clearCache();
   let r = request.get(path);
@@ -106,6 +124,9 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
     ['an /Encrypt trailer', encryptedPdf, 422, 'pdf_encrypted'],
     ['a stream that inflates past the budget', () => inflatingPdf(64 * 1024 * 1024), 422, 'pdf_unreadable'],
   ];
+  // One test per hostile shape, each proving the same three things: the refusal code,
+  // the field it names (so the form can show the error beside the file input), and
+  // that nothing was stored.
   for (const [name, make, status, code] of refusals) {
     test(`API: ${name} → ${status} ${code}`, async () => {
       const before = await counts();
@@ -117,6 +138,7 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
     });
   }
 
+  // The upload limit is 10 MB exactly; one byte more is refused before any check runs.
   test('API: 10 MB + 1 byte → 413, nothing stored', async () => {
     const before = await counts();
     const big = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(10 * 1024 * 1024 + 1 - 9, 0x20)]);
@@ -155,7 +177,9 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
 
 // ---------------------------------------------------------------------------------
 describe('Accept 3: fields', () => {
-  const next = new Date().getUTCFullYear() + 1;
+  // The newest year the upload check allows, taken from the same function: the staff
+  // clock's year + 1, which differs from the UTC year for some hours around New Year.
+  const next = media.documentYearMax();
   test('the year is required for a yearly section and not for a standing one', async () => {
     const res = await api(people.admin, 'post', '/api/admin/documents').field('title', 'No year').field('category', 'annual_report').attach('file', cleanPdf(), { filename: 'a.pdf', contentType: 'application/pdf' }).expect(400);
     assert.deepEqual(res.body.error.details.fields.map((f) => f.path), ['periodYear']);
@@ -218,6 +242,9 @@ describe('Accept 3: fields', () => {
 });
 
 // ---------------------------------------------------------------------------------
+// Who may do what on Reports & documents: the Website editor does everything on the
+// screen, View only sees read-only forms, a field account and a visitor are kept out,
+// CSRF is required, and changing what is live needs website.publish.
 describe('Accept 4: guards', () => {
   test('the Website editor can list, add, edit, move, publish and delete on the screen', async () => {
     const who = people.editor;
@@ -301,6 +328,11 @@ describe('Accept 4: guards', () => {
 
 // ---------------------------------------------------------------------------------
 describe('Accept 5: serving', () => {
+  // How /media/:id serves a document PDF. Unpublished: hidden from visitors (404) and
+  // private, no-store for staff. Published: a download (attachment) with nosniff and a
+  // sandboxing CSP, so a PDF can never run as a page on the site's origin, cached for 5
+  // minutes and without a cookie so a shared cache may keep it. Unpublishing hides it
+  // at once.
   test('unpublished: 404 to visitors, private to staff; published: an attachment, sandboxed, cached 5 min, no cookie; taken off: 404 at once', async () => {
     const doc = await add({ title: 'Served', category: 'policy' });
     await request.get(`/media/${doc.mediaId}`).expect(404);
@@ -319,6 +351,8 @@ describe('Accept 5: serving', () => {
     await request.get(`/media/${doc.mediaId}`).expect(404);
   });
 
+  // The download name is built from the title, so it is the place a header injection
+  // would happen: the CR LF and quotes in the title must not reach the header.
   test('a published report downloads as srca-<title>-<year>.pdf: ASCII only, quoted, no header injection; still an attachment with nosniff (final review)', async () => {
     const doc = await add({ title: 'Annual Report — Ŝolomon "Islands"\r\nX-Evil: 1', category: 'annual_report', periodYear: '2025' });
     await publish(doc);
@@ -337,6 +371,8 @@ describe('Accept 5: serving', () => {
     assert.equal(staff.headers['content-disposition'], 'attachment; filename="srca-draft-budget.pdf"');
   });
 
+  // The check runs again at publish on the stored bytes, so a row that skipped the
+  // upload check (a script, an older import) still cannot go live.
   test('publish checks the stored bytes again: a row written straight to the database with a script cannot be published', async () => {
     const mediaId = await storedPdf(activePdfs.launch());
     const [row] = await db('public_documents').insert({ title: 'Inserted with a script', category: 'policy', media_id: mediaId }).returning('id');
@@ -356,6 +392,8 @@ describe('Accept 5: serving', () => {
 });
 
 // ---------------------------------------------------------------------------------
+// Sort order is per group (one section and one year). Moving renumbers only that
+// group 1..n and never moves a document into another year or section.
 describe('Accept 6: Move up and Move down', () => {
   beforeEach(clearDocuments);
 
@@ -413,6 +451,8 @@ describe('Accept 6: Move up and Move down', () => {
 });
 
 // ---------------------------------------------------------------------------------
+// The public page reads only published rows. Each test starts with no documents and
+// example data shown.
 describe('Accept 7: the public page /about/reports', () => {
   beforeEach(async () => {
     await clearDocuments();
@@ -684,6 +724,8 @@ describe('Accept 8: Accountability’s short part', () => {
 });
 
 // ---------------------------------------------------------------------------------
+// Old admin addresses keep working, and the document joins Activity history and the
+// editor's summary.
 describe('Accept 9: old addresses, Activity and the editor panel', () => {
   test('/admin/website/documents/new opens the form; /admin/website/documents/12 answers 303 to the list anchor; no legacy row is left', async () => {
     const form = await request.get('/admin/website/documents/new').set('Cookie', people.admin.cookie).expect(200);
@@ -706,6 +748,9 @@ describe('Accept 9: old addresses, Activity and the editor panel', () => {
     }
   });
 
+  // The "file this quarterly report" shortcut: only a sent report fills the form, and
+  // only for someone allowed to manage news, so a draft's title never leaks into the
+  // form.
   test('a sent quarterly report fills the form for someone who manages news; otherwise the parameter is ignored', async () => {
     const [sent] = await db('quarterly_reports')
       .insert({ period_start: '2026-10-01', period_end: '2026-12-31', title: 'Our fourth quarter', preview: 'What we did from October to December.', status: 'sent', finished_at: '2027-01-05T02:00:00Z' })

@@ -3,6 +3,13 @@
 // text on real indicators (people_served, employees, wash_stations_built), so the whole
 // file is loaded only where every project is example data, as db-init already does.
 // --i-mean-it gets past the guard.
+//
+// Set-up: useTestDb only (no app): the test runs the real script as a child process
+// (spawnSync of scripts/db-reset.mjs --seed-demo) against this file's own database,
+// and reads the database with a plain pg client so it sees exactly what the script
+// left behind. The child gets this file's DB_NAME and admin URL, and NODE_ENV
+// development as a developer's shell would have (the script refuses only production).
+// It inherits the outbound block from npm test.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +25,8 @@ const client = new pg.Client({ connectionString: target.toString() });
 await client.connect();
 registerTeardown(() => client.end());
 
+// Runs the real CLI. The 120 s child timeout and 180 s test timeout leave room for
+// the full demo seed, which is large.
 const seedDemo = (...args) =>
   spawnSync(process.execPath, ['scripts/db-reset.mjs', '--seed-demo', ...args], {
     cwd: ROOT_DIR,
@@ -26,6 +35,8 @@ const seedDemo = (...args) =>
     timeout: 120_000,
   });
 
+// A fingerprint of every metric definition and its versions. If the refused run had
+// touched a single label or published version, this sum would change.
 const checksum = async () =>
   (
     await client.query(`select md5(coalesce(string_agg(x, '|' order by x), '')) as sum from (
@@ -33,6 +44,10 @@ const checksum = async () =>
       union all select v.metric_definition_id || ':' || v.version_no || ':' || coalesce(v.label, '') || ':' || coalesce(v.definition_text, '') from metric_definition_versions v) t`)
   ).rows[0].sum;
 
+// One real (is_example = false) project is enough to refuse. The refusal must be
+// total: exit code 1, a message naming the safe alternative (--seed-demo-only
+// --phase 10), the metric fingerprint unchanged and no example project inserted.
+// Then --i-mean-it proves the override still works for a deliberate reset.
 test('seed:demo refuses a database with a real project, changing nothing; --i-mean-it loads it', { timeout: 180_000 }, async () => {
   await client.query(
     `insert into projects (slug, name, project_type_id, focus_area_id, province_id, area_label, status, start_date, is_example)

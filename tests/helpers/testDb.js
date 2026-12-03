@@ -16,6 +16,8 @@ const PREFIX = 'srca_test_';
 let current = null;
 const teardowns = [];
 
+// True while a process with this id exists. EPERM means it exists but belongs to
+// another user, which still counts as alive.
 function pidAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -27,7 +29,10 @@ function pidAlive(pid) {
 
 // A crashed or interrupted run cannot drop its database (exit handlers cannot await),
 // so each new run removes databases whose owning process is gone. Databases of live
-// processes (another engineer's tests running right now) are left alone.
+// processes (another test run going on right now) are left alone. The check uses this
+// machine's process ids, so it is only safe while one machine uses the Postgres server:
+// a run on another machine (or in a container with its own process ids) looks dead
+// here, and its database would be dropped mid-run (dropDatabase uses WITH (FORCE)).
 async function sweepAbandoned(adminUrl) {
   const names = await listDatabases({ adminUrl, prefix: PREFIX });
   for (const name of names) {
@@ -70,8 +75,12 @@ export async function useTestDb({ files = [] } = {}) {
   const adminUrl = process.env.DB_ADMIN_URL;
   if (!adminUrl) throw new Error('DB_ADMIN_URL is not set: tests need a Postgres superuser URL (see .env.example).');
 
+  // The pid in the name is what sweepAbandoned reads to tell a live run from a dead one.
   const name = `${PREFIX}${process.pid}_${randomBytes(4).toString('hex')}`;
   await sweepAbandoned(adminUrl);
+  // resetDatabase (scripts/lib/dbsetup.mjs) creates the database, runs db/roles.sql
+  // (the app role and its password), then the files listed here in order: the same
+  // path db:reset takes, so tests run on the real schema and reference data.
   await resetDatabase({
     adminUrl,
     dbName: name,
@@ -92,6 +101,8 @@ export async function useTestDb({ files = [] } = {}) {
   }
 
   current = { name, adminUrl };
+  // node:test runs this after the file's last test: teardowns first (the app's pool),
+  // then the drop.
   after(cleanupTestDb);
   return current;
 }

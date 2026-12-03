@@ -5,6 +5,12 @@
 //   - a flyer photo comes only from an approved entry of a live, real project (D7, D8);
 //   - concurrent Share kit and key-figure saves both land (no lost update);
 //   - an area's figure can't be an indicator that belongs to another area (R32).
+//
+// Set-up: one app and database for the file, with example data off as on production.
+// One admin signs in through the real /login and /mfa (createUser + signIn) and does
+// every save; projects, entries, photos and metrics are written straight to the
+// tables so each case (live, example, draft, deleted) is exact. Flyers are real PNGs
+// made with pngjs.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,6 +39,8 @@ function png(width, height) {
 
 const ctx = {};
 
+// A project with a published version. isDraft and deleted make the two states that
+// must never show on the public site; neither is is_published.
 async function makeProject(slug, { isExample = false, isDraft = false, deleted = false } = {}) {
   const [type] = await db('project_types').orderBy('id').limit(1).select('id');
   const focus = await db('focus_areas').where({ key: 'water' }).first('id');
@@ -123,6 +131,8 @@ before(async () => {
   await setSetting('show_example_data', false);
 });
 
+// The admin's list of projects must match what the public site can show, so staff
+// never switch on a project that would stay invisible (or be shown by mistake).
 describe('Projects on the website lists what the public site shows (D7, D8)', () => {
   before(async () => {
     ctx.live = await makeProject('lf-live');
@@ -166,6 +176,8 @@ describe('Projects on the website lists what the public site shows (D7, D8)', ()
   });
 });
 
+// A flyer is a public picture, so its photo must pass the same rules as any public
+// photo: approved, from an approved entry, of a live and real project.
 describe('a flyer photo comes from a live, real project’s approved entry (D7, D8)', () => {
   before(async () => {
     ctx.photoProject = await makeProject('lf-photos');
@@ -214,6 +226,9 @@ describe('a flyer photo comes from a live, real project’s approved entry (D7, 
   });
 });
 
+// The Share kit and the key figures each live in one JSON settings row. Saves that
+// run at the same time must each keep the others' changes (the row is read and
+// written in one transaction under an advisory lock), so no save is silently lost.
 describe('concurrent saves keep every change (no lost update)', () => {
   test('three flyers saved at once all end up in the Share kit', async () => {
     for (let round = 0; round < 3; round += 1) {
@@ -263,6 +278,8 @@ describe('concurrent saves keep every change (no lost update)', () => {
   });
 });
 
+// A figure shown for one area (pillar) may count only an indicator of that area or
+// one about all SRCA's work, so an area page never shows another area's number.
 describe('an area’s figure counts an indicator of that area or of all SRCA’s work (R32)', () => {
   test('an indicator that belongs to another area is refused (422), its own area and all areas are fine', async () => {
     await makeMetric('lf_classrooms', 'education');

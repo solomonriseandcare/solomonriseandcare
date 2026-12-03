@@ -3,6 +3,14 @@
 // shown No / Yes and the consent that covers them feed v_media_public_usable; Send back
 // needs a reason in the service, on the card and in the database; the tab lists what
 // the badge counts.
+//
+// Set-up: one app and database for the file and one example project. Entries, photos
+// (with a tiny fake JPEG in media_blobs) and consents are written straight to the
+// tables. Most decisions call the review service directly (review.reviewEntry with
+// the same form fields the card posts), so each photo rule is checked without HTML;
+// a few tests post the real card to prove the messages and guards. The final word on
+// "may this photo be public?" is the database view v_media_public_usable, so the
+// tests ask the view rather than trusting a status column.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,6 +64,8 @@ before(async () => {
   projectId = p.id;
 });
 
+// An entry from the field worker; approved entries get a reviewer, as the database
+// requires.
 async function makeReport({ status = 'pending_review', entryType = 'visit', note = 'An example visit.', aboutName = null } = {}) {
   const [r] = await db('field_reports')
     .insert({
@@ -76,6 +86,8 @@ async function makeReport({ status = 'pending_review', entryType = 'visit', note
   return r.id;
 }
 
+// A field photo waiting for review. people is the field worker's own answer (none,
+// yes or unknown); consentIds are the consents the phone linked to it.
 async function makePhoto(reportId, { people = 'unknown', keepInternal = false, consentIds = [] } = {}) {
   const data = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64), Buffer.from([0xff, 0xd9])]);
   const [m] = await db('media')
@@ -117,10 +129,16 @@ async function makeConsent(overrides = {}) {
   return c.id;
 }
 
+// usable() asks the public view; approve() posts the card's form through the
+// review service as the signed-in reviewer.
 const usable = async (mediaId) => Boolean(await db('v_media_public_usable').where({ media_id: mediaId }).first());
 const status = async (id) => (await db('field_reports').where({ id }).first('status')).status;
 const approve = (reportId, form) => review.reviewEntry(reportId, review.parseReviewForm({ expectedVersion: 1, ...form }), { user: editorUser });
 
+// For each photo the reviewer answers two questions: may it go on the website, and
+// are people shown? "People: yes" needs a consent that allows photos, is not
+// withdrawn and belongs to this project. Any failed rule refuses the whole approval
+// (422) and changes nothing, so a half-decided entry never exists.
 describe('photo publicity from the review (brief 2.3.6, §5.3)', () => {
   test('Website OK + People No: the photo can be public', async () => {
     const r = await makeReport();
@@ -236,6 +254,9 @@ describe('photo publicity from the review (brief 2.3.6, §5.3)', () => {
     assert.ok(await usable(ph));
   });
 
+  // Consent withdrawal and approval can run at the same moment. Both lock the
+  // consent row before the photo rows, so they cannot deadlock, and the photo is never
+  // left public under a withdrawn consent.
   test('a withdrawal racing an approval: both finish (consents are locked before photos)', async () => {
     const r = await makeReport();
     const c = await makeConsent();
@@ -252,6 +273,8 @@ describe('photo publicity from the review (brief 2.3.6, §5.3)', () => {
   });
 });
 
+// A sent-back entry must say why, checked in three layers: the service (Zod), the
+// card (a flash message) and the database (a CHECK constraint), so no path can skip it.
 describe('sending back needs a reason (brief 2.3.6)', () => {
   test('the service refuses an empty reason', async () => {
     const r = await makeReport();
@@ -289,6 +312,8 @@ describe('sending back needs a reason (brief 2.3.6)', () => {
   });
 });
 
+// The To review tab and the sidebar badge must agree: both count with the same SQL
+// (ENTRIES_TO_REVIEW_SQL). Story entries wait on the Stories tab instead.
 describe('To review lists what the badge counts', () => {
   test('newest first, stories left to the Stories tab, filters, and the counts', async () => {
     const older = await makeReport({ note: 'Older example visit' });
