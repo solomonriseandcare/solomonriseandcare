@@ -462,7 +462,7 @@ describe('current partners (About, §6.3)', () => {
 });
 
 describe('reports and documents (Accountability, §6.3)', () => {
-  test('the latest annual report and a link to Reports and documents; example files follow the setting', async (t) => {
+  test('every published document, the latest annual report first; example files follow the setting', async (t) => {
     const pdf = (n, isExample = false) => ({
       kind: 'document',
       mime_type: 'application/pdf',
@@ -486,17 +486,19 @@ describe('reports and documents (Accountability, §6.3)', () => {
       await db('media').whereIn('id', media.map((x) => x.id)).del();
     });
 
-    // R-DOCS (web-docs request 5): Accountability shows only the latest annual report and
-    // a link to Reports and documents, where the grouped list now lives
-    // (tests/api/reports-documents.test.js Accept 7).
+    // DECISIONS §152 (amending §138): Accountability's Reports and documents section is the
+    // full list, by kind, with the latest annual report first (the grouped list's rules
+    // are tests/api/reports-documents.test.js Accept 7); there is no separate page.
     let m = main(await page('/about/accountability'));
     assert.equal(byKey(m, 'accountability.documents.empty_note'), null);
-    const shown = m.querySelectorAll('[data-cms-source^="document:"]');
-    assert.equal(shown.length, 1, 'one document: the featured annual report');
-    assert.equal(shown[0].getAttribute('data-cms-source'), `document:${docs[0].id}`);
-    assert.equal(shown[0].querySelector('a').getAttribute('href'), `/media/${media[0].id}`);
-    assert.ok(shown[0].text.includes('2026'), 'period label');
-    assert.equal(m.querySelector('a[href="/about/reports"]').getAttribute('data-cms-key'), 'accountability.documents.all_link');
+    const featured = m.querySelectorAll('.reports-latest [data-cms-source^="document:"]');
+    assert.equal(featured.length, 1, 'the latest annual report, featured');
+    assert.equal(featured[0].getAttribute('data-cms-source'), `document:${docs[0].id}`);
+    assert.equal(featured[0].querySelector('a').getAttribute('href'), `/media/${media[0].id}`);
+    assert.ok(featured[0].text.includes('2026'), 'period label');
+    const listed = m.querySelectorAll('.reports-section [data-cms-source^="document:"]').map((el) => el.getAttribute('data-cms-source'));
+    assert.deepEqual(listed, [`document:${docs[0].id}`, `document:${docs[1].id}`, `document:${docs[3].id}`], 'every published one, in the kinds’ order');
+    assert.equal(m.querySelector('a[href^="/about/reports"]'), null, 'no link to a separate page');
     assert.ok(!m.text.includes('Unpublished draft'));
 
     await setShowExamples(false);

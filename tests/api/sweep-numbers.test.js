@@ -298,11 +298,15 @@ describe('the quarterly report counts stories by staff calendar days', () => {
 // 5. Page names in Spending & traffic
 
 describe('Most-viewed pages names every fixed public page', () => {
-  test('Reports and documents and the Share page have names, as every other fixed page', async () => {
-    const { pageLabels } = await import('../../src/services/pageViews.js');
+  test('the Share page has a name, as every other fixed page; the old Reports address keeps one for its past views', async () => {
+    const { pageLabels, countablePath } = await import('../../src/services/pageViews.js');
     const { FIXED_PUBLIC_PATHS } = await import('../../src/routes/public.js');
     const labels = await pageLabels(['/about/reports', '/share']);
-    assert.equal(labels.get('/about/reports'), 'Reports and documents');
+    // DECISIONS §152: /about/reports answers 301 to Accountability, so it is no longer
+    // counted, but the days it was a page still show by name.
+    assert.equal(labels.get('/about/reports'), 'Reports and documents (now on Accountability)');
+    assert.equal(countablePath('/about/reports'), null);
+    assert.ok(!FIXED_PUBLIC_PATHS.includes('/about/reports'));
     assert.equal(labels.get('/share'), 'Share page');
     const all = await pageLabels([...FIXED_PUBLIC_PATHS]);
     assert.deepEqual(FIXED_PUBLIC_PATHS.filter((p) => !all.has(p)), [], 'no fixed page shows as a bare address');

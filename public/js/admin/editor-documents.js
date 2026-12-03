@@ -1,10 +1,10 @@
 // Accountability's documents in the Website editor (final polish R-DOCS: "one place to
 // manage documents"). Reports and documents are added, changed, ordered and published on
 // Website → Reports & documents (/admin/website/documents); the Accountability page
-// shows only the latest annual report and a link to the full Reports and documents page.
-// So this panel, drawn inside the "Reports and documents" part of the Accountability
-// page, is a summary ("3 on the website, 1 not yet") with links there. The constructor
-// is unchanged, so editor.js constructs it as before.
+// lists every one in its Reports and documents section (DECISIONS §152: there is no
+// separate page). So this panel, drawn inside the "Reports and documents" part of the
+// Accountability page, is a summary ("3 on the website, 1 not yet") with links there.
+// The constructor is unchanged, so editor.js constructs it as before.
 //
 // Data: GET /api/admin/documents (routes/api/admin/documents.js, website.view) answers
 // every document and counts {total, published, notPublished} (public_documents rows;
@@ -66,7 +66,7 @@ export class DocumentsPanel {
     this.host.replaceChildren(
       h('h3', { class: 'web-docs__title', text: 'Documents' }),
       h('p', { class: 'web-docs__summary', 'data-doc-summary': '', text: summaryText(counts) }),
-      h('p', { class: 'field__help', text: 'This page shows the latest annual report and a link to the Reports and documents page. Documents are added, ordered and put on the website under Website → Reports & documents.' }),
+      h('p', { class: 'field__help', text: 'This section lists every document on the website, by kind, with the latest annual report first. Documents are added, ordered and put on the website under Website → Reports & documents.' }),
       h(
         'p',
         { class: 'button-row' },

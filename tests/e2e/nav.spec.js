@@ -21,7 +21,9 @@ import { test, expect } from '@playwright/test';
 
 // §6.1: structure and addresses are fixed in code; only labels are editable.
 const MENUS = {
-  about: { id: 'site-menu-about', href: '/about', children: ['/about', '/about/impact', '/about/accountability', '/about/reports', '/contact'] /* /about/reports: final polish R-DOCS */ },
+  // No Reports and documents item: the documents are a section of Accountability, and
+  // /about/reports answers 301 there (Julian, 2026-12-03; DECISIONS §152).
+  about: { id: 'site-menu-about', href: '/about', children: ['/about', '/about/impact', '/about/accountability', '/contact'] },
   getInvolved: {
     id: 'site-menu-get-involved',
     href: '/get-involved',
@@ -83,6 +85,16 @@ test.describe('desktop menus (§6.1)', () => {
     await expect(signIn).toHaveText('Staff sign in');
     const box = await signIn.boundingBox();
     expect(box.height).toBeGreaterThanOrEqual(32);
+    // No Reports tab in the footer either (DECISIONS §152); Accountability is there.
+    expect(await page.locator('footer .site-footer__links a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual([
+      '/about',
+      '/about/impact',
+      '/about/accountability',
+      '/privacy',
+      '/accessibility',
+      '/login',
+    ]);
+    await expect(page.locator('a[href^="/about/reports"]')).toHaveCount(0);
     // Clicking a parent label navigates; it doesn't just open the menu.
     await parentLink(page, MENUS.about).click();
     await expect(page).toHaveURL(/\/about$/);

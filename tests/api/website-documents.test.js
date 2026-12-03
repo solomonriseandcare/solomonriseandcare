@@ -51,8 +51,8 @@ describe('documents on the Accountability page', () => {
     await request.get(`/media/${doc.mediaId}`).expect(404);
 
     // The editor sees it on the page, marked, so it can be found and published there
-    // (R-DOCS: the full list is /about/reports; Accountability shows only the featured one).
-    const edit = (await request.get('/about/reports?edit=1').set('Cookie', people.editor.cookie).expect(200)).text;
+    // (DECISIONS §152: the full list is Accountability's Reports and documents section).
+    const edit = (await request.get('/about/accountability?edit=1').set('Cookie', people.editor.cookie).expect(200)).text;
     assert.match(edit, /2026 annual report[\s\S]*?cms-badge--hidden">Not on the website/);
     const preview = (await request.get('/about/accountability?preview=1').set('Cookie', people.editor.cookie).expect(200)).text;
     assert.ok(!preview.includes('2026 annual report'), 'Preview is the page as it will be: not there');

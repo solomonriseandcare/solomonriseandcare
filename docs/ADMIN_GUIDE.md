@@ -321,12 +321,12 @@ Be honest with visitors about what each app allows: Facebook and LinkedIn add th
 
 ### Reports & documents
 
-Where to find it: **Website → Reports & documents**. The PDFs on the website's **Reports and documents** page (in the About menu and the footer), such as annual reports, financial statements and registration papers.
+Where to find it: **Website → Reports & documents**. The PDFs listed in the **Reports and documents** section of the website's **Accountability** page, such as annual reports, financial statements and registration papers. There is no separate Reports page: an old link to `/about/reports` goes straight to that section.
 
 **Add a document**: choose the PDF (up to 10 MB), or one already uploaded, then:
 
 - **Title**.
-- **Section**: **Annual and impact reports**, **Financial statements and audits** (statements the board approved, and audited accounts once SRCA is audited), **Where the money goes** (budgets and spending summaries), **Donor and quarterly reports**, **Registration and legal filings** (registration or incorporation, annual returns, tax letters), **Governance** (constitution or trust deed, board members, minutes approved for publication) or **Policies** (safeguarding, privacy, complaints, fraud, procurement).
+- **Section**: **Annual and impact reports**, **Financial statements and audits** (statements the board approved, and audited accounts once SRCA is audited), **Where the money goes** (budgets and spending summaries), **Donor and quarterly reports**, **Registration and legal filings** (registration or incorporation, annual returns, tax letters), **Governance** (constitution or trust deed, board members, minutes approved for publication) or **Policies** (safeguarding, privacy, complaints, fraud, procurement). On the Accountability page, which has its own "Where the money goes" and "Governance" sections, those two are headed **Budgets and spending summaries** and **Governance documents**; change a heading there like any other part.
 - **Year**: the year it belongs to (needed for the first four sections; a report for July 2025 to June 2026 goes under 2026).
 - **Period** (for example "Q4 2026"), **Date on the document** and a **one-line description** (for example who audited it), all optional.
 
@@ -337,7 +337,7 @@ Before you put a PDF on the website, check it holds no home addresses, phone num
 ### Partners, documents and Give online
 
 - **About's partners**: open **About**, choose the partners list, and add a partner with its name, logo and website (an address starting with https). Publish. Add a partner only with their permission. The section is hidden from visitors while the list is empty.
-- **Accountability's documents**: the Accountability page shows the latest report and **See all reports and documents**. Add and publish documents in **Website → Reports & documents**.
+- **Accountability's documents**: the Accountability page's **Reports and documents** section lists every document on the website, by section, with the latest annual report first. Its words (the headings, "Last updated", "Asking for a document") are edited on **Accountability** like any other part; click a document there to see the summary. Add and publish the documents themselves in **Website → Reports & documents**.
 - **Donate's Give online button**: open **Donate** and choose the Give online part. Type the address of SRCA's giving page (starting with https), or leave it empty for no button. Publish.
 
 ### Header and footer
@@ -352,7 +352,7 @@ Also check these before the website goes public:
 
 - **Team size.** About says "About 110 people work with SRCA." once SRCA's content is loaded. Change it if the number changes.
 - **Board and leadership** and **Current partners** (About) start empty, and visitors don't see either until it has someone in it.
-- **Reports and documents** start empty and show a sentence about SRCA's reports to donors until one is added.
+- **Reports and documents** (on Accountability) start empty and show a sentence about SRCA's reports to donors until one is put on the website.
 - **Privacy** and **Accessibility** are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
 
 SRCA's Company Profile, the Founders Bio and its photos (sent on 1 December 2026) were loaded by the team with a command, exactly as if typed in and published; in **Activity history** these changes show as "Command line (client content)". Change any of it like any other part. If someone shown in one of those photos asks for it to come down, choose another picture for every part that uses it and publish, and tell an admin.

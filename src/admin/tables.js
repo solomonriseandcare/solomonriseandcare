@@ -1229,16 +1229,17 @@ T.push({
 
 T.push({
   name: 'public_documents',
-  // R-DOCS (final polish, call 34): the Reports and documents page and its admin screen.
+  // R-DOCS (final polish, call 34): Accountability's Reports and documents section
+  // (DECISIONS §152: no separate page) and its admin screen.
   label: 'Reports & documents',
   one: 'report or document',
   group: 'media',
-  about: 'The PDFs on the Reports and documents page (and the Accountability page’s short list).',
+  about: 'The PDFs listed in the Reports and documents section of the Accountability page.',
   key: ['id'],
   title: ['title'],
   mainScreen: { label: 'Website → Reports & documents', href: '/admin/website/documents' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The document comes off the Reports and documents page and its list. Its PDF file is kept for the record.',
+  deleteHow: 'The document comes off the Accountability page and this list. Its PDF file is kept for the record.',
   columns: [
     idKey(),
     text('title', 'Title', 200, { required: true }),

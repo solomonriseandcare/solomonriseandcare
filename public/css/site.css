@@ -2221,8 +2221,9 @@ body.bare:has(.auth) .auth {
   color: var(--ink);
 }
 
-/* Documents (Accountability and Reports: partials/public/document-item.ejs);
-   reports.css adds the Reports page's own look on top of .doc-list. No view uses
+/* Documents (Accountability's Reports and documents section:
+   partials/public/document-item.ejs); reports.css adds that section's own look on top
+   of .doc-list (DECISIONS §152: there is no separate Reports page). No view uses
    .doc-group now: it is left from Accountability's old list grouped by category. */
 .doc-group + .doc-group {
   margin-top: 28px;

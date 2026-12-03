@@ -27,9 +27,9 @@ export const TOP_NAV = Object.freeze([
     children: Object.freeze([
       Object.freeze({ key: 'about', href: '/about' }),
       Object.freeze({ key: 'impact', href: '/about/impact' }),
+      // Reports and documents is a section of Accountability, not an item of its own
+      // (Julian, 2026-12-03; DECISIONS §152): /about/reports answers 301 there.
       Object.freeze({ key: 'accountability', href: '/about/accountability' }),
-      // Reports and documents (final polish R-DOCS, Julian's item 34).
-      Object.freeze({ key: 'reports', href: '/about/reports' }),
       Object.freeze({ key: 'contact', href: '/contact' }),
     ]),
   }),
@@ -47,13 +47,13 @@ export const TOP_NAV = Object.freeze([
 /**
  * Footer links, as [label key, address]. "Our work", "Our businesses" and "University
  * project board" left the footer at the user's request (2026-12-01); the board is still
- * in the Get involved menu.
+ * in the Get involved menu. "Reports and documents" left it with the separate page
+ * (DECISIONS §152): the documents are a section of Accountability.
  */
 export const FOOTER_LINKS = Object.freeze([
   Object.freeze(['about', '/about']),
   Object.freeze(['impact', '/about/impact']),
   Object.freeze(['accountability', '/about/accountability']),
-  Object.freeze(['reports', '/about/reports']),
   Object.freeze(['privacy', '/privacy']),
   Object.freeze(['accessibility', '/accessibility']),
 ]);

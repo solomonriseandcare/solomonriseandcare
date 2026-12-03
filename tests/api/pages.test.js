@@ -268,8 +268,8 @@ describe('top bar (§6.1)', () => {
         '/about',
         '/about',
         '/about/impact',
+        // Reports and documents is a section of Accountability, not a menu item (DECISIONS §152).
         '/about/accountability',
-        '/about/reports', // final polish R-DOCS
         '/contact',
         // Get involved's menu starts with Get involved itself; Donate left the menu.
         '/get-involved',
@@ -365,8 +365,7 @@ describe('footer (§6.2)', () => {
       [
         '/about',
         '/about/impact',
-        '/about/accountability',
-        '/about/reports', // final polish R-DOCS
+        '/about/accountability', // with every report and document (DECISIONS §152)
         '/privacy',
         '/accessibility',
         '/login', // final polish R37: staff sign in is the footer's last link

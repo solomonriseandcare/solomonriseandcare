@@ -20,9 +20,11 @@
 // or the page printed a CSRF token (the inquiry forms do).
 //
 // The pages and their routes:
-//   PAGES (below)            fixed pages: Home, About, Our impact, Accountability,
-//                            Reports and documents, Contact, Get involved, Donate,
-//                            Universities, Share, Privacy, Accessibility
+//   PAGES (below)            fixed pages: Home, About, Our impact, Accountability
+//                            (with every report and document, DECISIONS §152),
+//                            Contact, Get involved, Donate, Universities, Share,
+//                            Privacy, Accessibility
+//   /about/reports           301 to Accountability's Reports and documents section
 //   /our-work/:pillar        one page per area of work (pillars.page_slug)
 //   /our-businesses          302 to Our impact (the list page was retired)
 //   /our-businesses/:slug    one published business profile
@@ -68,7 +70,7 @@ import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pin
 import { listPublicStories } from '../services/stories.js';
 import { listApprovedUpdates } from '../services/public-safe.js';
 import { publicBoard } from '../services/portal.js';
-import { loadDocuments, reportsPageData } from '../services/public-documents.js';
+import { accountabilityDocuments } from '../services/public-documents.js';
 import { exampleProjectVisible } from '../services/project-state.js';
 import { getSetting } from '../services/settings.js';
 
@@ -120,16 +122,9 @@ const PAGES = [
     fallback: 'global.nav.accountability',
     load: (req) => accountabilityData(req),
   },
-  // Reports and documents (final polish R-DOCS, Julian's item 34): the full grouped list
-  // of published public_documents. The foundation wired a stub page (hero and the empty
-  // note); the web/docs lane draws the sections.
-  {
-    path: '/about/reports',
-    view: 'public/reports',
-    page: 'reports',
-    fallback: 'global.nav.reports',
-    load: async (req) => ({ ...(await reportsPageData(req)), figures: await keyFigures() }),
-  },
+  // Reports and documents is not a page of its own any more: every document is listed
+  // in Accountability's section (Julian, 2026-12-03; DECISIONS §152, amending §138).
+  // /about/reports answers 301 there (below, after the page routes).
   // Contact is a plain message form: no kind of inquiry and nothing about money (user
   // request, 2026-12-01). "Help with this project" goes to Get involved instead.
   { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact', extra: { formMode: 'contact' } },
@@ -970,7 +965,7 @@ async function tagsByProject(projectIds) {
  *   value: string, asOf: string|null, asOfText: string|null, source: object,
  *   isExample: boolean}>>} one per slot, in the setting's order
  *
- * Callers: Home, Our impact, Reports and documents, and the Share kit
+ * Callers: Home, Our impact and the Share kit
  * (src/routes/admin/website.js), whose flyers print a figure and its as-of date and are
  * marked "out of date" when either changes (services/share-kit.js flyerStatus). A
  * pillar's results are loaded at most once, however many slots name that pillar.
@@ -1120,16 +1115,14 @@ async function aboutData() {
 }
 
 /**
- * Accountability's reports and documents: loadDocuments moved verbatim to
- * src/services/public-documents.js (final polish R-DOCS, F9 seam), where the web/docs
- * lane builds the Reports and documents page's data (reportsPageData) beside it.
+ * Accountability's Reports and documents section: every published document, by kind
+ * (accountabilityDocuments in src/services/public-documents.js; DECISIONS §138, §152).
  * Documents not yet on the website are listed only in the Website editor's edit mode
  * (cmsMode 'edit' needs a signed-in user with website.edit), marked hidden; visitors
- * and Preview never get them.
+ * and Preview never get them. reports.css draws the documents.
  */
 async function accountabilityData(req) {
-  // Reports & documents' card for its one document (web-docs request 4).
-  return { documentGroups: await loadDocuments({ includeHidden: cmsMode(req) === 'edit' }), styles: ['/css/reports.css'] };
+  return { documents: await accountabilityDocuments(req), styles: ['/css/reports.css'] };
 }
 
 /**
@@ -1178,6 +1171,26 @@ for (const def of RESOLVED) {
     return res.renderPage(def.view, { ...pageLocals(res, def.keys), ...def.extra, ...data });
   });
 }
+
+// The separate Reports and documents page's old address (final polish R-DOCS, 2026-12-02
+// to 2026-12-03). Julian, 2026-12-03: "reports and documents wasn't supposed to be its
+// own tab, it is supposed to be where this screenshot is in the accountability section"
+// (DECISIONS §152). Old links, emails and search results land on that section.
+// 301, not 302 (as /our-businesses is): the page is not coming back, and a permanent
+// redirect tells search engines to move the result to Accountability.
+// GET and HEAD (Express answers HEAD from a GET route), with or without a trailing slash
+// (routing is not strict). The query string is kept (utm_* tags, ?edit=1 from an editor's
+// old link), cut at a stray "#" in a hand-made request so it can't add a second fragment,
+// and dropped when empty or longer than 2,000 characters; the path is fixed here, so the
+// redirect can never point off the site. The anchor is the section's id in
+// views/public/accountability.ejs.
+const REPORTS_SECTION = '/about/accountability';
+const REPORTS_ANCHOR = '#reports-and-documents';
+router.get('/about/reports', (req, res) => {
+  const at = req.originalUrl.indexOf('?');
+  const search = at === -1 ? '' : req.originalUrl.slice(at).split('#')[0];
+  res.redirect(301, `${REPORTS_SECTION}${search.length > 1 && search.length <= 2000 ? search : ''}${REPORTS_ANCHOR}`);
+});
 
 // ---------------------------------------------------------------------------------
 // Pages addressed by a value in the URL. The value is checked against its table so a

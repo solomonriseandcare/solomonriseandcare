@@ -55,7 +55,7 @@ export const MAX_PATH_LENGTH = 200;
 
 // The fixed public pages (src/routes/public.js), with a copy for the case where that
 // export is ever renamed, so counting never stops the site from starting.
-const FIXED_FALLBACK = ['/', '/about', '/about/impact', '/about/accountability', '/about/reports', '/contact', '/get-involved', '/get-involved/donate', '/get-involved/universities', '/share', '/privacy', '/accessibility'];
+const FIXED_FALLBACK = ['/', '/about', '/about/impact', '/about/accountability', '/contact', '/get-involved', '/get-involved/donate', '/get-involved/universities', '/share', '/privacy', '/accessibility'];
 const FIXED_PATHS = new Set(publicRoutes.FIXED_PUBLIC_PATHS ?? publicRoutes.PUBLIC_PAGE_PATHS ?? FIXED_FALLBACK);
 
 // What page_view_counts' CHECK accepts. An address it would refuse is never buffered:
@@ -372,7 +372,6 @@ const FIXED_LABELS = Object.freeze({
   '/about': 'About',
   '/about/impact': 'Our impact',
   '/about/accountability': 'Accountability',
-  '/about/reports': 'Reports and documents',
   '/contact': 'Contact',
   '/get-involved': 'Get involved',
   '/get-involved/donate': 'Donate',
@@ -380,6 +379,14 @@ const FIXED_LABELS = Object.freeze({
   '/share': 'Share page',
   '/privacy': 'Privacy',
   '/accessibility': 'Accessibility',
+});
+
+// Addresses that were fixed pages and now redirect, so they are no longer counted, but
+// their earlier days still show in "Most-viewed pages". /about/reports was the
+// Reports and documents page from 2026-12-02 until it became a section of
+// Accountability on 2026-12-03 (DECISIONS §152); it answers 301 there now.
+const FORMER_LABELS = Object.freeze({
+  '/about/reports': 'Reports and documents (now on Accountability)',
 });
 
 /**
@@ -395,6 +402,7 @@ export async function pageLabels(paths) {
   const want = { projects: [], 'our-work': [], 'our-businesses': [], apply: [] };
   for (const p of paths) {
     if (FIXED_LABELS[p]) out.set(p, FIXED_LABELS[p]);
+    else if (FORMER_LABELS[p]) out.set(p, FORMER_LABELS[p]);
     else {
       const m = /^\/(projects|our-work|our-businesses|get-involved\/universities\/apply)\/([a-z0-9-]+)$/.exec(p);
       if (m) want[m[1] === 'get-involved/universities/apply' ? 'apply' : m[1]].push(m[2]);

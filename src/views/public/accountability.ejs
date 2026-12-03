@@ -1,15 +1,22 @@
 <%# Accountability (§6.3): "Where the money goes" (a placeholder until SRCA approves
-    figures, never invented), a short "Reports and documents" part (the latest annual
-    report and a link to /about/reports, final polish R-DOCS), governance (placeholder)
-    and how SRCA handles data and consent. Data: accountabilityData() in
-    src/routes/public.js (loadDocuments in src/services/public-documents.js). The
-    document is its own record (data-cms-source "document:<id>").
+    figures, never invented), "Reports and documents" (every published report and
+    document; final polish R-DOCS, and since 2026-12-03 the full list: Julian, "reports
+    and documents wasn't supposed to be its own tab, it is supposed to be where this
+    screenshot is in the accountability section", DECISIONS §152), governance
+    (placeholder) and how SRCA handles data and consent. Data: accountabilityData() in
+    src/routes/public.js (accountabilityDocuments in src/services/public-documents.js).
+    Each document is its own record (data-cms-source "document:<id>"); a year heading is
+    data (data-cms-data).
 
-    Route: GET /about/accountability. Locals: documentGroups (published documents by
-    section; in the Website editor also the unpublished ones, marked) and styles
-    ['/css/reports.css'] for the document item's look. Every other section is
-    formatted CMS text (sanitised HTML), so SRCA writes and updates it in Website →
-    Accountability without a developer. -%>
+    Route: GET /about/accountability (and /about/reports answers 301 to
+    #reports-and-documents here). Locals: documents { sections [{ id, headingKey,
+    introKey, yearly, years: [{ year, id, documents }], documents }], latest (the newest
+    annual report) or null, updated { day, text } or null, shown (documents visitors
+    see), jump (draw the jump list) } and styles ['/css/reports.css'] for the documents'
+    look. In the Website editor's edit mode the unpublished documents are listed too,
+    marked "Not on the website". Every other section is formatted CMS text (sanitised
+    HTML), so SRCA writes and updates it in Website → Accountability without a
+    developer. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <%# Legal status: SRCA's registration (the block keeps its about.* key; it moved here
@@ -28,21 +35,88 @@
   </div>
 </section>
 
-<%# Reports and documents, short (final polish R-DOCS): the latest annual report (else
-    the newest document on the website), marked `featured` by loadDocuments() in
-    src/services/public-documents.js, and a link to the full Reports and documents page.
-    The words of the link are a CMS block; where it goes is fixed (/about/reports). -%>
-<% const featuredDoc = documentGroups.flatMap((g) => g.documents).find((d) => d.featured) ?? null; -%>
-<section class="section" aria-labelledby="accountability-documents-heading">
+<%# Reports and documents: the section of the screenshot, after "Where the money goes".
+    With nothing on the website it is the one sentence about SRCA's reports to donors
+    (with its link to Contact). Otherwise, under the section's h2: "Last updated", the
+    latest annual report, the jump list (from three kinds: JUMP_LIST_FROM in
+    public-documents.js), the kinds in their fixed order (h3; yearly ones split by year,
+    h4, newest first; standing ones as one list), and "Asking for a document" last. No
+    impact numbers here (they are on Home and Our impact). The section is the one
+    landmark (a region named by its h2); the jump list is a nav inside it; a kind takes
+    focus when its jump link is followed (tabindex="-1"), so keyboard users continue
+    from there. A "No year yet" group can only appear in the Website editor (an
+    unpublished document with no date), so its words are editor chrome, not a CMS
+    block. In edit mode "Asking for a document" is always drawn, so its words can be
+    edited before the first document is published. -%>
+<% const docs = documents; -%>
+<section class="section accountability-documents" id="reports-and-documents" aria-labelledby="accountability-documents-heading">
   <div class="wrap stack">
     <%- cms.text('accountability.documents.heading', { tag: 'h2', attrs: { id: 'accountability-documents-heading' } }) %>
-<% if (featuredDoc) { -%>
-    <ul class="doc-list doc-items">
-      <%- include('../partials/public/document-item', { d: featuredDoc, showYear: true }) %>
-    </ul>
-    <p class="accountability-documents__all"><%- cms.text('accountability.documents.all_link', { tag: 'a', attrs: { href: '/about/reports' } }) %></p>
-<% } else { -%>
+<% if (!docs.shown) { -%>
     <%- cms.rich('accountability.documents.empty_note', { attrs: { class: 'prose' } }) %>
+<% } -%>
+<% if (docs.updated) { -%>
+    <p class="reports-updated__line"><%- cms.text('reports.updated', { tag: 'time', attrs: { datetime: docs.updated.day }, vars: { date: docs.updated.text } }) %></p>
+<% } -%>
+<% if (docs.latest) { -%>
+    <div class="reports-latest">
+      <%- cms.text('reports.latest.heading', { tag: 'h3', attrs: { id: 'documents-latest-heading' } }) %>
+      <ul class="doc-list doc-items" aria-labelledby="documents-latest-heading">
+        <%- include('../partials/public/document-item', { d: docs.latest, showYear: true, featured: true }) %>
+      </ul>
+    </div>
+<% } -%>
+<% if (docs.sections.length) { -%>
+    <div class="reports-body<%= docs.jump ? ' reports-body--jump' : '' %>">
+<% if (docs.jump) { -%>
+      <nav class="reports-jump" aria-labelledby="documents-jump-heading">
+        <%- cms.text('reports.jump.heading', { tag: 'h3', attrs: { id: 'documents-jump-heading', class: 'reports-jump__heading' } }) %>
+        <ul class="reports-jump__list">
+<% for (const s of docs.sections) { -%>
+          <li><%- cms.text(s.headingKey, { tag: 'a', attrs: { href: `#${s.id}`, class: 'reports-jump__link' } }) %></li>
+<% } -%>
+        </ul>
+      </nav>
+<% } -%>
+      <div class="reports-sections">
+<% for (const s of docs.sections) { -%>
+        <div class="reports-section" id="<%= s.id %>" tabindex="-1">
+          <%- cms.text(s.headingKey, { tag: 'h3', attrs: { id: `${s.id}-heading`, class: 'reports-section__heading' } }) %>
+<% if (String(cms.value(s.introKey) ?? '').trim() || editMode) { -%>
+          <%- cms.text(s.introKey, { tag: 'p', attrs: { class: 'reports-section__intro' } }) %>
+<% } -%>
+<% if (s.yearly) { -%>
+<% for (const y of s.years) { -%>
+          <div class="reports-year">
+<% if (y.year != null) { -%>
+            <h4 class="reports-year__heading" id="<%= y.id %>" data-cms-data><%= y.year %></h4>
+<% } else { -%>
+            <h4 class="reports-year__heading" id="<%= y.id %>">No year yet</h4>
+<% } -%>
+            <ul class="doc-list doc-items" aria-labelledby="<%= y.id %>">
+<% for (const d of y.documents) { -%>
+              <%- include('../partials/public/document-item', { d, showYear: false }) %>
+<% } -%>
+            </ul>
+          </div>
+<% } -%>
+<% } else { -%>
+          <ul class="doc-list doc-items" aria-labelledby="<%= s.id %>-heading">
+<% for (const d of s.documents) { -%>
+            <%- include('../partials/public/document-item', { d, showYear: true }) %>
+<% } -%>
+          </ul>
+<% } -%>
+        </div>
+<% } -%>
+      </div>
+    </div>
+<% } -%>
+<% if (docs.shown || editMode) { -%>
+    <div class="reports-request">
+      <%- cms.text('reports.request.heading', { tag: 'h3', attrs: { id: 'documents-request-heading' } }) %>
+      <%- cms.rich('reports.request.body', { attrs: { class: 'prose' } }) %>
+    </div>
 <% } -%>
   </div>
 </section>
