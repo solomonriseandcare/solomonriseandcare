@@ -18,6 +18,7 @@ const { signedInCookie } = await import('../helpers/auth.js');
 const projects = await import('../../src/services/projects.js');
 const reports = await import('../../src/services/reports.js');
 const stories = await import('../../src/services/stories.js');
+const businesses = await import('../../src/services/businesses.js');
 const { staffToday } = await import('../../src/services/checkins.js');
 
 const people = {};
@@ -172,6 +173,10 @@ describe('a deleted project is closed under its whole address (R18, D8)', () => 
     await assert.rejects(stories.saveStoryText(story.id, { title: 'x', body: 'y' }, { user: people.admin.user }), { status: 409, code: 'project_deleted' });
     await assert.rejects(stories.setStoryOnWebsite(story.id, false, { user: people.admin.user }), { status: 409, code: 'project_deleted' });
     await assert.rejects(projects.assignFieldStaff(bakery.id, people.field.id, { user: people.admin.user }), { status: 409, code: 'project_deleted' });
+    // The business services refuse it too, whoever calls them (Data → Tables writes the
+    // stage and start date through updateBusinessDetails; projects-requests 16).
+    await assert.rejects(businesses.updateBusinessDetails(profile.id, { stage: 'operating', startedOn: '2026-01-01' }, { user: people.admin.user }), { status: 409, code: 'project_deleted' });
+    await assert.rejects(businesses.unpublishBusinessProfile(profile.id, { user: people.admin.user }), { status: 409, code: 'project_deleted' });
     // Data → Tables' writer (updateProject): a rename of a deleted project is refused.
     const row = await db('projects').where({ id: bakery.id }).first();
     await assert.rejects(
