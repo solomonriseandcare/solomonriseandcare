@@ -52,7 +52,7 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 
 .hero{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:0 5vw;pointer-events:none}
 .kick{margin:0;font-weight:600;font-size:15px;color:var(--lagoon)}
-.hero h1{margin:.08em 0 .14em;font:400 clamp(64px,12.5vw,196px)/.92 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;display:flex;flex-wrap:wrap;justify-content:center;column-gap:.22em;color:#fbf7ee;text-shadow:0 4px 40px rgba(2,18,24,.6)}
+.hero h1{margin:.08em 0 .14em;font:700 clamp(56px,11vw,176px)/.95 var(--font-display,"Noto Sans",sans-serif);letter-spacing:-.02em;display:flex;flex-wrap:wrap;justify-content:center;column-gap:.22em;color:#fbf7ee;text-shadow:0 4px 40px rgba(2,18,24,.6)}
 .hero h1 span{display:inline-block;will-change:transform,opacity}
 .lede{margin:0;max-width:36ch;font-size:clamp(16px,1.6vw,19px);color:#d3e4e1}
 /* Port: the pills became links to the Our work pages (§7.1), so they take pointer
@@ -77,7 +77,7 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .tips-off .dot .tip{opacity:0;pointer-events:none}
 @media (hover:none){.dot{pointer-events:none}}
 .pin{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center;pointer-events:auto;visibility:hidden;transition:opacity .3s}
-.pin::before{content:attr(data-n);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 12px/1 Figtree,system-ui,sans-serif;box-shadow:0 0 0 3px #08323c,0 3px 10px rgba(0,0,0,.45);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.pin::before{content:attr(data-n);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 12px/1 var(--font-body,"Noto Sans",sans-serif);box-shadow:0 0 0 3px #08323c,0 3px 10px rgba(0,0,0,.45);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
 .pin::after{content:"";position:absolute;left:11px;top:11px;width:22px;height:22px;border-radius:50%;border:2px solid var(--accent);opacity:0}
 .pin.on::before{transform:scale(1.4)}
 .pin.on::after{animation:ping 1.9s ease-out infinite}
@@ -109,7 +109,7 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
    prototype's pill had. */
 .pill{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px;font-weight:600;color:#a8392a;background:#ffe8e2;border-radius:99px;padding:4px 11px 4px 8px;line-height:inherit}
 .pill svg,.where svg{width:16px;height:16px;flex:none}
-/* Port: site.css sets h2 in the display serif; §7.7 sets card titles in Figtree 700. */
+/* Port: site.css sets h2 in Noto Sans 700; §7.7 sets card titles in Noto Sans 700. */
 .cb h2,.item h3{margin:10px 0 2px;font-family:var(--font-body);font-size:clamp(22px,2vw,27px);line-height:1.12;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
 .where{display:flex;align-items:center;gap:5px;margin:0;font-size:14px;color:var(--muted)}
 .desc{margin:10px 0 0;font-size:16px}
@@ -159,7 +159,7 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .bar i{display:block;height:6px;border:1.5px solid var(--text2);border-top:0}
 
 .outro{position:absolute;left:50%;bottom:max(6svh,20px);width:min(600px,calc(100% - 24px));padding:24px clamp(18px,3vw,32px) 26px;text-align:center;visibility:hidden;transform:translateX(-50%);background:rgba(4,30,38,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(232,242,240,.12);border-radius:22px}
-.outro h2,.list h2{margin:0 0 8px;font:400 clamp(36px,4.6vw,54px)/1.04 "Instrument Serif",Georgia,serif}
+.outro h2,.list h2{margin:0 0 8px;font:700 clamp(32px,4.2vw,50px)/1.08 var(--font-display,"Noto Sans",sans-serif)}
 /* Port: site.css tightens and balances every h2; these keep the prototype's setting,
    so the outro heading breaks where it did and the panel keeps its height. */
 .outro h2,.list h2{letter-spacing:normal;text-wrap:wrap}

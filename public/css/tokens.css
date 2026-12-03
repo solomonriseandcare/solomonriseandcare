@@ -1,3 +1,119 @@
-/* Brand tokens (FINAL_POLISH_PROMPT D12): filled by the web lane. Linked last by every
-   layout's own stylesheets and before the CMS accent sheet; never defines --accent or
-   --on-accent. */
+/* Brand tokens (FINAL_POLISH_PROMPT D12; the team's brand guide, srca-team-package
+   brand-guide.md). One file for the public site, the sign-in pages and the admin:
+   every layout links it after its own stylesheets (site.css; admin.css and the area
+   sheets) and before the CMS accent sheet (/brand.css), so these values win over the
+   old palette while the old :root blocks are still there, and the accent an admin
+   chooses in Website still wins over them. Never defines --accent or --on-accent.
+
+   Palette (brand guide): Deep Ocean for headings, primary surfaces and dark areas;
+   Forest Green for links, secondary identity and Approved; Sunrise Gold for fills and
+   lines only (the sun, small highlights, the current-item bar on Deep Ocean), never
+   for text; Mist for soft panels; White; Ink for body text. Status colours stay
+   functional: Fix red, Waiting brown, Approved Forest Green.
+
+   The allow-list below (the palette, the status colours and the neutrals) is every
+   colour a stylesheet may use once brand pass 2 has replaced the old literals
+   (tests/api/brand-tokens.test.js). */
+
+/* Noto Sans (brand guide: headings and body), self-hosted: latin and latin-ext, 400,
+   600 and 700, from @fontsource/noto-sans 5.3.0 (OFL-1.1, public/fonts/LICENSE-noto-sans.txt). */
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-ext-400.woff2') format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-ext-600.woff2') format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-ext-700.woff2') format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+:root {
+  /* The brand palette. */
+  --brand-ocean: #123a52;
+  --brand-forest: #287a57;
+  --brand-gold: #f2c14e;
+  --brand-mist: #eaf2f3;
+  --brand-white: #ffffff;
+  --brand-ink: #153746;
+
+  /* Status colours: functional, checked against their backgrounds. */
+  --status-fix: #b3261e;
+  --status-fix-bg: #fdecea;
+  --status-waiting: #7a4a12;
+  --status-waiting-bg: #fbf0dd;
+  --status-approved: #287a57;
+  --status-approved-bg: #e5f2eb;
+
+  /* Neutrals: lines and quiet text on white and Mist. */
+  --neutral-muted: #4d6570; /* 6.2:1 on white, 5.4:1 on Mist */
+  --neutral-line: #cfdee2;
+  --neutral-ocean-2: #1c4a66; /* a lighter Deep Ocean: hover on dark areas, 9.5:1 white on it */
+  --neutral-on-dark-2: #c5d8de; /* quiet text on Deep Ocean, 8.1:1 */
+
+  --font-brand: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* The names the stylesheets already use, mapped onto the palette. */
+  --deep: var(--brand-ocean);
+  --deep2: var(--neutral-ocean-2);
+  --lagoon: var(--brand-mist); /* the accent on dark areas: focus rings, big numbers */
+  --sand: var(--brand-mist);
+  --paper: var(--brand-white);
+  --ink: var(--brand-ink);
+  --muted: var(--neutral-muted);
+  --placeholder: var(--neutral-muted);
+  --text: var(--brand-white);
+  --text2: var(--neutral-on-dark-2);
+  --line: var(--neutral-line);
+  --note: var(--brand-mist);
+  --note-bg: var(--brand-mist);
+  --media-bg: var(--brand-mist);
+  --pill-text: var(--brand-ocean);
+  --pill-bg: var(--brand-mist);
+  --ok: var(--status-approved);
+  --ok-bg: var(--status-approved-bg);
+  --white: var(--brand-white);
+  --sunrise-gold: var(--brand-gold);
+
+  --font-body: var(--font-brand);
+  --font-display: var(--font-brand);
+  --font: var(--font-brand);
+}

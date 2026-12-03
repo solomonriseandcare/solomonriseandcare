@@ -21,6 +21,15 @@ import { TOKENS, declarationFor, isDeclared } from '../../services/cms.js';
 import { destinationPages } from '../../services/approvals-website.js';
 import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
 import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
+import { getSetting, setSetting } from '../../services/settings.js';
+import { chooseKeyFigure, indicatorChoices, keyFigureSlots, pillarChoices } from '../../services/key-figures.js';
+import multer from 'multer';
+import QRCode from 'qrcode';
+import config from '../../config.js';
+import { FLYER_SIZES, helpersFor } from '../../services/cms.js';
+import { FLYER_MAX_BYTES, flyerPhotoChoices, flyerStatus, saveFlyer, saveShareOptions, sameOriginUrl } from '../../services/share-kit.js';
+import { SHARE_BUTTONS, X_LIMIT, captionOf, xLength } from '../../services/share-links.js';
+import { keyFigures } from '../public.js';
 
 const router = Router();
 const canView = requireCan('website.view');
@@ -28,7 +37,17 @@ const canView = requireCan('website.view');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function permissions(user) {
-  return { canEdit: can(user, 'website.edit'), canPublish: can(user, 'website.publish') };
+  return {
+    canEdit: can(user, 'website.edit'),
+    canPublish: can(user, 'website.publish'),
+    // Links out of the Website editor are drawn only for people who can follow them
+    // (final polish D4): a Website editor has neither Inquiries nor Projects.
+    canOpenEmails: can(user, 'crm.view'),
+    canOpenProjects: can(user, 'projects.view'),
+    // Site-wide settings on this screen (the example-projects switch, R56; the three
+    // impact figures, R32) are admins' (settings.manage); others see them read-only.
+    canManageSettings: can(user, 'settings.manage'),
+  };
 }
 
 const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
@@ -36,6 +55,10 @@ const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
 
 async function render(req, res, current, views, { projects = null, errors = {}, values = {}, status = 200 } = {}) {
   const perms = permissions(req.user);
+  const onProjects = current.kind === 'projects';
+  const showExampleProjects = onProjects ? Boolean(await getSetting('show_example_projects')) : false;
+  const [keyFigures, indicators, pillars] = onProjects ? await Promise.all([keyFigureSlots(), indicatorChoices(), pillarChoices()]) : [null, null, null];
+  const shareKit = current.kind === 'share-kit' ? await shareKitLocals(req) : null;
   const groups = VIEW_GROUPS.map((g) => ({ ...g, views: views.filter((v) => v.group === g.id) })).filter((g) => g.views.length);
   const editorData = {
     views: views.map((v) => ({ id: v.id, label: v.label, kind: v.kind, path: v.path, registryPages: v.registryPages })),
@@ -61,6 +84,11 @@ async function render(req, res, current, views, { projects = null, errors = {}, 
       values,
       cardTextMax: CARD_TEXT_MAX,
       waitingForEntryText: WAITING_FOR_ENTRY_TEXT,
+      showExampleProjects,
+      keyFigures,
+      indicators,
+      pillars,
+      shareKit,
       plural,
       ...perms,
     },
@@ -181,6 +209,169 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
     message: form.moved && !changes.length ? 'Map order saved. The website shows it now.' : 'Saved. The website shows it now.',
   };
   return res.redirect(303, viewUrl('projects'));
+});
+
+// ---------------------------------------------------------------------------------
+// Show example projects on the website (final polish R56, D7): admins only
+// (settings.manage), audited settings.update by the settings service. A Website editor
+// sees the switch read-only and this route answers them 403.
+
+router.post('/website/example-projects', requireCan('settings.manage'), async (req, res) => {
+  const on = firstOf(req.body?.show) === '1';
+  await setSetting('show_example_projects', on, req.user, { req });
+  // Public pages read the switch in SQL on every request; the content cache holds no
+  // projects, so nothing else needs clearing.
+  req.session.flash = {
+    type: 'success',
+    message: on ? 'Example projects now show on the website, each with its Example label.' : 'Example projects no longer show on the website.',
+  };
+  return res.redirect(303, viewUrl('projects'));
+});
+
+// ---------------------------------------------------------------------------------
+// The three impact figures (final polish R32, call 17). Admins (settings.manage) choose
+// each figure's indicator and area of work, audited settings.update; anyone who can open
+// the Website sees the choice read-only ("An admin chooses this figure"). The editor's
+// figure panel (editor.js) reads GET and posts JSON; Projects on the website has the
+// same choice as a form that works without JavaScript.
+
+router.get('/website/key-figures', canView, async (req, res) => {
+  const [slots, indicators, pillars] = await Promise.all([keyFigureSlots(), indicatorChoices(), pillarChoices()]);
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ slots, indicators, pillars, canManage: can(req.user, 'settings.manage') });
+});
+
+const wantsJson = (req) => req.is('application/json') || /application\/json/.test(req.get('Accept') ?? '');
+// Back to the Website page the form was on: only a /admin/website address.
+const safeBack = (v) => (typeof v === 'string' && /^\/admin\/website(\?[\w=&%.-]*)?(#[\w-]*)?$/.test(v) ? v : `${viewUrl('projects')}#key-figures`);
+
+router.post('/website/key-figures', requireCan('settings.manage'), async (req, res) => {
+  const str = (v, max) => (typeof firstOf(v) === 'string' ? firstOf(v).trim().slice(0, max) : '');
+  const choice = { slot: str(req.body?.slot, 40), metric: str(req.body?.metric, 80), pillar: str(req.body?.pillar, 40) || null };
+  const back = safeBack(firstOf(req.body?.back));
+  let out;
+  try {
+    out = await chooseKeyFigure(choice, req.user, { req });
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    if (wantsJson(req)) return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    req.session.flash = { type: 'error', message: err.message };
+    return res.redirect(303, back);
+  }
+  // The words under the figure are their own block: when the indicator changes, say so.
+  const message = !out.changed
+    ? 'Nothing changed.'
+    : out.metricChanged
+      ? 'Saved. Home and Our impact show the new figure now. Check that the words under it still fit (Home → the figure’s words).'
+      : 'Saved. Home and Our impact show the new figure now.';
+  if (wantsJson(req)) return res.json({ ok: true, changed: out.changed, metricChanged: out.metricChanged, slot: out.slot, message });
+  req.session.flash = { type: 'success', message };
+  return res.redirect(303, back);
+});
+
+// ---------------------------------------------------------------------------------
+// Share kit (final polish R41, Julian's call 29): the share text and hashtags (CMS
+// blocks, changed on the Share page view), the link to share, which buttons show, the
+// three flyers and the QR code. website.publish changes them; anyone with
+// website.view sees them.
+
+/** Everything the Share kit view draws, and the flyer maker's data (flyers.js). */
+async function shareKitLocals(req) {
+  const cms = req.res?.locals?.cms ?? helpersFor(req);
+  const [kit, figures, photos] = await Promise.all([getSetting('share_kit'), keyFigures(), flyerPhotoChoices()]);
+  const caption = captionOf(cms.value('global.share.text'), cms.value('global.share.hashtags'));
+  const host = new URL(config.publicOrigin).host;
+  const flyers = flyerStatus(kit, figures);
+  return {
+    kit,
+    caption,
+    xCount: xLength(caption),
+    xLimit: X_LIMIT,
+    link: `${config.publicOrigin}${kit.link}`,
+    buttons: [...SHARE_BUTTONS.filter((b) => Object.hasOwn(kit.buttons, b)), 'copy'].map((b) => ({
+      key: b,
+      label: b === 'copy' ? cms.value('global.share.copy_link') : cms.isDeclared(`global.share.${b}`) ? cms.value(`global.share.${b}`) : b,
+      on: kit.buttons[b] !== false,
+    })),
+    flyers,
+    figures,
+    maker: {
+      headline: cms.value('share.flyers.headline'),
+      address: host,
+      logo: req.app.locals.asset('/brand/v1/logo-full-white.svg'),
+      fonts: {
+        400: req.app.locals.asset('/fonts/noto-sans-latin-400.woff2'),
+        700: req.app.locals.asset('/fonts/noto-sans-latin-700.woff2'),
+      },
+      qr: `/admin/website/share-kit/qr.svg?url=${encodeURIComponent(`${config.publicOrigin}${kit.link}`)}`,
+      sizes: FLYER_SIZES,
+      figures: figures.map((f) => ({
+        id: f.id,
+        value: f.value,
+        asOf: f.asOf ?? null,
+        label: cms.value(f.key),
+        asOfLine: f.asOfText ? cms.value('impact.results.as_of', { vars: { date: f.asOfText } }) : null,
+      })),
+      photos,
+      alt: cms.value('share.flyers.alt', { vars: { headline: cms.value('share.flyers.headline') } }),
+    },
+  };
+}
+
+const shareKitUrl = (hash = '') => `${viewUrl('share-kit')}${hash}`;
+
+router.post('/website/share-kit', requireCan('website.publish'), async (req, res) => {
+  const buttons = Object.fromEntries([...SHARE_BUTTONS, 'copy'].map((b) => [b, firstOf(req.body?.[`button_${b}`]) === '1']));
+  try {
+    const out = await saveShareOptions({ link: firstOf(req.body?.link), buttons }, req.user, { req });
+    req.session.flash = { type: 'success', message: out.changed ? 'Saved. The share buttons use it now.' : 'Nothing changed.' };
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    if (wantsJson(req)) return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    req.session.flash = { type: 'error', message: err.message };
+    return res.redirect(303, shareKitUrl('#share-options'));
+  }
+  return res.redirect(303, shareKitUrl('#share-options'));
+});
+
+// One flyer file (PNG or JPEG) and its fields; multer keeps it in memory, capped.
+const flyerUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: FLYER_MAX_BYTES, files: 1, fields: 12, fieldSize: 2000 } }).single('file');
+const flyerParts = (req, res, next) =>
+  flyerUpload(req, res, (err) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) return next(new HttpError(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400, 'flyer_upload', 'The flyer must be one PNG or JPEG file of at most 3 MB.'));
+    return next(err);
+  });
+
+router.post('/website/share-kit/flyers', requireCan('website.publish'), flyerParts, async (req, res) => {
+  const cms = res.locals.cms ?? helpersFor(req);
+  const headline = typeof req.body?.headline === 'string' && req.body.headline.trim() ? req.body.headline.trim().slice(0, 80) : cms.value('share.flyers.headline');
+  try {
+    const figures = await keyFigures();
+    const flyer = await saveFlyer(
+      { data: req.file?.buffer ?? null, fields: req.body, figures, alt: cms.value('share.flyers.alt', { vars: { headline } }) },
+      req.user,
+      { req },
+    );
+    if (wantsJson(req)) return res.status(201).json({ flyer });
+    req.session.flash = { type: 'success', message: 'Flyer saved. The share page and the share buttons use it now.' };
+    return res.redirect(303, shareKitUrl('#flyers'));
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    if (wantsJson(req)) return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    req.session.flash = { type: 'error', message: err.message };
+    return res.redirect(303, shareKitUrl('#flyers'));
+  }
+});
+
+// The QR code for a flyer: an SVG of an address on this site only (422 otherwise), for
+// staff (website.view). Server-rendered by the qrcode package; nothing leaves the site.
+router.get('/website/share-kit/qr.svg', canView, async (req, res) => {
+  const url = sameOriginUrl(firstOf(req.query.url));
+  if (!url) throw new HttpError(422, 'qr_other_site', 'A QR code can only point to a page on this website.');
+  const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#123A52', light: '#FFFFFF' } });
+  res.set('Cache-Control', 'private, no-store');
+  res.type('image/svg+xml').send(svg);
 });
 
 // ---------------------------------------------------------------------------------

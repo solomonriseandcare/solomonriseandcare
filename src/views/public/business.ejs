@@ -16,7 +16,9 @@
 <% if (business.whatItDoes) { -%>
     <p class="page-hero__intro"<%- cms.source('business', business.id) %>><%= business.whatItDoes %></p>
 <% } -%>
+<% if (business.helpHref) { -%>
     <p class="page-hero__pills button-row"><%- cms.text('businesses.profile.help', { tag: 'a', attrs: { href: business.helpHref, class: 'button button--primary' } }) %></p>
+<% } -%>
   </div>
 </section>
 

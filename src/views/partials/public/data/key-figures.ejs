@@ -1,14 +1,19 @@
 <%#
-  The three headline figures (people reached, projects, provinces reached), as Home
-  shows them: big numbers with their words, no links or counting notes. Built by
-  keyFigures() in src/routes/public.js; the words are CMS blocks in home.js.
-    figures  [{ key, value, source: {type, id}, isExample }]
+  The three headline figures, as Home and Our impact show them: big numbers with their
+  words and, under each, "As of {date}" (the latest approved entry behind it; R32 and
+  the brand guide's "results are current and approved, with a date"). Admins choose
+  each figure's indicator in Website (the key_figures setting); keyFigures() in
+  src/routes/public.js builds them; the words are CMS blocks in home.js and impact.js.
+    figures  [{ id, key, value, asOfText, source: {type, id}, isExample }]
 -%>
     <ul class="impact-figures__list">
 <% for (const f of figures) { -%>
       <li class="impact-figure"<%- cms.source(f.source.type, f.source.id) %>>
         <span class="impact-figure__number"><%= f.value %></span>
         <%- cms.text(f.key, { attrs: { class: 'impact-figure__label' } }) %>
+<% if (f.asOfText) { -%>
+        <%- cms.text('impact.results.as_of', { attrs: { class: 'impact-figure__asof' }, vars: { date: f.asOfText } }) %>
+<% } -%>
 <% if (f.isExample) { -%>
         <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>

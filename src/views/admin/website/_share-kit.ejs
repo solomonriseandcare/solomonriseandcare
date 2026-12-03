@@ -1,0 +1,115 @@
+<%#
+  Website → Share kit (final polish R41, Julian's call 29). Works without JavaScript
+  except "Make flyers", which draws on a <canvas> (public/js/admin/flyers.js):
+    - the share text and hashtags as visitors get them, with X's count (the words, a
+      space and 23 for the link, against 280); they are CMS blocks, changed on the
+      Share page view;
+    - the link to share (a page on this website only) and which buttons show;
+    - the three flyers: the current one (saved, or the one that ships with the site),
+      an "out of date" mark when the figure it shows has moved on, Make flyers (canvas)
+      and Upload your own;
+    - the QR code of the link.
+  Locals: shareKit (shareKitLocals() in src/routes/admin/website.js), canPublish,
+  csrfToken.
+-%>
+<% const k = shareKit; const over = k.xCount > k.xLimit; -%>
+<div class="share-kit">
+  <h2 class="web-projects__title">Share kit</h2>
+  <p class="field__help">What visitors share from the footer of every page (“Help for free: share our message”) and the share page.</p>
+
+  <section class="share-kit__part" aria-labelledby="share-words-title">
+    <h3 id="share-words-title">Share text</h3>
+    <blockquote class="share-kit__caption"><%= k.caption %></blockquote>
+    <p class="share-kit__count<%= over ? ' share-kit__count--over' : '' %>" id="share-x-count">On X: <strong><%= k.xCount %></strong> of <%= k.xLimit %> characters (the words, the hashtags and the link, which X counts as 23).<% if (over) { %> Too long for X: shorten the words.<% } %></p>
+    <p><a class="button button--small" href="/admin/website?page=share">Change the words on the Share page</a></p>
+  </section>
+
+  <section class="share-kit__part" id="share-options" aria-labelledby="share-options-title">
+    <h3 id="share-options-title">Link and buttons</h3>
+<% if (canPublish) { -%>
+    <form method="post" action="/admin/website/share-kit" class="share-kit__form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="field">
+        <label class="field__label" for="share-link-path">The page to share</label>
+        <input class="control" id="share-link-path" name="link" type="text" value="<%= k.kit.link %>" maxlength="500" aria-describedby="share-link-help" required>
+        <p class="field__help" id="share-link-help">A page on this website, such as / for Home or /about/impact. Shared now as <%= k.link %></p>
+      </div>
+      <fieldset class="fieldset">
+        <legend class="fieldset__legend">Buttons in the footer</legend>
+<% for (const b of k.buttons) { -%>
+        <div class="check"><input type="checkbox" id="share-button-<%= b.key %>" name="button_<%= b.key %>" value="1"<% if (b.on) { %> checked<% } %>><label for="share-button-<%= b.key %>"><%= b.label %></label></div>
+<% } -%>
+      </fieldset>
+      <p class="button-row"><button type="submit" class="button button--primary">Save</button></p>
+    </form>
+<% } else { -%>
+    <p>Shared link: <%= k.link %></p>
+    <p>Buttons: <%= k.buttons.filter((b) => b.on).map((b) => b.label).join(', ') %></p>
+<% } -%>
+  </section>
+
+  <section class="share-kit__part" id="flyers" aria-labelledby="share-flyers-title">
+    <h3 id="share-flyers-title">Flyers</h3>
+    <p class="field__help">Three sizes: square for posts, tall for Stories and TikTok, wide for link previews. Each shows the full logo, a headline, the website address and, if you choose, one of the three impact figures with its date.</p>
+    <ul class="share-kit__flyers">
+<% for (const f of Object.values(k.flyers)) { -%>
+      <li class="share-kit__flyer" data-flyer-size="<%= f.size %>">
+        <img class="share-kit__flyer-img" src="<%= f.saved ? `/media/${f.saved.mediaId}?size=full` : f.file %>" alt="" width="<%= f.width %>" height="<%= f.height %>" loading="lazy">
+        <p><strong><%= { square: 'Square', tall: 'Tall', link: 'Wide' }[f.size] %></strong> (<%= f.width %> × <%= f.height %>) · <%= f.saved ? `saved ${new Date(f.saved.savedAt ?? Date.now()).toISOString().slice(0, 10)}` : 'the one that comes with the website' %></p>
+<% if (f.stale) { -%>
+        <p class="notice notice--warning share-kit__stale" data-flyer-stale>Out of date: the figure on this flyer has changed. Make it again.</p>
+<% } -%>
+<% if (canPublish) { -%>
+        <form method="post" action="/admin/website/share-kit/flyers?_csrf=<%= encodeURIComponent(String(csrfToken)) %>" enctype="multipart/form-data" class="share-kit__upload">
+          <input type="hidden" name="size" value="<%= f.size %>">
+          <label class="field__label" for="flyer-file-<%= f.size %>">Upload your own (PNG or JPEG)</label>
+          <input class="control" id="flyer-file-<%= f.size %>" type="file" name="file" accept="image/png,image/jpeg" required>
+          <button type="submit" class="button button--small">Upload</button>
+        </form>
+<% } -%>
+      </li>
+<% } -%>
+    </ul>
+<% if (canPublish) { -%>
+    <div class="share-kit__maker" data-flyer-maker hidden>
+      <h4>Make flyers</h4>
+      <div class="field">
+        <label class="field__label" for="flyer-headline">Headline</label>
+        <input class="control" id="flyer-headline" type="text" maxlength="60" value="<%= k.maker.headline %>">
+      </div>
+      <div class="field">
+        <label class="field__label" for="flyer-figure">Impact figure</label>
+        <select class="control" id="flyer-figure">
+          <option value="">No figure</option>
+<% for (const fig of k.maker.figures) { -%>
+          <option value="<%= fig.id %>"><%= fig.value %> <%= fig.label %><%= fig.asOfLine ? ` (${fig.asOfLine})` : '' %></option>
+<% } -%>
+        </select>
+      </div>
+      <fieldset class="fieldset">
+        <legend class="fieldset__legend">Photo</legend>
+        <p class="field__help">Only photos with nobody in them, described and on the website already.</p>
+        <div class="share-kit__photos">
+          <div class="check"><input type="radio" name="flyer-photo" id="flyer-photo-none" value="" checked><label for="flyer-photo-none">No photo</label></div>
+<% for (const p of k.maker.photos) { -%>
+          <div class="check share-kit__photo"><input type="radio" name="flyer-photo" id="flyer-photo-<%= p.id %>" value="<%= p.id %>"><label for="flyer-photo-<%= p.id %>"><img src="<%= p.thumb %>" alt="" width="64" height="48" loading="lazy"> <%= p.alt %></label></div>
+<% } -%>
+        </div>
+      </fieldset>
+      <div class="check"><input type="checkbox" id="flyer-qr"><label for="flyer-qr">Add a QR code of the link</label></div>
+      <p class="button-row">
+        <button type="button" class="button" data-flyer-make>Make flyers</button>
+        <button type="button" class="button button--primary" data-flyer-save disabled>Save the three flyers</button>
+      </p>
+      <p class="field__help" role="status" data-flyer-status></p>
+      <div class="share-kit__previews" data-flyer-previews></div>
+    </div>
+    <script type="application/json" id="flyer-maker-data"><%- JSON.stringify(k.maker).replace(/</g, '\\u003c') %></script>
+<% } -%>
+  </section>
+
+  <section class="share-kit__part" aria-labelledby="share-qr-title">
+    <h3 id="share-qr-title">QR code</h3>
+    <p><img class="share-kit__qr" src="<%= k.maker.qr %>" alt="QR code for <%= k.link %>" width="160" height="160"></p>
+  </section>
+</div>

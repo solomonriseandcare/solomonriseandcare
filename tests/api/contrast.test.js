@@ -1367,15 +1367,15 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   // Home's hero is the tour's since phase 5 (tour.css), so the page hero's pair is
   // read on a project page (whose summary is its intro; the CMS pages' intros start
   // empty), and Home's kicker over the stage gradient's first stop (§7.1).
-  assert.deepEqual(probe(project, '.page-hero__intro'), { fg: '#a7c3c1', bg: '#041e26', px: 17 }, 'hero intro: text2 on deep');
-  assert.deepEqual(probe(home, '.kick'), { fg: '#5fd3c6', bg: '#0c4655', px: 15 }, 'tour kicker: lagoon on the stage');
-  assert.equal(probe(home, '#site-menu-about a', desktop).bg, '#fbfcfa', 'desktop dropdown: a light card');
-  assert.equal(probe(home, '#site-menu-about a', desktop).fg, '#0b2f38', 'with ink links');
-  assert.deepEqual(probe(home, '#site-menu-about a'), { fg: '#e8f2f0', bg: '#041e26', px: 17 }, 'phone panel: text on deep');
+  assert.deepEqual(probe(project, '.page-hero__intro'), { fg: '#c5d8de', bg: '#123a52', px: 17 }, 'hero intro: text2 on Deep Ocean (tokens.css)');
+  assert.deepEqual(probe(home, '.kick'), { fg: '#eaf2f3', bg: '#0c4655', px: 15 }, 'tour kicker: Mist on the stage');
+  assert.equal(probe(home, '#site-menu-about a', desktop).bg, '#ffffff', 'desktop dropdown: a white card');
+  assert.equal(probe(home, '#site-menu-about a', desktop).fg, '#153746', 'with Ink links');
+  assert.deepEqual(probe(home, '#site-menu-about a'), { fg: '#ffffff', bg: '#123a52', px: 17 }, 'phone panel: white on Deep Ocean');
   assert.deepEqual(probe(home, '.site-footer .button--primary'), { fg: '#2b0d07', bg: '#ff6b57', px: 17 }, 'primary button: #2b0d07 on coral');
   // The card pill, on a project card on Our impact.
-  assert.equal(probe(impact, '.impact-card .pill').fg, '#a8392a', 'pill text');
-  assert.equal(probe(impact, '.impact-card .pill').bg, '#ffe8e2', 'on the pill colour');
+  assert.equal(probe(impact, '.impact-card .pill').fg, '#123a52', 'pill text: Deep Ocean');
+  assert.equal(probe(impact, '.impact-card .pill').bg, '#eaf2f3', 'on Mist');
   assert.ok(totalPairs > 5000, `${totalPairs} pairs checked`);
   // A signed-in reader sees "Admin" and the staff-only source links.
   for (const p of ['/', '/about/impact']) await checkHtml(`${p} (signed in)`, (await request.get(p).set('Cookie', cookie)).text);

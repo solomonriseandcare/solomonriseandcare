@@ -4,6 +4,8 @@
 //   npm run brand:export                        render brand/*.svg into PNG, PDF and icons
 //   node scripts/brand-export.mjs --outline     first rebuild brand/*.svg from the team's
 //                                               artwork, then render
+//   … --outline --republish                     also replace the published files in place
+//                                               (final polish D12, before launch only)
 //
 // The logo is the team's own artwork (team package: a sunrise over three rising pillars
 // on a shared baseline), not a new design. The artwork differs from the team's files in
@@ -12,12 +14,13 @@
 //      about 1 px wide when the icon is 32 px, under the 1.5 px floor; at 7 it is 1.9 px.
 //      We thickened them rather than dropping them in a small favicon variant, so there
 //      is exactly one mark at every size.
-//   2. The wordmark is outlined into paths. The team's file asked for Noto Sans as live
+//   2. The wordmark is outlined into paths. The team's file asks for Noto Sans as live
 //      text, which renders in whatever font a machine happens to have (and an <img> SVG
-//      can't load web fonts at all). Noto Sans isn't in node_modules and new packages are
-//      off limits, so the letters are outlined from Figtree, the site's own self-hosted
-//      font (@fontsource/figtree, the same files public/fonts/ comes from), at the
-//      team's sizes, weights, positions and letter spacing.
+//      can't load web fonts at all), so the letters are outlined from Noto Sans itself
+//      (final polish D12: @fontsource/noto-sans, the same files public/fonts/ comes
+//      from; Bold for the name, SemiBold for "ASSOCIATION"), at the team's sizes,
+//      weights, positions and letter spacing. (Until the polish they were outlined from
+//      Figtree, the site's old font.)
 // Shapes, coordinates, colours and text settings are copied from the team's SVGs; only
 // the canvases are trimmed (ICON_VIEWBOX and FULL below say why).
 //
@@ -53,7 +56,7 @@ export const BRAND_VERSION = 'v1';
 const OUT_DIR = path.join(ROOT, 'public', 'brand', BRAND_VERSION);
 const FIELD_ICONS = path.join(ROOT, 'public', 'field', 'icons');
 const SEED_FILE = path.join(ROOT, 'db', 'seed.sql');
-const FONT_DIR = path.join(ROOT, 'node_modules', '@fontsource', 'figtree', 'files');
+const FONT_DIR = path.join(ROOT, 'node_modules', '@fontsource', 'noto-sans', 'files');
 
 // ---------------------------------------------------------------------------------
 // 1. The team's artwork
@@ -126,7 +129,7 @@ const FULL = {
 };
 
 // ---------------------------------------------------------------------------------
-// 2. Reading Figtree: WOFF 1.0 → TrueType outlines, advances and kerning
+// 2. Reading Noto Sans: WOFF 1.0 → TrueType outlines, advances and kerning
 
 function readWoff(buf) {
   if (buf.toString('ascii', 0, 4) !== 'wOFF') throw new Error('Expected a WOFF 1.0 font');
@@ -142,7 +145,7 @@ function readWoff(buf) {
   return tables;
 }
 
-/** Unicode → glyph id from the Windows BMP subtable (format 4), all Figtree's latin needs. */
+/** Unicode → glyph id from the Windows BMP subtable (format 4), all the latin subset needs. */
 function readCmap(buf) {
   let sub = -1;
   for (let i = 0; i < buf.readUInt16BE(2); i += 1) {
@@ -351,9 +354,9 @@ function readKerning(gpos) {
   };
 }
 
-/** Figtree at one weight, from @fontsource's latin WOFF (WOFF2 would need a glyf-transform decoder). */
+/** Noto Sans at one weight, from @fontsource's latin WOFF (WOFF2 would need a glyf-transform decoder). */
 export function loadFont(weight) {
-  const file = path.join(FONT_DIR, `figtree-latin-${weight}-normal.woff`);
+  const file = path.join(FONT_DIR, `noto-sans-latin-${weight}-normal.woff`);
   if (!existsSync(file)) throw new Error(`${path.relative(ROOT, file)} is missing: run npm ci first`);
   const t = readWoff(readFileSync(file));
   const head = t.get('head');
@@ -369,7 +372,7 @@ export function loadFont(weight) {
     locate: (g) => ({ glyf, start: offsetOf(g), end: offsetOf(g + 1) }),
     glyphId(ch) {
       const g = cmap.get(ch.codePointAt(0));
-      if (!g) throw new Error(`Figtree ${weight} has no glyph for "${ch}"`);
+      if (!g) throw new Error(`Noto Sans ${weight} has no glyph for "${ch}"`);
       return g;
     },
     advance: (g) => hmtx.readUInt16BE(4 * Math.min(g, nMetrics - 1)),
@@ -465,7 +468,7 @@ const NOTE_START = "Solomon Rise & Care Association brand kit, from the team's l
 const NOTE_END = 'Built by scripts/brand-export.mjs with the outline option; see brand/BRAND_GUIDE.md.';
 const NOTE = {
   icon: `${NOTE_START}; canvas squared around the mark. ${NOTE_END}`,
-  full: `${NOTE_START}, and the wordmark outlined from Figtree so it looks the same with no font installed. ${NOTE_END}`,
+  full: `${NOTE_START}, and the wordmark outlined from Noto Sans so it looks the same with no font installed. ${NOTE_END}`,
 };
 
 /** The six SVG sources, keyed by file name. */
@@ -684,7 +687,7 @@ async function main() {
   if (outline) {
     mkdirSync(BRAND_DIR, { recursive: true });
     for (const [file, svg] of Object.entries(buildSources())) writeFileSync(path.join(BRAND_DIR, file), svg);
-    console.log('Rebuilt brand/*.svg from the team artwork (wordmark outlined from Figtree).');
+    console.log('Rebuilt brand/*.svg from the team artwork (wordmark outlined from Noto Sans).');
   }
 
   const sources = {};
@@ -697,9 +700,13 @@ async function main() {
   }
 
   // A published file is cached for a year: changed artwork needs a new folder.
+  // --republish (final polish D12): the site is not launched yet, so the v1 files are
+  // replaced in place rather than moved to a new folder that every page, the field app
+  // and the seed would have to follow.
+  const republish = process.argv.includes('--republish');
   for (const { file } of VARIANTS) {
     const published = path.join(OUT_DIR, file);
-    if (existsSync(published) && readFileSync(published, 'utf8') !== sources[file]) {
+    if (!republish && existsSync(published) && readFileSync(published, 'utf8') !== sources[file]) {
       throw new Error(
         `brand/${file} differs from the published public/brand/${BRAND_VERSION}/${file}, which browsers cache for a year. ` +
           'Bump BRAND_VERSION in scripts/brand-export.mjs and update the logo default in src/content/pages/global.js.',

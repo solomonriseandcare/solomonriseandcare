@@ -48,8 +48,10 @@
 <% if (p.excerpt) { -%>
     <p><%= p.excerpt %></p>
 <% } -%>
+<% if (p.helpHref) { -%>
     <div class="content-card__footer">
       <%- cms.text('project_card.help', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary', 'aria-describedby': titleId } }) %>
     </div>
+<% } -%>
   </div>
 </article>

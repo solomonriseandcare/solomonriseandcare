@@ -1,0 +1,81 @@
+<%#
+  The share page, /share (final polish R41, Julian's call 29). Works without JavaScript:
+  the flyers to download, the caption, how to share on each app (the footer's Instagram
+  and TikTok buttons lead to #instagram and #tiktok here when JavaScript is off) and the
+  link. Its Open Graph image is the 1200×630 flyer (meta-social.ejs, ogFlyer), so a link
+  to this page shared on Facebook or LinkedIn previews the flyer. Every word is a CMS
+  block in src/content/pages/share.js; the flyers are the Share kit's (a saved one, else
+  the one that ships with the site, public/brand/v1/share-*.png).
+-%>
+<%
+  const share = cms.share();
+  const FLYERS = [
+    ['square', 'share.flyers.square', 'share.flyers.download_square'],
+    ['tall', 'share.flyers.tall', 'share.flyers.download_tall'],
+    ['link', 'share.flyers.wide', 'share.flyers.download_wide'],
+  ];
+  const alt = cms.value('share.flyers.alt', { vars: { headline: cms.value('share.flyers.headline') } });
+  const HOW = ['facebook', 'whatsapp', 'x', 'linkedin', 'instagram', 'tiktok'].filter((p) => cms.isDeclared(`share.how.${p}`));
+  const linkButtons = share.buttons.filter((b) => !b.flyer);
+-%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section" aria-labelledby="share-buttons-heading">
+  <div class="wrap share-page">
+    <%- cms.text('share.buttons.heading', { tag: 'h2', attrs: { id: 'share-buttons-heading' } }) %>
+    <ul class="share-page__buttons">
+<% for (const b of linkButtons) { -%>
+      <li><a class="button" href="<%= b.href %>" target="_blank" rel="noopener noreferrer"><%- include('../partials/public/share-icon', { name: b.platform }) %><%- cms.text(`global.share.${b.platform}`) %></a></li>
+<% } -%>
+<% for (const b of share.buttons.filter((x) => x.flyer)) { -%>
+      <li><a class="button" href="#<%= b.platform %>"><%- include('../partials/public/share-icon', { name: b.platform }) %><%- cms.text(`global.share.${b.platform}`) %></a></li>
+<% } -%>
+    </ul>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="share-flyers-heading">
+  <div class="wrap share-page">
+    <%- cms.text('share.flyers.heading', { tag: 'h2', attrs: { id: 'share-flyers-heading' } }) %>
+    <%- cms.text('share.flyers.intro', { tag: 'p' }) %>
+    <ul class="share-flyers">
+<% for (const [size, nameKey, downloadKey] of FLYERS) { const f = share.flyers[size]; -%>
+      <li class="share-flyer share-flyer--<%= size %>"<%- cms.source('share_kit', size) %>>
+        <img class="share-flyer__img" src="<%= f.src %>" alt="<%= alt %>" width="<%= f.width %>" height="<%= f.height %>" loading="lazy" decoding="async">
+        <%- cms.text(nameKey, { tag: 'p', attrs: { class: 'share-flyer__name' } }) %>
+        <%- cms.text(downloadKey, { tag: 'a', attrs: { class: 'button button--primary', href: f.src, download: `srca-flyer-${size}.png` } }) %>
+      </li>
+<% } -%>
+    </ul>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="share-caption-heading">
+  <div class="wrap share-page">
+    <%- cms.text('share.caption.heading', { tag: 'h2', attrs: { id: 'share-caption-heading' } }) %>
+    <%- cms.text('share.caption.intro', { tag: 'p' }) %>
+    <p class="share-caption"><%- cms.text('global.share.text') %> <%- cms.text('global.share.hashtags') %></p>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="share-how-heading">
+  <div class="wrap share-page">
+    <%- cms.text('share.how.heading', { tag: 'h2', attrs: { id: 'share-how-heading' } }) %>
+    <ul class="share-how">
+<% for (const p of HOW) { -%>
+      <%- cms.text(`share.how.${p}`, { tag: 'li', attrs: { id: p } }) %>
+<% } -%>
+    </ul>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="share-link-heading">
+  <div class="wrap share-page">
+    <%- cms.text('share.link.heading', { tag: 'h2', attrs: { id: 'share-link-heading' } }) %>
+    <%- cms.text('share.link.intro', { tag: 'p' }) %>
+    <p class="share-page__link">
+      <%- cms.text('global.share.link_label', { tag: 'label', attrs: { for: 'share-page-link' } }) %>
+      <input class="share-page__link-input" id="share-page-link" type="text" readonly value="<%= share.link %>">
+    </p>
+  </div>
+</section>
