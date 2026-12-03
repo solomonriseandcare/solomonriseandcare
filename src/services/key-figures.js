@@ -16,17 +16,19 @@ import { getSetting, setSetting } from './settings.js';
 export const SLOT_WORDS = Object.freeze(['Figure 1', 'Figure 2', 'Figure 3']);
 
 /**
- * Every indicator an admin may consider, by label: {key, label, isPublic}. Retired and
+ * Every indicator an admin may consider, by label: {key, label, isPublic, pillar,
+ * pillarName} (pillar: the area it belongs to, null for all of SRCA's work). Retired and
  * example indicators are left out; isPublic false ones are shown disabled.
  */
 export async function indicatorChoices({ trx = db } = {}) {
   const rows = await trx('metric_definitions as md')
     .leftJoin('metric_definition_versions as v', 'v.id', 'md.published_version_id')
+    .leftJoin('pillars as pl', 'pl.id', 'md.pillar_id')
     .whereNull('md.retired_at')
     .andWhere('md.is_example', false)
-    .select('md.key', 'v.label', 'md.is_public', 'md.approved_at');
+    .select('md.key', 'v.label', 'md.is_public', 'md.approved_at', 'pl.key as pillar_key', 'pl.name as pillar_name');
   return rows
-    .map((r) => ({ key: r.key, label: r.label || r.key, isPublic: Boolean(r.is_public && r.approved_at) }))
+    .map((r) => ({ key: r.key, label: r.label || r.key, isPublic: Boolean(r.is_public && r.approved_at), pillar: r.pillar_key ?? null, pillarName: r.pillar_name ?? null }))
     .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }));
 }
 
@@ -60,18 +62,29 @@ export async function keyFigureSlots() {
  * @returns {Promise<{changed: boolean, metricChanged: boolean, slot: object}>}
  */
 export async function chooseKeyFigure({ slot, metric, pillar }, user, { req } = {}) {
-  const slots = await getSetting('key_figures');
-  const i = slots.findIndex((s) => s.id === slot);
-  if (i < 0) throw new HttpError(422, 'unknown_figure', 'Choose one of the three figures.');
   const indicators = await indicatorChoices();
   const chosen = indicators.find((x) => x.key === metric);
-  if (!chosen) throw new HttpError(422, 'unknown_indicator', 'Choose an indicator SRCA tracks.');
-  if (!chosen.isPublic) throw new HttpError(422, 'indicator_not_public', `${chosen.label} is not on the website yet. Approve it for the website in Projects → Tags & indicators first.`);
   const area = pillar ? (await pillarChoices()).find((p) => p.key === pillar) : null;
-  if (pillar && !area) throw new HttpError(422, 'unknown_area', 'Choose an area of work, or all areas.');
-  const next = slots.map((s, j) => (j === i ? { ...s, metric, pillar: area ? area.key : null } : { ...s }));
-  const before = slots[i];
-  const changed = before.metric !== metric || (before.pillar ?? null) !== (area?.key ?? null);
-  if (changed) await setSetting('key_figures', next, user, { req });
-  return { changed, metricChanged: before.metric !== metric, slot: next[i] };
+  // Read and write the slots under the setting's lock (review finding: two admins
+  // changing different slots at once lost one change), uncached on this transaction.
+  return db.transaction(async (trx) => {
+    await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', ['srca.settings.key_figures']);
+    const slots = await getSetting('key_figures', { trx });
+    const i = slots.findIndex((s) => s.id === slot);
+    if (i < 0) throw new HttpError(422, 'unknown_figure', 'Choose one of the three figures.');
+    if (!chosen) throw new HttpError(422, 'unknown_indicator', 'Choose an indicator SRCA tracks.');
+    if (!chosen.isPublic) throw new HttpError(422, 'indicator_not_public', `${chosen.label} is not on the website yet. Approve it for the website in Projects → Tags & indicators first.`);
+    if (pillar && !area) throw new HttpError(422, 'unknown_area', 'Choose an area of work, or all areas.');
+    const before = slots[i];
+    const changed = before.metric !== metric || (before.pillar ?? null) !== (area?.key ?? null);
+    // An area's figure counts the indicators about all of SRCA's work over that area's
+    // projects, or the area's own ones (pillarResults in routes/public.js); one that
+    // belongs to another area is never counted there and would show 0 with no as-of line.
+    if (changed && area && chosen.pillar && chosen.pillar !== area.key) {
+      throw new HttpError(422, 'indicator_not_in_area', `${chosen.label} is counted in ${chosen.pillarName ?? 'another area'} only. Choose all areas, or ${chosen.pillarName ?? 'that area'}.`);
+    }
+    const next = slots.map((s, j) => (j === i ? { ...s, metric, pillar: area ? area.key : null } : { ...s }));
+    if (changed) await setSetting('key_figures', next, user, { req, trx });
+    return { changed, metricChanged: before.metric !== metric, slot: next[i] };
+  });
 }

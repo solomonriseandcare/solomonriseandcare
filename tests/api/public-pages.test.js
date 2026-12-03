@@ -336,7 +336,7 @@ describe('top bar logo (§6.5, final polish D12)', () => {
     const img = logo.querySelector('img.site-top__full');
     assert.ok(img, 'the full logo (brand guide: "use the full logo in the header")');
     assert.equal(img.getAttribute('alt'), 'Solomon Rise & Care Association', 'the link’s name');
-    assert.equal(img.getAttribute('width'), '568');
+    assert.equal(img.getAttribute('width'), '596', 'the SVG is 596 × 170 since the wordmark is outlined from Noto Sans');
     assert.equal(img.getAttribute('height'), '170');
     const src = img.getAttribute('src').replace(/\?v=[0-9a-f]+$/, '');
     assert.equal(src, '/brand/v1/logo-full-white.svg');

@@ -6,9 +6,11 @@
 //   - Instagram and TikTok: no website can fill in a post. Where the browser can share
 //     files (navigator.canShare), the button copies the caption and opens the phone's
 //     share sheet with the flyer, then says "Caption copied: paste it in your post…".
-//     The flyer File is fetched before the click (on load where sharing files is
-//     possible, else on first hover or focus), so navigator.share runs inside the
-//     click's user activation, which Safari requires. Elsewhere a small window shows the
+//     The flyer File is fetched before the click (only where sharing files is
+//     possible: when the share section comes near the screen, or on the first focus or
+//     touch inside it), so navigator.share runs inside the click's user activation,
+//     which Safari requires, and a visitor who never scrolls to it on slow 3G downloads
+//     no flyer (review finding: about 190 KB on every page view). Elsewhere a small window shows the
 //     flyer, the same honest line, Download flyer, Copy caption and Open the app;
 //   - Facebook and LinkedIn take no words from a website: a small window says so and
 //     offers Copy caption beside the button that opens the platform.
@@ -92,6 +94,32 @@ function setup(root) {
     if (e.target === dialog) dialog.close();
   });
 
+  // The flyers are fetched once the share section is about to be seen (or on the first
+  // focus or touch inside it), and only where the File can be shared at all.
+  if (canShareFiles) {
+    let fetched = false;
+    const fetchAll = () => {
+      if (fetched) return;
+      fetched = true;
+      for (const b of root.querySelectorAll('button[data-share-flyer]')) prefetch(b);
+    };
+    root.addEventListener('focusin', fetchAll, { once: true });
+    root.addEventListener('pointerdown', fetchAll, { once: true });
+    if ('IntersectionObserver' in window) {
+      const seen = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          seen.disconnect();
+          fetchAll();
+        },
+        { rootMargin: '200px' },
+      );
+      seen.observe(root);
+    } else {
+      fetchAll();
+    }
+  }
+
   for (const link of root.querySelectorAll('[data-share-flyer]')) {
     // A link to the share page's steps without JavaScript; a button here.
     const button = document.createElement('button');
@@ -101,9 +129,6 @@ function setup(root) {
     button.append(...link.childNodes);
     const fallback = link.href;
     link.replaceWith(button);
-    if (canShareFiles) prefetch(button);
-    button.addEventListener('pointerenter', () => prefetch(button), { once: true });
-    button.addEventListener('focus', () => prefetch(button), { once: true });
     button.addEventListener('click', async () => {
       const file = files.get(button.dataset.flyerSrc);
       if (file && canShareFiles && navigator.canShare({ files: [file] })) {

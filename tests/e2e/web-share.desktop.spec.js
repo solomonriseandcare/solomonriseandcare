@@ -55,9 +55,14 @@ test('Instagram with file sharing: the flyer is ready before the click, the capt
   await stubSharing(page, { canShareFiles: true });
   await page.goto('/about');
   const button = page.locator('footer [data-share] button[data-share-flyer="instagram"]');
+  const fetchedFlyer = () => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /share-(square|tall)\.png/.test(e.name)));
+  // Not on load (slow 3G: no flyer for a visitor who never reaches the footer)...
+  await page.waitForLoadState('load');
+  expect(await fetchedFlyer()).toBe(false);
+  // ...but as soon as the share section comes near the screen, before any click.
+  await button.scrollIntoViewIfNeeded();
   await expect(button).toBeVisible();
-  // Fetched on load where file sharing exists.
-  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').some((e) => /share-square\.png/.test(e.name)))).toBe(true);
+  await expect.poll(fetchedFlyer).toBe(true);
   await button.click();
   await expect.poll(() => page.evaluate(() => window.__shared.length)).toBe(1);
   expect(await page.evaluate(() => window.__fileReadyAtClick)).toBe(true);
