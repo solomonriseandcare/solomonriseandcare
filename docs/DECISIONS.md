@@ -8410,3 +8410,12 @@ project's" to "the project's numbers this check-in asks for".
   plus the ones the entry already covers for a Fix. A post for no check-in, or for one without
   a list, needs every required indicator of the project, as before. Example projects whose
   older plans gave a check-in numbers of its own now ask for just those on that check-in.
+- **Review fixes after the deploy (2026-12-03, a3e1cad's review).** M1: a post the phone made
+  before an admin changed its check-in's indicator list is judged by the plan it showed, like
+  any other rule change (`changedSinceShown`): `assertIndicatorsMet` and `photosUpdateWaives`
+  forgive a ticked check-in whose rule changed after `planAsOf`, so a queued post is never
+  stuck on a 422 it cannot fix. F1: an older plan's people-served or business-numbers check-in
+  shows its whole list in the picker (its own numbers plus its type's), is left exactly as it
+  was when saved with that list, and becomes a plain Entry (`visit`, the same phone form) that
+  stores every ticked number when "Only these" changes, since its type's own numbers were
+  dropped from a stored list before. Server only: field app stays 2.2.2.

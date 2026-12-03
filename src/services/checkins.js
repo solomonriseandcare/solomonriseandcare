@@ -1955,7 +1955,9 @@ export async function projectCheckins(projectId, { trx } = {}) {
         beforeStart: day < project.start_date,
         // An Entry's own indicators are shown in its picker, not as words.
         extras: extrasOf(type === 'entry' ? { ...rule, metricIds: [] } : rule, type, catalog),
-        metricIds: type === 'entry' ? (rule.metricIds ?? []).map(Number) : [],
+        // The picker's ticks: its own list plus an older plan's entry-type numbers, which
+        // the phone asks for with it (review F1); none = All.
+        metricIds: type === 'entry' && (rule.metricIds ?? []).length ? requiredMetricIds(rule, catalog).map(Number) : [],
       };
     }),
     asked: await askedNow(project, rules, { trx }),
@@ -2061,7 +2063,15 @@ function rowFields(row, rule, project) {
     : typeFields(row.type, photosNeeded);
   // Per-check-in indicators (2026-12-03): the picker's choice, already checked by
   // saveProjectCheckins (row.indicatorIds). No list = all of the project's indicators.
-  if (row.type === 'entry' && row.indicatorIds) asks.metricIds = [...row.indicatorIds];
+  if (row.type === 'entry' && row.indicatorIds) {
+    asks.metricIds = [...row.indicatorIds];
+    // An older plan's people_served / business_metrics rule implies its type's numbers
+    // and stores only the others (ownMetricIds), so "Only these" naming just those
+    // would be saved as no list, which means all (review F1, 2026-12-03). A picked list
+    // makes it a plain Entry (visit, the same form on the phone) that stores every
+    // number ticked.
+    if (asks.metricIds.length && asks.entryType !== 'visit') asks.entryType = 'visit';
+  }
   // An empty name takes the friendly one; so does a saved friendly name left as it was
   // when the type or how often changed (the page's script does the same as you choose).
   let name = String(row.name ?? '').trim();
@@ -2210,13 +2220,21 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
   // the check-ins), or one the check-in already had; a retired one it had stays on it
   // (the picker does not list it).
   const onProject = new Set((await trx('project_indicators').where({ project_id: id }).pluck('metric_definition_id')).map(Number));
+  const catalogNow = await metricCatalog({ trx });
   const retired = new Set((await trx('metric_definitions').whereNotNull('retired_at').pluck('id')).map(Number));
   for (const row of rows) {
     if (row.remove || row.type !== 'entry' || !row.indicators) continue;
     const rule = row.id != null ? byId.get(Number(row.id)) : null;
-    const had = (rule?.metricIds ?? []).map(Number);
+    // What the check-in asks for now, as its picker shows it (projectCheckins): its own
+    // list plus an older plan's entry-type numbers; nothing when it has no list.
+    const had = rule && (rule.metricIds ?? []).length ? requiredMetricIds(rule, catalogNow).map(Number) : [];
     if (row.indicators.all) {
       row.indicatorIds = [];
+      continue;
+    }
+    // The list as it was: the rule is left exactly as saved (an older plan's type too).
+    if (rule && checkinFormOf(rule) === 'entry' && had.length && sameIds(had, row.indicators.ids)) {
+      row.indicatorIds = null;
       continue;
     }
     const ids = row.indicators.ids.map(Number);
