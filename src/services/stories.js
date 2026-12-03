@@ -557,6 +557,9 @@ function checkExpected(row, expectedUpdatedAt) {
 /**
  * Lock a story for a change (and, with `withConsent`, share-lock its consent first:
  * see the header on lock order). With `projectId`, a story of another project is a 404.
+ * `projectShown` is whether the story's project is on the website (projects.is_published),
+ * read in the same transaction: a published story of a hidden project is not public
+ * (listPublicStories), so the publish paths say so.
  */
 async function lockStory(trx, id, { projectId, withConsent = false } = {}) {
   let consent = null;
@@ -569,17 +572,19 @@ async function lockStory(trx, id, { projectId, withConsent = false } = {}) {
   if (!story || (projectId != null && story.project_id !== parseProjectId(projectId))) {
     throw new HttpError(404, 'not_found', 'That story was not found.');
   }
-  await refuseDeletedProject(trx, story.project_id);
-  return { story, consent };
+  const project = await refuseDeletedProject(trx, story.project_id);
+  return { story, consent, projectShown: Boolean(project?.is_published) };
 }
 
 /**
  * R18: a story of a project in Recently deleted is not changed, started or put on the
- * website until the project is restored (409).
+ * website until the project is restored (409). Returns the project's deleted_at and
+ * is_published (lockStory passes the latter on as projectShown).
  */
 async function refuseDeletedProject(trx, projectId) {
-  const p = await trx('projects').where({ id: projectId }).first('deleted_at');
+  const p = await trx('projects').where({ id: projectId }).first('deleted_at', 'is_published');
   if (p?.deleted_at) throw new HttpError(409, 'project_deleted', 'This story’s project is in Recently deleted. Restore the project first.');
+  return p;
 }
 
 /** A withdrawn story is kept for the record and never changes again (409). */
@@ -608,14 +613,24 @@ export async function saveStoryText(storyId, input, opts = {}) {
 }
 
 /**
+ * Said when a story is published while its project is hidden from the website (the
+ * public sees it once the project is shown: listPublicStories). Shared by the story's
+ * page, the Stories tab's switch and the field story confirm page.
+ */
+export const HIDDEN_PROJECT_PUBLISHED = 'Published. It will show on the website once the project is shown there.';
+
+/**
  * Put the story on the website (§8.5). Publishing is straight away (brief 2.3 "publish
  * straight away": no approval queue any more, so require_publish_approval is not read).
  * Refused (422) unless the consent allows the story and is in force, the title and text
  * are filled in, and a name the consent does not allow is absent. Publishing again
  * after "Take off the website" puts the same version back without a new one.
+ * `projectShown` is false when the story's project is hidden from the website: the
+ * story is published, but the public sees it only once the project is shown there
+ * (listPublicStories), so the screens word their message from it.
  * @param {string} storyId
  * @param {{req?: object, user?: object, projectId?: number, expectedUpdatedAt?: string}} [opts]
- * @returns {Promise<{published: boolean, sentForApproval: boolean, changed: boolean}>}
+ * @returns {Promise<{published: boolean, sentForApproval: boolean, changed: boolean, projectShown: boolean}>}
  */
 export async function publishStory(storyId, opts = {}) {
   const user = actor(opts);
@@ -633,14 +648,14 @@ export async function publishStory(storyId, opts = {}) {
 export async function publishStoryIn(trx, storyId, opts = {}) {
   const id = parseStoryId(storyId);
   const user = actor(opts);
-  const { story, consent } = await lockStory(trx, id, { projectId: opts.projectId, withConsent: true });
+  const { story, consent, projectShown } = await lockStory(trx, id, { projectId: opts.projectId, withConsent: true });
   checkExpected(story, opts.expectedUpdatedAt);
   const working = await trx('story_versions').where({ id: story.draft_version_id ?? story.published_version_id }).first();
   assertPublishable(story, consent, working);
 
   // Already live with no newer draft: nothing to do (no audit row, no new version).
   const nothingNew = story.status === 'published' && !hasPendingDraft(story);
-  if (nothingNew) return { published: false, sentForApproval: false, changed: false };
+  if (nothingNew) return { published: false, sentForApproval: false, changed: false, projectShown };
 
   const out = await publish('story', id, { trx, req: opts.req, user });
   // versions.publish moved the pointer (and audited story.publish) when there was a
@@ -661,7 +676,7 @@ export async function publishStoryIn(trx, storyId, opts = {}) {
       trx,
     );
   }
-  return { published: true, sentForApproval: false, changed: true };
+  return { published: true, sentForApproval: false, changed: true, projectShown };
 }
 
 /**
@@ -700,10 +715,12 @@ export async function unpublishStoryIn(trx, storyId, opts = {}) {
 /**
  * The Stories tab's "On website" switch (brief 2.3 Stories): on publishes (the consent
  * gate applies: only possible once consent is on file), off takes it off the website.
+ * `projectShown` (on only): false when the project is hidden from the website, so the
+ * story is published but not public yet (see publishStoryIn).
  * @param {string} storyId
  * @param {boolean} on
  * @param {{req?: object, user?: object}} [opts]
- * @returns {Promise<{onWebsite: boolean, changed: boolean}>}
+ * @returns {Promise<{onWebsite: boolean, changed: boolean, projectShown?: boolean}>}
  */
 export async function setStoryOnWebsite(storyId, on, opts = {}) {
   const user = actor(opts);
@@ -711,7 +728,7 @@ export async function setStoryOnWebsite(storyId, on, opts = {}) {
   return db.transaction(async (trx) => {
     if (on) {
       const out = await publishStoryIn(trx, storyId, opts);
-      return { onWebsite: true, changed: out.changed };
+      return { onWebsite: true, changed: out.changed, projectShown: out.projectShown };
     }
     const out = await unpublishStoryIn(trx, storyId, opts);
     return { onWebsite: false, changed: out.changed };
@@ -815,6 +832,9 @@ const excerptOf = (text, max = 80) => {
  * work to do), then those sent back, then the stories themselves, newest first.
  * Who a story is about and who gave consent are names: only people with
  * consent.manage get them (viewers see "To confirm" / "On file" without names).
+ * onWebsite is the story's own state (status published: the switch shows On and posts
+ * on=0); projectHidden says its project is hidden from the website, so the public does
+ * not see it yet (listPublicStories also needs a published project) and the row says so.
  * @param {{projectId?: number|string|null}} [filter]
  * @param {{user?: object}} [opts]
  */
@@ -909,6 +929,7 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
       consent: st.status === 'withdrawn' || st.consent?.withdrawnAt ? 'withdrawn' : consentOk ? 'on_file' : 'problem',
       consentId: names ? st.consentRecordId : null,
       onWebsite: st.status === 'published',
+      projectHidden: !st.projectIsPublished,
       // The switch is only possible once consent is on file (brief 2.3 Stories).
       canSwitch: mayPublish && st.status !== 'withdrawn' && (st.status === 'published' || consentOk),
       statusLabel: st.statusLabel,

@@ -30,7 +30,7 @@ import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import db from '../../db.js';
-import { listAllStories, setStoryOnWebsite } from '../../services/stories.js';
+import { HIDDEN_PROJECT_PUBLISHED, listAllStories, setStoryOnWebsite } from '../../services/stories.js';
 import { confirmFieldStory } from '../../services/reports.js';
 import { fieldStoryToConfirm, parseReviewForm } from '../../services/review.js';
 import { staffToday } from '../../services/checkins.js';
@@ -137,7 +137,16 @@ router.post('/projects/stories/confirm/:reportId', canReview, canConsent, async 
       { ...form, consentRecordId: req.body?.consentRecordId, title: req.body?.title, body: req.body?.body, onWebsite: req.body?.onWebsite },
       { req },
     );
-    flash(req, 'success', out.published ? 'Consent confirmed. The story is on the website.' : 'Consent confirmed. The story is saved as a draft.');
+    // Published on a project hidden from the website: not public until the project is shown.
+    flash(
+      req,
+      'success',
+      out.published
+        ? out.projectShown
+          ? 'Consent confirmed. The story is on the website.'
+          : `Consent confirmed. ${HIDDEN_PROJECT_PUBLISHED}`
+        : 'Consent confirmed. The story is saved as a draft.',
+    );
     return res.redirect(303, `/admin/projects/${out.projectId}/stories/${out.storyId}`);
   } catch (err) {
     if (err instanceof HttpError && err.status === 409) {
@@ -169,7 +178,10 @@ router.post('/projects/stories/:storyId/website', canEdit, canPublish, async (re
   const on = req.body?.on === '1' || req.body?.on === 'true' || req.body?.on === 'on';
   try {
     const out = await setStoryOnWebsite(String(req.params.storyId), on, { req });
-    flash(req, 'success', out.onWebsite ? (out.changed ? 'The story is on the website.' : 'The story was already on the website.') : out.changed ? 'The story is off the website. It is kept as a draft.' : 'The story was not on the website.');
+    // On for a project hidden from the website: published, but not public until the
+    // project is shown there (listPublicStories), so the message says so.
+    const onText = out.projectShown === false ? (out.changed ? HIDDEN_PROJECT_PUBLISHED : 'The story was already published. It will show on the website once the project is shown there.') : out.changed ? 'The story is on the website.' : 'The story was already on the website.';
+    flash(req, 'success', out.onWebsite ? onText : out.changed ? 'The story is off the website. It is kept as a draft.' : 'The story was not on the website.');
   } catch (err) {
     if (!isUserFacing(err) && !(err instanceof HttpError && err.status === 404)) throw err;
     flash(req, 'error', err.message);

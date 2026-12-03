@@ -1,7 +1,8 @@
 <%#
   Story rows (brief 2.3 Stories: the story, its project, where it came from, consent
   On file / To confirm, and the On website switch, possible only once consent is on
-  file). Shared by Projects → Stories and a project's Stories section.
+  file). Shared by Projects → Stories and a project's Stories section. A published
+  story whose project is hidden from the website says so under its switch.
   Locals: rows (services/stories.js listAllStories), showProject, back, canConfirm,
   canPublish, csrfToken.
 %>
@@ -54,6 +55,8 @@
           <% } else { %>
           <span class="muted">Confirm consent first</span>
           <% } %>
+          <%# Published, but its project is hidden from the website, so the public does not see it yet. %>
+          <% if (r.kind === 'story' && r.onWebsite && r.projectHidden) { %><br><span class="muted rev-small">Project hidden from the website</span><% } %>
         </td>
       </tr>
       <% } %>

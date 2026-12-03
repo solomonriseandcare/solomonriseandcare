@@ -38,6 +38,7 @@ import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import {
   BODY_MAX,
+  HIDDEN_PROJECT_PUBLISHED,
   TITLE_MAX,
   getStory,
   getStoryEntry,
@@ -253,9 +254,11 @@ router.post('/projects/:id/stories/:storyId', canEdit, async (req, res) => {
     });
     if (action === 'publish') {
       // The save above already checked the form was not stale; it moved updated_at.
+      // A story of a project hidden from the website is published but not public yet
+      // (listPublicStories needs a published project), so the message says so.
       const out = await publishStory(storyId, { req, projectId });
-      if (out.published) flash(req, 'success', 'Published. The story is on the website now.');
-      else flash(req, 'info', 'Nothing new to publish: the website already shows this story.');
+      if (out.published) flash(req, 'success', out.projectShown ? 'Published. The story is on the website now.' : HIDDEN_PROJECT_PUBLISHED);
+      else flash(req, 'info', out.projectShown ? 'Nothing new to publish: the website already shows this story.' : 'Nothing new to publish. It will show on the website once the project is shown there.');
     } else {
       flash(req, saved.created ? 'success' : 'info', saved.created ? 'Draft saved. The website keeps showing the published version until you publish.' : 'No changes to save.');
     }
