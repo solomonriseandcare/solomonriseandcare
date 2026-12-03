@@ -6416,7 +6416,7 @@ LinkedIn in §133), each citing the words it came from.
 The lines were written from the plan and, for the inbox, email, projects, team, data,
 field and web lanes, their own decision notes (2026-12-02 afternoon); integration checked
 the ones written before their lanes were merged against the merged code and corrected
-them (2026-12-02 evening). Integration's own decisions are §140 to §147.
+them (2026-12-02 evening). Integration's own decisions are §140 to §149 (§148 carries the quarterly report lane's late decisions).
 
 ## 102. Merge conflicts lean toward Julian's work, with judgment (Round 2)
 
@@ -7949,3 +7949,57 @@ The build session must apply the file only once it is on `main` (§134).
   projects, labelled (§122). Reports and documents has seven sections, a year for the four
   yearly ones (screen and API; Data → Tables stays lenient), Move up / Move down within a
   section and year (`document.reorder`), and View only sees its forms read-only (§138).
+
+## 148. The quarterly report's late review decisions (email-report, 2026-12-02)
+
+Carried from the email-report lane's decisions 15 to 22 (its late review, merged at
+integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
+
+- **15 (needs Julian's OK): Stop.** A send in progress can be stopped from the report's Send
+  card ("Stop sending", confirm, `news.manage`, audited `quarterly_report.stop`, no fresh
+  sign-in code). The report shows **Stopped**; people who already have it keep it, and a
+  later Send carries on with the rest, nobody twice.
+- **16 (needs Julian's OK): "Send news" off pauses a send.** The loop stops before the next
+  email and the 5-minute job sends nothing while the switch is off; the report stays
+  Sending, shown as "Paused: sending news is switched off", and carries on when it is back
+  on. Stop ends a send for good.
+- **17 (needs Julian's OK): the greeting.** "Hello {name}," only when staff recorded the news
+  yes and the name looks like a plain name; everyone who signed up through the website's
+  form gets "Hello there," (the form is single opt-in: anyone can type any name). Confirmed
+  (double) opt-in is a known gap (REDESIGN_HANDOVER, leftovers).
+- **18 (needs Julian's OK): names out of story text before Claude.** `prepareFacts`
+  (ai-draft.js) replaces capitalised words in story titles and text that are not everyday
+  words, SRCA's name, places, months or days, or the facts' own words with "a community
+  member". It over-redacts on purpose. The report page tells the admin to check the draft
+  names no one.
+- **19: the number check's year rule.** A period year passes only as four plain digits after
+  a quarter or month, or before punctuation, the end or a small word ("2026 families" and
+  "2,026 students" fail); other scripts' digits, fractions and Roman numerals fail.
+- **20: decision 9 changed.** Send is refused while another report has had an email sent or
+  logged, or started sending, in the last 7 days.
+- **21: decision 10 changed: caps.** `sendEmail` says which cap it hit (`per_address`,
+  `per_related`, `overall`, `daily`). A cap for one address skips that address this run; a
+  cap for everyone stops the loop until the job's next run; three capped answers without a
+  kind in a row count as a cap for everyone. (At the merge, `sendEmail`'s capped answer
+  keeps both sides: `cap` and `reason: null`.)
+- **22 (needs Julian's OK): the no-AI draft's wording stays in code** (decision 12), not in
+  `emails.quarterly_report.*` CMS blocks, until Julian decides.
+
+## 149. The final review's small changes (integration, 2026-12-02)
+
+- **Reports and documents' At a glance shows only with a real figure.** The block renders
+  when at least one key figure has a value above 0 and an as-of date (the website editor
+  still shows it); on a new database, or before real entries are approved, the page opens
+  on the latest report instead of 0 / 0 / 0 with no date (R-DOCS pattern 4).
+- **A Reports and documents PDF downloads under its title.** `/media/:id` names a PDF that a
+  `public_documents` row uses `srca-<slug of title>-<year>.pdf` (ASCII letters, digits and
+  hyphens, quoted; the year only when the title does not already hold it); a public answer
+  names only a published row. Every other PDF keeps `srca-<id>.pdf`. Still an attachment
+  with nosniff.
+- **The Home map tour's canvas labels** draw in Noto Sans 600 (11 px, 22 px for seas) in
+  Mist and Sunrise Gold, not Figtree and Instrument Serif italic in the old palette
+  (web-late-requests 1); brand-tokens.test.js checks the public scripts.
+- **describeSource knows `share_kit`:** a flyer on the Share page opens Website → Share kit.
+- **README quick start step 7:** turn on "Show example projects on the website" to see the
+  examples; `db:migrate` runs every migration on a new database, and one switches example
+  data off in the admin's counts.
