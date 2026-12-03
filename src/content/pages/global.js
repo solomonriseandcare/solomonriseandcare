@@ -125,7 +125,8 @@ export const blocks = [
   navLabel('about', 'Menu item: About (also the first item in its menu)', 'About'),
   navLabel('impact', 'Menu item under About: Our impact', 'Our impact'),
   navLabel('accountability', 'Menu item under About: Accountability', 'Accountability'),
-  navLabel('reports', 'Menu item under About: Reports and documents', 'Reports and documents'),
+  // global.nav.reports ("Reports and documents") is retired: the documents are a section
+  // of Accountability, not a menu item (Julian, 2026-12-03; DECISIONS §151). Its row stays.
   navLabel('contact', 'Menu item under About: Contact', 'Contact'),
   navLabel('get_involved', 'Menu item: Get involved', 'Get involved'),
   navLabel('donate', 'Menu item under Get involved: Donate', 'Donate'),
@@ -294,17 +295,7 @@ export const blocks = [
     required: true,
     help: NAV_HELP,
   },
-  {
-    key: 'global.footer.reports',
-    page: PAGE,
-    section: FOOT,
-    label: 'Footer link: Reports and documents',
-    type: 'text',
-    default: 'Reports and documents',
-    maxLength: 30,
-    required: true,
-    help: NAV_HELP,
-  },
+  // global.footer.reports is retired with its menu item (DECISIONS §151); its row stays.
   {
     key: 'global.footer.universities',
     page: PAGE,
