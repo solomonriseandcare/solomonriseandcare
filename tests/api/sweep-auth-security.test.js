@@ -125,3 +125,31 @@ describe('the input cleaner and __proto__ keys', () => {
     assert.deepEqual(res.body, { plain: true, x: null, keys: ['__proto__'] });
   });
 });
+
+// ---------------------------------------------------------------------------------
+
+describe('Change password lockout alerts (§127, R27)', () => {
+  test('five wrong current passwords: the owner and every other active admin are emailed, as at sign-in', async () => {
+    const other = await createUser({ roles: ['admin'], displayName: 'Ada Other' });
+    const owner = await createUser({ roles: ['editor'], displayName: 'Cam Change' });
+    const a = agent();
+    await signIn(a, owner);
+    const page = await a.get('/admin/settings/account/password').expect(200);
+    const statuses = [];
+    for (let i = 0; i < throttle.MAX_FAILURES; i += 1) {
+      const res = await a.post('/admin/settings/account/password').type('form').send({ _csrf: csrfFrom(page.text), current: `wrong ${i}`, password: 'x', passwordConfirm: 'x' });
+      statuses.push(res.status);
+    }
+    assert.deepEqual(statuses, [...Array(throttle.MAX_FAILURES - 1).fill(400), 423], 'the answers are unchanged');
+    const [lockout] = await db('audit_log').where({ action: 'auth.lockout', entity_id: String(owner.id) });
+    assert.equal(lockout.after.scope, 'address');
+
+    await users.settleSignInAlerts();
+    const sent = await db('email_log').where({ related_type: 'user', related_id: String(owner.id) }).select('template_key', 'to_email');
+    const toOwner = sent.filter((s) => s.template_key === 'lockout_alert');
+    assert.deepEqual(toOwner.map((s) => s.to_email), [owner.email]);
+    const toAdmins = sent.filter((s) => s.template_key === 'lockout_alert_admin').map((s) => s.to_email);
+    assert.ok(toAdmins.includes(other.email), 'the other admin is told');
+    assert.ok(!toAdmins.includes(owner.email), 'the owner is not told twice');
+  });
+});

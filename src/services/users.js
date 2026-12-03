@@ -676,8 +676,8 @@ export async function recentSignInAlerts(userId) {
 
 /**
  * Queue one security alert about an account (R27): to the owner, then to every other
- * active admin. Called, never awaited, by authenticate (password lockout) and
- * failAttempt (code lockout, or a wrong code after a right password).
+ * active admin. Called, never awaited, by authenticate and changePassword (password
+ * lockout) and failAttempt (code lockout, or a wrong code after a right password).
  * @param {number} userId
  * @param {{kind: 'lockout'|'wrong_code', reason?: 'password'|'code', until?: Date|number}} alert
  * @returns {Promise<void>} settles when this alert is done; never rejects
@@ -1640,8 +1640,9 @@ export async function changePassword(userId, { current, next }, req) {
   if (right !== true) {
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'wrong current password (change password)', actorLabel: 'sign-in attempt' });
     if (attempt.lastTry && throttle.lockedUntil(key)) {
-      // Audited like a sign-in lockout, but unlike authenticate no alert email is sent
-      // from here (sendSignInAlert is not called).
+      // The same sign-in lock as five wrong passwords at /login, so it is audited and
+      // alerted the same way (§127: the owner and every other admin hear of any lockout).
+      // Not awaited, as in authenticate: the answer must not wait on email.
       await audit(req, {
         action: 'auth.lockout',
         entityType: 'user',
@@ -1650,6 +1651,7 @@ export async function changePassword(userId, { current, next }, req) {
         reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
         actorLabel: 'system',
       });
+      void sendSignInAlert(userId, { kind: 'lockout', reason: 'password', until: throttle.lockedUntil(key) });
       throw lockedError();
     }
     throw new HttpError(400, 'password_wrong', 'That isn’t your current password.', { field: 'current' });
