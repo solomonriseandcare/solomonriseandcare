@@ -6,6 +6,14 @@
 // or loads the tour's JavaScript beside the render-blocking CSS, so the CSS has the 3G
 // link to itself (docs/PERFORMANCE.md). tests/api/budgets.test.js checks every page's
 // whole first load against the 1 MB budget and every static URL for a version.
+//
+// Set-up: one app (the database is not used). Files are compared byte for byte with
+// the copies in public/. raw() collects the decoded body as bytes: supertest undoes the
+// compression, so equal bytes prove the compressed stream was valid, while the
+// Content-Length header shows how many bytes really went over the wire.
+// Why it matters: field staff and many visitors are on slow mobile links, so every
+// byte and every avoided re-download counts, but a wrong cache rule would serve an
+// old file after a deploy.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,6 +63,8 @@ describe('the site’s CSS and JS, brotli at quality 11 (§16)', () => {
     assert.ok(res.body.equals(onDisk('css/site.css')));
   });
 
+  // The compressed-file handler must not become a path traversal: encoded "../",
+  // dotfiles and missing files all answer 404.
   test('only real files under css/ and js/: no dotfiles, no escaping public/, 404 for missing files', async () => {
     await request.get('/js/map/nope.js').set('Accept-Encoding', 'br').expect(404);
     await request.get('/js/%2e%2e/%2e%2e/src/app.js').set('Accept-Encoding', 'br').expect(404);
@@ -102,6 +112,8 @@ describe('versioned images and the accent stylesheet (§16)', () => {
     assert.equal((await request.get('/img/heroes/about.jpg').expect(200)).headers['cache-control'], 'public, max-age=300');
   });
 
+  // The accent colour stylesheet is built from a setting, so its version is the hash
+  // of its own content: only a request naming the current hash is cached for a year.
   test('/brand.css?v= is cached for a year only while it names the stylesheet being served', async () => {
     const page = (await request.get('/about').expect(200)).text;
     const href = /<link rel="stylesheet" href="(\/brand\.css\?v=[0-9a-f]{10})">/.exec(page)?.[1];

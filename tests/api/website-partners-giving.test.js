@@ -3,6 +3,12 @@
 // of the new code copies the old values in once (src/content/first-values.js): the
 // CRM's show_as_partner rows and the Settings link. These run before the first
 // syncRegistry() of this database, as a real upgrade would.
+//
+// Set-up: one app and database. before() writes the old sources exactly as
+// production held them (CRM records flagged show_as_partner, one with a logo, one
+// example and one not a partner, and the online_giving_link setting), and only then
+// runs the first syncRegistry(), so the one-time copy runs as it did on the real
+// upgrade. Pages are read anonymously, and with an editor cookie for edit mode.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,6 +47,8 @@ const page = async (path, cookie) => {
   return parse((await req.expect(200)).text);
 };
 
+// The copy takes only real, listed partners, by their public name (never the CRM's
+// private display name), and is audited as the system with its source row.
 describe('first-sync imports', () => {
   test('real CRM partners become published About items, by name; example and unlisted rows stay out', async () => {
     const items = await db('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').where('l.key', 'about.partners.items').orderBy('i.sort_order').select('i.id', 'i.status');
@@ -73,6 +81,8 @@ describe('first-sync imports', () => {
     assert.equal(a.getAttribute('href'), 'https://give.example.org/srca');
   });
 
+  // The copy happens once: after that the About list is edited in the Website
+  // editor, and the CRM flag no longer adds partners.
   test('a second sync imports nothing, and later CRM partners never appear', async () => {
     await db('crm_records').insert(record({ display_name: 'Private E', show_as_partner: true, public_name: 'Late Partner' }));
     const again = await cms.syncRegistry();
