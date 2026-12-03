@@ -127,9 +127,6 @@
         <li class="dash-figure figure"<%- cms.source('metric', r.metricId) %>>
           <p class="dash-figure__value"><span class="display dash-figure__number figure__number"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="dash-figure__unit"><%= r.display.unit %></span><% } %></p>
           <p class="dash-figure__label figure__label"><%= r.label %><% if (markExamples && r.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
-<% if (locals.showSources && r.sourceHref) { -%>
-          <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
-<% } -%>
         </li>
 <% } -%>
       </ul>
