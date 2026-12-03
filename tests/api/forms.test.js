@@ -766,7 +766,7 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
     await send({ email: second, organization: '  solomon water partners ', name: 'Second Contact' });
     const [a] = await inquiriesFor(first);
     const [b] = await inquiriesFor(second);
-    assert.notEqual(a.record_id, b.record_id, 'never merged automatically: staff merge by hand');
+    assert.notEqual(a.record_id, b.record_id, 'never merged automatically');
     assert.equal(b.possible_duplicate_of, null);
     assert.equal(b.possible_duplicate_record_id, null);
   });

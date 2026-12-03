@@ -759,8 +759,7 @@ describe('the application form (§9.10)', () => {
 
 // Each application lands in the CRM. A known email (any case, or a second address on a
 // contact) joins the existing contact; a new one makes a university record. Records are
-// never merged automatically. (The assertion message below still says "staff merge by
-// hand"; the manual Merge left the screens in the final polish, DECISIONS §80 note.)
+// never merged automatically.
 describe('CRM matching for applicants (§9.10 "creates or matches a CRM record and contact")', () => {
   test('a new email creates a university record named after the university, with the applicant as primary contact', async () => {
     const problem = await makeProblem();
@@ -819,7 +818,7 @@ describe('CRM matching for applicants (§9.10 "creates or matches a CRM record a
     const second = await apply(problem, { name: 'Alan Second', university: `  ${first.sent.university.toUpperCase()} ` });
     const [a1] = await applicationsFor(first.sent.email);
     const [a2] = await applicationsFor(second.sent.email);
-    assert.notEqual(a2.record_id, a1.record_id, 'never merged automatically: staff merge by hand');
+    assert.notEqual(a2.record_id, a1.record_id, 'never merged automatically');
     assert.ok(!(await db('crm_notes').where({ record_id: a2.record_id })).some((n) => n.body.includes('another contact')), 'no suggestion');
     const auditRow = await db('audit_log').where({ action: 'application.submit', entity_id: String(a2.id) }).first('after');
     assert.equal(auditRow.after.suggestedRecordId, null);
