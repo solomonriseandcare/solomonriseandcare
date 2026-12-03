@@ -30,7 +30,8 @@
 // RDS master user. The db-init tests need DB_ADMIN_URL on this machine (db-init allows
 // --no-tls only for localhost) and skip otherwise. The describes run in order and build
 // on each other: the first loads phase 10, the later ones read what it loaded and flip
-// the two switches. snapshot() checksums every table so "changes nothing" is proven row
+// the two switches, so they skip with it (needsPhase10) rather than fail on rows that
+// were never loaded. snapshot() checksums every table so "changes nothing" is proven row
 // for row, not by spot checks.
 // Why it matters: seed-demo.sql's phase 10 runs against the live database. One wrong
 // row would change SRCA's real projects, totals or indicator wording, and an example
@@ -84,6 +85,9 @@ assert.ok(BEFORE_PHASE_10.length < SEED.length && !/BEGIN phase 10/.test(BEFORE_
 // A superuser connection to the same database, for running SQL files as srca_owner.
 const adminUrl = new URL(process.env.DB_ADMIN_URL);
 const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(adminUrl.hostname);
+// The describes after the first read the rows phase 10 loads there. Without loopback that
+// load is skipped, so they skip too, saying why, instead of failing on missing projects.
+const needsPhase10 = { skip: !loopback && 'needs phase 10, loaded through db-init on localhost' };
 adminUrl.pathname = `/${dbName}`;
 const su = new pg.Client({ connectionString: adminUrl.toString(), application_name: 'srca-test-example-projects' });
 await su.connect();
@@ -338,7 +342,7 @@ describe('phase 10 of db/seed-demo.sql, loaded the production way', () => {
 
 // What phase 10 holds: ten example projects placed and filled the way the plan says,
 // with area-level points only (no exact spot or address, §2.7).
-describe('the ten example projects', () => {
+describe('the ten example projects', needsPhase10, () => {
   const rows = () =>
     q(
       `select p.slug, p.name, p.public_lat::float as lat, p.public_lon::float as lon, p.exact_lat, p.address, p.is_example,
@@ -527,7 +531,7 @@ const publicTotals = () => q(`select metric_definition_id, value::text, source_r
 
 // Production today: both switches off, so no example row may reach any public page,
 // staff waiting list, form or the field app.
-describe('with both switches off (production today)', () => {
+describe('with both switches off (production today)', needsPhase10, () => {
   test('nothing example reaches the website, the waiting lists, the inquiry form or the field app', async () => {
     await switches({ projects: false });
     assert.deepEqual((await listPublicPins()).map((p) => p.project.slug), ['real-wash-stations']);
@@ -561,7 +565,7 @@ describe('with both switches off (production today)', () => {
 
 // D7: "Show example projects on the website" shows the ten on the map tour and their
 // own pages, badged, while every total and form stays real-only.
-describe('with “Show example projects on the website” on (example data still off)', () => {
+describe('with “Show example projects on the website” on (example data still off)', needsPhase10, () => {
   test('the tour shows every example stop with its Example badge beside SRCA’s own, and says what the badge means', async () => {
     await switches({ projects: false });
     const offTotals = await publicTotals();
