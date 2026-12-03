@@ -71,9 +71,13 @@ function parts(maxFiles) {
 /**
  * multer with plain-language errors: its own ("File too large", "Unexpected field")
  * would reach staff as the generic 413/400 text, which doesn't say what the limits are.
- * Shared with the no-script forms in src/routes/admin/{media,documents}.js, which pass
- * `onError` to answer a refused upload with a flash on the form's page instead of the
- * error page.
+ * Shared with Reports & documents: the no-script form in src/routes/admin/website-documents.js
+ * and the JSON API in src/routes/api/admin/documents.js (the routes/admin/media.js and
+ * documents.js this once named are gone). `onError` lets a form answer a refused upload
+ * with a flash on its own page instead of the error page; no caller passes it today:
+ * website-documents.js wraps the middleware itself and keeps the refusal on the request
+ * (req.uploadError) to show beside the form, and the JSON API lets middleware/errors.js
+ * answer it.
  * @param {number} [maxFiles=1] how many `file` parts one request may carry
  * @param {{ onError?: (req: import('express').Request, res: import('express').Response, err: HttpError) => void }} [opts]
  * @returns {import('express').RequestHandler}
