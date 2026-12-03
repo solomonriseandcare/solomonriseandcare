@@ -8061,15 +8061,32 @@ all. It is a choice an admin can turn back on, not a removal:
    tour (no "Example data" chip, `home.outro.text` rather than `home.outro.text_example`, no
    `home.outro.example_note`). `#story` carries `data-example-labels="0"`, the CSP-safe page data
    `public/js/map/tour.js` reads, so the cards and dots it draws carry no badge and no "(Example)".
-4. **Everything else about examples stays as it was:** they never count in public totals, the three
+   The Website editor's view of a page (`?edit=1`) follows the switch, as visitors see the page.
+4. **The sample pictures' own "Example illustration:" goes too** (review of 2026-12-03; Julian's
+   request: "we don't want example labels!"). `db/seed-demo.sql` opens every sample picture's
+   description with those words, production's ten included (phase 10, §122), and each project
+   card, project page, business page and tour card reads the description out as the picture's
+   `alt`. With the labels off the public site leaves the words out and reads the rest
+   ("Example illustration: a row of taps…" is read "A row of taps…"; nothing left, the usual
+   "Photo from {project}"): `withoutExampleWords` in `middleware/cmsLocals.js` for the pages and
+   its twin in `public/js/map/art.js` for the tour. The stored description is untouched (no data
+   change ships with this), so turning the labels back on brings the words back. Words that are a
+   record's own name or text otherwise stay as written and are changed where the record is edited:
+   on the full local demo only, seed.sql's sample indicator "People reached (example)" and the
+   demo's story, open problem, team and milestone texts ("Example story: …"); production's example
+   projects record none of them.
+5. **Everything else about examples stays as it was:** they never count in public totals, the three
    figures, Donate, follows, emails or the field app; `show_example_projects` still decides whether
-   they appear at all; the admin keeps its Example badges, because staff must always know which
-   projects are samples. The public JSON (`/api/public/results`, `/api/public/map-pins`) is
-   unchanged and still flags `isExample`, so a partner reading it can't take an example for SRCA's
+   they appear at all; the admin's own screens (Projects, entries, stories) keep their Example
+   badges, because staff must always know which projects are samples. The public JSON (`/api/public/results`,
+   `/api/public/map-pins`, Home's `#pins-data`) is unchanged and still flags `isExample` (and keeps
+   each picture's stored description), so a partner reading it can't take an example for SRCA's
    work. No email to the public or share kit flyer carried an example marker (examples never reach
    them), so none needed changing.
 
 `tests/api/example-labels.test.js` and `tests/e2e/example-labels.desktop.spec.js` check both states;
-every earlier test runs with the default and stays as it was, apart from two pinned lists: the
-defaults in `tests/api/settings.test.js` gain the new key, and `tests/api/docs.test.js` counts this
-section.
+on production's set-up the API test also reads every public page for the word "example" in what a
+visitor reads or hears, against an explicit allow-list (the forms' "for example" help,
+`@example.org` placeholders and the full demo's sample indicator). Every earlier test runs with the
+default and stays as it was, apart from two pinned lists: the defaults in
+`tests/api/settings.test.js` gain the new key, and `tests/api/docs.test.js` counts this section.
