@@ -21,11 +21,11 @@ import { LEGACY_REDIRECTS, LEGACY_HANDLER, activeRedirects, legacyLocation } fro
 const router = Router();
 
 // One GET route per row. The router is mounted at /admin, so '/admin' is cut from each
-// row's `from` ('/admin/crm/:id' → '/crm/:id').
+// row's `from` (/admin/crm/:id → /crm/:id).
 for (const row of LEGACY_REDIRECTS) {
   /**
    * The row's handler: next() when the row is inactive (a live screen still answers
-   * this address) or its `when` refuses this request (e.g. '/admin/crm/abc' is not a
+   * this address) or its `when` refuses this request (e.g. /admin/crm/abc is not a
    * contact id), so the request carries on to the area routers and, if nothing
    * answers, the admin's 404 page. Otherwise a 301 to the row's target.
    */

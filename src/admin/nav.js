@@ -130,7 +130,7 @@ const under = (p, base) => p === base || p.startsWith(`${base}/`);
  * The area a path belongs to: the item whose href or alias is the longest prefix of
  * it. The Dashboard owns /admin itself only (its item is `exact`); otherwise every
  * admin page would fall under it. Longest prefix wins, so Inquiries' alias
- * '/admin/website/emails' beats the Website's '/admin/website'. null for an address no area
+ * /admin/website/emails beats the Website's /admin/website. null for an address no area
  * claims (the sidebar then marks nothing current).
  * @param {string} urlPath  the full path, query allowed
  * @returns {Readonly<NavItem>|null}
