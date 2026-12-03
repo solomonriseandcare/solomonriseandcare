@@ -1,28 +1,34 @@
-// /api/admin/documents: Accountability's reports and documents, managed on the
-// Accountability page of the Website editor (brief §2.4: "add a PDF with title,
-// category, period; publish or remove"; public/js/admin/editor-documents.js). Replaces
-// the no-script Website → Documents screens. The rules live in services/media.js.
+// /api/admin/documents: the reports and documents behind the public Reports and
+// documents page and Accountability's short part (final polish R-DOCS). The screen is
+// Website → Reports & documents (src/routes/admin/website-documents.js, no script
+// needed); this JSON API serves the Website editor's summary panel
+// (public/js/admin/editor-documents.js) and any script. The rules live in
+// services/media.js and services/pdf-safety.js; both doors use the same ones.
 //
 // Behind an admin-site role (routes/api/admin.js) and the CSRF check: every non-GET,
 // multipart included, sends X-CSRF-Token (shell.js adminFetch).
 //
-//   GET    /documents               {documents, categories, pdfMb}
-//   POST   /documents               multipart: file (PDF), title, category, periodLabel → 201 {document}
-//   PATCH  /documents/:id           multipart: title, category, periodLabel, optional file → {document}
+//   GET    /documents               {documents, categories, pdfMb, counts}
+//   POST   /documents               multipart: file (PDF) or mediaId, title, category,
+//                                   periodYear, periodLabel, documentDate, description
+//                                   → 201 {document} (document.untaggedPdf: a note)
+//   PATCH  /documents/:id           multipart: the same, each optional (left out = kept;
+//                                   '' = cleared) → {document}
 //   POST   /documents/:id/publish   → {changed, document}
 //   POST   /documents/:id/unpublish → {changed, document}
+//   POST   /documents/:id/move      {direction: 'up'|'down'} → {moved, document}
 //   DELETE /documents/:id           → {deleted: true}
 
 import { Router } from 'express';
 import { requireCan } from '../../../middleware/auth.js';
 import { clearCache } from '../../../services/cms.js';
+import { DOCUMENT_SECTIONS } from '../../../content/pages/reports.js';
 import {
-  DOCUMENT_CATEGORIES,
-  DOCUMENT_CATEGORY_LABELS,
   LIMITS,
   createDocument,
   deleteDocument,
   listDocuments,
+  moveDocument,
   publishDocument,
   unpublishDocument,
   updateDocument,
@@ -35,25 +41,29 @@ const canEdit = requireCan('website.edit');
 const canPublish = requireCan('website.publish');
 const oneFile = uploadParts(1);
 
+const FIELDS = ['title', 'category', 'periodYear', 'periodLabel', 'documentDate', 'description', 'mediaId'];
 const fileOf = (req) => req.files?.file?.[0]?.buffer ?? null;
-const fieldsOf = (req) => ({ title: req.body?.title, category: req.body?.category, periodLabel: req.body?.periodLabel });
+const fieldsOf = (req) => Object.fromEntries(FIELDS.map((k) => [k, req.body?.[k]]));
 
 router.get('/documents', canView, async (req, res) => {
+  const documents = await listDocuments();
+  const published = documents.filter((d) => d.isPublished).length;
   res.json({
-    documents: await listDocuments(),
-    categories: DOCUMENT_CATEGORIES.map((key) => ({ key, label: DOCUMENT_CATEGORY_LABELS[key] })),
+    documents,
+    categories: DOCUMENT_SECTIONS.map((s) => ({ key: s.category, label: s.text, yearly: s.yearly, about: s.about })),
     pdfMb: Math.round(LIMITS.pdf / (1024 * 1024)),
+    counts: { total: documents.length, published, notPublished: documents.length - published },
   });
 });
 
 router.post('/documents', canEdit, oneFile, async (req, res) => {
-  const document = await createDocument(fieldsOf(req), { file: fileOf(req), req });
+  const document = await createDocument(fieldsOf(req), { file: fileOf(req), req, requireYear: true });
   clearCache();
   res.status(201).json({ document });
 });
 
 router.patch('/documents/:id', canEdit, oneFile, async (req, res) => {
-  const document = await updateDocument(req.params.id, fieldsOf(req), { file: fileOf(req), req });
+  const document = await updateDocument(req.params.id, fieldsOf(req), { file: fileOf(req), req, requireYear: true });
   clearCache();
   res.json({ document });
 });
@@ -66,6 +76,12 @@ router.post('/documents/:id/publish', canPublish, async (req, res) => {
 
 router.post('/documents/:id/unpublish', canPublish, async (req, res) => {
   const out = await unpublishDocument(req.params.id, { req });
+  clearCache();
+  res.json(out);
+});
+
+router.post('/documents/:id/move', canEdit, async (req, res) => {
+  const out = await moveDocument(req.params.id, req.body?.direction, { req });
   clearCache();
   res.json(out);
 });

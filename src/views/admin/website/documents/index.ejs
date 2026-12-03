@@ -1,0 +1,100 @@
+<%#
+  Website → Reports & documents (final polish R-DOCS): every document, laid out as the
+  public page lays them out (section, then year, newest first, then position), with its
+  actions. Works without JavaScript: each action is a small form (POST, CSRF field) that
+  answers 303 back to the row (#doc-<id>); public/js/admin/website-documents.js keeps
+  focus on the button that was pressed. Every button's name ends with ": {title}"
+  (visually hidden), so a screen-reader list of buttons says which document each is for.
+  Locals: sections [{category, text, yearly, documents, years}], total, published,
+  canEdit, canPublish, focus, pdfMb.
+%>
+<%
+  const word = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const actions = canEdit ? [{ label: 'Add a document', href: '/admin/website/documents/new', kind: 'primary', icon: 'plus', attrs: { 'data-doc-new': '' } }] : [];
+%>
+<%- include('../../../partials/admin/page-header', { title: 'Reports & documents', actions, currentTab: 'documents', help: 'reports-and-documents' }) %>
+
+<section class="panel web-docs-help" aria-labelledby="web-docs-help-title">
+  <h2 id="web-docs-help-title" class="web-docs__title">Before you add a document</h2>
+  <ul>
+    <li>Put here what SRCA shares publicly: annual reports, financial statements and audits, budgets and spending summaries, donor and quarterly reports, registration papers, governance papers and policies. They appear on the website’s Reports and documents page once someone puts them on the website.</li>
+    <li>Check every page of the PDF first: no home addresses, phone numbers, bank or ID numbers, signatures, or names of people SRCA helps.</li>
+    <li>Use a PDF of up to <%= pdfMb %> MB that is not password-protected and has no scripts, attachments or forms. If you can, export it from Word or Google Docs with tags turned on, so screen readers can read it.</li>
+  </ul>
+</section>
+
+<div class="list-head">
+  <p class="list-count"><%= word(total, 'document', 'documents') %>, <%= published %> on the website</p>
+</div>
+
+<% if (!sections.length) { -%>
+<%- include('../../../partials/admin/empty', {
+  emptyTitle: 'No reports or documents yet.',
+  emptyText: 'Add a PDF, check it, then put it on the website. It appears on the Reports and documents page.',
+  emptyAction: canEdit ? { href: '/admin/website/documents/new', label: 'Add a document', icon: 'plus' } : null,
+}) %>
+<% } -%>
+
+<div class="web-docs" data-web-docs<% if (focus) { %> data-focus="<%= focus %>"<% } %>>
+<% for (const s of sections) { -%>
+  <section class="admin-section web-docs__section" aria-labelledby="docs-<%= s.category %>">
+    <h2 id="docs-<%= s.category %>"><%= s.text %></h2>
+<% const groups = s.yearly ? s.years.map((y) => ({ heading: y.year != null ? String(y.year) : 'No year yet', id: `docs-${s.category}-${y.year ?? 'none'}`, documents: y.documents })) : [{ heading: null, id: `docs-${s.category}`, documents: s.documents }]; -%>
+<% for (const g of groups) { -%>
+<% if (g.heading) { -%>
+    <h3 id="<%= g.id %>" class="web-docs__year"><%= g.heading %></h3>
+<% } -%>
+    <ul class="web-docs__list" aria-labelledby="<%= g.id %>">
+<% for (const d of g.documents) { -%>
+      <li class="web-docs__item" id="doc-<%= d.id %>" tabindex="-1" data-doc-row="<%= d.id %>">
+        <p class="web-docs__name"><a href="<%= d.url %>"><%= d.title %></a></p>
+<%
+  const meta = [d.categoryLabel, d.periodLabel || (d.year != null ? String(d.year) : null)].filter(Boolean);
+-%>
+        <p class="web-docs__meta">
+          <%= meta.join(' · ') %><% if (d.dayText) { %><span aria-hidden="true"> · </span><%= d.documentDate ? 'Dated' : 'Published' %> <time datetime="<%= d.day %>"><%= d.dayText %></time><% } %><span aria-hidden="true"> · </span>PDF, <%= d.sizeText %>
+        </p>
+        <p class="web-docs__badges">
+          <span class="badge <%= d.isPublished ? 'badge--ok' : 'badge--off' %>"><%= d.isPublished ? 'On the website' : 'Not on the website' %></span>
+<% if (d.isExample) { -%>
+          <span class="badge badge--example">Example</span>
+<% } -%>
+        </p>
+<% if (d.description) { -%>
+        <p class="web-docs__description"><%= d.description %></p>
+<% } -%>
+<% if (canEdit || canPublish) { -%>
+        <div class="button-row web-docs__actions">
+<% if (canPublish) { -%>
+          <form method="post" action="/admin/website/documents/<%= d.id %>/<%= d.isPublished ? 'unpublish' : 'publish' %>">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="button button--small<%= d.isPublished ? '' : ' button--primary' %>" data-doc-action="<%= d.isPublished ? 'unpublish' : 'publish' %>"><%= d.isPublished ? 'Take off the website' : 'Put on the website' %><span class="visually-hidden">: <%= d.title %></span></button>
+          </form>
+<% } -%>
+<% if (canEdit) { -%>
+          <a class="button button--small" href="/admin/website/documents/<%= d.id %>/edit" data-doc-action="edit">Edit<span class="visually-hidden">: <%= d.title %></span></a>
+<% for (const dir of ['up', 'down']) { -%>
+<% if (dir === 'up' ? d.canMoveUp : d.canMoveDown) { -%>
+          <form method="post" action="/admin/website/documents/<%= d.id %>/move">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="direction" value="<%= dir %>">
+            <button type="submit" class="button button--small" data-doc-action="<%= dir %>">Move <%= dir %><span class="visually-hidden">: <%= d.title %></span></button>
+          </form>
+<% } -%>
+<% } -%>
+          <form method="post" action="/admin/website/documents/<%= d.id %>/delete" data-confirm="Delete “<%= d.title %>”? It leaves this list and the website. Its PDF stays in the library." data-confirm-title="Delete this document" data-confirm-label="Delete">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="button button--small button--danger" data-doc-action="delete">Delete<span class="visually-hidden">: <%= d.title %></span></button>
+          </form>
+<% } -%>
+        </div>
+<% } -%>
+      </li>
+<% } -%>
+    </ul>
+<% } -%>
+  </section>
+<% } -%>
+</div>
+
+<script type="module" src="<%= asset('/js/admin/website-documents.js') %>"></script>

@@ -1,0 +1,133 @@
+<%#
+  Add or change a report or document (final polish R-DOCS). One multipart form that
+  works without JavaScript: the CSRF token is in the action address (multipart bodies
+  are read after the CSRF check). A refused form comes back with an error summary whose
+  links go to each field; the summary takes focus (autofocus; no script needed), and
+  each field's error is joined to it with aria-describedby. Saving never publishes.
+  Locals: doc (null when adding), values, errors, sections (DOCUMENT_SECTIONS), files
+  (PDFs already uploaded), pdfMb, yearMin, yearMax, action.
+%>
+<%
+  const v = values ?? {};
+  const err = errors ?? {};
+  const val = (k) => (v[k] == null ? '' : String(v[k]));
+  const ids = { file: 'doc-file', mediaId: 'doc-media', title: 'doc-title', category: `doc-category-${(v.category && sections.some((s) => s.category === v.category)) ? v.category : sections[0].category}`, periodYear: 'doc-year', periodLabel: 'doc-period', documentDate: 'doc-date', description: 'doc-description' };
+  const order = ['_form', 'file', 'mediaId', 'title', 'category', 'periodYear', 'periodLabel', 'documentDate', 'description'];
+  const listed = order.filter((k) => err[k]);
+  const described = (name, help) => [help ? `${ids[name] ?? name}-help` : null, err[name] ? `${ids[name] ?? name}-error` : null].filter(Boolean).join(' ');
+  const invalid = (name) => (err[name] ? ' aria-invalid="true"' : '');
+%>
+<%- include('../../../partials/admin/page-header', {
+  title: doc ? `Change “${doc.title}”` : 'Add a document',
+  back: { href: doc ? `/admin/website/documents#doc-${doc.id}` : '/admin/website/documents', label: 'Reports & documents' },
+  currentTab: 'documents',
+  help: 'reports-and-documents',
+}) %>
+
+<form class="panel web-doc-form" method="post" enctype="multipart/form-data" action="<%= action %>?_csrf=<%= encodeURIComponent(csrfToken) %>" novalidate data-doc-form>
+<% if (listed.length) { -%>
+  <div class="notice notice--error" role="alert" tabindex="-1" autofocus id="doc-errors" aria-labelledby="doc-errors-title" data-form-errors>
+    <p id="doc-errors-title"><strong>Please fix <%= listed.length === 1 ? 'this' : 'these' %> before saving:</strong></p>
+    <ul>
+<% for (const k of listed) { -%>
+      <li><% if (k === '_form') { %><%= err[k] %><% } else { %><a href="#<%= ids[k] %>"><%= err[k] %></a><% } %></li>
+<% } -%>
+    </ul>
+  </div>
+<% } -%>
+
+  <div class="field">
+    <label class="field__label" for="doc-file"><%= doc ? 'Replace the PDF (optional)' : 'PDF file' %></label>
+    <span class="field__help" id="doc-file-help">A PDF of up to <%= pdfMb %> MB, not password-protected.<% if (doc) { %> Leave it empty to keep the current PDF.<% } %></span>
+    <input class="control" type="file" id="doc-file" name="file" accept="application/pdf,.pdf" aria-describedby="<%= described('file', true) %>"<%- invalid('file') %>>
+<% if (err.file) { -%>
+    <p class="field__error" id="doc-file-error"><%= err.file %></p>
+<% } -%>
+  </div>
+
+<% if (files.length) { -%>
+  <div class="field">
+    <label class="field__label" for="doc-media">Or choose a PDF already uploaded</label>
+    <span class="field__help" id="doc-media-help">Used only when no file is chosen above.</span>
+    <select class="control" id="doc-media" name="mediaId" aria-describedby="<%= described('mediaId', true) %>"<%- invalid('mediaId') %>>
+      <option value=""><%= doc ? 'Keep the current PDF' : 'None: I am uploading a file' %></option>
+<% for (const f of files) { -%>
+      <option value="<%= f.id %>"<% if (val('mediaId') === f.id) { %> selected<% } %>><%= f.label %> (PDF, <%= f.sizeText %>)</option>
+<% } -%>
+    </select>
+<% if (err.mediaId) { -%>
+    <p class="field__error" id="doc-media-error"><%= err.mediaId %></p>
+<% } -%>
+  </div>
+<% } -%>
+
+  <div class="field">
+    <label class="field__label" for="doc-title">Title</label>
+    <span class="field__help" id="doc-title-help">For example “2026 annual report” or “Child safeguarding policy”. Up to 200 characters.</span>
+    <input class="control" type="text" id="doc-title" name="title" value="<%= val('title') %>" maxlength="200" required autocomplete="off" aria-describedby="<%= described('title', true) %>"<%- invalid('title') %>>
+<% if (err.title) { -%>
+    <p class="field__error" id="doc-title-error"><%= err.title %></p>
+<% } -%>
+  </div>
+
+  <fieldset class="fieldset" aria-describedby="doc-category-help<%= err.category ? ' doc-category-error' : '' %>">
+    <legend class="fieldset__legend">Section</legend>
+    <p class="field__help" id="doc-category-help">Where it is listed on the Reports and documents page.</p>
+<% if (err.category) { -%>
+    <p class="field__error" id="doc-category-error"><%= err.category %></p>
+<% } -%>
+    <ul class="check-list">
+<% for (const s of sections) { -%>
+      <li class="check">
+        <input type="radio" id="doc-category-<%= s.category %>" name="category" value="<%= s.category %>" aria-describedby="doc-category-<%= s.category %>-help"<% if (val('category') === s.category) { %> checked<% } %><%- invalid('category') %>>
+        <label for="doc-category-<%= s.category %>"><%= s.text %></label>
+        <span class="field__help" id="doc-category-<%= s.category %>-help"><%= s.about %><% if (s.yearly) { %> Listed by year.<% } %></span>
+      </li>
+<% } -%>
+    </ul>
+  </fieldset>
+
+  <div class="field">
+    <label class="field__label" for="doc-year">Year</label>
+    <span class="field__help" id="doc-year-help">Four digits, <%= yearMin %> to <%= yearMax %>. Needed for annual reports, financial statements, where the money goes, and donor reports; optional for the others. A report for July 2025 to June 2026 goes under 2026.</span>
+    <input class="control web-doc-form__year" type="text" id="doc-year" name="periodYear" value="<%= val('periodYear') %>" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="<%= described('periodYear', true) %>"<%- invalid('periodYear') %>>
+<% if (err.periodYear) { -%>
+    <p class="field__error" id="doc-year-error"><%= err.periodYear %></p>
+<% } -%>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="doc-period">Period (optional)</label>
+    <span class="field__help" id="doc-period-help">Shown instead of the year, for example “Q4 2026” or “July 2025 to June 2026”. Up to 60 characters.</span>
+    <input class="control" type="text" id="doc-period" name="periodLabel" value="<%= val('periodLabel') %>" maxlength="60" autocomplete="off" aria-describedby="<%= described('periodLabel', true) %>"<%- invalid('periodLabel') %>>
+<% if (err.periodLabel) { -%>
+    <p class="field__error" id="doc-period-error"><%= err.periodLabel %></p>
+<% } -%>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="doc-date">Date on the document (optional)</label>
+    <span class="field__help" id="doc-date-help">Leave it empty to show the day it goes on the website.</span>
+    <input class="control web-doc-form__date" type="date" id="doc-date" name="documentDate" value="<%= val('documentDate') %>" min="<%= yearMin %>-01-01" max="<%= yearMax %>-12-31" aria-describedby="<%= described('documentDate', true) %>"<%- invalid('documentDate') %>>
+<% if (err.documentDate) { -%>
+    <p class="field__error" id="doc-date-error"><%= err.documentDate %></p>
+<% } -%>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="doc-description">One-line description (optional)</label>
+    <span class="field__help" id="doc-description-help">Plain text, up to 300 characters, shown under the title. For example who audited the accounts.</span>
+    <input class="control" type="text" id="doc-description" name="description" value="<%= val('description') %>" maxlength="300" autocomplete="off" aria-describedby="<%= described('description', true) %>"<%- invalid('description') %>>
+<% if (err.description) { -%>
+    <p class="field__error" id="doc-description-error"><%= err.description %></p>
+<% } -%>
+  </div>
+
+  <p class="field__help">Saving does not put the document on the website<% if (doc?.isPublished) { %> (this one is on the website already, so changes show there at once)<% } %>.</p>
+  <p class="button-row">
+    <button type="submit" class="button button--primary"><%= doc ? 'Save changes' : 'Add document' %></button>
+    <a class="button" href="<%= doc ? `/admin/website/documents#doc-${doc.id}` : '/admin/website/documents' %>">Cancel</a>
+  </p>
+</form>
+
+<script type="module" src="<%= asset('/js/admin/website-documents.js') %>"></script>

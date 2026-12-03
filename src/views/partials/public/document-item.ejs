@@ -1,0 +1,44 @@
+<%#
+  One report or document on the public site (final polish R-DOCS): the Reports and
+  documents page and Accountability's short part. An <li>; the caller draws the <ul>.
+    d         an item from src/services/public-documents.js (toItem)
+    showYear  draw the year when there is no period (false under a year heading)
+    featured  the larger "latest annual report" look
+  The link downloads the PDF (/media/:id answers as an attachment, so no new tab). Its
+  accessible name is the title and "PDF, 850 KB" (reports.item.file), so a reader on paid
+  data knows the size before tapping (WCAG 2.4.4). The date is a <time> in the CMS
+  sentence "Dated {date}" (the date on the document, else the day it went on the
+  website). The base classes (doc-list__*) are site.css's, so the item reads well on
+  Accountability too; reports.css adds the rest. The separators between the meta parts
+  are drawn by CSS, so the page has no visible punctuation outside the CMS. Titles,
+  periods and descriptions are plain text, escaped.
+-%>
+<li class="doc-list__item doc-item<%= locals.featured ? ' doc-item--featured' : '' %>"<%- cms.source('document', d.id) %>>
+  <a class="doc-list__link doc-item__link" href="<%= d.href %>"><span class="doc-item__title"><%= d.title %></span> <%- cms.text('reports.item.file', { attrs: { class: 'doc-item__file' }, vars: { size: d.sizeText } }) %></a>
+<% const yearShown = !d.period && locals.showYear && d.year != null; -%>
+<% if (d.dayText || d.period || yearShown) { -%>
+  <p class="doc-list__meta doc-item__meta">
+<% if (d.dayText) { -%>
+    <%- cms.text('reports.item.date', { tag: 'time', attrs: { datetime: d.day }, vars: { date: d.dayText } }) %>
+<% } -%>
+<% if (d.period) { -%>
+    <span><%= d.period %></span>
+<% } else if (yearShown) { -%>
+    <span data-cms-data><%= d.year %></span>
+<% } -%>
+  </p>
+<% } -%>
+<% if (d.description) { -%>
+  <p class="doc-item__description"><%= d.description %></p>
+<% } -%>
+<% if (d.isExample || (editMode && d.isHidden)) { -%>
+  <p class="doc-item__badges">
+<% if (d.isExample) { -%>
+    <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+<% if (editMode && d.isHidden) { -%>
+    <span class="cms-badge cms-badge--hidden">Not on the website</span>
+<% } -%>
+  </p>
+<% } -%>
+</li>

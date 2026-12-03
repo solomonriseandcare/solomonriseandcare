@@ -1355,11 +1355,11 @@ const SOURCE_TYPES = {
     if (m.board) return { area: 'University board', name, href: await boardFileHref(m.id), from: 'board' };
     return { area: 'Website photos', name, href: null, from: 'website' };
   },
-  // Accountability's documents are managed on the Accountability page of the Website
-  // editor (brief §2.4), which opens its documents panel itself.
+  // Reports and documents are managed on Website → Reports & documents (final polish
+  // R-DOCS); the link lands on the document's row.
   document: async (id) => {
     const d = await db('public_documents').where({ id }).first('id', 'title');
-    return d && { area: 'Website → Accountability', name: d.title, href: '/admin/website?page=accountability', from: 'website' };
+    return d && { area: 'Website → Reports & documents', name: d.title, href: adminLinks.website.documents(d.id), from: 'website' };
   },
   checkin_rule: async (id) => {
     const r = await db('project_checkin_rules as r').join('projects as p', 'p.id', 'r.project_id').where('r.id', id).first('r.project_id', 'p.name');
