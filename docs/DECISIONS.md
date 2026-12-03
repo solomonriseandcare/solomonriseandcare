@@ -7106,7 +7106,10 @@ and 2 (triage and draft replies) stay deferred.
   figures and real programme names (source `template`, audited as `system`), once even if
   two people open it at once. Call 22 said "seeded": a seed row would need a migration or a
   production seed run, and the figures should be the ones on the day SRCA first opens the
-  screen. It is never written by the model.
+  screen. It is never written by the model. *Changed 2026-12-03 (rollback rehearsal RB-7,
+  sweep final notes):* a page view must not write, so opening the screen makes nothing; while
+  there are no reports the list offers **Make the example report**, which makes the same draft
+  under the same lock, audited as the admin who pressed it.
 - **The template** (no key, AI off, a refusal, an error or the limit reached) builds a draft
   from the public facts: one section per live, published, non-example project with activity
   in the period (its summary, figures with as-of dates, approved updates, published stories'

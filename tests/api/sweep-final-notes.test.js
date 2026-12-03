@@ -7,8 +7,14 @@
 //      third session holds an uncommitted ALTER ROLE on the role, the way such a writer
 //      would: both resets must finish, whether the password was already right (nothing
 //      is written) or had to change (the write is retried).
+//   3. RB-7 (rollback rehearsal): GET /admin/inquiries/reports made the example draft,
+//      and the facts behind a draft were read with five queries at once on one
+//      transaction's connection ("Calling client.query() when the client is already
+//      executing a query", an error from pg 9). A page view now writes nothing, and no
+//      query is sent to a pg client that is still busy with another.
 //
-// Set-up: createTestApp (this file's own database). The dbsetup tests use a throwaway
+// Set-up: createTestApp with the demo seed (this file's own database); one demo project
+// is made real so a report's facts have a project to read. The dbsetup tests use a throwaway
 // login role (srca_test_role_<pid>), never srca_app, so no other test file's sign-in is
 // touched, and throwaway databases srca_test_<pid>_race_a/_b (the pid keeps the test
 // helper's sweep away from them while this file runs); all are dropped afterwards.
@@ -17,9 +23,11 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { createTestApp } from '../helpers/app.js';
+import { csrfFrom, signedInCookie } from '../helpers/auth.js';
 import { dropDatabase, resetDatabase, storedPasswordMatches } from '../../scripts/lib/dbsetup.mjs';
 
-await createTestApp();
+const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
+const qr = await import('../../src/services/quarterly-reports.js');
 
 // ---------------------------------------------------------------------------------
 // 1. Two database resets at once, with another writer on the same role
@@ -122,5 +130,83 @@ describe('dbsetup: two resets at once beside another writer on the role', () => 
     assert.equal(storedPasswordMatches(now, ROLE, 'other-password'), false);
     const { rows } = await su.query('select rolcanlogin from pg_authid where rolname = $1', [ROLE]);
     assert.equal(rows[0].rolcanlogin, true);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// 3. RB-7: the Quarterly reports list
+
+/**
+ * Count every pg query sent to a client that is still running (or queueing) another:
+ * what pg 8 warns about once per process and pg 9 refuses.
+ */
+function watchBusyClients() {
+  const original = pg.Client.prototype.query;
+  const busy = [];
+  pg.Client.prototype.query = function query(config, ...rest) {
+    if (this._activeQuery || this._queryQueue?.length) busy.push(String(typeof config === 'string' ? config : config?.text).slice(0, 80));
+    return original.call(this, config, ...rest);
+  };
+  return { busy, stop: () => (pg.Client.prototype.query = original) };
+}
+
+describe('RB-7: the Quarterly reports list', () => {
+  let admin;
+  let csrf;
+  const post = (path, form) => request.post(path).set('Cookie', admin.cookie).type('form').send({ _csrf: csrf, ...form });
+  const count = async (table, where = {}) => Number((await db(table).where(where).count({ n: '*' }))[0].n);
+
+  before(async () => {
+    admin = await signedInCookie(['admin']);
+    // One real project, so the facts behind a draft take every read (figures, goal,
+    // updates, stories), not only the organisation's figures.
+    await db('projects').where({ slug: 'solar-classroom-and-teacher-training' }).update({ is_example: false });
+  });
+
+  test('opening the empty list makes no report, no audit row and no activity', async () => {
+    assert.equal(await count('quarterly_reports'), 0);
+    const audits = await count('audit_log');
+    for (let i = 0; i < 2; i += 1) {
+      const res = await request.get('/admin/inquiries/reports').set('Cookie', admin.cookie);
+      assert.equal(res.status, 200);
+      assert.match(res.text, /No reports yet\./);
+      assert.match(res.text, /Make the example report/);
+      csrf = csrfFrom(res.text);
+    }
+    assert.equal(await count('quarterly_reports'), 0, 'a page view makes no draft');
+    assert.equal(await count('audit_log'), audits, 'and writes no audit row');
+  });
+
+  test('making the example report and a new report send no query to a busy pg client', async () => {
+    const watcher = watchBusyClients();
+    let example;
+    try {
+      const res = await post('/admin/inquiries/reports/example', {});
+      assert.equal(res.status, 303);
+      example = Number(/\/(\d+)$/.exec(res.headers.location)?.[1]);
+      assert.ok(example, res.headers.location);
+      const options = await qr.quarterOptions();
+      const made = await post('/admin/inquiries/reports', { quarter: options[1].key });
+      assert.equal(made.status, 303);
+    } finally {
+      watcher.stop();
+    }
+    assert.deepEqual(watcher.busy, []);
+    assert.equal(await count('quarterly_reports'), 2);
+    const body = JSON.stringify((await db('quarterly_reports').where({ id: example }).first('body')).body);
+    assert.match(body, /Solar classroom/i, 'the real project has its section');
+    assert.equal(await count('audit_log', { action: 'quarterly_report.create', entity_id: String(example) }), 1);
+  });
+
+  test('a Send decision reads recipients and progress one after the other', async () => {
+    const id = (await db('quarterly_reports').orderBy('id').first('id')).id;
+    const watcher = watchBusyClients();
+    try {
+      // News sending is off, so the decision is refused; the reads come before that.
+      await assert.rejects(qr.startSend(id, { req: { user: { id: admin.id }, ip: null, id: null } }), (err) => err.status === 409);
+    } finally {
+      watcher.stop();
+    }
+    assert.deepEqual(watcher.busy, []);
   });
 });

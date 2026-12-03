@@ -504,21 +504,28 @@ export async function collectFacts({ periodStart, periodEnd, includeExamples = f
   // (periodEnd + 1 day, exclusive, so the whole last day counts). The period's days are
   // staff calendar days, like visit_date, so the story window runs from midnight on the
   // staff clock (storyWindow), not midnight UTC.
-  const [figures, goals, org, counts, stories] = await Promise.all([
-    projectFigures(pids, { trx }),
-    goalProgress(pids, { trx }),
-    organisationFigures({ trx }),
-    pids.length
-      ? conn('field_reports as r')
-          .whereIn('r.project_id', pids)
-          .where({ 'r.status': 'approved', 'r.is_example': false })
-          .whereNot('r.entry_type', 'story')
-          .whereBetween('r.visit_date', [periodStart, periodEnd])
-          .groupBy('r.project_id')
-          .select('r.project_id', conn.raw('count(*)::int as n'))
-      : [],
-    pids.length ? listPublicStories({ projectIds: pids, ...storyWindow(conn, periodStart, periodEnd), trx }) : [],
-  ]);
+  // On the pool the five reads run at once. Inside a transaction (trx) they share its
+  // one connection, where pg must not be sent a query while another is still running
+  // (a deprecation warning in pg 8, an error from pg 9), so there they run in turn.
+  const reads = [
+    () => projectFigures(pids, { trx }),
+    () => goalProgress(pids, { trx }),
+    () => organisationFigures({ trx }),
+    async () =>
+      pids.length
+        ? conn('field_reports as r')
+            .whereIn('r.project_id', pids)
+            .where({ 'r.status': 'approved', 'r.is_example': false })
+            .whereNot('r.entry_type', 'story')
+            .whereBetween('r.visit_date', [periodStart, periodEnd])
+            .groupBy('r.project_id')
+            .select('r.project_id', conn.raw('count(*)::int as n'))
+        : [],
+    async () => (pids.length ? listPublicStories({ projectIds: pids, ...storyWindow(conn, periodStart, periodEnd), trx }) : []),
+  ];
+  const results = [];
+  if (trx) for (const read of reads) results.push(await read());
+  const [figures, goals, org, counts, stories] = trx ? results : await Promise.all(reads.map((read) => read()));
   const updateCount = new Map(counts.map((c) => [Number(c.project_id), c.n]));
   return {
     period: { start: periodStart, end: periodEnd },

@@ -1,9 +1,10 @@
 // Inquiries → Quarterly reports (final polish R14): the screen, the example report, the
 // words, and Draft with AI through the real routes with the SDK mocked and injected.
 //   - route guards: a viewer, an editor and a field account get 403 everywhere;
-//   - the example report: the first open of an empty table makes exactly one "Q4 2026
-//     (October to December)" template draft, audited as the system, even with two
-//     opens at once; it uses public-safe facts only and is not made again;
+//   - the example report: opening the empty list makes nothing; "Make the example
+//     report" makes exactly one "Q4 2026 (October to December)" template draft, audited
+//     as the admin who pressed it, even with two presses at once; it uses public-safe
+//     facts only and is not made again;
 //   - editing (a change after a test needs a new test; someone else's save wins);
 //   - Draft with AI: hidden while the switch is off, "isn't set up yet" with AI off,
 //     the earlier draft kept on a refusal, ten presses make one call, the daily and
@@ -93,15 +94,20 @@ describe('who may open it', () => {
   }
 });
 
-// The first visit to an empty Quarterly reports screen makes one example draft, so
-// staff see what a report looks like. An advisory lock makes it exactly one even when
-// two people open the screen at once.
+// While there is no report, the list offers "Make the example report", so staff can see
+// what a report looks like. Opening the list writes nothing (rollback rehearsal RB-7);
+// an advisory lock makes the button's draft exactly one even when two people press it
+// at once.
 describe('the example report', () => {
-  test('the first open of an empty table makes exactly one Q4 2026 template draft, even with two opens at once', async () => {
+  test('opening the empty list makes nothing; two presses of Make the example report at once make exactly one Q4 2026 template draft', async () => {
     assert.equal((await db('quarterly_reports').count({ n: '*' }))[0].n, 0);
     const [a, b] = await Promise.all([request.get('/admin/inquiries/reports').set('Cookie', admin.cookie), request.get('/admin/inquiries/reports').set('Cookie', admin.cookie)]);
     assert.equal(a.status, 200);
     assert.equal(b.status, 200);
+    assert.equal((await db('quarterly_reports').count({ n: '*' }))[0].n, 0, 'a page view makes no report');
+    assert.match(a.text, /Make the example report/);
+    const presses = await Promise.all([post('/admin/inquiries/reports/example', {}), post('/admin/inquiries/reports/example', {})]);
+    for (const res of presses) assert.equal(res.status, 303);
     const rows = await db('quarterly_reports').select('*');
     assert.equal(rows.length, 1);
     const [r] = rows;
@@ -110,12 +116,14 @@ describe('the example report', () => {
     assert.equal(String(r.period_end).slice(0, 10), '2026-12-31');
     assert.equal(r.source, 'template');
     assert.equal(r.status, 'draft');
-    assert.equal(r.created_by, null);
+    assert.equal(Number(r.created_by), Number(admin.id));
+    assert.deepEqual(presses.map((res) => res.headers.location).sort(), ['/admin/inquiries/reports', `/admin/inquiries/reports/${r.id}`]);
     const audits = await db('audit_log').where({ action: 'quarterly_report.create', entity_id: String(r.id) });
     assert.equal(audits.length, 1);
-    assert.equal(audits[0].actor_user_id, null);
-    assert.equal(audits[0].actor_label, 'system');
-    assert.match(a.text, /Q4 2026 \(October to December\)/);
+    assert.equal(Number(audits[0].actor_user_id), Number(admin.id));
+    const list = await request.get('/admin/inquiries/reports').set('Cookie', admin.cookie);
+    assert.match(list.text, /Q4 2026 \(October to December\)/);
+    assert.doesNotMatch(list.text, /Make the example report/);
   });
 
   test('it uses public-safe facts only: the real project, no example project, no note', async () => {
@@ -130,6 +138,9 @@ describe('the example report', () => {
   test('it is not made again once any report exists', async () => {
     assert.equal(await qr.ensureExampleReport(), null);
     await request.get('/admin/inquiries/reports').set('Cookie', admin.cookie).expect(200);
+    const res = await post('/admin/inquiries/reports/example', {});
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/admin/inquiries/reports');
     assert.equal((await db('quarterly_reports').count({ n: '*' }))[0].n, 1);
   });
 
