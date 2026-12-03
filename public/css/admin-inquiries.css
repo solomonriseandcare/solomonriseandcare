@@ -6,6 +6,21 @@
  * Inquiries: Messages, Contacts, Automatic emails (brief 2.5, admin-prototype.html #a-inq).
  * Every colour pair meets WCAG AA; every target is at least 44 px; statuses are words,
  * never colour alone.
+ *
+ * Used by views/admin/inquiries/*.ejs (this area's Messages and Contacts screens, and the
+ * email lane's Automatic emails and Quarterly reports screens, which share the inq-
+ * prefix), plus Settings → Organization (views/admin/settings/organization.ejs), which
+ * borrows .inq-switch-row, .inq-inline and .inq-days for the reply-limit and auto-reply
+ * switches. Colours come from the admin palette's custom properties (--ink, --muted,
+ * --line, --note-bg, --bad, --ok, --deep …) set in admin.css, so high-contrast mode
+ * (Settings → Display) restyles these rules too. "max(44px, 2.75rem)" keeps a target at
+ * least 44 px and lets it grow with the text-size setting. No inline styles anywhere:
+ * the CSP forbids them, so every visual state is a class or an attribute selector.
+ *
+ * Sections, in order: Messages (filters, list, split view), the chosen message,
+ * Contacts (search, list and panel, the contact form's rows), Automatic emails
+ * (signature, preview, tokens), an email's Save row, Move/Archive on a message,
+ * Show archived on Contacts.
  */
 
 /* Messages: the two dropdowns and Show (R5); the toolbar itself is admin.css's. */
@@ -39,7 +54,11 @@
   min-width: 0;
 }
 
-/* Messages: list beside the chosen message */
+/* Messages: list beside the chosen message. From 64rem (1024 px at the default text
+   size) the list is a 18-24rem column and the message takes the rest; the "All
+   messages" back link is then hidden because both are on screen. Below 64rem the page
+   shows one or the other: the list (and the newest message is hidden), or, on a
+   message's own address, the message alone (inq-split--detail). */
 .inq-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -86,6 +105,8 @@
 .inq-list__link:hover .inq-list__name {
   text-decoration: underline;
 }
+/* The ring is drawn inside the row (negative offset), because the list's
+   overflow: hidden would clip one drawn outside. */
 .inq-list__link:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: -3px;
@@ -103,6 +124,7 @@
   color: var(--muted);
   font-size: 1rem;
 }
+/* One line, cut with an ellipsis; the full message is in the detail. */
 .inq-list__preview {
   color: var(--muted);
   font-size: 1rem;
@@ -110,6 +132,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The small red dot beside "New": decoration only (aria-hidden), the badge says it. */
 .inq-dot {
   display: inline-block;
   width: 0.625rem;
@@ -130,7 +153,8 @@
   background: #ffffff;
 }
 
-/* The chosen message */
+/* The chosen message (_message.ejs), and the white cards and panels shared with
+   Contacts and Automatic emails. */
 .inq-detail,
 .inq-card,
 .inq-panel,
@@ -161,6 +185,9 @@
   background: var(--note-bg);
   color: var(--ink);
 }
+/* Text people typed (messages, replies, notes): keep their line breaks without turning
+   them into HTML, and break a long unspaced word or address instead of widening the
+   page. */
 .inq-message {
   margin: 0;
   white-space: pre-wrap;
@@ -173,6 +200,7 @@
 .inq-details {
   margin: 0.75rem 0;
 }
+/* A details summary as a 44 px target that keeps its disclosure triangle. */
 .inq-details > summary {
   display: list-item;
   padding: 0.625rem 0;
@@ -200,6 +228,8 @@
 .inq-kv dd {
   margin: 0;
 }
+/* The conversation on a message, a contact's history and an email's versions: plain
+   lists with a rule between items. */
 .inq-thread,
 .inq-history,
 .inq-versions {
@@ -223,6 +253,8 @@
   margin: 0;
   font-weight: 600;
 }
+/* The Reply box, its "Start from:" links (each a 44 px target), the single "To"
+   address, and the status row. */
 .inq-reply,
 .inq-status {
   margin-top: 1rem;
@@ -259,7 +291,7 @@
   margin: 0.25rem 0 0;
 }
 
-/* Contacts */
+/* Contacts (contacts.ejs): the search row with "Add a contact" beside it. */
 .inq-contacts-top {
   display: flex;
   flex-wrap: wrap;
@@ -348,6 +380,7 @@
   font-size: 1.125rem;
   font-weight: 700;
 }
+/* The contact form (_contact.ejs): Kind and Status side by side when there is room. */
 .inq-kv-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -358,6 +391,8 @@
   padding: 0;
   border: 0;
 }
+/* One email or phone row (_contact-rows.ejs): the value, then the Main pill, then ✕.
+   A row ticked for removal is struck through (and its inputs disabled by the script). */
 .inq-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -377,7 +412,11 @@
   text-decoration: line-through;
   color: var(--muted);
 }
-/* Main / Make main: the radio stays in the tab order (visually hidden), its label is the pill. */
+/* Main / Make main: the radio stays in the tab order (visually hidden), its label is the pill.
+   The usual visually-hidden recipe (not display: none), so keyboards and screen readers
+   still reach the real radio and checkbox; the pill's colour and its words ("Main" or
+   "Make main") follow :checked through the sibling selector, and the focus ring is drawn
+   on the pill. */
 .inq-main,
 .inq-remove {
   position: absolute;
@@ -433,12 +472,16 @@
 .inq-none {
   margin: 0 0 0.375rem;
 }
+/* Controls that only work with the script ("+ Add an email"): hidden until inquiries.js
+   puts the js class on <html>. */
 .js-only {
   display: none;
 }
 html.js .js-only {
   display: inline-flex;
 }
+/* The panel's Email / Add a note, and the "Delete this contact…" link in the danger
+   colour, as a 44 px target. */
 .inq-actions {
   margin-top: 1rem;
 }
@@ -467,7 +510,9 @@ html.js .js-only {
   max-width: 44rem;
 }
 
-/* Automatic emails */
+/* Automatic emails (the email lane's emails.ejs, email-edit.ejs, _email-editor.ejs):
+   the on/off switches, the reply-limit days box, the list of emails, the signature
+   editor with its live preview, the token chips and the editor. */
 .inq-emails-top {
   margin-bottom: 1.25rem;
 }

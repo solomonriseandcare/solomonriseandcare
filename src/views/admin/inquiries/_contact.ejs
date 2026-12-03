@@ -5,6 +5,14 @@
   "Email" and "Add a note"; Archive / Unarchive (final polish R7). Admins also get
   "Delete this contact…". Viewers read the same values as text.
   Locals: c (getContactDetail), form, errors, values, kinds, statuses, perms, fmt, query.
+
+  Included by contacts.ejs. `form` names the form a refused post came from ('contact',
+  'note', 'email'): that form shows its errors and the values typed, the others start
+  clean. rowsOf() below builds the email and phone rows: the stored rows plus one empty
+  new row (n1), or after a refused Save the rows as they were posted. The hidden
+  expectedUpdatedAt is the contact's updated_at as drawn, for the stale-save check.
+  The forms are for crm.edit; Delete is a link for data.manage to its own confirmation
+  page. Everything the public typed is printed escaped, notes and history included.
 %><%
   const editing = form === 'contact';
   const v = editing ? values : {};
@@ -24,6 +32,7 @@
   };
   const contactErrors = err('contact');
 %>
+<%# The contact form (crm.edit): one Save for name, kind, status, the two lists and the notes. -%>
 <% if (perms.canEdit) { %>
 <form class="inq-contact-form" method="post" action="/admin/inquiries/contacts/<%= c.id %><%= query %>" novalidate data-contact-form>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -68,8 +77,10 @@
   <p class="visually-hidden" id="row-status" aria-live="polite"></p>
   <button class="button button--primary" type="submit">Save</button>
 </form>
+<%# Row templates for "+ Add" (inquiries.js clones them and replaces __KEY__). A template's content is inert: not shown, not submitted. -%>
 <template id="email-row-template"><%- include('_contact-rows', { kind: 'email', rows: [{ key: '__KEY__', value: '', isMain: false }], errors: {} }) %></template>
 <template id="phone-row-template"><%- include('_contact-rows', { kind: 'phone', rows: [{ key: '__KEY__', value: '', isMain: false }], errors: {} }) %></template>
+<%# Viewers (crm.view only) read the same values as a list. -%>
 <% } else { %>
 <h2 class="inq-panel__title"><%= c.name %></h2>
 <dl class="details-list inq-kv">
@@ -85,6 +96,7 @@
     unsubscribe request. Filled by the email lane (src/routes/admin/inquiries-email-prefs.js). -%>
 <%- include('_contact-email-prefs') %>
 
+<%# The history, newest first (contactHistory). tabindex="-1" lets a redirect to #history land the focus here. A sent reply is folded into a details element, since it can be long. Board lines appear only for board.view. -%>
 <h3 class="inq-h3" id="history" tabindex="-1">History</h3>
 <% if (!c.history.length) { %><p class="muted">Nothing yet.</p><% } else { %>
 <ol class="inq-history">
@@ -98,6 +110,7 @@
 </ol>
 <% } %>
 
+<%# Email (only with an address; it answers every waiting message) and Add a note. -%>
 <% if (perms.canEdit) { %>
 <div class="inq-actions">
   <% if (c.emails.length) { %>
@@ -137,6 +150,7 @@
   </details>
 </div>
 <% } %>
+<%# Archive / Unarchive (crm.edit) and the privacy delete link (data.manage). -%>
 <% if (c.isArchived) { %><p class="muted inq-archived-note"><span class="badge badge--off">Archived</span> <%= fmt.date(c.archivedAt) %>. Left out of the list until Show archived is ticked; a new message brings the contact back.</p><% } %>
 <% if (perms.canEdit) { %>
 <form class="inq-archive-form" method="post" action="/admin/inquiries/contacts/<%= c.id %>/<%= c.isArchived ? 'unarchive' : 'archive' %>">

@@ -10,12 +10,22 @@
 // - An automatic email's screen (R9): after Save, focus moves to the "Saved." line
 //   beside the button, so it is seen and announced where the person is working.
 // - A refused form: focus moves to the error summary.
+//
+// Loaded as a module (type="module", so deferred: the page is parsed when it runs) by
+// views/admin/inquiries/messages.ejs, contacts.ejs and contact-new.ejs, and by the email
+// lane's Automatic emails screens. Each init function looks for its own elements and
+// returns at once when they are not on the page, so one file serves every Inquiries
+// screen. Nothing here talks to the server: every change is a normal form post. No
+// inline script anywhere (CSP): data the script needs (reply starters, email tokens)
+// arrives as <script type="application/json"> blocks read with readJson.
 
 import { confirmAction } from './shell.js';
 import { findTokenProblems, tokenProblemMessages } from './email-tokens.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+// The parsed JSON of a <script type="application/json" id="…"> block, or null when the
+// block is missing or not valid JSON (the feature then stays off).
 const readJson = (id) => {
   const el = document.getElementById(id);
   try {
@@ -25,10 +35,18 @@ const readJson = (id) => {
   }
 };
 
+/**
+ * Messages: "Start from:" links above the Reply box (_message.ejs, data-starter="key").
+ * Without JavaScript each link reloads the message with ?starter=key and the server
+ * fills the box. Here a click fills it at once from #reply-starters (key → text). If
+ * the person has typed something other than the last starter, a confirm dialog
+ * (shell.js confirmAction) asks before replacing it.
+ */
 function initStarters() {
   const body = document.getElementById('reply-body');
   const starters = readJson('reply-starters');
   if (!body || !starters) return;
+  // The starter last put in the box, so an unchanged starter is replaced without asking.
   let current = null;
   for (const link of $$('[data-starter]')) {
     link.addEventListener('click', async (event) => {
@@ -47,6 +65,17 @@ function initStarters() {
 }
 
 
+/**
+ * Contacts: the contact form's email and phone rows (_contact.ejs, _contact-rows.ejs).
+ * "+ Add an email" / "+ Add a phone number" (data-add-row, shown only with JavaScript:
+ * the .js-only class) clone the row <template> and give it the next free key nN in its
+ * id, for, name, value and aria-describedby. The server accepts up to n20 here.
+ * Ticking a row's ✕ (data-remove-row) strikes it through and disables its other inputs,
+ * so they are not sent; the route still removes the row from the ✕ value alone.
+ * Without JavaScript the form already has one empty new row of each and the ✕ boxes
+ * work as plain checkboxes. Each change is announced in the polite live region
+ * #row-status for screen-reader users.
+ */
 function initContactRows() {
   const form = $('[data-contact-form]');
   if (!form) return;
@@ -54,6 +83,8 @@ function initContactRows() {
   const say = (text) => {
     if (status) status.textContent = text;
   };
+  // The next free new-row number: one past the highest nN already on the page (the
+  // server-drawn empty row is n1; a redraw after an error may carry more).
   let next = 1;
   for (const input of $$('input[name^="email.n"], input[name^="phone.n"]', form)) {
     const k = Number(/\.n(\d+)$/.exec(input.name)?.[1] ?? 0);
@@ -78,20 +109,31 @@ function initContactRows() {
       say(kind === 'email' ? 'Email row added.' : 'Phone number row added.');
     });
   }
+  // Strike a row and disable its inputs (or undo that). Disabled inputs are not
+  // submitted, which is why the route treats a ✕ without a value as "remove".
   const mark = (box) => {
     const row = box.closest('[data-row]');
     row.classList.toggle('is-removed', box.checked);
     for (const input of $$('input:not([data-remove-row])', row)) input.disabled = box.checked;
   };
+  // One delegated listener covers rows added later too.
   form.addEventListener('change', (event) => {
     const box = event.target.closest?.('[data-remove-row]');
     if (!box) return;
     mark(box);
     say(box.checked ? 'Will be removed when you save.' : 'Kept.');
   });
+  // A page redrawn after an error may already have rows ticked for removal.
   for (const box of $$('[data-remove-row]:checked', form)) mark(box);
 }
 
+/**
+ * Automatic emails (the email lane's signature card): the preview follows what is typed
+ * in #sig-text, the logo switch #sig-logo, and the "Preview the signature as" buttons
+ * (data-sig-as, aria-pressed), which put a sender's name or "The SRCA team" in place of
+ * {name}. Where the signature is read-only, the template comes from the preview's
+ * data-template. textContent only: typed text is never parsed as HTML.
+ */
 function initSignaturePreview() {
   const text = document.getElementById('sig-text');
   const logo = document.getElementById('sig-logo');
@@ -122,6 +164,12 @@ function initSignaturePreview() {
   }
 }
 
+/**
+ * An automatic email's edit form (data-email-form): while the subject or body is typed,
+ * warn about {tokens} the template does not offer or required ones that are missing
+ * (email-tokens.js, the same rules the server applies on Save). The warnings are drawn
+ * into #token-warnings with textContent; they never block the Save (the server decides).
+ */
 function initTokenWarnings() {
   const form = $('[data-email-form]');
   const tokens = readJson('email-tokens');
@@ -149,6 +197,11 @@ function initTokenWarnings() {
   body.addEventListener('input', draw);
 }
 
+/**
+ * A page redrawn with a refused form (_errors.ejs, tabindex="-1"): move the focus to the
+ * error summary, so keyboard and screen-reader users start on the list of things to fix
+ * (WCAG 3.3.1). Returns whether there was one.
+ */
 function focusErrors() {
   const summary = $('[data-form-errors]');
   if (summary) {
@@ -166,6 +219,7 @@ function focusSavedNote() {
   note.scrollIntoView({ block: 'center' });
 }
 
+// The `js` class on <html> turns on the .js-only controls (admin-inquiries.css).
 document.documentElement.classList.add('js');
 initStarters();
 initContactRows();

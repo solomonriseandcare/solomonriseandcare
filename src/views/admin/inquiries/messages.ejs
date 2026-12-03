@@ -9,9 +9,19 @@
   Locals: tabs, filters, qs, showOptions, kindOptions, chips, clearHref, list, bulk,
   prevHref, nextHref, selected, detailOpen, moveTargets, starters, replyText, values,
   errors, statuses, perms, fmt, canReplyByEmail, starterJson.
+
+  Rendered by renderMessages in src/routes/admin/inquiries.js for GET /admin/inquiries,
+  GET /admin/inquiries/messages/:id and every refused form on a message (crm.view).
+  The filter form is a GET form with a Show button, so the address holds the filters
+  and a refresh or a shared link shows the same list. Every value is printed with the
+  escaping output tag, so EJS escapes its HTML (names and message text come from the
+  public). The reply
+  starters reach the browser as a JSON block printed by jsonForScript (which escapes
+  "<"), never as inline code, because the CSP forbids inline script.
 %>
 <%- include('_header', { tabs }) %>
 
+<%# The two filters. Each option shows its count within the other filter's choice. "All" is posted as an empty value so the address stays short. On a phone the filters hide while a message is open (inq-filters--detail). -%>
 <div class="inq-filters<%= detailOpen ? ' inq-filters--detail' : '' %>">
 <form class="toolbar inq-toolbar" method="get" action="/admin/inquiries" role="search" aria-label="Filter the messages">
   <div class="toolbar__row">
@@ -34,6 +44,7 @@
 </form>
 </div>
 
+<%# The list and the detail side by side from 64rem; below that one or the other (admin-inquiries.css). -%>
 <div class="inq-split<%= detailOpen ? ' inq-split--detail' : '' %>">
   <div class="inq-list-col">
     <% if (!list.rows.length) { %>
@@ -47,6 +58,7 @@
       <% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'toggle' }) %><% } %>
     </div>
     <% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'all' }) %><% } %>
+<%# One row per message. The state (Late, New, Replied, Spam, Archived) is a word in a badge, never colour alone; the red dot beside New is decoration (aria-hidden). The open message's link carries aria-current. With Select more on, a tick box sits beside (never inside) the link. Links keep the filters (qs). -%>
     <ul class="inq-list" id="inq-rows" aria-labelledby="inq-list-title">
       <% for (const m of list.rows) { const isSel = selected && selected.id === m.id; %>
       <li class="inq-list__item<%= isSel ? ' is-selected' : '' %>">
@@ -72,12 +84,14 @@
     <% } %>
     <% } %>
   </div>
+<%# The chosen message: the newest in the list, or the one in the address. -%>
   <% if (selected) { %>
   <%- include('_message', { m: selected, qs, starters, replyText, values, errors, statuses, perms, fmt, canReplyByEmail, list, moveTargets }) %>
   <% } %>
 </div>
 <% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk }) %><% } %>
 
+<%# Data and scripts: the starters for inquiries.js, and select-more.js only when Select more is on and usable. -%>
 <script type="application/json" id="reply-starters"><%- jsonForScript(starterJson) %></script>
 <script type="module" src="<%= asset('/js/admin/inquiries.js') %>"></script>
 <% if (bulk && bulk.usable) { %><script type="module" src="<%= asset('/js/admin/select-more.js') %>"></script><% } %>

@@ -3,6 +3,14 @@
   main" (a radio: one main per list) and ✕ Remove (a checkbox: removed when saved).
   Also drawn inside a <template> with the key __KEY__ for "+ Add" (inquiries.js).
   Locals: kind ('email'|'phone'), rows [{key, value, isMain, remove}], errors.
+  Input names: "email.<key>" (the value), "mainEmail" (the radio, value = key) and
+  "removeEmail" (the checkbox, value = key); the same with phone. parseContactForm in
+  routes/admin/inquiries-contacts.js reads them back. A new row drawn by the server
+  (nN) has no ✕: leaving it empty is enough. Rows added by the script come from the
+  __KEY__ template, which has one. The radio and checkbox are visually hidden but stay focusable;
+  their labels are the visible pills, with hidden words that name the row's value.
+  Note: the template copy (key __KEY__) gets the aria-label "… 1", and inquiries.js
+  does not rewrite aria-label, so every added row is named like the first row.
 %><%
   const isEmail = kind === 'email';
   const noun = isEmail ? 'Email' : 'Phone number';
