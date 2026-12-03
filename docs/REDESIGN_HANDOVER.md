@@ -38,18 +38,20 @@ Julian's 2026-12-02 request (several check-ins per project, picture framing; `fe
    per-IP limits).
 8. **Budget: US$30** in both AWS Budgets and the Spending page (`HOSTING_BUDGET_USD`, now $70 from
    the brief), plus a 50 GB/month data-transfer alert.
-9. **Holidays:** "working days" still skip US holidays. **Switch to Solomon Islands holidays**
-   (small change in `src/services/holidays.js`).
-10. **Roles: confirm.** Invites offer Field staff, Admin, View only; existing editors stay
-    "Website editor". Permissions that changed: editors gained the Website rows in Activity and may
-    Undo them (they see only website changes there); CSV downloads and Data → Tables (now reading
+9. **Holidays: done.** "Working days" skip Solomon Islands public holidays since the final polish
+   (R35, DECISIONS §128; `HOLIDAY_COUNTRY = 'SB'` in `src/services/holidays.js`).
+10. **Roles: confirm.** Invites offer Field staff, Admin and Website editor; View only stays for the
+    accounts that already have it and is no longer offered (final polish D4, R23). A Website editor
+    sees and edits only the Website; Activity history, with Undo, is for admins only
+    (`activity.website` in `src/middleware/roles.js`). CSV downloads and Data → Tables (now reading
     a table as well as changing one, §97) need an admin with a sign-in code from the last 15
     minutes. Spending & traffic: admin and viewer. Help-message pictures: Team managers and the
     sender only.
 11. **Product calls left open:** a Try again / Delete screen for refused field entries (Contact us
     has one; entries don't); whether a viewer or editor following `/login?next=/field/` should land
     in the field app (today: /admin with a note); whether the demo database should show the three
-    headline numbers; the form limits on shared networks (5 accepted posts an hour per IP per form).
+    headline numbers; the form limits on shared networks (20 accepted posts an hour per IP per form
+    since final polish call 26, `FORM_POSTS_PER_HOUR` in `src/middleware/rateLimits.js`).
 12. **Have a Pijin speaker check `public/field/strings.json`** (marked `"draft": true`).
 13. **Write SRCA's own meaning and counting rule for the six real indicators** (Projects → Tags &
     indicators); an indicator can only go on the website with a definition.
@@ -61,11 +63,14 @@ Julian's 2026-12-02 request (several check-ins per project, picture framing; `fe
     `docs/PRIVACY_POLICY.md`): it says story text is sent "without names"; the late review asks
     for "with people's names taken out" (names are removed as far as the app can find them).
     **Approved as built** (Julian, 2026-12-02, §150): the words stay "without names".
-16. **After the deploy:** purge the Cloudflare cache for `/brand/v1/*` (the v1 logo files were
-    replaced in place and are served with a one-year cache), and in Photos & files replace or
-    delete the old logo rows (production keeps the Figtree SVG bytes and old captions). Re-create
-    or edit any quarterly report draft made before launch (the example Q4 2026 report): its links
-    use the preview host.
+16. **After the deploy:** the v1 logo files under `/brand/v1/` were replaced in place and are served
+    with a one-year cache (`staticCacheControl` in `src/app.js`). The app's names are DNS-only in
+    Cloudflare, so Cloudflare holds no copy and there is nothing to purge; browsers that already
+    loaded the old files keep them for up to a year (only new file names would reach them sooner).
+    If the site is ever proxied through Cloudflare, purge `/brand/v1/*` then. In Photos & files
+    replace or delete the old logo rows (production keeps the Figtree SVG bytes and old captions).
+    Re-create or edit any quarterly report draft made before launch (for example the Q4 2026
+    example report, if someone made it): its links use the preview host.
 
 ## 2. Defaults to confirm (all in DECISIONS §65, §93–§100)
 
@@ -182,7 +187,12 @@ sent on a try after that hour.
 4. Environment: `STAFF_TZ=Pacific/Guadalcanal`; once the mailbox exists `MAIL_FROM` and
    `MAIL_REPLY_TO` = `contact@solomonriseandcare.org` (optional `MAIL_FROM_NAME`); `MAP_TILES_URL`
    through Secrets Manager (never printed); `MAP_TILES_ATTRIBUTION` unset for Esri; `COST_EXPLORER`
-   unset (auto = on in production).
+   unset (auto = on in production). Two new keys in the `srca/prod/app` secret (DECISIONS §137):
+   `EMAIL_LINK_SECRET` (48 random bytes, base64, in place before the sending switches go on and
+   before `SESSION_SECRET` is ever rotated) and `ANTHROPIC_API_KEY` (Julian adds it, after
+   production's `/privacy` names Anthropic). Their Beanstalk mappings, as option settings (the
+   `XXXXXX` is the secret's own ARN suffix):
+   `[{"Namespace":"aws:elasticbeanstalk:application:environmentsecrets","OptionName":"ANTHROPIC_API_KEY","Value":"arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-XXXXXX:ANTHROPIC_API_KEY"},{"Namespace":"aws:elasticbeanstalk:application:environmentsecrets","OptionName":"EMAIL_LINK_SECRET","Value":"arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-XXXXXX:EMAIL_LINK_SECRET"}]`
 5. IAM (Julian applies it): `infra/iam/srca-eb-ec2-role-policy.json`, statement
    `ReadMonthlyCostsForTheAdmin` (`ce:GetCostAndUsage`); steps in `infra/iam/README.md`. Until then
    Spending & traffic shows "Not connected yet".

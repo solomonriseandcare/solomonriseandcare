@@ -444,9 +444,13 @@ so far: `invites.expire` (hourly; records each sign-up link that ran out unused 
 `refreshHolidays()`) and `digest.send` (Mondays 08:00 staff time;
 `sendWeeklySummary()` in `services/notify.js`) and `milestones.report_due` (daily 07:00
 staff time, `src/jobs/board.js`; `markReportsDue()` in `services/board.js`, which saving
-a milestone also calls with `{milestoneIds}`). Schedules:
+a milestone also calls with `{milestoneIds}`); since the redesign and the final polish also
+`digest.retry` (hourly at :30), `notify.entries` (every 15 minutes), `costs.fetch` (daily
+06:00 UTC), `deleted.purge` (daily 03:30 UTC), `project_updates.send` (daily 18:00 staff
+time), `quarterly_report.sweep` and `quarterly_report.send` (every 5 minutes); the list in
+the header of `src/jobs.js` is kept complete. Schedules:
 `{every:'day', at:'02:00', tz:'staff'|'UTC'|<zone>}`, `{every:'hour', minute:0}`,
-`{every:'week', day:'sun', at:'04:00', tz}`. Each run holds `pg_try_advisory_lock` so
+`{every:'minutes', step:15}`, `{every:'week', day:'sun', at:'04:00', tz}`. Each run holds `pg_try_advisory_lock` so
 only one instance runs it; jobs must still be idempotent. Jobs never start under
 `NODE_ENV=test`: tests call `await loadJobs(); await runJobNow('name')`.
 `runJobNow` returns `{ ran: false }` without waiting when the lock is held (a run in
@@ -1007,7 +1011,7 @@ audits `board.*`; the decision also writes a `system` note on the team's CRM rec
   Staff screens: `helpers/admin.js` (`staffSession`, `createProject`, `addToFieldTeam`,
   `addCheckin`, `approveEntry`, `withdrawConsent`); public data cards:
   `helpers/site.js` (`projectCard`, `readProgress`, `readFigure`, `siteDay`,
-  `addDays`); one online post: `helpers/field-post.js` (`takePhoto`, `postAndSend`).
+  `addDays`); one online post: `helpers/field-post.js` (`addPhoto`, `postAndSend`).
   Every public page: `helpers/site-pages.js` (`publicRoutes`, `discoverPages`,
   `pageLinks`; the API tests use it too, passing the app's modules in); the owner's
   own content filled in (contact person, board member, partner, report):

@@ -85,7 +85,7 @@ flowchart TB
 | EC2 instances | `t4g.small` (Arm) in the public subnets, Auto Scaling 1 to 2. Each runs nginx on port 80 and the app (`web: node server.js`) on port 8080. Instance role `srca-eb-ec2-role` | `docs/infrastructure.md`, `.ebextensions/01-options.config`, `Procfile` |
 | RDS | `srca-prod-db`: PostgreSQL 17.12, `db.t4g.micro`, 20 GB gp3, encrypted, not publicly accessible, single-AZ, deletion protection on, 7-day automated backups, CA `rds-ca-rsa2048-g1`. Database `srca` | `docs/infrastructure.md` |
 | Secrets Manager | `srca/prod/db-app` (the `srca_app` login) and `srca/prod/app` (`SESSION_SECRET`, `MFA_ENC_KEY`, `IP_HASH_SALT`), delivered to the app as Beanstalk environment secrets; plus the master secret that RDS manages | `docs/infrastructure.md`, `.ebextensions/01-options.config` |
-| SES | Domain identity `solomonriseandcare.org` with Easy DKIM (three CNAMEs in Cloudflare) and the MAIL FROM domain `mail.solomonriseandcare.org`. Production access granted. The app sends from `hello@solomonriseandcare.org` | `docs/infrastructure.md` |
+| SES | Domain identity `solomonriseandcare.org` with Easy DKIM (three CNAMEs in Cloudflare) and the MAIL FROM domain `mail.solomonriseandcare.org`. Production access granted. The app sends from `MAIL_FROM`: `contact@solomonriseandcare.org` by default (`src/config.js`); production's property is `hello@` until the contact@ mailbox exists | `docs/infrastructure.md` |
 | ACM | One certificate for `solomonriseandcare.org`, `*.solomonriseandcare.org`, `solomonriseandcareassociation.org` and `*.solomonriseandcareassociation.org`, validated by DNS through Cloudflare | `docs/infrastructure.md` |
 | CloudWatch Logs | The app's JSON log lines, nginx and Beanstalk's deployment logs, kept 14 days | `docs/DECISIONS.md` §42, `infra/README.md` step f.3 |
 | Cloudflare DNS | DNS for the domain (not Route 53). Today the app is reachable only at `preview-rl9vjv.solomonriseandcare.org`, a DNS-only CNAME to `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`. The apex and `www` still serve the Worker `srca-placeholder` | `docs/infrastructure.md` |
@@ -144,8 +144,9 @@ NAT gateway, and are deleted after the last database change (`infra/DB_INIT.md` 
 **Outbound calls from the app.** The instances have public IPs and reach AWS services
 and the internet through the internet gateway (no NAT gateway): Secrets Manager when an
 instance starts, SES to send email, CloudWatch Logs for the log stream, the Nager.Date
-holidays API once a day, and the npm registry while Beanstalk installs packages during a
-deploy. The private subnets have no route out, so the database cannot call the
+holidays API once a day, the Cost Explorer API once a day (the admin's Spending & traffic
+page), the Claude API (Anthropic) when an admin asks for an AI draft of the quarterly
+report, and the npm registry while Beanstalk installs packages during a deploy. The private subnets have no route out, so the database cannot call the
 internet.
 
 **Operators** work only in AWS CloudShell, in the browser (`infra/README.md`). Steps that
@@ -188,4 +189,4 @@ longer description.
 | Route 53 | **Not used**; DNS is on Cloudflare | `docs/DECISIONS.md` §42 |
 | Cloudflare proxy in front of the app | **Not used** for the app's names (DNS only) | `infra/README.md` step (h) |
 | `solomonriseandcare.org` serving the app | **Not yet**: the apex points at the placeholder until launch | `docs/infrastructure.md`, `docs/RUNBOOK.md` ("Launch checklist") |
-| AI features | **Deferred** | `docs/AI_PLAN.md` |
+| AI features | **Built:** the quarterly report's AI draft (Claude API, DECISIONS §124). **Deferred:** inquiry triage and draft replies (AI_PLAN Features 1 and 2) | `docs/AI_PLAN.md` |

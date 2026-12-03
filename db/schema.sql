@@ -337,7 +337,9 @@ create table countries (
   updated_at  timestamptz(3) not null default now()
 );
 
--- A project type decides which check-in plan template a new project starts from (§9.6).
+-- A project type has a check-in plan template (§9.6). Since brief 2.3.6 a new project no
+-- longer copies it: createProject (services/projects.js) gives it one Monthly update; only
+-- db/seed-demo.sql phase 2 still reads the templates.
 create table project_types (
   id                     bigint generated always as identity primary key,
   name                   text not null unique,
@@ -604,15 +606,18 @@ create index ix_projects_goal_metric_id on projects (goal_metric_id);
 -- the product, resolved by metric key in code; the *_rule_metrics tables hold only a
 -- check-in's own extra numbers, "added on top of these".
 --
--- The flow: a project type has template rules (checkin_template_rules). Creating a
--- project copies them into project_checkin_rules (its own plan, editable). Each night
+-- The flow: creating a project gives it one rule in project_checkin_rules (its own plan,
+-- editable), a Monthly update Entry (services/projects.js createProject, brief 2.3.6); a
+-- project type's template rules (checkin_template_rules) are no longer copied by the app,
+-- only by db/seed-demo.sql phase 2 for the example projects. Each night
 -- at 02:00 staff time the checkins.generate job (src/jobs/checkins.js ->
 -- services/checkins.js) writes one checkins row per due date up to 60 days ahead, and a
 -- save of a plan does the same at once for that project. Field workers' entries cover
 -- check-ins (field_report_checkins); v_checkins works out each one's state.
 
--- A project type's suggested plan (Projects → Check-in templates). Copied, never
--- linked live: editing a template changes only projects created afterwards.
+-- A project type's suggested plan, kept for the Data screen and the demo seed (phase 2
+-- copies it into the example projects); the app no longer copies it into new projects
+-- (brief 2.3.6). A copy is never linked live.
 create table checkin_template_rules (
   id                        bigint generated always as identity primary key,
   project_type_id           bigint not null references project_types (id) on delete cascade,
@@ -643,8 +648,8 @@ create table checkin_template_rule_metrics (
 );
 create index ix_checkin_template_rule_metrics_metric on checkin_template_rule_metrics (metric_definition_id);
 
--- A project's own plan: copied from its type's template when the project is created,
--- then editable (§9.6). Several rules per project are allowed, each with its entry type
+-- A project's own plan: one Monthly update Entry when the project is created (brief
+-- 2.3.6; the demo seed's example projects copy their type's template), then editable (§9.6). Several rules per project are allowed, each with its entry type
 -- and how often (DECISIONS §72 as reversed in §100). An edit that changes a rule's
 -- requirements keeps the old values on an inactive copy (is_active false, end_date =
 -- its last day), so past check-ins keep the rules they were due under (see v_checkins).
@@ -3487,7 +3492,9 @@ order by r.project_id, coalesce(m.taken_at, m.created_at) desc, m.id desc;
 --   goal_total      approved entries only: the sum of every approved value when the
 --                   indicator adds up (aggregation 'sum'), otherwise the latest approved
 --                   value (by visit date). Example entries and example projects are left
---                   out while example data is off. Null unless countable.
+--                   out while example data is off, except that while example projects
+--                   are shown (show_example_projects) an example project's own entries
+--                   count toward its goal. Null unless countable.
 --   goal_pct        goal_total as % of the target, floored and capped at 0-100.
 --   public_goal_*   the website's reading: the same numbers whenever the project has a
 --                   goal and is shown on the website (setting a goal is the public

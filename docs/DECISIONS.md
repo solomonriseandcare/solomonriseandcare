@@ -7573,8 +7573,9 @@ merge.
 - **Secrets** (in `srca/prod/app`, as Beanstalk environment secrets): `ANTHROPIC_API_KEY`
   (§135) and `EMAIL_LINK_SECRET` (§110; 48 random bytes, base64, made by the build session,
   in place before the sending switches go on and before `SESSION_SECRET` is ever rotated).
-  The Beanstalk mappings are given in the hand-over as exact JSON. No IAM change: the
-  instance role already reads that secret.
+  The Beanstalk mappings are given as exact JSON in the build session's hand-over and, since
+  the sweep's final notes (2026-12-03), in `docs/REDESIGN_HANDOVER.md` §5 step 4. No IAM change:
+  the instance role already reads that secret.
 - **Environment variables: none required.** Defaults, left unset in production: `AI_MODE`
   (live with the key), `AI_DAILY_DRAFTS` (3), `AI_MONTHLY_DRAFTS` (30), `HOLIDAYS_FETCH`
   (auto: on in production), `COST_EXPLORER` (auto). `AI_LIVE` and `AI_MOCK_SCENARIO` stay

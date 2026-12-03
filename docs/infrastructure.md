@@ -117,7 +117,10 @@ statement now allows `ap-southeast-2` alongside the defaults: unspecified,
 - Domain identity `solomonriseandcare.org` in ap-southeast-2, Easy DKIM (RSA 2048, three
   CNAMEs in Cloudflare), MAIL FROM `mail.solomonriseandcare.org` (MX + SPF in Cloudflare).
 - Production access **granted** (checked 2026-12-01), so mail can go to any address.
-- The app sends from `hello@solomonriseandcare.org`.
+- The app sends from the address in the `MAIL_FROM` property. The code's default is
+  `contact@solomonriseandcare.org` (`src/config.js`); production's property still holds
+  `hello@solomonriseandcare.org` (the bare address, DECISIONS §42) until the contact@
+  mailbox exists, when it changes to contact@ (`docs/REDESIGN_HANDOVER.md` §5 step 4).
 
 ### Production environment (built 2026-12-01)
 

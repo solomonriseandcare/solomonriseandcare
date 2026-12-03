@@ -16,8 +16,9 @@
 // check, and the whole suite would run against the wrong app and database. So the port
 // is checked before the spawn, and once the child has tried to listen, a probe request
 // must turn up in the child's own log (only it writes to that file). Its start-up line
-// alone proves nothing: Express 5's app.listen hands a failed bind (EADDRINUSE) to the
-// same callback that logs "SRCA web listening", and the child then stays up unbound.
+// alone would not prove the answers come from this child. (A failed bind, EADDRINUSE,
+// makes server.js log "could not listen" and exit, which shows here as the child exiting
+// during start-up.)
 
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';

@@ -79,7 +79,9 @@ flowchart LR
   redirects, `field.solomonriseandcare.org` and `admin.solomonriseandcare.org`.
 - **The field app** (`public/field/`) is an offline-first web app: a service worker and
   IndexedDB on the phone, idempotent APIs under `/api/field/` on the server. An Android
-  wrapper for it is in `twa/`.
+  wrapper for it (a Trusted Web Activity) is described in `twa/README.md`, with its
+  Bubblewrap manifest; the generated Android project and its signing key are kept outside
+  git.
 
 The AWS diagram with its subnets and security groups is
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); what was built, with its IDs, is
@@ -207,10 +209,12 @@ HTTPS (or `localhost`) for its offline features and the camera.
 
 **7. See the example projects.** A new database shows no projects on the public site until
 you turn the examples on: in the admin open **Website → Projects on the website**, switch on
-**Show example projects on the website** and press **Save**. To count the example data in
-the admin's badges and Dashboard too, set `show_example_data` to `true` in **Data → Tables →
-Settings**. Examples never count in SRCA's public totals, so the figures on Home, Our impact
-and Reports and documents stay at 0 until real entries are approved.
+**Show example projects on the website** and press **Save**. Example projects shown this way
+never count in SRCA's public totals, so the figures on Home, Our impact and Reports and
+documents stay at 0 until real entries are approved. `show_example_data` (**Data → Tables →
+Settings**; `db:migrate` sets it to `false`) goes further: set to `true`, it counts the example
+data everywhere, in the admin's badges and Dashboard and also in the public totals and the
+three impact numbers on Home, so leave it off to see the site as it will look with real data.
 
 **Starting again** at any time: `npm run db:reset && npm run db:migrate && npm run seed:demo`.
 Working beside teammates on one Postgres? Use your own database name
@@ -222,7 +226,7 @@ teammates' running apps from connecting.
 ## Running the tests
 
 ```sh
-npm test                          # about 2,540 API tests, 2 to 4 minutes
+npm test                          # about 2,700 API tests, 1.5 to 2 minutes
 npx playwright install chromium   # once, before the first browser test run
 npm run test:e2e                  # about 200 browser tests, about 45 minutes
 npx playwright test tests/e2e/offline.spec.js   # one file: the airplane-mode test
@@ -232,10 +236,12 @@ npx playwright test tests/e2e/offline.spec.js   # one file: the airplane-mode te
   time; each file makes its own throwaway database (`srca_test_…`) with `DB_ADMIN_URL` and
   drops it, so they never touch yours. `npm test` runs them behind the same network block
   as `dev:lane`: a test that tried to call the outside world would fail.
-- **Browser tests** (`tests/e2e/`, Playwright) each build their own database and start the
-  app on a free port; `*.desktop.spec.js` files run in desktop Chrome, the rest on a phone
-  size (Pixel 7). They include the brief's 10-entry airplane-mode test of the field app,
-  accessibility scans (axe) of every screen, and keyboard-only walkthroughs.
+- **Browser tests** (`tests/e2e/`, Playwright) share one database and one app server per
+  run: global setup builds the database (`srca_e2e_…`) and starts the app on a free port, and
+  global teardown drops it, so two runs side by side never meet; `*.desktop.spec.js` files
+  run in desktop Chrome, the rest on a phone size (Pixel 7). They include the brief's
+  10-entry airplane-mode test of the field app, accessibility scans (axe) of every screen,
+  and keyboard-only walkthroughs.
 - What each test file covers is in its first lines; what each requirement is proved by is
   in `docs/REQUIREMENTS_STATUS.md`.
 
@@ -260,7 +266,7 @@ npx playwright test tests/e2e/offline.spec.js   # one file: the airplane-mode te
 | `docs/` | Every document (next section) |
 | `infra/` | How production on AWS is built and changed, as CloudShell commands, and its IAM policies |
 | `brand/` | The logo files and the brand guide |
-| `twa/` | The Android wrapper of the field app |
+| `twa/` | Notes and the Bubblewrap manifest for the Android wrapper of the field app (the Android project itself is kept outside git) |
 | `.ebextensions/`, `.platform/` | Elastic Beanstalk settings and nginx configuration |
 
 ## Where the other documents are

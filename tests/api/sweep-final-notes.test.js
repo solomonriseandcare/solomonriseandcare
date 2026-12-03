@@ -12,9 +12,9 @@
 //      transaction's connection ("Calling client.query() when the client is already
 //      executing a query", an error from pg 9). A page view now writes nothing, and no
 //      query is sent to a pg client that is still busy with another.
-//   2 and 7: the hand-over records MIG-1 and the migrations server.js needs, and
-//      docs/infrastructure.md's launch step replaces the preview record (a 308 for
-//      /unsubscribe/*) instead of deleting it.
+//   2, 7 and the doc-vs-code mismatches: the hand-over (MIG-1, the migrations server.js
+//      needs, items 9, 10, 11, 16), docs/infrastructure.md's launch step for the preview
+//      record, README, ARCHITECTURE, CONVENTIONS and code comments say what the code does.
 //
 // Set-up: createTestApp with the demo seed (this file's own database); one demo project
 // is made real so a report's facts have a project to read. The dbsetup tests use a throwaway
@@ -24,7 +24,7 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { createTestApp } from '../helpers/app.js';
@@ -217,7 +217,7 @@ describe('RB-7: the Quarterly reports list', () => {
 });
 
 // ---------------------------------------------------------------------------------
-// 2 and 7: the documents say what the code does
+// 2 and 7, and the doc-vs-code mismatches: the documents say what the code does
 
 const read = (file) => readFileSync(path.join(ROOT_DIR, file), 'utf8');
 // Markdown with its line breaks and indents folded, so a phrase can be matched across lines.
@@ -251,5 +251,68 @@ describe('the documents match the code', () => {
     const infra = flat(read('docs/infrastructure.md'));
     assert.doesNotMatch(infra, /then delete the preview record/);
     assert.match(infra, /`https:\/\/preview-rl9vjv\.solomonriseandcare\.org\/unsubscribe\/\*` with a \*\*308\*\* to the same path on `https:\/\/solomonriseandcare\.org`/);
+  });
+
+  test('hand-over items 9, 10, 11 and 16 say what the code does', async () => {
+    const { HOLIDAY_COUNTRY } = await import('../../src/services/holidays.js');
+    const { INVITE_ROLES, ROLE_LABELS, can } = await import('../../src/middleware/roles.js');
+    const { FORM_POSTS_PER_HOUR } = await import('../../src/middleware/rateLimits.js');
+    const nine = item(handover, 9);
+    assert.equal(HOLIDAY_COUNTRY, 'SB');
+    assert.match(nine, /Solomon Islands/);
+    assert.ok(nine.includes(`HOLIDAY_COUNTRY = '${HOLIDAY_COUNTRY}'`));
+    assert.doesNotMatch(nine, /still skip US holidays/);
+    const ten = item(handover, 10);
+    for (const role of INVITE_ROLES) assert.ok(ten.includes(ROLE_LABELS[role]), `item 10 names ${ROLE_LABELS[role]}`);
+    assert.ok(!INVITE_ROLES.includes('viewer'));
+    assert.match(ten, /View only stays for the accounts that already have it and is no longer offered/);
+    assert.equal(can({ roles: ['editor'] }, 'activity.website'), false);
+    assert.match(ten, /Activity history, with Undo, is for admins only/);
+    assert.ok(item(handover, 11).includes(`${FORM_POSTS_PER_HOUR} accepted posts an hour per IP per form`));
+    const sixteen = item(handover, 16, 17);
+    assert.doesNotMatch(sixteen, /purge the Cloudflare cache for `\/brand\/v1\/\*` \(/);
+    assert.match(sixteen, /DNS-only/);
+    // DECISIONS §137 points at the hand-over for the Beanstalk mappings; they are there.
+    assert.match(item(build, 4), /"OptionName":"ANTHROPIC_API_KEY".*"OptionName":"EMAIL_LINK_SECRET"/);
+  });
+
+  test('README, ARCHITECTURE, infrastructure and CONVENTIONS match the code', async () => {
+    const { default: config } = await import('../../src/config.js');
+    const readme = flat(read('README.md'));
+    assert.doesNotMatch(readme, /wrapper for it is in `twa\/`/);
+    assert.deepEqual(readdirSync(path.join(ROOT_DIR, 'twa')).filter((f) => !/\.(md|json)$/.test(f)), [], 'twa/ holds notes and the manifest only');
+    assert.doesNotMatch(readme, /Examples never count in SRCA's public totals/);
+    assert.match(read('db/schema.sql'), /and \(srca_show_example_data\(\) or not e\.is_example\)\s+-- real-only totals/);
+    assert.match(readme, /counts the example data everywhere/);
+    assert.doesNotMatch(readme, /each build their own database/);
+    assert.doesNotMatch(readme, /about 2,540 API tests, 2 to 4 minutes/);
+    const arch = flat(read('docs/ARCHITECTURE.md'));
+    assert.doesNotMatch(arch, /\| AI features \| \*\*Deferred\*\* \|/);
+    assert.match(arch, /the Cost Explorer API once a day/);
+    assert.match(arch, /the Claude API \(Anthropic\) when an admin asks/);
+    for (const doc of [arch, flat(read('docs/infrastructure.md'))]) {
+      assert.doesNotMatch(doc, /The app sends from `hello@solomonriseandcare\.org`/);
+      assert.match(doc, /contact@solomonriseandcare\.org/);
+    }
+    // The tests run with MAIL_FROM unset, so this is the code's default.
+    assert.match(config.email.from, /contact@solomonriseandcare\.org/);
+    const fieldPost = read('tests/e2e/helpers/field-post.js');
+    for (const [, names] of read('docs/CONVENTIONS.md').matchAll(/`helpers\/field-post\.js` \(([^)]*)\)/g)) {
+      for (const [, name] of names.matchAll(/`(\w+)`/g)) assert.match(fieldPost, new RegExp(`export async function ${name}\\(`), name);
+    }
+  });
+
+  test('comments: db-migrate, schema.sql, jobs.js, board.js and the e2e helpers', () => {
+    assert.doesNotMatch(flat(read('scripts/db-migrate.mjs')), /on it each file changes nothing/);
+    const schema = flat(read('db/schema.sql'));
+    assert.doesNotMatch(schema, /Creating a -- project copies them into project_checkin_rules/);
+    assert.doesNotMatch(schema, /A project's own plan: copied from its type's template when the project is created/);
+    assert.match(read('src/services/projects.js'), /No plan templates \(brief 2\.3\.6\): one Monthly update from the start/);
+    const jobs = read('src/jobs.js');
+    assert.doesNotMatch(jobs, /Run a whole job now: an admin "run now" button/);
+    assert.doesNotMatch(read('src/jobs/board.js'), /reach US university teams in their morning/);
+    assert.doesNotMatch(read('tests/e2e/helpers/server.js'), /the child then stays up unbound/);
+    assert.match(read('server.js'), /'could not listen'\);\s+process\.exit\(1\)/);
+    assert.doesNotMatch(read('tests/e2e/helpers/accounts.js'), /addAccount\('reviewer2', \{ roles: \['editor'\]/);
   });
 });
