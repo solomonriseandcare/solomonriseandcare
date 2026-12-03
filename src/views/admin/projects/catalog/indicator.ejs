@@ -13,6 +13,11 @@
   §9.7), the same page the public figures link to for signed-in staff.
   Why a counting change unpublishes: the public results would otherwise show a total
   that mixes two meanings of the number; an admin checks and switches it on again.
+  "Field workers can record removals" (allowsRemovals, DECISIONS §158) is offered only
+  while entries add up and the unit is not a percent; the hidden allowsRemovalsShown
+  tells the route the box was on the form, so an unticked box turns it off and a form
+  without the box keeps it. Changing how entries add up turns it off in the same save.
+  canAdjust adds the "Adjust" link (admins, metrics.approve; routes/admin/adjustments.js).
 %><%
   const err = (name) => errors[name];
   const u = indicator.usage;
@@ -20,7 +25,7 @@
 %>
 <%- include('../_head', { head: { title: indicator.label, back: { href: '/admin/projects/tags#indicators', label: 'Tags & indicators' }, tabs: false, badges: [indicator.retiredAt ? { text: 'Removed', kind: 'off' } : null, indicator.isApproved && indicator.isPublic && !indicator.retiredAt ? { text: 'On the website', kind: 'ok' } : null].filter(Boolean) } }) %>
 
-<p class="muted">Used on <%= usedOn.length ? usedOn.join(', ') : 'nothing yet' %>. <a href="/admin/projects/numbers/<%= indicator.id %>/sources">Where does this number come from?</a></p>
+<p class="muted">Used on <%= usedOn.length ? usedOn.join(', ') : 'nothing yet' %>. <a href="/admin/projects/numbers/<%= indicator.id %>/sources">Where does this number come from?</a><% if (locals.canAdjust && indicator.canAdjust) { %> · <a href="/admin/projects/indicators/<%= indicator.id %>/adjust">Adjust<span class="visually-hidden"> <%= indicator.label %></span></a><% } %></p>
 
 <% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
 <%# metrics.edit: the edit form. Everyone else: the same facts as a description list. -%>
@@ -58,6 +63,13 @@
     <% } %>
     <% if (err('aggregation')) { %><p class="field__error"><%= err('aggregation') %></p><% } %>
   </fieldset>
+  <% if (values.aggregation === 'sum' && !/^\s*(percent|%)\s*$/i.test(values.unit ?? '')) { %>
+  <div class="field">
+    <input type="hidden" name="allowsRemovalsShown" value="1">
+    <span class="rev-choice"><input type="checkbox" id="ind-removals" name="allowsRemovals" value="1" aria-describedby="ind-removals-help"<%= values.allowsRemovals ? ' checked' : '' %>><label for="ind-removals">Field workers can record removals (minus numbers)</label></span>
+    <span class="field__help" id="ind-removals-help">In Rise OnTheGo a worker can mark a number as “Removed / lost”, for example a wash station that broke. It is sent as a minus number and is reviewed like any entry. Only for indicators that add up and are not a percent.</span>
+  </div>
+  <% } %>
   <fieldset class="fieldset">
     <legend class="fieldset__legend">Over what time</legend>
     <span class="field__help">What the website shows: everything so far, or only the most recent month, quarter or year that has entries.</span>
@@ -75,6 +87,7 @@
   <dt>What it means</dt><dd><%= indicator.definitionText || 'Not written yet.' %></dd>
   <dt>How we avoid counting twice</dt><dd><%= indicator.dedupeRuleText || 'None.' %></dd>
   <dt>How entries add up</dt><dd><%= indicator.aggregationWords %></dd>
+  <dt>Field workers can record removals</dt><dd><%= indicator.allowsRemovals ? 'Yes (minus numbers)' : 'No' %></dd>
   <dt>Over what time</dt><dd><%= indicator.periodLabel %></dd>
 </dl>
 <% } %>

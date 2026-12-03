@@ -5,8 +5,11 @@
   project's figure, or (with ?pillarId=) a pillar's share on its Our work page. The
   list is read from the same view as the figure, so the two always agree.
   Locals: metric, project ({id, name} or null), pillar ({id, name} or null), figure ({value, asOfText, sourceCount,
-  isExample} or null), entries [{reportId, value, visitDateText, projectName,
-  submittedByName, isExample}].
+  isExample} or null), entries [{reportId, value, valueText, visitDateText, projectName,
+  submittedByName, isExample, isAdjustment, removed, reason}], canAdjust.
+  DECISIONS §158: adjustments are listed with the entries (so the list adds up to the
+  figure) with an "Adjustment" badge, their signed amount and reason; a field worker's
+  minus number shows its sign and "removed". Admins get an Adjust button.
   Rendered by src/routes/admin/metrics.js (GET /admin/projects/numbers/:id/sources)
   with data from services/metrics.js metricSources(). The page header and back link
   come from the Projects area's _head partial. "Shown as" prints the raw stored value
@@ -18,6 +21,7 @@
   title: `Where “${metric.label}” comes from`,
   back: { href: `/admin/projects/indicators/${metric.id}`, label: metric.label },
   lede: `${project ? `The figure for ${project.name}.` : pillar ? `The figure on the ${pillar.name} page of Our work, counted over that area’s projects.` : 'The figure on Our impact.'} Every public number is worked out from approved field entries; these are the ones it uses.`,
+  actions: locals.canAdjust ? [{ label: 'Adjust', href: `/admin/projects/indicators/${metric.id}/adjust${project ? `?project=${project.id}` : ''}`, kind: 'secondary' }] : [],
 } }) %>
 
 <%# The figure itself, or why the website shows none (not approved or switched off; or no approved entries yet). -%>
@@ -51,7 +55,7 @@
         <tr>
           <th scope="row"><%= e.visitDateText %></th>
           <td><%= e.projectName %><% if (e.isExample) { %> <span class="badge badge--example">Example</span><% } %></td>
-          <td><%= e.value %> <%= metric.unit %></td>
+          <td><%= e.valueText ?? e.value %> <%= metric.unit %><% if (e.isAdjustment) { %> <span class="badge badge--needs">Adjustment</span><% if (e.reason) { %><br><span class="field__help"><%= e.reason %></span><% } %><% } else if (e.removed) { %> <span class="badge badge--needs">removed</span><% } %></td>
           <td><%= e.submittedByName ?? '' %></td>
           <td><a href="/admin/entries/<%= e.reportId %>">Open entry<span class="visually-hidden"> from <%= e.visitDateText %>, <%= e.projectName %></span></a></td>
         </tr>

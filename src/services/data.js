@@ -1594,6 +1594,7 @@ const HOOKS = {
           aggregation: values.aggregation,
           period: values.period,
           pillarId: values.pillar_id,
+          allowsRemovals: Boolean(values.allows_removals),
         },
         { req: ctx.req, user: ctx.user },
       );
@@ -1603,12 +1604,14 @@ const HOOKS = {
       return { id: out.id };
     },
     update: {
-      columns: ['unit', 'value_type', 'currency', 'aggregation', 'period', 'pillar_id', 'is_public'],
+      // allows_removals (DECISIONS §158): updateMetricSettings keeps it only for an indicator
+      // that adds up and is not a percentage.
+      columns: ['unit', 'value_type', 'currency', 'aggregation', 'period', 'pillar_id', 'is_public', 'allows_removals'],
       async run(changes, ctx) {
         const m = merged(ctx.before, changes);
         await updateMetricSettings(
           ctx.key.id,
-          { unit: m.unit, valueType: m.value_type, currency: m.currency, aggregation: m.aggregation, period: m.period, pillarId: m.pillar_id, isPublic: m.is_public },
+          { unit: m.unit, valueType: m.value_type, currency: m.currency, aggregation: m.aggregation, period: m.period, pillarId: m.pillar_id, isPublic: m.is_public, allowsRemovals: Boolean(m.allows_removals) },
           { req: ctx.req, user: ctx.user },
         );
       },

@@ -1,0 +1,73 @@
+<%#
+  "Adjust an indicator" (DECISIONS §158; spec docs/specs/admin-adjustments.md §4.2): an
+  admin adds or takes off an amount on one indicator for one project, with a reason. It
+  waits in To review like any entry and counts once approved.
+  Locals: indicator (services/metrics.js rowToMetric), projects [{id, name, isExample}],
+  directions [{key, label}], today (staff clock, the date picker's max), reasonMin,
+  reasonMax, values {projectId, direction, amount, appliesTo, reason}, errors (by field,
+  _form for the rest).
+  Rendered by routes/admin/adjustments.js (GET and a refused POST of
+  /admin/projects/indicators/:id/adjust; metrics.approve and a recent sign-in code).
+  Take off / Add is a pair of radios with a positive amount box, so a minus sign can't
+  be missed or typed twice. The live preview (#adj-preview, a polite live region) is
+  filled by /js/admin/adjustments.js from …/adjust/preview; without JavaScript the form
+  still works and the server checks everything again. Errors sit under their field,
+  tied with aria-describedby and aria-invalid; _errors shows the summary at the top.
+%><%
+  const err = (name) => errors[name];
+  const described = (id, name) => [id + '-help', err(name) ? id + '-error' : null].filter(Boolean).join(' ');
+  const step = indicator.valueType === 'integer' ? '1' : 'any';
+%>
+<%- include('../projects/_head', { head: {
+  title: `Adjust “${indicator.label}”`,
+  back: { href: `/admin/projects/indicators/${indicator.id}`, label: indicator.label },
+  lede: `Add or take off an amount for one project, counted in ${indicator.unit}. It waits in To review like any entry and counts once it is approved.`,
+} }) %>
+
+<%- include('../projects/_errors', { errors }) %>
+<form method="post" action="/admin/projects/indicators/<%= indicator.id %>/adjust" class="form card" novalidate data-adjust-form data-preview="/admin/projects/indicators/<%= indicator.id %>/adjust/preview">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="field">
+    <label class="field__label" for="adj-project">Project</label>
+    <span class="field__help" id="adj-project-help">Live projects only (not drafts or Recently deleted).</span>
+    <select class="control" id="adj-project" name="projectId" required aria-describedby="<%= described('adj-project', 'projectId') %>"<%- err('projectId') ? ' aria-invalid="true"' : '' %>>
+      <option value="">Choose a project</option>
+      <% for (const p of projects) { %><option value="<%= p.id %>"<%= String(values.projectId) === String(p.id) ? ' selected' : '' %>><%= p.name %><%= p.isExample ? ' (Example)' : '' %></option><% } %>
+    </select>
+    <% if (err('projectId')) { %><p class="field__error" id="adj-project-error"><%= err('projectId') %></p><% } %>
+  </div>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Take off or add</legend>
+    <% for (const d of directions) { %>
+    <span class="rev-choice"><input type="radio" id="adj-dir-<%= d.key %>" name="direction" value="<%= d.key %>"<%= values.direction === d.key ? ' checked' : '' %>><label for="adj-dir-<%= d.key %>"><%= d.label %></label></span>
+    <% } %>
+    <% if (err('direction')) { %><p class="field__error" id="adj-direction-error"><%= err('direction') %></p><% } %>
+  </fieldset>
+  <div class="field">
+    <label class="field__label" for="adj-amount">Amount (<%= indicator.unit %>)</label>
+    <span class="field__help" id="adj-amount-help"><%= indicator.valueType === 'integer' ? 'A whole number above 0.' : 'A number above 0; decimals are fine.' %> Choose Take off to subtract.</span>
+    <input class="control" id="adj-amount" name="amount" type="number" min="0" step="<%= step %>" inputmode="<%= indicator.valueType === 'integer' ? 'numeric' : 'decimal' %>" required value="<%= values.amount %>" aria-describedby="<%= described('adj-amount', 'amount') %>"<%- err('amount') ? ' aria-invalid="true"' : '' %>>
+    <% if (err('amount')) { %><p class="field__error" id="adj-amount-error"><%= err('amount') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="adj-applies">Applies to</label>
+    <span class="field__help" id="adj-applies-help">Date it in the month or year where the mistake was. A monthly figure only counts adjustments dated in that month.</span>
+    <input class="control" id="adj-applies" name="appliesTo" type="date" required max="<%= today %>" value="<%= values.appliesTo %>" aria-describedby="<%= described('adj-applies', 'appliesTo') %>"<%- err('appliesTo') ? ' aria-invalid="true"' : '' %>>
+    <% if (err('appliesTo')) { %><p class="field__error" id="adj-applies-error"><%= err('appliesTo') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="adj-reason">Reason</label>
+    <span class="field__help" id="adj-reason-help">Required, <%= reasonMin %> to <%= reasonMax %> characters. For example: 6 households were counted twice across the October visits. Reviewers and Activity history see it; the website does not.</span>
+    <textarea class="control" id="adj-reason" name="reason" rows="4" minlength="<%= reasonMin %>" maxlength="<%= reasonMax %>" required aria-describedby="<%= described('adj-reason', 'reason') %>"<%- err('reason') ? ' aria-invalid="true"' : '' %>><%= values.reason %></textarea>
+    <% if (err('reason')) { %><p class="field__error" id="adj-reason-error"><%= err('reason') %></p><% } %>
+  </div>
+  <div class="field">
+    <h2 class="field__label" id="adj-preview-title">What changes</h2>
+    <p class="muted" id="adj-preview" role="status" aria-live="polite" aria-labelledby="adj-preview-title" data-adjust-preview>Choose a project and an amount to see the change.</p>
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Send for review</button>
+    <a class="button" href="/admin/projects/indicators/<%= indicator.id %>">Cancel</a>
+  </p>
+</form>
+<script type="module" src="<%= asset('/js/admin/adjustments.js') %>"></script>

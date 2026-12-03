@@ -15,6 +15,8 @@
   with expectedVersion (the entry's version: a card older than the entry is refused,
   so nobody approves numbers they did not see). Send back posts its own form with the
   required reason. Both return to back.
+  An adjustment (DECISIONS §158) carries an "Adjustment" badge, its signed number and its
+  reason; a field worker's minus number is marked "removed".
   The note keeps the worker's line breaks: it is split into paragraphs and lines and
   each piece is printed escaped, never as raw HTML.
 %><%
@@ -29,7 +31,7 @@
     <span class="avatar avatar--team rev-card__avatar" aria-hidden="true"><%= card.initials %></span>
     <div class="rev-card__who">
       <h<%= h %> class="rev-card__title" id="entry-<%= card.id %>-h"><%= card.projectName %></h<%= h %>>
-      <p class="rev-card__meta"><%= card.who %> · <%= card.dateText %><% if (card.entryType !== 'visit') { %> · <%= card.kindLabel %><% } %><% if (card.isExample) { %> <span class="badge badge--example">Example</span><% } %></p>
+      <p class="rev-card__meta"><%= card.who %> · <%= card.dateText %><% if (card.isAdjustment) { %> <span class="badge badge--needs" data-adjustment-badge>Adjustment</span><% } else if (card.entryType !== 'visit') { %> · <%= card.kindLabel %><% } %><% if (card.isExample) { %> <span class="badge badge--example">Example</span><% } %></p>
     </div>
     <div class="rev-card__actions">
       <% if (card.mode === 'readonly') { %>
@@ -69,8 +71,11 @@
 
   <% if (card.numbers.length) { %>
   <ul class="rev-nums" aria-label="Numbers">
-    <% for (const m of card.numbers) { %><li class="rev-num"><b><%= m.value %></b> <%= m.label %><%= m.unit && !m.label.toLowerCase().includes(String(m.unit).toLowerCase()) ? ` (${m.unit})` : '' %></li><% } %>
+    <% for (const m of card.numbers) { %><li class="rev-num"><b><%= m.valueText ?? m.value %></b> <%= m.label %><%= m.unit && !m.label.toLowerCase().includes(String(m.unit).toLowerCase()) ? ` (${m.unit})` : '' %><% if (m.removed) { %> <span class="badge badge--needs">removed</span><% } %></li><% } %>
   </ul>
+  <% } %>
+  <% if (card.isAdjustment && card.note) { %>
+  <p class="rev-card__note-label"><strong>Reason for the adjustment</strong> <span class="muted">(made by <%= card.who %>)</span></p>
   <% } %>
   <% if (card.note) { %>
   <div class="rev-card__note"><% for (const lines of paragraphs(card.note)) { %><p><% lines.forEach((line, i) => { %><%= line %><% if (i < lines.length - 1) { %><br><% } %><% }) %></p><% } %></div>

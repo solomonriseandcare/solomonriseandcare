@@ -33,7 +33,7 @@ import { ZodError, z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { STATUS_LABELS, getEntry, mayApproveOwn, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
+import { STATUS_LABELS, getEntry, mayApproveOwn, rejectEntry, removalMetricIds, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
 import { defaultMetricIds, metricCatalog, staffToday } from '../../services/checkins.js';
 import { cardForEntry } from '../../services/review.js';
 import { fallbackSentences } from '../../admin/review-helpers.js';
@@ -234,10 +234,20 @@ async function editableNumbers(entry, posted) {
   const catalog = await metricCatalog();
   const ids = new Set([...entry.metrics.map((m) => m.metricId), ...defaultMetricIds(entry.entryType, catalog), ...entry.checkins.flatMap((c) => c.metricIds)]);
   const current = new Map(entry.metrics.map((m) => [m.metricId, m.value]));
+  // DECISIONS §158: a box takes a minus number on an adjustment, or for an indicator
+  // that allows removals (staffEdit checks again).
+  const removals = await removalMetricIds([...ids]);
   return [...ids]
     .map((id) => catalog.byId.get(id))
     .filter(Boolean)
-    .map((m) => ({ id: m.id, label: m.label, unit: m.unit, valueType: m.valueType, value: posted ? (posted[`metric-${m.id}`] ?? '') : (current.get(m.id) ?? '') }));
+    .map((m) => ({
+      id: m.id,
+      label: m.label,
+      unit: m.unit,
+      valueType: m.valueType,
+      allowsMinus: entry.isAdjustment || removals.has(m.id),
+      value: posted ? (posted[`metric-${m.id}`] ?? '') : (current.get(m.id) ?? ''),
+    }));
 }
 
 /**

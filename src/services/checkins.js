@@ -142,6 +142,7 @@ export const ENTRY_TYPE_LABELS = Object.freeze({
   business_metrics: 'Business numbers',
   story: 'Story',
   photos: 'Photos only',
+  adjustment: 'Adjustment',
 });
 
 export const STATE_LABELS = Object.freeze({

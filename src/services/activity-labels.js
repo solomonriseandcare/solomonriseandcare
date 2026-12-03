@@ -194,6 +194,7 @@ export const ACTION_LABELS = Object.freeze({
   'report.reject': 'Rejected a field entry',
   'report.withdraw': 'Withdrew an approved field entry',
   'report.staff_edit': 'Corrected a field entry',
+  'report.adjust': 'Adjusted an indicator for a project (sent for review)',
   'report.resolve_conflict': 'Chose between two versions of a field entry',
   'entry.baseline': 'Recorded a program’s starting figures from SRCA’s records',
 
