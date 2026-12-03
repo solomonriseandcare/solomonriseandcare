@@ -702,7 +702,10 @@ T.push({
     idKey(),
     ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
     ...ruleColumns(),
-    date('start_date', 'Counts from', { readOnly: true, help: 'The project’s start date.' }),
+    date('start_date', 'Counts from', {
+      readOnly: true,
+      help: 'The project’s start date. An earlier version keeps the one it had, and so does a one-time check-in due before the project’s start (it was asked before the start moved).',
+    }),
     date('end_date', 'Stops on'),
     bool('is_active', 'In the current plan', { readOnly: true, help: 'No means an earlier version of a check-in, kept for the check-ins it already made.' }),
     ref('from_template_rule_id', 'Copied from', 'checkin_template_rules', { readOnly: true }),

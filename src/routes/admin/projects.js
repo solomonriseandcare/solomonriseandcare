@@ -98,7 +98,18 @@ function checkinValues(page, posted, startDate) {
   }
   return posted.map((r) => {
     const was = r.id != null ? saved.get(String(r.id)) : null;
-    return { ...(was ?? {}), ...r, isNew: r.id == null, name: r.name, finished: Boolean(was?.finished) };
+    // The saved row's notes and marks are about its saved day: a row posted as another
+    // day, or no longer one-time, drops them.
+    const sameDay = Boolean(was) && r.every === 'once' && r.startOn === was.startOn;
+    return {
+      ...(was ?? {}),
+      ...r,
+      isNew: r.id == null,
+      name: r.name,
+      finished: Boolean(was?.finished),
+      neverAsked: sameDay && Boolean(was.neverAsked),
+      beforeStart: sameDay && Boolean(was.beforeStart),
+    };
   });
 }
 

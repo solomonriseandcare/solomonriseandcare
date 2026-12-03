@@ -132,12 +132,14 @@ Each project asks its field team for updates on a schedule. In **Check-ins**, ea
 - **Name**: what workers see on their To do list, for example "Monthly update" or "Quarterly photos". It fills itself in from the type and how often until you type your own.
 - **Type**: **Entry** (the numbers ticked in What workers report, a note and photos), **Photos** (photos only) or **Story**.
 - **How often**: once on a date, every week, every 2 weeks, every month or every 3 months.
-- **Starting**: the day of the first one (**On** for a one-time check-in). It can't be before the project starts. A one-time check-in added to an active project is today or later: workers are asked from its day on.
+- **Starting**: the day of the first one (**On** for a one-time check-in). It can't be before the project starts. A one-time check-in you add or move must be today or later, since workers are asked from its day on. Earlier days are fine on a new project, or a planned one that hasn't been Active yet (they are asked when it becomes Active), and for a one-time check-in workers were already asked for that nobody has sent or skipped (it moves). A one-time check-in whose day passed before workers were asked says so on its row: move it to a later day (or today, on an Active project), or remove it.
+
+Two check-ins with the same name, type, how often and day are refused: workers would be asked twice.
 
 Choose **+ Add a check-in** for another, or **Remove** to stop one. Then **Save**: every check-in is saved together.
 
 - Each check-in puts the project on each field worker's **To do** list when it is due (Late when it is overdue), and opens the right form on the phone. An entry sent without choosing a check-in counts for the earliest open one of its type.
-- Changing a check-in changes only the ones still to come; past check-ins stay as they were. **Remove** keeps its past check-ins too, and a late one stays on the field team's To do until someone sends it. A one-time check-in that field staff already sent can only be renamed.
+- Changing a check-in changes only the ones still to come; past check-ins stay as they were. **Remove** keeps its past check-ins too, and a late one stays on the field team's To do until someone sends it. A one-time check-in that field staff already sent can only be renamed, and keeps its day if the project's start moves, even a day before the new start; it stays there if its entry is later rejected.
 - What an Entry must contain is set in **What workers report**, not here. For a school that sends a monthly photo and attendance: a monthly Entry with Attendance ticked and Required, or a monthly Entry and a monthly Photos check-in.
 - **What workers are asked now**, under the list, shows each check-in's late, due or next date as saved.
 - New projects start with one Monthly update. Entries are asked for once the project is **Active**.

@@ -399,11 +399,14 @@ function initCheckins(form) {
 
   // Check-ins start on or after the project's start: moving the start carries along the
   // ones that started with the project, and any day now before it (the server refuses
-  // one before the start).
+  // one before the start). Not a one-time check-in kept on its own day before the start
+  // (data-ck-keep, while its day is as drawn): workers were asked for it on that day, and
+  // the server keeps it there.
   let lastStart = projectStart?.value ?? '';
   projectStart?.addEventListener('change', () => {
     if (!projectStart.value) return;
     for (const date of $$('[data-ck-start]', list)) {
+      if (date.hasAttribute('data-ck-keep') && date.value === date.defaultValue) continue;
       if (!date.value || date.value === lastStart || date.value < projectStart.value) date.value = projectStart.value;
     }
     lastStart = projectStart.value;
