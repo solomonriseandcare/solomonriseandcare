@@ -304,8 +304,38 @@ function measure() {
  // The page's scroll-padding-top (site.css: the bar's height and a little more) is the
  // line a browser scrolls a focused element below, so it is the line to stay under.
  clearTop = Math.max(topBar ? topBar.offsetHeight : 0, parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0);
+ fitRail();
  railX = rail.offsetLeft; // 0 while the rail is hidden (phones): labels then run to the stage's edge
  tipW = [];
+}
+// Port (final polish R39 review): the rail stays between the fixed top bar and the
+// "Reduce motion" controls under it, however many stops there are (WCAG 2.4.11: a
+// focused stop is never under the bar; 2.5.8: no target under 24 px, none overlapping
+// another control). tour.css's 36 px rows with 2 px gaps, centred in the stage, while
+// they fit; with more stops (R39's example projects) the rows shrink toward 24 px (their
+// place-name pill tightens its line-height to fit), then lose their gap, and the rail
+// centres in the free band; when even that doesn't fit (a short window), the rail goes,
+// as on phones (§7.7), and the cards' buttons, the pins and scrolling still reach every
+// stop. Sizes through the CSSOM (strict CSP); a shrunk row has a fixed height, so the
+// rail's height is known without reading the layout back.
+const RAIL_ROW_MIN = 24, RAIL_ROW_MAX = 36, RAIL_GAP = 2, RAIL_PAD = 8;
+function fitRail() {
+ rail.style.display = rail.style.top = rail.style.gap = "";
+ const rows = railBtns.map(b => [b, b.querySelector(".l")]);
+ for (const [b, l] of rows) { b.style.minHeight = b.style.height = ""; if (l) l.style.lineHeight = ""; }
+ const n = railBtns.length;
+ if (!n || getComputedStyle(rail).display === "none") return; // phones and edit mode: tour.css hides it
+ const ctl = stage.querySelector(".tour-ctl");
+ const top = clearTop + RAIL_PAD, bottom = (ctl ? ctl.offsetTop : H) - RAIL_PAD, room = bottom - top;
+ let gap = RAIL_GAP, row = Math.min(RAIL_ROW_MAX, Math.floor((room - gap * (n - 1)) / n));
+ if (row < RAIL_ROW_MIN) { gap = 0; row = Math.min(RAIL_ROW_MAX, Math.floor(room / n)); }
+ if (row < RAIL_ROW_MIN) { rail.style.display = "none"; return; }
+ if (row < RAIL_ROW_MAX) for (const [b, l] of rows) { b.style.minHeight = b.style.height = row + "px"; if (l) l.style.lineHeight = "1.2"; }
+ if (gap !== RAIL_GAP) rail.style.gap = "0px";
+ // Worked out rather than measured: under reduced motion site.css gives every property
+ // a 0.01 ms transition, so a size read straight after the change is still the old one.
+ const tall = n * row + gap * (n - 1);
+ if (H / 2 - tall / 2 < top || H / 2 + tall / 2 > bottom) rail.style.top = Math.round(top + room / 2) + "px";
 }
 // A rebuild can shorten the track under a visitor who isn't scrolling, so the bar's
 // float is re-checked with every new height.
@@ -483,13 +513,13 @@ async function loadMap() {
  // The button goes once used; keyboard focus moves to its neighbour rather than falling
  // back to the top of the page (WCAG 2.4.3).
  if (document.activeElement === loadBtn) motionBtn.focus({preventScroll: true});
- loadBtn.hidden = true;
+ loadBtn.hidden = true; measure(); dirty = true; // the controls' row changed: refit the rail
  try { await loadScript(MAPLIBRE_SRC); initML(); } catch (e) { console.warn("Map: the detailed map didn't load."); }
 }
 async function loadExtras() {
  if (!reduce) { try { await loadScript(LENIS_SRC); startLenis(); } catch (e) { /* native scrolling is the fallback */ } }
  if (!hasWebGL()) return;
- if (slowConnection()) { loadBtn.hidden = false; return; }
+ if (slowConnection()) { loadBtn.hidden = false; measure(); dirty = true; return; }
  loadMap();
 }
 const whenIdle = fn => (window.requestIdleCallback ? requestIdleCallback(fn, {timeout: 2000}) : setTimeout(fn, 1));
@@ -588,6 +618,7 @@ if (staticMode) {
  document.addEventListener("keydown", onKey);
 
  motionBtn.hidden = false;
+ measure(); dirty = true; // the rail fits above the controls it now shows (fitRail)
  motionBtn.setAttribute("aria-pressed", String(reduce));
  motionBtn.addEventListener("click", () => setMotion(!reduce));
  loadBtn.addEventListener("click", loadMap);

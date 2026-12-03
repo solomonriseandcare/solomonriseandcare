@@ -94,6 +94,9 @@ const PROBLEMS = Object.freeze({
   no_approved_entry: 'Waiting for a first approved field entry.',
   project_hidden: 'The project isn’t shown on the website yet, so its pin stays off the map. Turn on “Show on the website” in Projects.',
   examples_hidden: 'Example projects are hidden on the website, so this example pin stays off the map. An admin can show them with “Show example projects on the website” on the Website page.',
+  // An example pin on a real project (D7's owned-row rule): "Show example projects on
+  // the website" never shows it, only example data itself does.
+  example_row_hidden: 'This pin is marked as example data on a real project, so it stays off the map while example data is switched off. “Show example projects on the website” doesn’t change that.',
   photo_needs_consent: MESSAGES.consentRequired,
   photo_not_usable: 'The chosen photo can’t be shown publicly yet. Choose another photo, or use the latest approved photo.',
 });
@@ -1015,8 +1018,9 @@ function adminPinQuery(conn) {
       db.raw('(select lm.focal_y from media lm where lm.id = lp.media_id) as latest_fy'),
       db.raw("coalesce(nullif(ru.display_name, ''), ru.email::text) as requested_by_name"),
       // Whether the public gate's example rules let this pin through (D7): the same two
-      // expressions listPublicPins applies.
-      db.raw(`(${PROJECT_VISIBLE_SQL} and ${ownedVisibleSql('mp.is_example')}) as examples_visible`),
+      // expressions listPublicPins applies, read apart so the editor names the right cause.
+      db.raw(`(${PROJECT_VISIBLE_SQL}) as example_project_visible`),
+      db.raw(`(${ownedVisibleSql('mp.is_example')}) as example_row_visible`),
     );
 }
 
@@ -1026,7 +1030,8 @@ function problemsOf(r, working) {
   if (r.public_lat == null || r.public_lon == null) out.push('no_location');
   if (!(Number(r.approved_count) > 0)) out.push('no_approved_entry');
   if (!r.project_is_published) out.push('project_hidden');
-  if (!r.examples_visible) out.push('examples_hidden');
+  if (!r.example_project_visible) out.push('examples_hidden');
+  else if (!r.example_row_visible) out.push('example_row_hidden');
   if (working?.photoMediaId && !working.photoConsentConfirmed) out.push('photo_needs_consent');
   else if (working?.photoMediaId && !r.photo_usable) out.push('photo_not_usable');
   return out.map((code) => ({ code, message: PROBLEMS[code] }));

@@ -35,6 +35,7 @@ import { createUser } from '../helpers/auth.js';
 import { registerTeardown } from '../helpers/testDb.js';
 import { DB_DIR, ROOT_DIR } from '../../scripts/lib/dbsetup.mjs';
 import { BOUNDS, KM, PATHS, proj, rings } from '../../public/js/map/coastline.js';
+import { PROJECTS as SRCA_PROGRAMMES } from '../../scripts/srca-projects/data.js';
 
 const { request, db, dbName } = await createTestApp();
 const { setSetting } = await import('../../src/services/settings.js');
@@ -194,6 +195,17 @@ describe('phase 10 of db/seed-demo.sql, loaded the production way', () => {
     assert.match(whole.stderr, /--seed-demo-only --phase 10/);
     assert.deepEqual(await snapshot(), before, 'the refused run changed nothing');
 
+    // So is any other single phase (review: `--phase 9` re-pointed SRCA's three
+    // indicators at example text). Only phase 10 is known to leave real rows alone.
+    for (const phase of ['9', '2']) {
+      const one = dbInit('--seed-demo-only', '--phase', phase);
+      assert.equal(one.status, 2, one.stdout + one.stderr);
+      assert.match(one.stderr, new RegExp(`holds 1 real project, so phase ${phase} of db/seed-demo\\.sql is not loaded`));
+      assert.match(one.stderr, /Only phase 10 may be added to a database with real projects: --seed-demo-only --phase 10/);
+      assert.doesNotMatch(one.stdout, /Running db\/seed-demo\.sql/);
+      assert.deepEqual(await snapshot(), before, `the refused phase ${phase} changed nothing`);
+    }
+
     const res = dbInit('--seed-demo-only', '--phase', '10');
     assert.equal(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout, /Mode: {3}add phase 10 of seed-demo\.sql/);
@@ -234,6 +246,57 @@ describe('phase 10 of db/seed-demo.sql, loaded the production way', () => {
     const whole = await snapshot();
     await asOwner(SEED);
     assert.deepEqual(await snapshot(), whole, 'the whole file, a second time');
+  });
+
+  test('a second run never undoes an admin’s edit: a removed pin or tag stays removed', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');
+    const pinOf = (slug) => `(select id from map_pins where project_id = (select id from projects where slug = '${slug}'))`;
+    const project = (slug) => `(select id from projects where slug = '${slug}')`;
+    const tag = (slug) => `(select id from project_tags where slug = '${slug}')`;
+    // An admin takes Gizo's pin off the map (pins are soft-deleted, as Recently deleted
+    // does with a deleted project's pin), removes Visale's second tag and Kia's only one.
+    await asOwner(`
+      update map_pins set deleted_at = now() where id = ${pinOf('gizo-fish-market-stall')};
+      delete from project_tag_links where project_id = ${project('visale-home-repairs')} and tag_id = ${tag('job-creation')};
+      delete from project_tag_links where project_id = ${project('kia-kindergarten-classroom')};
+    `);
+    try {
+      const before = await snapshot();
+      const again = dbInit('--seed-demo-only', '--phase', '10');
+      assert.equal(again.status, 0, again.stdout + again.stderr);
+      assert.deepEqual(await snapshot(), before, 'no row changed: the pin and the tags stay removed, nothing else moved');
+      const [live] = await q(`select count(*)::int as n from map_pins where project_id = ${project('gizo-fish-market-stall')} and deleted_at is null`);
+      assert.equal(live.n, 0, 'no new live pin for Gizo');
+      assert.ok(!(await listPublicPins()).some((p) => p.project.slug === 'gizo-fish-market-stall'));
+    } finally {
+      await asOwner(`
+        update map_pins set deleted_at = null where id = ${pinOf('gizo-fish-market-stall')};
+        insert into project_tag_links (project_id, tag_id) values
+          (${project('visale-home-repairs')}, ${tag('job-creation')}), (${project('kia-kindergarten-classroom')}, ${tag('education')});
+      `);
+    }
+  });
+
+  test('stops, changing nothing, when a focus area or a project tag it reads is missing', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');
+    const cases = [
+      [`update focus_areas set key = 'shelter-renamed' where key = 'shelter'`, `update focus_areas set key = 'shelter' where key = 'shelter-renamed'`,
+        /phase 10 needs these focus areas \(by key\), which this database lacks: shelter\. Nothing was changed\./],
+      [`update project_tags set slug = 'education-renamed' where slug = 'education'`, `update project_tags set slug = 'education' where slug = 'education-renamed'`,
+        /phase 10 needs these project tags \(by slug\), which this database lacks: education\. Nothing was changed\./],
+    ];
+    for (const [rename, back, message] of cases) {
+      await asOwner(rename);
+      try {
+        const before = await snapshot();
+        const res = dbInit('--seed-demo-only', '--phase', '10');
+        assert.equal(res.status, 1, res.stdout + res.stderr);
+        assert.match(res.stderr, message);
+        assert.deepEqual(await snapshot(), before);
+      } finally {
+        await asOwner(back);
+      }
+    }
   });
 
   test('db-init --phase: only with --seed-demo-only, only a phase the file has', () => {
@@ -321,6 +384,34 @@ describe('the ten example projects', () => {
     }
     const points = examples.map((p) => `${p.lat},${p.lon}`);
     assert.equal(new Set(points).size, points.length, 'no two example projects share a point');
+
+    // Nor with SRCA's own projects: those in this database and the programmes
+    // scripts/load-srca-projects.mjs loads in production (all in Honiara), and phase
+    // 10's stay at least 2 km from each, so no example stands on or next to a real
+    // place. (Honiara's pins still touch on the map at the tour's zoom, as SRCA's own
+    // do with each other, 1.5 km apart: accepted, examples-decisions.)
+    const real = [
+      ...(await q(`select slug, public_lat::float as lat, public_lon::float as lon from projects where not is_example and public_lat is not null`)),
+      ...SRCA_PROGRAMMES.filter((p) => p.lat != null).map((p) => ({ slug: `srca:${p.slug}`, lat: p.lat, lon: p.lon })),
+    ];
+    assert.ok(real.length >= 9, 'the database’s real project and SRCA’s eight programmes');
+    const km = (a, b) => {
+      const rad = Math.PI / 180;
+      const x = (b.lon - a.lon) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
+      return Math.hypot(x, (b.lat - a.lat) * rad) * 6371;
+    };
+    // Known: phase 2's Honiara bakery (loaded in production long before R39) sits on
+    // SRCA's school-fees point. Phase 10 may not change it (it changes no row outside
+    // its own projects); the hand-over asks an admin to move that example's point.
+    const KNOWN = new Set(['bakery-training-kitchen|srca:school-fees']);
+    for (const e of examples) {
+      for (const r of real) {
+        if (KNOWN.has(`${e.slug}|${r.slug}`)) continue;
+        assert.notEqual(`${e.lat},${e.lon}`, `${r.lat},${r.lon}`, `${e.slug} shares a point with ${r.slug}`);
+        if (!SLUGS.includes(e.slug)) continue;
+        assert.ok(km(e, r) >= 2, `${e.slug} (${e.lat}, ${e.lon}) is ${km(e, r).toFixed(2)} km from ${r.slug} (${r.lat}, ${r.lon})`);
+      }
+    }
   });
 
   test('2-4 indicators each, the goal among them; 4-10 approved entries over the last twelve months; three waiting', async () => {

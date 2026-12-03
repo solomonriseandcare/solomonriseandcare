@@ -28,9 +28,10 @@
 //   * --seed-demo-only --phase N runs only the text between seed-demo.sql's "BEGIN phase
 //     N" and "END phase N" banners, in its own transaction (final polish R39). It is the
 //     only way to add example rows to a database with real content: the whole file also
-//     runs phase 9, which publishes example text on real indicators, so --seed-demo-only
-//     without --phase refuses (exit code 2) when the database holds any project that is
-//     not an example. Production adds the example projects with --phase 10.
+//     runs phase 9, which publishes example text on real indicators, so on a database
+//     that holds any project that is not an example, --seed-demo-only refuses (exit code
+//     2) unless --phase names a phase proven safe there (only 10). Production adds the
+//     example projects with --phase 10.
 //   * --migrate applies one file from db/migrations/ to an initialised database, in one
 //     transaction under SET ROLE srca_owner, and records its name and SHA-256 in
 //     schema_migrations (created on first use). A file already recorded there is
@@ -77,7 +78,7 @@ Modes (default: initialise an empty database with roles.sql, schema.sql, seed.sq
   --check               connect, report what is there, change nothing
   --seed-demo           initialise, then also load db/seed-demo.sql (example data)
   --seed-demo-only      load db/seed-demo.sql into an already initialised database;
-                        refused on a database with real projects unless --phase is given
+                        on a database with real projects only --phase 10 is allowed
   --sync-app-password   set srca_app's password from its secret (after a rotation)
   --migrate <file>      apply one db/migrations/*.sql file to an initialised database,
                         once: it is recorded in schema_migrations and never run again
@@ -540,7 +541,8 @@ async function runInit(client, s, appCreds) {
       throw new Refused(
         `The database "${s.database}" already has ${existing.length} tables or views (${sample}${existing.length > 5 ? ', ...' : ''}).\n` +
           '  It looks initialised, so nothing was run and nothing was changed.\n' +
-          '  To add the demo data use --seed-demo-only; after rotating srca/prod/db-app use --sync-app-password.',
+          '  To add demo data use --seed-demo-only --phase <n> (the whole file only on a database without real projects);\n' +
+          '  after rotating srca/prod/db-app use --sync-app-password.',
       );
     }
     step('The database is empty');
@@ -592,6 +594,11 @@ function seedDemoPhase(sql, phase) {
   return lines.map((l, i) => (i >= begin && i <= end ? l : '')).join('\n');
 }
 
+// The phases of db/seed-demo.sql that may be added to a database holding real projects:
+// phase 10 (R39) reads only reference data and phase 2's example account and writes only
+// its own example rows (tests/api/example-projects.test.js compares every table).
+const SAFE_ON_REAL_DATA = new Set([10]);
+
 async function runSeedDemoOnly(client, s) {
   const file = 'seed-demo.sql';
   let demo;
@@ -608,13 +615,25 @@ async function runSeedDemoOnly(client, s) {
     if (!existing.includes('users')) {
       throw new Refused(`The database "${s.database}" is not initialised (no users table). Run without --seed-demo-only first.`);
     }
-    if (s.seedPhase === undefined) {
+    // A database with real content (any project that is not an example) takes only the
+    // phases proven to leave real rows alone, checked on every call: a mistyped
+    // --phase 9 would publish example text on SRCA's own indicators.
+    if (s.seedPhase === undefined || !SAFE_ON_REAL_DATA.has(s.seedPhase)) {
       const { rows } = await client.query('select count(*)::int as n from projects where not is_example');
-      if (rows[0].n > 0) {
+      const n = rows[0].n;
+      const holds = `The database "${s.database}" holds ${n} real project${n === 1 ? '' : 's'}`;
+      if (n > 0 && s.seedPhase === undefined) {
         throw new Refused(
-          `The database "${s.database}" holds ${rows[0].n} real project${rows[0].n === 1 ? '' : 's'}, so the whole of db/${file} is not loaded:\n` +
+          `${holds}, so the whole of db/${file} is not loaded:\n` +
             '  its phase 9 publishes example text on real indicators. Nothing was changed.\n' +
             '  Load only the phase you need, e.g. the example projects: --seed-demo-only --phase 10',
+        );
+      }
+      if (n > 0) {
+        throw new Refused(
+          `${holds}, so phase ${s.seedPhase} of db/${file} is not loaded:\n` +
+            '  it may change rows that are not examples (phase 9 publishes example text on real indicators). Nothing was changed.\n' +
+            `  Only phase ${[...SAFE_ON_REAL_DATA].join(', ')} may be added to a database with real projects: --seed-demo-only --phase 10`,
         );
       }
     }

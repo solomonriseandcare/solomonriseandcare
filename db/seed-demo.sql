@@ -4690,7 +4690,8 @@ commit;
 -- dev-database oddity cannot happen here).
 --
 -- Numbers: realistic for the kind of work, rising over the last twelve months (dates
--- relative to srca_today(), so the tour and "Last 30 days" stay full for months).
+-- relative to srca_today() on the day the phase is loaded, so the tour stays full;
+-- "Last 30 days" empties about a month after loading).
 -- Each project works toward a goal on one of its indicators that reads 40-90 %.
 -- Approved entries have reviewed_by null, as no person reviewed them (example rows
 -- only); three entries wait for review. Every root row is example data (is_example).
@@ -4701,6 +4702,9 @@ commit;
 -- Fixed uuids (ea…, "example, phase 10 = 0xa") make the section safe to run twice:
 --   field_reports  ea000000-0000-4000-8000-0000000PPNN (project PP, entry NN)
 --   media          eaa00000-0000-4000-8000-0000000000PP
+-- A second run never undoes an admin's edit: a project's text, tags, indicators, pin
+-- and business profile are added only while it has none (a removed pin, which is kept
+-- as Recently deleted, still counts; tags only for a project this run creates).
 begin;
 
 -- Stop before changing anything when what this phase reads is missing.
@@ -4730,6 +4734,19 @@ begin
    where not exists (select 1 from provinces p where p.name = k);
   if missing is not null then
     raise exception 'db/seed-demo.sql phase 10 needs these provinces, which this database lacks: %. Nothing was changed.', missing;
+  end if;
+  -- Read by key and slug below; a missing one would silently drop a project or a tag.
+  select string_agg(k, ', ' order by k) into missing
+    from unnest(array['edu', 'water', 'shelter', 'jobs']) as k
+   where not exists (select 1 from focus_areas fa where fa.key = k);
+  if missing is not null then
+    raise exception 'db/seed-demo.sql phase 10 needs these focus areas (by key), which this database lacks: %. Nothing was changed.', missing;
+  end if;
+  select string_agg(k, ', ' order by k) into missing
+    from unnest(array['basic-needs', 'education', 'job-creation']) as k
+   where not exists (select 1 from project_tags t where t.slug = k);
+  if missing is not null then
+    raise exception 'db/seed-demo.sql phase 10 needs these project tags (by slug), which this database lacks: %. Nothing was changed.', missing;
   end if;
 end;
 $$;
@@ -9202,7 +9219,9 @@ join provinces pr on pr.name = v.province_name
 join metric_definitions gm on gm.key = v.goal_key
 on conflict (slug) do nothing;
 
--- Tags: each project's pillar, and a second one where the work serves two.
+-- Tags: each project's pillar, and a second one where the work serves two. Only for a
+-- project this run created (created_at is the transaction's now()), so a tag an admin
+-- later removed, even a project's last one, is never put back by a second run.
 insert into project_tag_links (project_id, tag_id)
 select p.id, t.id
 from (values
@@ -9217,7 +9236,7 @@ from (values
   ('ulawa-school-library',               'education'),
   ('vanikoro-cyclone-ready-homes',       'basic-needs')
 ) as v (slug, tag_slug)
-join projects p on p.slug = v.slug and p.is_example
+join projects p on p.slug = v.slug and p.is_example and p.created_at = now()
 join project_tags t on t.slug = v.tag_slug
 on conflict do nothing;
 
@@ -9547,7 +9566,9 @@ where v.business_profile_id = bp.id
 -- order is untouched), in an order that flies west to east and back across the
 -- country. The art is one of the six existing keys (map_pin_versions CHECK); the card
 -- shows the project's picture anyway. Published by the example editor when that
--- account exists. A project that already has a live pin is skipped.
+-- account exists. A project that has a pin, even a removed one (soft-deleted: an admin
+-- took it off the map, or the project is in Recently deleted), is skipped, so a second
+-- run never puts a removed pin back on the public map.
 insert into map_pins (project_id, status, tour_order, is_example, published_by, published_at)
 select p.id, 'published',
        (select coalesce(max(x.tour_order), 0) from map_pins x where x.deleted_at is null) + v.n,
@@ -9560,7 +9581,7 @@ from (values
 ) as v (slug, n)
 join projects p on p.slug = v.slug and p.is_example
 left join (select id from users where email = 'editor.demo@example.org') eu on true
-where not exists (select 1 from map_pins x where x.project_id = p.id and x.deleted_at is null);
+where not exists (select 1 from map_pins x where x.project_id = p.id);
 
 insert into map_pin_versions (map_pin_id, version_no, card_title, card_text, span, art_key, photo_media_id,
                               photo_consent_confirmed, created_by, change_note)

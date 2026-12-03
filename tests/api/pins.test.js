@@ -251,15 +251,25 @@ describe('GET /api/public/map-pins: the public gate (§7.10, §21.1 #7)', () => 
       assert.equal(byId.get(ctx.livePin.id).projectSlug, ctx.live.slug);
       assert.ok(!byId.has(stray.id), 'an example pin on a real project stays off');
       assert.deepEqual(await problemsOf(ctx.examplePin), [], 'the editor has nothing to warn about');
-      assert.deepEqual((await problemsOf(stray)).map((p) => p.code), ['examples_hidden']);
+      // The stray pin's cause is its own example flag, not the project: the editor says
+      // so rather than pointing at a switch that is already on.
+      const strayProblems = await problemsOf(stray);
+      assert.deepEqual(strayProblems.map((p) => p.code), ['example_row_hidden']);
+      assert.equal(
+        strayProblems[0].message,
+        'This pin is marked as example data on a real project, so it stays off the map while example data is switched off. “Show example projects on the website” doesn’t change that.',
+      );
 
       await setSetting('show_example_projects', false, null);
       assert.ok(!(await publicIds()).includes(ctx.examplePin.id), 'switched off, it leaves the map');
+      const exampleCodes = (await problemsOf(ctx.examplePin)).map((p) => p.code);
+      assert.ok(exampleCodes.includes('examples_hidden') && !exampleCodes.includes('example_row_hidden'), `the project rule, named once: ${exampleCodes}`);
       const hidden = (await problemsOf(ctx.examplePin)).find((p) => p.code === 'examples_hidden');
       assert.equal(
         hidden?.message,
         'Example projects are hidden on the website, so this example pin stays off the map. An admin can show them with “Show example projects on the website” on the Website page.',
       );
+      assert.deepEqual((await problemsOf(stray)).map((p) => p.code), ['example_row_hidden'], 'both switches off: still its own flag');
     } finally {
       await setSetting('show_example_projects', false, null);
       await setSetting('show_example_data', true, null);

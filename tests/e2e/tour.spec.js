@@ -465,13 +465,13 @@ test.describe('“Show example projects on the website” on, example data off (
   const REAL = 'e2e-real-tour-stop';
   let saved = [];
 
-  test.beforeAll(async () => {
-    saved = await query(`select key, value from settings where key in ('show_example_data', 'show_example_projects')`);
+  /** One of SRCA's own projects with an approved entry and a published pin. */
+  async function addRealStop(slug, name, [lat, lon]) {
     await query(`
       with admin as (select ur.user_id as id from user_roles ur join roles r on r.id = ur.role_id where r.key = 'admin' order by ur.user_id limit 1),
       p as (
         insert into projects (slug, name, project_type_id, focus_area_id, province_id, area_label, public_lat, public_lon, status, start_date, is_published, is_example)
-        select $1, 'E2E real stop', pt.id, fa.id, pr.id, 'Honiara', -9.44, 159.98, 'active', current_date - 100, true, false
+        select $1, $2, pt.id, fa.id, pr.id, 'Honiara', $3, $4, 'active', current_date - 100, true, false
           from project_types pt, focus_areas fa, provinces pr
          where pt.name = 'Water well or tank' and fa.key = 'water' and pr.name = 'Honiara (capital territory)'
         returning id),
@@ -485,14 +485,25 @@ test.describe('“Show example projects on the website” on, example data off (
       v as (
         insert into map_pin_versions (map_pin_id, version_no, card_text, art_key)
         select mp.id, 1, 'SRCA’s own stop for this test.', 'tank' from mp returning id)
-      select count(*) from v`, [REAL]);
+      select count(*) from v`, [slug, name, lat, lon]);
     // A second statement: an UPDATE can't see rows its own statement's WITH inserted.
     await query(
       `update map_pins m set published_version_id = v.id, draft_version_id = v.id
          from map_pin_versions v, projects p
         where v.map_pin_id = m.id and p.id = m.project_id and p.slug = $1`,
-      [REAL],
+      [slug],
     );
+  }
+  async function removeStops(slugs) {
+    // The pin's versions go with it (on delete cascade).
+    await query(`delete from map_pins where project_id in (select id from projects where slug = any($1::text[]))`, [slugs]);
+    await query(`delete from field_reports where project_id in (select id from projects where slug = any($1::text[]))`, [slugs]);
+    await query(`delete from projects where slug = any($1::text[])`, [slugs]);
+  }
+
+  test.beforeAll(async () => {
+    saved = await query(`select key, value from settings where key in ('show_example_data', 'show_example_projects')`);
+    await addRealStop(REAL, 'E2E real stop', [-9.44, 159.98]);
     await query(`update settings set value = 'false'::jsonb where key = 'show_example_data'`);
     await query(`insert into settings (key, value) values ('show_example_projects', 'true'::jsonb)
                  on conflict (key) do update set value = excluded.value`);
@@ -500,10 +511,7 @@ test.describe('“Show example projects on the website” on, example data off (
 
   test.afterAll(async () => {
     for (const { key, value } of saved) await query(`update settings set value = $2::jsonb where key = $1`, [key, JSON.stringify(value)]);
-    // The pin's versions go with it (on delete cascade).
-    await query(`delete from map_pins where project_id in (select id from projects where slug = $1)`, [REAL]);
-    await query(`delete from field_reports where project_id in (select id from projects where slug = $1)`, [REAL]);
-    await query(`delete from projects where slug = $1`, [REAL]);
+    await removeStops([REAL, `${REAL}-2`, `${REAL}-3`]);
     await closeDb();
   });
 
@@ -542,6 +550,64 @@ test.describe('“Show example projects on the website” on, example data off (
 
     const axe = await new AxeBuilder({ page }).include('#outro').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(axe.violations, 'the end of the tour passes axe').toEqual([]);
+  });
+
+  // R39 review: production shows SRCA's three stops beside the sixteen example ones,
+  // nineteen in all. On a laptop the rail must still sit between the fixed top bar and
+  // "Reduce motion" (WCAG 2.4.11 Focus Not Obscured, 2.5.8 Target Size): tour.js shrinks
+  // its rows to no less than 24 px, and hides it, as on phones, when even that won't fit.
+  test('with nineteen stops the rail stays between the top bar and the controls on a laptop, every row at least 24 px', async ({ page }) => {
+    test.setTimeout(120_000);
+    await addRealStop(`${REAL}-2`, 'E2E real stop two', [-9.43, 160.0]);
+    await addRealStop(`${REAL}-3`, 'E2E real stop three', [-9.44, 160.02]);
+    try {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      for (const [width, height, mustShow] of [[1366, 657, true], [1280, 600, false], [1440, 900, true]]) {
+        const where = `${width}×${height}`;
+        await page.setViewportSize({ width, height });
+        await openTour(page);
+        const tour = await tourModel(page);
+        expect(tour.n, 'sixteen example stops and three of SRCA’s own').toBeGreaterThanOrEqual(19);
+        // On the first stop, where the rail shows.
+        await jumpTo(page, yAt(tour, pIn(tour, (s) => s.type === 'hold' && s.a === 0, 0.5)));
+        const rail = page.locator('#rail');
+        const shown = await rail.evaluate((el) => getComputedStyle(el).display !== 'none');
+        if (mustShow) expect(shown, `${where}: room for the rail`).toBe(true);
+        if (!shown) {
+          // Hidden only when 24 px rows can't fit, and then out of the tab order too.
+          await expect(rail, where).toBeHidden();
+          continue;
+        }
+        await expect(rail, where).toBeVisible();
+        const boxes = await page.evaluate(() => {
+          const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: b.height }; };
+          const controls = [...document.querySelectorAll('.tour-ctl .tour-btn')].filter((b) => !b.hidden).map(r);
+          return { bar: r(document.querySelector('.site-top')), controls, buttons: [...document.querySelectorAll('#rail button')].map(r) };
+        });
+        expect(boxes.controls.length, `${where}: "Reduce motion" shows`).toBeGreaterThan(0);
+        const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        boxes.buttons.forEach((b, i) => {
+          expect(b.height, `${where}: rail row ${i + 1} is at least 24 px`).toBeGreaterThanOrEqual(24);
+          expect(b.top, `${where}: rail row ${i + 1} is below the top bar`).toBeGreaterThanOrEqual(boxes.bar.bottom);
+          for (const c of boxes.controls) expect(overlaps(b, c), `${where}: rail row ${i + 1} clears the controls`).toBe(false);
+        });
+        // Tabbing along the rail, every focused stop is in full view.
+        await rail.getByRole('button').first().focus();
+        for (let i = 0; i < tour.n; i += 1) {
+          if (i) await page.keyboard.press('Tab');
+          const f = await page.evaluate(() => {
+            const el = document.activeElement;
+            const b = el.getBoundingClientRect();
+            const bar = document.querySelector('.site-top').getBoundingClientRect();
+            return { inRail: el.closest('#rail') !== null, top: b.top, bottom: b.bottom, left: b.left, right: b.right, barBottom: bar.bottom, w: innerWidth, h: innerHeight };
+          });
+          expect(f.inRail, `${where}: Tab ${i} stays on the rail`).toBe(true);
+          expect(f.top >= f.barBottom && f.bottom <= f.h && f.left >= 0 && f.right <= f.w, `${where}: focused rail row ${i + 1} is in full view (${JSON.stringify(f)})`).toBe(true);
+        }
+      }
+    } finally {
+      await removeStops([`${REAL}-2`, `${REAL}-3`]);
+    }
   });
 
   test('without SRCA’s own stops the end of the tour says they are all examples, and switched off they leave', async ({ page }) => {
