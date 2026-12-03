@@ -24,7 +24,7 @@
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { registerTeardown, useTestDb } from '../helpers/testDb.js';
@@ -164,8 +164,19 @@ async function preMigrationState() {
   );
 }
 
-/** Run the whole file as psql does (its BEGIN/COMMIT, SET LOCAL ROLE srca_owner). */
-const migrate = () => su.query(FILE);
+// The files dated after this one, in name order (2026-12-05-adjustments-removals.sql
+// replaces some of the same views again). db/schema.sql is the state after all of them,
+// so each run applies this file and then those, as every real database applies them.
+const LATER = readdirSync(path.join(DB_DIR, 'migrations'))
+  .filter((f) => f.endsWith('.sql') && f > FILE_NAME)
+  .sort()
+  .map((f) => readFileSync(path.join(DB_DIR, 'migrations', f), 'utf8'));
+
+/** Run the whole file as psql does (its BEGIN/COMMIT, SET LOCAL ROLE srca_owner), then the later files. */
+const migrate = async () => {
+  await su.query(FILE);
+  for (const later of LATER) await su.query(later);
+};
 
 // The rows the data steps touch, read the same way before and after each run, so a
 // second run can be shown to change nothing.

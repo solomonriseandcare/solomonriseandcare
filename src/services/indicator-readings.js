@@ -70,6 +70,9 @@ const likeText = (q) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 const round = (n, digits = 4) => (n === null ? null : Math.round(n * 10 ** digits) / 10 ** digits);
 const finite = (xs) => xs.filter((x) => x !== null && Number.isFinite(x));
+// Every figure shown is at least 0 (DECISIONS §158 R3): a minus adjustment or removal
+// can never make a reading negative. null stays null.
+const floor0 = (n) => (n === null || n === undefined ? n : Math.max(0, n));
 
 /**
  * Combine per-project readings by the indicator's rule.
@@ -147,9 +150,13 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
   // the day before it starts (for "In this period"). One grouped query. Bindings in
   // order: the period's last day, the project filter's values, then the period's first
   // day once for each of the eight `filter (where visit_date …)` placeholders.
+  // Adjustments (adj, DECISIONS §158): their signed amount is part of every sum (Now,
+  // In this period, before), but they are not entries: no As of date, no entry count,
+  // never a latest, highest or averaged value.
   const { rows: readings } = await conn.raw(
     `with vals as (
-       select v.metric_definition_id as metric_id, fr.project_id, v.value, fr.visit_date, fr.received_at
+       select v.metric_definition_id as metric_id, fr.project_id, v.value, fr.visit_date, fr.received_at,
+              (fr.entry_type = 'adjustment') as adj
          from field_metric_values v
          join field_reports fr on fr.id = v.report_id and fr.status = 'approved'
          join projects p on p.id = fr.project_id
@@ -157,20 +164,20 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
      )
      select metric_id, project_id,
             sum(value) as sum_now,
-            avg(value) as avg_now,
-            max(value) as max_now,
-            (array_agg(value order by visit_date desc, received_at desc))[1] as latest_now,
-            (count(*) filter (where visit_date >= ?::date))::int as period_count,
+            avg(value) filter (where not adj) as avg_now,
+            max(value) filter (where not adj) as max_now,
+            (array_agg(value order by visit_date desc, received_at desc) filter (where not adj))[1] as latest_now,
+            (count(*) filter (where visit_date >= ?::date and not adj))::int as period_count,
             sum(value) filter (where visit_date >= ?::date) as sum_period,
             (count(*) filter (where visit_date < ?::date))::int as before_count,
             sum(value) filter (where visit_date < ?::date) as sum_before,
-            avg(value) filter (where visit_date < ?::date) as avg_before,
-            max(value) filter (where visit_date < ?::date) as max_before,
-            (array_agg(value order by visit_date desc, received_at desc) filter (where visit_date < ?::date))[1] as latest_before,
-            max(visit_date)::text as as_of,
-            count(*)::int as entries,
-            array_agg(value) as all_values,
-            array_agg(value) filter (where visit_date < ?::date) as before_values
+            avg(value) filter (where visit_date < ?::date and not adj) as avg_before,
+            max(value) filter (where visit_date < ?::date and not adj) as max_before,
+            (array_agg(value order by visit_date desc, received_at desc) filter (where visit_date < ?::date and not adj))[1] as latest_before,
+            (max(visit_date) filter (where not adj))::text as as_of,
+            (count(*) filter (where not adj))::int as entries,
+            array_agg(value) filter (where not adj) as all_values,
+            array_agg(value) filter (where visit_date < ?::date and not adj) as before_values
        from vals
       group by metric_id, project_id`,
     [win.to, ...pf.bindings, win.from, win.from, win.from, win.from, win.from, win.from, win.from, win.from],
@@ -245,7 +252,7 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
     // With a project or area filter, an indicator none of those projects uses is not listed.
     if (narrowed && !rs.length && !gs.length && !ts.length) continue;
 
-    const now = combine(m, rs.map((r) => projectReading(m, r, 'now')), rs.flatMap((r) => (r.all_values ?? []).map(Number)));
+    const now = floor0(combine(m, rs.map((r) => projectReading(m, r, 'now')), rs.flatMap((r) => (r.all_values ?? []).map(Number))));
     const beforeRows = rs.filter((r) => r.before_count > 0);
     const before = combine(m, beforeRows.map((r) => projectReading(m, r, 'before')), beforeRows.flatMap((r) => (r.before_values ?? []).map(Number)));
     const adds = d.aggregation === 'sum' && !m.percent;
@@ -258,10 +265,10 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
     // project without this goal adds to Now but not to the goal).
     const goalIds = new Set(gs.map((g) => Number(g.id)));
     const goalRows = rs.filter((r) => goalIds.has(Number(r.project_id)));
-    const goalNow = combine(m, goalRows.map((r) => projectReading(m, r, 'now')), goalRows.flatMap((r) => (r.all_values ?? []).map(Number)));
+    const goalNow = floor0(combine(m, goalRows.map((r) => projectReading(m, r, 'now')), goalRows.flatMap((r) => (r.all_values ?? []).map(Number))));
     const asOf = rs.reduce((a, r) => (r.as_of > a ? r.as_of : a), '') || null;
 
-    const perProject = new Map(rs.map((r) => [Number(r.project_id), { reading: projectReading(m, r, 'now'), asOf: r.as_of, entries: r.entries }]));
+    const perProject = new Map(rs.map((r) => [Number(r.project_id), { reading: floor0(projectReading(m, r, 'now')), asOf: r.as_of, entries: r.entries }]));
     for (const pid of [...gs.map((g) => Number(g.id)), ...ts]) if (!perProject.has(pid)) perProject.set(pid, { reading: null, asOf: null, entries: 0 });
     const projectRows = [...perProject.entries()]
       .map(([pid, v]) => {
@@ -302,7 +309,8 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
       now,
       nowText: fmt(now, m),
       inPeriod,
-      inPeriodText: adds ? fmt(inPeriod, m) : signed(inPeriod, m),
+      // What the period added can be below 0 for a sum (an adjustment or a removal): signed then.
+      inPeriodText: adds && inPeriod >= 0 ? fmt(inPeriod, m) : signed(inPeriod, m),
       periodEntries: rs.reduce((a, r) => a + r.period_count, 0),
       target,
       targetText: fmt(target, m),

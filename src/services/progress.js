@@ -203,7 +203,9 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
   // CTEs: p = the projects asked for; vals = every approved value of each project's goal
   // indicator; agg = their total and the latest one (by visit date, then arrival, then
   // id, so ties are stable); last_visit = the newest approved entry of any kind, for
-  // "Latest update". The ids are one bound array (any(?::bigint[])), never interpolated.
+  // "Latest update". Adjustments (DECISIONS §158): their signed value is part of the
+  // total (floored at 0), but they are never the latest reading and never the
+  // "Latest update" date. The ids are one bound array (any(?::bigint[])), never interpolated.
   const { rows } = await q.raw(
     `with p as (
        select p.id, p.progress_mode, p.goal_metric_id, p.goal_target, p.goal_date::text as goal_date,
@@ -212,7 +214,8 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
         where p.id = any(?::bigint[])
      ),
      vals as (
-       select r.project_id, v.value, r.visit_date, r.received_at, r.id as report_id
+       select r.project_id, v.value, r.visit_date, r.received_at, r.id as report_id,
+              (r.entry_type = 'adjustment') as is_adjustment
          from p
          join field_reports r on r.project_id = p.id and r.status = 'approved'
          join field_metric_values v on v.report_id = r.id and v.metric_definition_id = p.goal_metric_id
@@ -221,8 +224,9 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
      ),
      agg as (
        select project_id,
-              sum(value) as total,
-              (array_agg(value order by visit_date desc, received_at desc, report_id desc))[1] as latest
+              greatest(sum(value), 0) as total,
+              (array_agg(value order by visit_date desc, received_at desc, report_id desc)
+                 filter (where not is_adjustment))[1] as latest
          from vals
         group by project_id
      ),
@@ -231,6 +235,7 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
          from field_reports r
          join p on p.id = r.project_id
         where r.status = 'approved'
+          and r.entry_type <> 'adjustment'
           and (srca_show_example_data() or not (r.is_example or p.is_example))
         group by r.project_id
      )
