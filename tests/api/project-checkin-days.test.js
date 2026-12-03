@@ -531,6 +531,88 @@ describe('a sent one-time check-in when the project\'s start moves', () => {
     assert.deepEqual([after.start_date, after.first_due_offset_days], [daysFrom(today, -40), 40]);
   });
 
+  /** A project whose sent "Opening" kept its day before the moved start, its entry since rejected. */
+  async function keptOpening() {
+    const id = await addViaPage(people.editor, [
+      { name: 'Monthly update', type: 'entry', every: 'month', startOn: daysFrom(today, -70) },
+      { name: 'Opening', type: 'entry', every: 'once', startOn: daysFrom(today, -60) },
+    ]);
+    const rule = await ruleNamed(id, 'Opening');
+    const [c] = await checkinsOf(rule.id);
+    const reportId = await sendEntry(id, c.id);
+    await dataEdit(id, { startDate: daysFrom(today, -50) });
+    await db('field_reports').where({ id: reportId }).update({ status: 'rejected' });
+    const kept = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([kept.start_date, kept.first_due_offset_days], [daysFrom(today, -70), 10], 'it keeps its own start');
+    assert.equal((await savedRows(id))[1].keep, true);
+    return { id, rule };
+  }
+  const upcomingOf = async (ruleId) => (await checkinsOf(ruleId)).filter((x) => x.due_date > today).map((x) => x.due_date);
+  const weeklyFrom = (first) => {
+    const out = [];
+    for (let d = first; d <= daysFrom(today, checkins.GENERATE_DAYS_AHEAD); d = daysFrom(d, 7)) out.push(d);
+    return out;
+  };
+
+  test('once its entry is rejected, made to repeat on the page: it counts from the project\'s start again on the day chosen, and later Saves and the nightly run leave it there', async () => {
+    const { id, rule } = await keptOpening();
+    const rows = await savedRows(id);
+    const first = daysFrom(today, 1);
+    let res = await saveViaPage(people.editor, id, [rows[0], { ...rows[1], every: 'week', startOn: first }]);
+    assert.equal(res.status, 303, errorBox(res));
+    const after = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([after.schedule, after.start_date, after.first_due_offset_days], ['weekly', daysFrom(today, -50), 51]);
+    assert.deepEqual((await savedRows(id))[1], { ...rows[1], every: 'week', startOn: first, keep: false });
+    assert.deepEqual(await upcomingOf(rule.id), weeklyFrom(first));
+
+    // The page saved again as drawn changes nothing (before, the day jumped by the old
+    // start's distance and a second weekly series was written beside the first).
+    res = await saveViaPage(people.editor, id, await savedRows(id));
+    assert.equal(res.status, 303, errorBox(res));
+    const again = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([again.start_date, again.first_due_offset_days, again.updated_at.getTime()], [after.start_date, 51, after.updated_at.getTime()]);
+    await checkins.generateAllCheckins();
+    assert.deepEqual(await upcomingOf(rule.id), weeklyFrom(first));
+    assert.equal((await savedRows(id))[1].startOn, first);
+  });
+
+  test('once its entry is rejected, changed on the Data screen: its day stays as typed, and a repeating day before the start is refused', async () => {
+    const { id, rule } = await keptOpening();
+    // "First due, days after the start" counts from its own "Counts from" (70 days ago).
+    await assert.rejects(checkins.updateProjectRule(rule.id, { schedule: 'weekly', firstDueOffsetDays: 15 }, { user: people.adminUser }), (err) => {
+      assert.equal(err.status, 422);
+      assert.equal(err.details?.field, 'firstDueOffsetDays');
+      assert.match(err.message, new RegExp(`^A check-in that repeats must start on or after the project’s start, ${formatDay(daysFrom(today, -50))}\\.`));
+      return true;
+    });
+    let now = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([now.schedule, now.start_date, now.first_due_offset_days], ['once', daysFrom(today, -70), 10]);
+
+    // Moved after the start, still one-time: on the project's start again at once.
+    await checkins.updateProjectRule(rule.id, { firstDueOffsetDays: 75 }, { user: people.adminUser });
+    now = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([now.start_date, now.first_due_offset_days], [daysFrom(today, -50), 55]);
+    assert.deepEqual(await upcomingOf(rule.id), [daysFrom(today, 5)]);
+
+    // Kept on its day again, then made weekly there.
+    const { id: id2, rule: rule2 } = await keptOpening();
+    const first = daysFrom(today, 1);
+    await checkins.updateProjectRule(rule2.id, { schedule: 'weekly', firstDueOffsetDays: 71 }, { user: people.adminUser });
+    now = await db('project_checkin_rules').where({ id: rule2.id }).first();
+    assert.deepEqual([now.schedule, now.start_date, now.first_due_offset_days], ['weekly', daysFrom(today, -50), 51]);
+    assert.equal((await savedRows(id2))[1].startOn, first);
+    assert.deepEqual(await upcomingOf(rule2.id), weeklyFrom(first));
+    // The page saved as drawn: nothing to change, nothing moves.
+    const res = await saveViaPage(people.editor, id2, await savedRows(id2));
+    assert.equal(res.status, 303, errorBox(res));
+    const shown = await page(people.editor, res.headers.location).expect(200);
+    assert.match(shown.text, /No changes: everything was already saved\./);
+    const again = await db('project_checkin_rules').where({ id: rule2.id }).first();
+    assert.deepEqual([again.start_date, again.first_due_offset_days], [daysFrom(today, -50), 51]);
+    await checkins.generateAllCheckins();
+    assert.deepEqual(await upcomingOf(rule2.id), weeklyFrom(first));
+  });
+
   test('the Data screen says which check-ins keep their own "Counts from"', async () => {
     const { TABLES_BY_NAME } = await import('../../src/admin/tables.js');
     const col = TABLES_BY_NAME.get('project_checkin_rules').columns.find((x) => x.name === 'start_date');

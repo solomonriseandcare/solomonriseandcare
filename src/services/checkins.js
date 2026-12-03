@@ -13,9 +13,12 @@
 //   keeps the day it was due, so when that day is before the project's new start (an
 //   offset is never negative) its rule keeps its own start date. It goes on keeping
 //   that day if its entry is later rejected or withdrawn (its check-in is open again
-//   there), until the start moves back on or before it. The project page therefore
-//   reads a rule's day as its own start_date + offset, and accepts that one row's day
-//   before the project's start while it stays on it.
+//   there), until the start moves back on or before it, or an edit moves its day on or
+//   after the start or makes it repeat (backOnProjectStart): then it counts from the
+//   project's start again, on the same day. So only a one-time rule ever has its own
+//   start date, and every other rule moves with the project's start. The project page
+//   therefore reads a rule's day as its own start_date + offset, and accepts that one
+//   row's day before the project's start while it stays on it.
 //
 // * Window. Occurrences are written up to 60 days ahead (§12), never past the rule's
 //   or the project's end date, and only for active rules on active projects.
@@ -640,9 +643,9 @@ const sentOnceSql = (r) => `(${r}.schedule = 'once' and exists (select 1 from ch
  * again on that day). Its offset is counted again from the new start, or, when its day
  * is before the new start (an offset is never negative), its rule keeps its own start
  * date. So its row keeps saying that day, and redateOnceCheckins leaves its check-in
- * where it was, whatever the entry's fate and however often the start moves. With
- * `from` equal to `to` it only settles such a rule back onto the project's start once
- * its day is no longer before it. Rules that stop before the new start are left as
+ * where it was, whatever the entry's fate and however often the start moves (an edit
+ * that moves its day on or after the start, or makes it repeat, puts it back on the
+ * project's start: backOnProjectStart). Rules that stop before the new start are left as
  * they are (the caller refuses the move, or removes them in the same Save). Call it
  * with the project locked.
  * @param {object} trx
@@ -1112,6 +1115,30 @@ async function keepEarlierVersion(t, current, ownMetricIds, fields, project, tod
   return earlier.id;
 }
 
+/**
+ * Only a one-time check-in kept on its own day before the project's start counts from
+ * its own start date (see the header). An edit that makes it repeat, or moves its day
+ * on or after the project's start, puts it back on the project's start, its offset
+ * counted from there so its day stays the one asked for (the offset an edit gives
+ * counts from its own start, as its row and "Counts from" show). Otherwise
+ * followProjectStart, which shifts every other rule with the project's start, would
+ * move a repeating one's days by the distance between the two starts on the next Save,
+ * beside the check-ins already written. A repeating check-in can't start before the
+ * project does: refused. `fields` are the edit's, checked.
+ * @returns {object} the columns to write besides the fields: none, or start_date and first_due_offset_days
+ */
+function backOnProjectStart(current, fields, project) {
+  if (current.start_date === project.start_date) return {};
+  const day = isoPlusDays(current.start_date, fields.firstDueOffsetDays);
+  if (fields.schedule === 'once' && day < project.start_date) return {};
+  if (day < project.start_date) {
+    throw new HttpError(422, 'invalid_input', `A check-in that repeats must start on or after the project’s start, ${formatDay(project.start_date)}. Choose a later first day.`, {
+      field: 'firstDueOffsetDays',
+    });
+  }
+  return { start_date: project.start_date, first_due_offset_days: daysBetween(project.start_date, day) };
+}
+
 async function updateProjectRuleIn(t, ruleId, input, { expectedUpdatedAt } = {}) {
   const row = await t('project_checkin_rules').where({ id: ruleId }).first('project_id');
   if (!row) throw new HttpError(404, 'not_found', 'That check-in was not found. It may have been removed from the plan.');
@@ -1134,6 +1161,7 @@ async function updateProjectRuleIn(t, ruleId, input, { expectedUpdatedAt } = {})
   }
   checkEndDate(fields, project);
   fields = settleCompletionEnd(fields, project);
+  const anchor = backOnProjectStart(current, fields, project);
   const metricIds = ownMetricIds(fields, catalog);
   await checkMetrics(t, metricIds);
   const today = await staffToday({ trx: t });
@@ -1146,7 +1174,7 @@ async function updateProjectRuleIn(t, ruleId, input, { expectedUpdatedAt } = {})
   const earlierVersionId = kindChanged || (asks && !wasOnce) ? await keepEarlierVersion(t, current, before.metricIds, fields, project, today) : null;
   const [updated] = await t('project_checkin_rules')
     .where({ id: ruleId })
-    .update({ ...ruleToDb(fields), ...touchWhen(t, !sameIds(before.metricIds, metricIds)) })
+    .update({ ...ruleToDb(fields), ...anchor, ...touchWhen(t, !sameIds(before.metricIds, metricIds)) })
     .returning('*');
   await writeRuleMetrics(t, 'project_checkin_rule_metrics', ruleId, metricIds);
   // Moving an open milestone first keeps its id; otherwise it would be removed as off
@@ -1161,7 +1189,7 @@ async function updateProjectRuleIn(t, ruleId, input, { expectedUpdatedAt } = {})
   // move (more than 60 days ahead, or skipped). The generator still writes it only
   // while the rule has no open or sent check-in, so an open one just moved here stays
   // the only one.
-  const onceToday = fields.schedule === 'once' && isoPlusDays(updated.start_date, fields.firstDueOffsetDays) === today;
+  const onceToday = fields.schedule === 'once' && isoPlusDays(updated.start_date, updated.first_due_offset_days) === today;
   await generateForProject(project.id, { trx: t, todayForRuleId: onceToday ? ruleId : null });
   const snapAfter = await snapshot(t, { ruleIds: [ruleId, earlierVersionId].filter(Boolean), openOnce: true });
   const rule = ruleFromDb(updated, metricIds);
@@ -1811,7 +1839,9 @@ function rowError(field, message, status = 422) {
  * with its own metricIds) or null for a new row; `project` the locked project row. The
  * page's day is a date: it must be on or after the project's start, and the offset
  * counts from the rule's own start (the project's, but for a one-time check-in kept on
- * its day, see followProjectStart). Such a row may stay on its own day before the
+ * its day, see followProjectStart; updateProjectRule puts such a rule back on the
+ * project's start, on the same day, when its row leaves it no longer kept: on or after
+ * the start, or repeating). Such a row may stay on its own day before the
  * start: workers were asked for it then (its entry may since have been rejected). Whether
  * a one-time day already past can still be asked is checkPastDay's.
  */

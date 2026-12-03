@@ -1580,10 +1580,9 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       if (checkinsOut.changed && before) changed.push('checkins');
       for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
     }
-    // Again after the rows: a one-time check-in kept on its own day before the start
-    // (followProjectStart) counts from the project's start again once a row moved it
-    // on or after the start.
-    if (!isNew) await followProjectStart(trx, id, { from: before.start_date, to: data.startDate });
+    // A one-time check-in kept on its own day before the start (followProjectStart)
+    // counts from the project's start again once its row moves it on or after the start,
+    // or makes it repeat (updateProjectRule does it as it saves the row).
     if (isNew) {
       await generateForProject(id, { trx, backfill: true });
     } else if (after.start_date !== before.start_date || after.end_date !== before.end_date || after.status !== before.status) {

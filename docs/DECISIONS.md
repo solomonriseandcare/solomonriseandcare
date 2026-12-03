@@ -6381,7 +6381,14 @@ review and was corrected, then merged into `verify-main-fixes`.
   (finding 4): `followProjectStart` (project page and Data → Tables) recounts its
   offset, and a day before the new start keeps the rule's own start date (an offset
   can't be negative). If its entry is later rejected, the open check-in stays on that
-  day through later Saves and start moves (`data-ck-keep`).
+  day through later Saves and start moves (`data-ck-keep`). An edit that moves it on or
+  after the start, or makes it repeat (page or Data → Tables), puts it back on the
+  project's start on the day chosen (`backOnProjectStart`), so only a one-time rule ever
+  keeps its own start. Before, a kept one made weekly jumped later by the gap between
+  the two starts on that Save (or on the next one, reported as "No changes"), and the
+  nightly run wrote a second weekly series beside the first. A repeating day before the
+  start is refused on Data → Tables: "A check-in that repeats must start on or after the
+  project’s start, {day}. Choose a later first day." (the page already refused it).
 - **Two identical check-ins are refused** (finding 13). A new or changed row matching
   another check-in's name (any case, spaces collapsed), type, how often and day gets
   "Another check-in is already called “Monthly update”, with the same type, how often
@@ -6507,7 +6514,7 @@ write, the rows saved before it stay saved (the flash names the project to reloa
 
 ### Tests
 
-- Check-ins: `tests/api/project-checkin-days.test.js` (new, 32 tests),
+- Check-ins: `tests/api/project-checkin-days.test.js` (new, 34 tests),
   `tests/e2e/project-page.desktop.spec.js`.
 - Field: `tests/api/field-forms.test.js`, `tests/api/field-client.test.js`,
   `tests/e2e/field-checkins.spec.js`; `tests/e2e/offline.spec.js` unchanged.
