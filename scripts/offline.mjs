@@ -39,7 +39,13 @@ child.on('error', (err) => {
   console.error(`offline: could not start ${cmd}: ${err.message}`);
   process.exit(1);
 });
+// A child ended by a signal: the forwarding handler above is removed first, or it would
+// catch the re-raised signal and Node would exit 0 as if the command had succeeded.
+// With no listener left, the signal's default action ends this process the same way
+// (a shell then reports 130 for SIGINT, 143 for SIGTERM).
 child.on('exit', (code, signal) => {
-  if (signal) process.kill(process.pid, signal);
-  else process.exit(code ?? 1);
+  if (signal) {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+  } else process.exit(code ?? 1);
 });
