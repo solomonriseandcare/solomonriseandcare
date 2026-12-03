@@ -135,6 +135,8 @@
 //   409 id_conflict · 422 as for posts, or report_mismatch.
 //   applied: baseVersion was current, the post now has `version` and waits for review.
 //   conflict: someone changed the post first; both versions are kept for an editor.
+//   A rejected or withdrawn post is never reopened: the answer is conflict (applied
+//   false, status rejected or withdrawn) and the phone's copy is kept as not used.
 //
 // PUT /photos/:id   multipart: photo (JPEG, ≤ 3 MB), thumb (JPEG, ≤ 200 KB, optional),
 //                   meta (a text field, or a part holding JSON) {reportId, sha256, width,

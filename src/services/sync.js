@@ -955,17 +955,20 @@ async function revisionRepeat(conn, prior, user, reportId, revisionId) {
  *   otherwise (staff or another device changed it since the phone last saw it) →
  *     stored as a conflict revision with its own snapshot; the live post is untouched
  *     and an editor picks a version (§9.7 "Keep this version"). Nothing is lost.
+ *   the post was rejected or withdrawn (closed, §15) → whatever the version, stored as
+ *     a conflict revision already marked 'discarded' ("Not used"), and answered like a
+ *     conflict (201, applied false); the post stays closed and nobody is asked to choose.
  * A conflict revision's `version` is the one it would have become (baseVersion + 1).
  * Before the first revision is applied, the original post is copied into the history
  * as version 1, so every version an editor might compare stays available.
  *
  * Called by POST /api/field/reports/:id/revisions (field.use). Only the post's own
  * author may revise it (403 not_your_report), and only on a project they may still
- * post to (403 not_assigned). The status is not checked: an applied revision moves an
- * approved entry back to pending_review (DECISIONS §12), and today also a rejected or
- * withdrawn one, which staff edits refuse (services/reports.js staffEdit). The field
- * app offers Fix only on sent-back entries, so that needs a Fix queued offline before
- * staff closed the entry.
+ * post to (403 not_assigned). An applied revision moves an approved entry back to
+ * pending_review (DECISIONS §12); a rejected or withdrawn one is never reopened, as
+ * staff edits refuse them (services/reports.js staffEdit). The field app offers Fix
+ * only on sent-back entries, so a Fix reaches a closed entry only when it was queued
+ * offline before staff closed it.
  * Writes field_report_revisions, field_reports, its links and numbers, consent links,
  * and may soft-delete photos the Fix left out (dropPhotosLeftOut). Not audited, like a
  * new post.
@@ -1029,11 +1032,27 @@ export async function createRevision(user, reportId, input) {
     const snapshot = snapshotOf(p, { gps: storedGps, checkinIds: storedCheckins });
     const base = { report_id: reportId, revision_client_id: p.revisionId, source: 'device', base_version: p.baseVersion, created_by: user.id };
 
+    // A rejected or withdrawn entry is closed (DECISIONS §15: a decision is final), so
+    // a Fix queued offline before staff closed it must not reopen it. Reject and
+    // withdraw do not bump the version, so the version check alone would let it in.
+    // The phone's copy is kept for the record already marked "Not used", as reject and
+    // withdraw do to a phone version that was waiting (reports.js closeOpenConflicts):
+    // an open conflict would offer "Keep this version", which would reopen the entry.
+    // resolved_by stays null: no person chose. The answer is the conflict answer, a
+    // 201, so the phone settles the Fix instead of parking it as an error.
+    const closed = ['rejected', 'withdrawn'].includes(current.status);
+
     // Someone (staff, or this worker's other phone) changed the post after the phone
     // last saw it: keep the phone's copy as a conflict for an editor to choose.
-    if (current.version !== p.baseVersion) {
+    if (closed || current.version !== p.baseVersion) {
       const stored = await trx('field_report_revisions')
-        .insert({ ...base, version: p.baseVersion + 1, snapshot, is_conflict: true })
+        .insert({
+          ...base,
+          version: p.baseVersion + 1,
+          snapshot,
+          is_conflict: true,
+          ...(closed ? { resolution: 'discarded', resolved_at: trx.fn.now() } : {}),
+        })
         .onConflict('revision_client_id')
         .ignore()
         .returning('id');

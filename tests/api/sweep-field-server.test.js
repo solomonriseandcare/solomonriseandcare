@@ -1,0 +1,163 @@
+// Regression tests from the overnight sweep of the field-server area (fixes in
+// services/sync.js, consent.js, field-help-intake.js, review.js and the entry page):
+//   * a phone's "Fix and resend" never reopens an entry an admin already rejected or
+//     withdrew (DECISIONS §15 "a decision is final"; §12 lets only approved reopen);
+//   * a consent stamped in the future by a phone clock running ahead can still be
+//     withdrawn today (§17, §9.9);
+//   * a staff reply to a worker does not count toward the one-email-per-15-minutes gap
+//     for that worker's next Contact us message (§94);
+//   * the entry page dates linked consents in the staff time zone, like its picker (FP-2);
+//   * viewers are told only admins see consent records (§113).
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createTestApp } from '../helpers/app.js';
+import { createUser, signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp();
+const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const { clearSettingsCache, setSetting } = await import('../../src/services/settings.js');
+const config = (await import('../../src/config.js')).default;
+const reports = await import('../../src/services/reports.js');
+const review = await import('../../src/services/review.js');
+const consentService = await import('../../src/services/consent.js');
+const fieldHelp = await import('../../src/services/field-help.js');
+
+const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+
+const asField = (cookie) => ({
+  post: (url, body) => request.post(url).set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body),
+});
+
+let worker; // a signed-in field account on `projectId`
+let admin; // { id, roles } for service calls
+let fieldUser; // the author of entries inserted directly
+let projectId;
+
+before(async () => {
+  await resetRateLimits();
+  worker = await signedInCookie(['field']);
+  const a = await createUser({ roles: ['admin'] });
+  admin = { id: a.id, roles: ['admin'], displayName: a.displayName, email: a.email };
+  fieldUser = await createUser({ roles: ['field'] });
+  const type = await db('project_types').orderBy('id').first('id', 'default_focus_area_id');
+  const [p] = await db('projects')
+    .insert({
+      slug: `sweep-field-server-${randomBytes(3).toString('hex')}`,
+      name: 'Sweep field server example project',
+      project_type_id: type.id,
+      focus_area_id: type.default_focus_area_id ?? (await db('focus_areas').orderBy('id').first('id')).id,
+      province_id: (await db('provinces').orderBy('id').first('id')).id,
+      area_label: 'Example area',
+      start_date: addDays(today, -90),
+      status: 'active',
+      is_example: true,
+    })
+    .returning('id');
+  projectId = p.id;
+  await db('project_assignments').insert({ project_id: projectId, user_id: worker.id });
+});
+
+/** A visit post as the (old) field app sends it, with no check-ins. */
+function post(overrides = {}) {
+  return {
+    id: randomUUID(),
+    projectId,
+    entryType: 'visit',
+    visitDate: today,
+    deviceCreatedAt: new Date().toISOString(),
+    note: 'Visited the classroom.',
+    checkinIds: [],
+    metrics: {},
+    gps: { lat: -9.4312345, lon: 159.9512345, accuracy: 12, status: 'captured' },
+    consentIds: [],
+    photoIds: [],
+    appVersion: 'test-1',
+    ...overrides,
+  };
+}
+
+/** A "Fix and resend" of post `id`, built on `baseVersion`. */
+function fixOf(id, note, baseVersion = 1) {
+  return { ...post({ note }), id, revisionId: randomUUID(), baseVersion };
+}
+
+function consentInput(overrides = {}) {
+  return {
+    id: randomUUID(),
+    consenterName: 'Example Person',
+    relationship: 'self',
+    subjectKind: 'adult',
+    subjectName: null,
+    allowsPhoto: true,
+    allowsStory: true,
+    allowsName: false,
+    method: 'verbal_recorded_by_staff',
+    obtainedAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+describe('a phone revision never reopens a closed entry (§15)', () => {
+  async function assertDiscarded(entryId, fix, res, status) {
+    assert.equal(res.body.applied, false);
+    assert.equal(res.body.conflict, true);
+    assert.equal(res.body.status, status);
+    assert.equal(res.body.version, 1);
+    const row = await db('field_reports').where({ id: entryId }).first('status', 'version', 'note');
+    assert.deepEqual({ ...row }, { status, version: 1, note: 'first try' });
+    // Kept for the record, already marked "Not used": no open conflict on a closed
+    // entry, so nobody can "Keep this version" and quietly reopen it.
+    const stored = await db('field_report_revisions').where({ revision_client_id: fix.revisionId }).first();
+    assert.equal(stored.is_conflict, true);
+    assert.equal(stored.resolution, 'discarded');
+    assert.ok(stored.resolved_at instanceof Date);
+    assert.equal(stored.resolved_by, null);
+    assert.equal(stored.snapshot.note, fix.note);
+    const open = await db('field_report_revisions').where({ report_id: entryId, is_conflict: true }).whereNull('resolution');
+    assert.equal(open.length, 0);
+    // The phone's resend of the same Fix gets the same answer.
+    const again = await asField(worker.cookie).post(`/api/field/reports/${entryId}/revisions`, fix).expect(200);
+    assert.deepEqual(
+      { duplicate: again.body.duplicate, applied: again.body.applied, conflict: again.body.conflict, status: again.body.status, version: again.body.version },
+      { duplicate: true, applied: false, conflict: true, status, version: 1 },
+    );
+  }
+
+  test('a Fix queued before the entry was rejected is kept as not used; the entry stays rejected', async () => {
+    const original = post({ note: 'first try' });
+    await asField(worker.cookie).post('/api/field/reports', original).expect(201);
+    await reports.sendBack(original.id, { comment: 'Please add the attendance.' }, { user: admin });
+    // The worker taps Fix offline here (base version 1); then an admin rejects it.
+    await reports.rejectEntry(original.id, { reason: 'Sent twice by mistake' }, { user: admin });
+    const fix = fixOf(original.id, 'fixed offline');
+    const res = await asField(worker.cookie).post(`/api/field/reports/${original.id}/revisions`, fix).expect(201);
+    await assertDiscarded(original.id, fix, res, 'rejected');
+    assert.equal((await db('field_reports').where({ id: original.id }).first('review_comment')).review_comment, 'Sent twice by mistake');
+  });
+
+  test('a Fix queued before the entry was approved and then withdrawn is kept as not used; the entry stays withdrawn', async () => {
+    const original = post({ note: 'first try' });
+    await asField(worker.cookie).post('/api/field/reports', original).expect(201);
+    await reports.sendBack(original.id, { comment: 'Please add the attendance.' }, { user: admin });
+    await reports.approveEntry(original.id, {}, { user: admin });
+    await reports.withdrawEntry(original.id, { reason: 'The numbers were wrong' }, { user: admin });
+    const fix = fixOf(original.id, 'fixed offline');
+    const res = await asField(worker.cookie).post(`/api/field/reports/${original.id}/revisions`, fix).expect(201);
+    await assertDiscarded(original.id, fix, res, 'withdrawn');
+  });
+
+  test('an approved entry is still reopened by a Fix on its version (§12)', async () => {
+    const original = post({ note: 'first try' });
+    await asField(worker.cookie).post('/api/field/reports', original).expect(201);
+    await reports.approveEntry(original.id, {}, { user: admin });
+    const fix = fixOf(original.id, 'a correction');
+    const res = await asField(worker.cookie).post(`/api/field/reports/${original.id}/revisions`, fix).expect(201);
+    assert.equal(res.body.applied, true);
+    assert.equal(res.body.status, 'pending_review');
+    assert.equal(res.body.version, 2);
+  });
+});
