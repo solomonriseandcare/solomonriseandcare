@@ -14,7 +14,10 @@
   The consent select lists only this project's photo consents in force, plus those
   recorded without an entry (photoConsentChoices); "+ Record new consent" opens the
   dialog. data-linked-consents counts consents already linked to the photo, so the
-  client check (review.js photoProblem) does not ask for another.
+  client check (review.js photoProblem) does not ask for another. data-project-id lets
+  review.js add a consent recorded on this card only to pickers of the same project
+  (To review with All projects mixes cards; the server refuses another project's
+  consent with consent_other_project).
   Consent names are staff data: the links go to /admin/consent/:id (consent.manage);
   nothing here is public.
 %><%
@@ -56,7 +59,7 @@
     <% if (card.canConsent) { %>
     <div class="rev-consent" data-consent-wrap>
       <label class="rev-consent__label" for="<%= base %>-consent"><%= ph.consents.length ? 'Add a consent' : 'Which consent covers them?' %></label>
-      <select class="rev-consent__select" id="<%= base %>-consent" name="consent-<%= pid %>" data-consent-select data-report-id="<%= card.id %>">
+      <select class="rev-consent__select" id="<%= base %>-consent" name="consent-<%= pid %>" data-consent-select data-report-id="<%= card.id %>" data-project-id="<%= card.projectId %>">
         <option value="">Choose a record…</option>
         <% for (const c of card.consentChoices.filter((x) => x.allowsPhoto && !x.withdrawn)) { %>
         <option value="<%= c.id %>"><%= c.label %></option>

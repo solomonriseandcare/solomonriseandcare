@@ -1,12 +1,16 @@
 // Overnight sweep, area projects-ui: regressions for the bugs found in the Projects,
 // To review and Stories screens.
-//   - Stories → New from a field entry: the no-JavaScript "Record a new consent" link
+//   1. The To review card's consent picker says which project it belongs to
+//      (data-project-id), so review.js adds a consent recorded on one card only to
+//      pickers of that project (the browser half is in
+//      tests/e2e/sweep-projects-ui.desktop.spec.js).
+//   2. Stories → New from a field entry: the no-JavaScript "Record a new consent" link
 //      carries back= as a real query parameter (it was escaped twice, so it arrived as
 //      "amp;back" and the person landed on To review instead of their story).
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
@@ -58,11 +62,44 @@ async function entry(projectId, { entryType = 'visit', status = 'pending_review'
   return id;
 }
 
+async function photo(reportId) {
+  const data = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64), Buffer.from([0xff, 0xd9])]);
+  const [m] = await db('media')
+    .insert({
+      kind: 'field_photo',
+      mime_type: 'image/jpeg',
+      width: 800,
+      height: 600,
+      byte_size: data.length,
+      sha256: createHash('sha256').update(data).digest('hex'),
+      people_in_photo: 'unknown',
+      keep_internal: false,
+      review_status: 'pending',
+      report_id: reportId,
+    })
+    .returning('id');
+  await db('media_blobs').insert({ media_id: m.id, data, thumb: data });
+  return m.id;
+}
+
 before(async () => {
   people.admin = await session(['admin']);
   people.field = await session(['field']);
   project = await newProject();
   otherProject = await newProject();
+});
+
+describe('To review: each consent picker names its project', () => {
+  test('with All projects, every photo picker carries its own card’s project id', async () => {
+    const a = await entry(project.id);
+    const b = await entry(otherProject.id);
+    const pa = await photo(a);
+    const pb = await photo(b);
+    const res = await page(people.admin, '/admin/projects/review').expect(200);
+    const select = (mediaId) => new RegExp(`<select[^>]*name="consent-${mediaId}"[^>]*>`).exec(res.text)?.[0] ?? '';
+    assert.match(select(pa), new RegExp(`data-project-id="${project.id}"`), 'project A’s picker');
+    assert.match(select(pb), new RegExp(`data-project-id="${otherProject.id}"`), 'project B’s picker');
+  });
 });
 
 describe('Stories → New: the no-JavaScript consent link', () => {

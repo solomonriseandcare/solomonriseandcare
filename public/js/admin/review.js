@@ -254,9 +254,10 @@ if (dialog && typeof dialog.showModal === 'function') {
 
   // Save consent: posts the form as JSON (the CSRF token goes as a header, so the
   // hidden _csrf field is left out). On 201 the new record is added to every consent
-  // select on the page whose kind it allows (Photos → photo selects, Story → story
-  // selects) and chosen in the opener when it fits; on 422 each message goes under its
-  // field and focus moves to the first bad field, else to the general message.
+  // select on the page of the opener's project whose kind it allows (Photos → photo
+  // selects, Story → story selects) and chosen in the opener when it fits; on 422 each
+  // message goes under its field and focus moves to the first bad field, else to the
+  // general message.
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     clearErrors();
@@ -266,10 +267,14 @@ if (dialog && typeof dialog.showModal === 'function') {
     button.disabled = true;
     try {
       const out = await adminFetch('/admin/projects/consents', { method: 'POST', body });
-      // Every select on the page, including other cards' photos. On To review the cards
-      // can belong to different projects, and the server refuses a consent given for
-      // another project's entry when that card is approved (consent_other_project).
+      // Other cards' photos get it too, but only those of the opener's project. On To
+      // review with All projects the cards can belong to different projects, the new
+      // record is tied to the opener's entry (so to its project), and the server would
+      // refuse it on another project's card (consent_other_project). A select without
+      // data-project-id (the story pages' single picker) is not filtered.
+      const projectId = opener?.dataset.projectId;
       for (const select of all('[data-consent-select]')) {
+        if (projectId && select.dataset.projectId && select.dataset.projectId !== projectId) continue;
         const story = select.dataset.consentKind === 'story';
         if (story ? !out.allowsStory : !out.allowsPhoto) continue;
         select.insertBefore(new Option(out.label, out.id), select.querySelector('option[value="__new"]'));
