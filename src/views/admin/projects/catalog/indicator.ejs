@@ -22,6 +22,7 @@
 <p class="muted">Used on <%= usedOn.length ? usedOn.join(', ') : 'nothing yet' %>. <a href="/admin/projects/numbers/<%= indicator.id %>/sources">Where does this number come from?</a></p>
 
 <% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
+<%# metrics.edit: the edit form. Everyone else: the same facts as a description list. -%>
 <% if (canEdit) { %>
 <form method="post" action="/admin/projects/indicators/<%= indicator.id %>" class="card rev-indicator-form" novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">

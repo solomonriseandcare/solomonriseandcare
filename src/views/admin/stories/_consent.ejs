@@ -17,6 +17,7 @@
   <% } else { %>
   <p><span class="badge badge--ok">Allows this story</span> The person agreed to have their story shared, and has not withdrawn it.</p>
   <% } %>
+<%# Who agreed: names for consent.manage only; everyone else sees adult or child and a note. -%>
   <dl class="details-list">
     <% if (canSeeConsent) { %>
     <dt>Who agreed</dt>

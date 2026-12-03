@@ -262,6 +262,7 @@ function initTags(form) {
       input.focus();
       return;
     }
+    // A chip's text is the tag name, plus a hidden "(new)" on chips added here.
     const existing = $$('.proj-chip', chips).find((c) => c.textContent.replace('(new)', '').trim().toLowerCase() === name.toLowerCase());
     if (existing) {
       const box = existing.querySelector('input');
@@ -504,6 +505,10 @@ function initCheckins(form) {
     };
     type?.addEventListener('change', sync);
     every?.addEventListener('change', sync);
+    // Remove is a checkbox (so it works without JavaScript). Ticked on a new row: the row
+    // goes from the page and focus moves to the next row's name (or the add button).
+    // Ticked on a saved row: it stays visible, struck through, until Save; unticking
+    // keeps it.
     remove?.addEventListener('change', () => {
       const label = name?.value.trim() || 'The new check-in';
       if (row.hasAttribute('data-ck-new')) {
@@ -654,6 +659,7 @@ function initCover(form) {
   for (const r of $$('[data-cover-radio]', form)) r.addEventListener('change', syncFraming);
   syncFraming();
 
+  // "upload one": only drawn for people with website.publish on an editable page.
   const upload = form.querySelector('[data-cover-upload]');
   if (!upload || !grid) return;
   upload.hidden = false;
@@ -661,6 +667,9 @@ function initCover(form) {
     const { openMediaPicker } = await import('./media-picker.js');
     const item = await openMediaPicker({ title: 'Choose or upload a cover picture', requireDescription: true });
     if (!item) return;
+    // A picture already offered is simply chosen; a new one gets a tile of its own. Its
+    // alt text comes from the picker (which asked for a description) and is set as a
+    // property, so it is never parsed as HTML.
     let radio = $$('[data-cover-radio]', grid).find((r) => r.value === item.id);
     if (!radio) {
       const label = Object.assign(document.createElement('label'), { className: 'proj-cover__option' });

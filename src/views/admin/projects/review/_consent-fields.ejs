@@ -44,6 +44,7 @@
   <span class="field__help" id="<%= id('subjectName') %>-help">When it is not the person who agreed. Staff only.</span>
   <input class="control" id="<%= id('subjectName') %>" name="subjectName" type="text" maxlength="120" autocomplete="off" value="<%= v.subjectName ?? '' %>" aria-describedby="<%= described('subjectName', true) %>" data-consent-field="subjectName">
 </div>
+<%# What they agreed to: each box is a separate permission (photos, story, name). One error line covers the group. -%>
 <fieldset class="fieldset rev-consent-form__set">
   <legend class="fieldset__legend">They agreed to</legend>
   <span class="rev-choice"><input type="checkbox" id="<%= id('allowsPhoto') %>" name="allowsPhoto" value="on"<%= ticked(v.allowsPhoto) ? ' checked' : '' %> data-consent-field="allowsPhoto"><label for="<%= id('allowsPhoto') %>">Photos on the website</label></span>

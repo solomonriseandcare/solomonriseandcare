@@ -51,6 +51,7 @@
       <td data-label="Project"><a class="proj-table__name" href="/admin/projects/<%= r.id %>"><%= r.name %></a><% if (r.isDraft) { %> <span class="badge badge--waiting">Draft</span><% } %></td>
       <td data-label="Deleted"><%= r.deletedBy %>, <span class="nowrap"><%= day(r.deletedAt) %></span></td>
       <td data-label="What happens next"><%= r.keptForRecord ? 'Kept for the record: it has approved field entries' : `Deleted for good on ${day(r.purgeOn)}` %></td>
+<%# Row actions: Restore (a one-id post to the bulk route) and Delete for good (a link to the fresh-code page). -%>
       <td class="proj-state-table__actions">
         <form method="post" action="/admin/projects/deleted/bulk" class="rev-inline-form">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">

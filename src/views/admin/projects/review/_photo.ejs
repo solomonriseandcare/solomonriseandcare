@@ -25,6 +25,7 @@
 <figure class="rev-photo" data-photo-id="<%= pid %>" data-linked-consents="<%= ph.consents.filter((c) => c.allowsPhoto && !c.withdrawn).length %>" data-photo-n="<%= ph.n %>">
   <a class="rev-photo__link" href="<%= ph.fullUrl %>"><img class="rev-photo__img" src="<%= ph.thumbUrl %>" alt="Photo <%= ph.n %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="170" height="110" loading="lazy" decoding="async"></a>
   <figcaption class="rev-photo__opts">
+<%# Decided (or not the person's to decide): the outcome in words and the public reason (ph.publicText). -%>
     <% if (!editable || (ph.decided && card.photosOnly)) { %>
     <p class="rev-photo__state"><span class="badge <%= ph.reviewStatus === 'approved' && ph.usable ? 'badge--ok' : ph.reviewStatus === 'pending' ? 'badge--waiting' : 'badge--off' %>"><%= ph.reviewStatus === 'pending' ? 'Not decided yet' : decidedText %></span></p>
     <p class="rev-photo__help"><%= ph.publicText %></p>
@@ -51,6 +52,7 @@
     <% } else if (ph.consentCount) { %>
     <p class="rev-photo__help">Consent is recorded for <%= ph.consentCount === 1 ? '1 person' : `${ph.consentCount} people` %> in it.</p>
     <% } %>
+<%# The consent picker: only for consent.manage. Shown by review.js only while Website is OK and People is Yes; always shown without JavaScript. -%>
     <% if (card.canConsent) { %>
     <div class="rev-consent" data-consent-wrap>
       <label class="rev-consent__label" for="<%= base %>-consent"><%= ph.consents.length ? 'Add a consent' : 'Which consent covers them?' %></label>

@@ -36,6 +36,7 @@
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="reportId" value="<%= values.reportId %>">
 
+<%# The consent comes first and is required (§2.5): only records that allow stories and are in force are listed. -%>
     <div class="field rev-consent" data-consent-wrap>
       <label class="field__label" for="story-consent">Whose consent covers this story? <abbr class="rev-required" title="required">*</abbr></label>
       <span class="field__help" id="story-consent-help">Only people who agreed to have their story shared, and have not withdrawn it, are listed. Choose “+ Record new consent” for a signed paper form.</span>

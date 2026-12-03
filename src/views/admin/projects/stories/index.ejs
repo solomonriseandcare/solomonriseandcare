@@ -12,6 +12,7 @@
 %>
 <%- include('../_head', { head: { title: 'Projects', tabs, currentTab: 'stories', actions: [] } }) %>
 
+<%# Toolbar: the project filter (GET) and "+ Add a story" (a <details> holding a GET form that picks the project). -%>
 <div class="rev-toolbar">
   <form method="get" action="/admin/projects/stories" class="rev-filters" aria-label="Filter stories">
     <div class="rev-filters__project">

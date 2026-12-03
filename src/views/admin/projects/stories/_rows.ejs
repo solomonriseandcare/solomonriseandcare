@@ -35,6 +35,7 @@
         </td>
         <% if (showProject) { %><td data-label="Project"><a href="/admin/projects/<%= r.projectId %>#stories"><%= r.projectName %></a></td><% } %>
         <td data-label="From"><%= r.from.source === 'field' ? 'Field app' : 'Admin' %> · <%= r.from.name %></td>
+<%# Consent: To confirm (a link for people who may confirm), On file (a link to the record), withdrawn, or not allowing a story. -%>
         <td data-label="Consent">
           <% if (r.consent === 'to_confirm') { %>
             <% if (r.kind === 'to_confirm' && canConfirm) { %><a class="badge badge--waiting rev-badge-link" href="<%= r.href %>">To confirm<span class="visually-hidden">: <%= r.title %></span></a>
@@ -47,6 +48,7 @@
             <span class="badge badge--bad">Consent does not allow it</span>
           <% } %>
         </td>
+<%# On website: a working switch, a disabled look (with words for screen readers), or "Confirm consent first". -%>
         <td data-label="On website">
           <% if (r.kind === 'story' && r.canSwitch) { %>
           <form method="post" action="/admin/projects/stories/<%= r.id %>/website" class="rev-switch-form">
