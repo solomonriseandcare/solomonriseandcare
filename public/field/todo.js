@@ -177,7 +177,7 @@ export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
 
 /**
  * Check-ins this phone already covers but the server does not know yet: those a post
- * still in the outbox (or sent since the last download) is linked to, and the one a new
+ * the last download does not reflect yet (one still in the outbox, or sent since) is linked to, and the one a new
  * post without a link will take on the server: the earliest due or late check-in of
  * the same type (Entry or Story) at or before its date (DECISIONS overnight
  * "auto-link", extended to every type on 2026-12-02). A post the server refused (state
@@ -193,19 +193,24 @@ export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
  */
 export function localCoverage({ projects = [], reports = [], history = [], lastSyncAt = null, lastSyncedAt = null, today }) {
   const covered = new Set();
-  // Posts the server may not know about yet: every outbox report that was not refused,
-  // and sent posts newer than the last download. A sent post's sentAt is stamped by the
-  // phone's clock, so it is compared with lastSyncedAt (meta, also the phone's clock,
-  // stamped at the end of a good run, after its download): a phone whose clock is hours
-  // off still counts a post the last download already reflected as known. lastSyncAt
-  // (the server's clock) is the fallback only for a phone that has no lastSyncedAt yet.
+  // Posts the server may not know about yet: every outbox report that was not refused
+  // and not already reflected in a download, and sent posts newer than the last
+  // download. A sent post's sentAt is stamped by the phone's clock, so it is compared
+  // with lastSyncedAt (meta, also the phone's clock, stamped at the end of a good run,
+  // after its download): a phone whose clock is hours off still counts a post the last
+  // download already reflected as known. lastSyncAt (the server's clock) is the
+  // fallback only for a history item on a phone that has no lastSyncedAt yet.
   const known = (h) => {
     const at = h.sentAt ?? h.createdAt;
     if (Number(lastSyncedAt) > 0) return Date.parse(at) <= Number(lastSyncedAt);
     return Boolean(lastSyncAt) && at <= lastSyncAt;
   };
+  // A report stays in the outbox in state 'sent' while its photos still go (Wi-Fi only,
+  // a failed upload). The server linked it on arrival, so once a good run has ended
+  // after its sentAt (both on the phone's clock), the download already shows that.
+  const downloaded = (r) => r.state === 'sent' && Boolean(r.sentAt) && Number(lastSyncedAt) > 0 && Date.parse(r.sentAt) <= Number(lastSyncedAt);
   const pending = [
-    ...reports.filter((r) => r.state !== 'error').map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
+    ...reports.filter((r) => r.state !== 'error' && !downloaded(r)).map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
     ...history.filter((h) => !known(h)).map((h) => ({ projectId: h.projectId, payload: h.payload ?? {}, at: h.createdAt })),
   ];
   for (const x of pending) for (const id of x.payload.checkinIds ?? []) covered.add(String(id));
