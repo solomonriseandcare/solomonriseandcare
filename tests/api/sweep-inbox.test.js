@@ -4,7 +4,10 @@
 //     person row follows its own row's number; a number the contact already holds on
 //     a row the form did not post is a 422, not a 500;
 //   - Messages and Contacts: a page past the last one shows the last one, with its
-//     pager (Select more returns to the page it was on, which it may have emptied).
+//     pager (Select more returns to the page it was on, which it may have emptied);
+//   - the "+ Add" row templates name their input "(new)", not "… 1";
+//   - the Reply box with one address has no <label for> pointing at a paragraph;
+//   - a refused Move redraws the Reply box still on the address the message came from.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -176,5 +179,74 @@ describe('Messages and Contacts: a page past the last one shows the last one', (
     assert.ok(list.total > 0);
     assert.equal(list.page, list.pageCount);
     assert.ok(list.rows.length > 0, 'the last page has its contacts');
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// The contact form's "+ Add" templates
+
+describe('the "+ Add" row templates', () => {
+  test('the email and phone templates name their input "(new)", not the first row’s number', async () => {
+    const out = await crm.receiveInquiry(inquiry({ phone: '+677 555 7777' }));
+    const res = await page(admin, `/admin/inquiries/contacts/${out.recordId}`).expect(200);
+    const doc = parse(res.text);
+    const emailTpl = doc.querySelector('#email-row-template');
+    const phoneTpl = doc.querySelector('#phone-row-template');
+    assert.ok(emailTpl && phoneTpl, 'both templates are drawn');
+    assert.equal(emailTpl.querySelector('input.inq-row__value').getAttribute('aria-label'), 'Email (new)');
+    assert.equal(phoneTpl.querySelector('input.inq-row__value').getAttribute('aria-label'), 'Phone number (new)');
+    // The saved rows keep their numbers.
+    const saved = doc.querySelectorAll('input.inq-row__value').filter((i) => !i.getAttribute('id').includes('__KEY__'));
+    assert.ok(saved.some((i) => i.getAttribute('aria-label') === 'Email 1'));
+    assert.ok(saved.some((i) => i.getAttribute('aria-label') === 'Phone number 1'));
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// The Reply box
+
+describe('the Reply box', () => {
+  test('one address: no <label for="reply-to"> pointing at a paragraph; "To" is still shown', async () => {
+    const out = await crm.receiveInquiry(inquiry());
+    const res = await page(admin, `/admin/inquiries/messages/${out.inquiryId}`).expect(200);
+    const doc = parse(res.text);
+    const reply = doc.querySelector('form#reply');
+    assert.ok(reply, 'the Reply form is drawn');
+    const target = reply.querySelector('#reply-to');
+    assert.equal(target.tagName, 'P', 'the single address is text');
+    for (const label of doc.querySelectorAll('label[for]')) {
+      const el = doc.querySelector(`#${label.getAttribute('for')}`);
+      if (!el) continue;
+      assert.ok(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'METER', 'OUTPUT', 'PROGRESS'].includes(el.tagName), `label for="${label.getAttribute('for')}" points at a ${el.tagName}`);
+    }
+    assert.ok(reply.querySelectorAll('.field__label').some((l) => l.text.trim() === 'To'), '"To" is still shown');
+  });
+
+  test('two addresses: the select is labelled "To"', async () => {
+    const out = await crm.receiveInquiry(inquiry());
+    await contacts.updateContact(out.recordId, await contactInput(out.recordId, { addEmail: `${unique('second')}@example.org` }), { user: { id: admin.id } });
+    const res = await page(admin, `/admin/inquiries/messages/${out.inquiryId}`).expect(200);
+    const doc = parse(res.text);
+    assert.equal(doc.querySelector('#reply-to').tagName, 'SELECT');
+    assert.equal(doc.querySelector('label[for="reply-to"]').text.trim(), 'To');
+  });
+
+  test('a refused Move redraws the Reply box on the address the message came from', async () => {
+    const main = `${unique('main')}@example.org`;
+    const second = `${unique('second')}@example.org`;
+    const first = await crm.receiveInquiry(inquiry({ email: main }));
+    await contacts.updateContact(first.recordId, await contactInput(first.recordId, { addEmail: second }), { user: { id: admin.id } });
+    const out = await crm.receiveInquiry(inquiry({ email: second, message: 'Written from the second address.' }));
+    assert.equal(out.recordId, first.recordId);
+    const secondRow = (await emailsOf(first.recordId)).find((e) => e.email === second);
+    const selectedOf = (html) => parse(html).querySelector('#reply-to option[selected]')?.getAttribute('value') ?? null;
+
+    const shown = await page(admin, `/admin/inquiries/messages/${out.inquiryId}`).expect(200);
+    assert.equal(selectedOf(shown.text), String(secondRow.id), 'a normal page starts on the second address');
+
+    // The message is already New, so Move to New is refused and the page is redrawn.
+    const refused = await form(admin, `/admin/inquiries/messages/${out.inquiryId}/move`, { to: 'new' }).expect(422);
+    assert.match(refused.text, /already under New/);
+    assert.equal(selectedOf(refused.text), String(secondRow.id), 'the redraw keeps the address the message came from');
   });
 });

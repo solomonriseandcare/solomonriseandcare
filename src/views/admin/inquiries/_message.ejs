@@ -23,7 +23,9 @@
   const replyErr = err('reply');
   const emails = m.contact.emails;
   const fromAddress = m.person.email;
-  const toChosen = String(values.to ?? m.defaultToEmailId ?? '');
+  // The Move form's field is also named "to" (new/replied/spam), so only a refused Reply
+  // may choose the address; any other redraw starts on the address the message came from.
+  const toChosen = String((form === 'reply' ? values.to : undefined) ?? m.defaultToEmailId ?? '');
 %>
 <%# Who and what: the contact (a link), the kind, the address it came from, the project and when. "All messages" shows only on narrow screens. -%>
 <section class="card inq-detail" id="inq-detail" aria-labelledby="inq-detail-title">
@@ -71,7 +73,7 @@
   </ol>
   <% } %>
 
-<%# The Reply box: not for spam, not without an address, and only when the crm_reply template exists. One address is shown as text with a hidden input; several are a select starting on the address the message came from. -%>
+<%# The Reply box: not for spam, not without an address, and only when the crm_reply template exists. One address is shown as text with a hidden input (its "To" is plain text, since a label must name a form control); several are a select, labelled "To", starting on the address the message came from. id="reply-to" is on both, so the error summary's link has a target. -%>
   <% if (perms.canEdit) { %>
     <% if (m.isSpam) { %>
     <p class="muted">This message is marked as spam, so it can't be answered. If it is real, move it to New below.</p>
@@ -83,12 +85,13 @@
       <h3 class="inq-h3">Reply</h3>
       <%- include('_errors', { errors: replyErr, fieldIds: { body: 'reply-body', to: 'reply-to', _form: 'reply-body' } }) %>
       <div class="field">
-        <label class="field__label" for="reply-to">To</label>
         <% if (emails.length > 1) { %>
+        <label class="field__label" for="reply-to">To</label>
         <select class="control field__input" id="reply-to" name="to">
           <% for (const e of emails) { %><option value="<%= e.id %>"<% if (String(e.id) === toChosen) { %> selected<% } %>><%= e.email %><%= e.isPrimary ? ' (main)' : '' %></option><% } %>
         </select>
         <% } else { %>
+        <p class="field__label">To</p>
         <input type="hidden" name="to" value="<%= emails[0].id %>"><p class="inq-to" id="reply-to"><%= emails[0].email %></p>
         <% } %>
         <% if (replyErr.to) { %><p class="field__error"><%= replyErr.to %></p><% } %>
