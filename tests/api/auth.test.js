@@ -183,7 +183,7 @@ describe('sign-in', () => {
     assert.match(page.text, /<title>Staff sign-in · [^<]+<\/title>/);
     assert.match(page.text, /<link rel="stylesheet" href="\/brand\.css\?v=[0-9a-f]+">/);
     // Field staff sign in here too: the page names their app (DECISIONS §151).
-    assert.match(page.text, /Sign in to the SRCA admin or Rise On The Go\./);
+    assert.match(page.text, /Sign in to the SRCA admin or Rise OnTheGo\./);
   });
 
   test('signing in again while signed in just redirects', async () => {
@@ -209,18 +209,18 @@ describe('an account without the field app that signs in from it (final sweep R-
     assert.equal(location, '/admin/website', 'a Website editor’s admin starts on the Website (R23)');
     const home = await a.get('/admin').redirects(3).expect(200);
     assert.match(home.text, /data-flash/);
-    assert.match(home.text, /This account can(?:'|&#39;)t use Rise On The Go/);
+    assert.match(home.text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
     // Shown once.
-    assert.doesNotMatch((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise On The Go/);
+    assert.doesNotMatch((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
     // Already signed in: /login?next=/field/ says it too.
     await a.get('/login?next=%2Ffield%2F').expect(303).expect('Location', '/admin/website');
-    assert.match((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise On The Go/);
+    assert.match((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
 
     const both = await createUser({ roles: ['editor', 'field'] });
     assert.equal((await signIn(agent(), both, { next: '/field/' })).location, '/field/');
     const plain = agent();
     assert.equal((await signIn(plain, editor)).location, '/admin/website');
-    assert.doesNotMatch((await plain.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise On The Go/);
+    assert.doesNotMatch((await plain.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
   });
 });
 

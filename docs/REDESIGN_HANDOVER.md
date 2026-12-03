@@ -130,7 +130,7 @@ sent on a try after that hour.
 
 - No satellite imagery until the key is set, and none offline with Esri.
 - Pijin is an unreviewed draft; words from the database (indicator names) stay English.
-- The field app is now "Rise On The Go" (DECISIONS §151), but the sideloaded Android app's launcher label changes only when Julian rebuilds it with Bubblewrap (he holds the keystore); `twa/` was not touched.
+- The field app is now "Rise OnTheGo" (DECISIONS §151), but the sideloaded Android app's launcher label changes only when Julian rebuilds it with Bubblewrap (he holds the keystore); `twa/` was not touched.
 - The required-number leniency for old phones trusts the phone's clock.
 - Website editor: the picture picker has no framing control (framing is in the picture panel,
   shown as soon as a picture is chosen, DECISIONS §100); "Projects on the website" is tight at

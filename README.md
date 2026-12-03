@@ -17,7 +17,7 @@ One Node.js app serves three things:
 |---|---|---|---|
 | **Public website** | `/` (solomonriseandcare.org) | Donors, partners, universities, people in Solomon Islands | Says who SRCA is and what it does; shows its projects on a scrolling map of the islands and its results, counted only from field reports staff approved; publishes its reports and documents; lets people get in touch, offer help or ask to give (a form, never an online payment); runs a University project board where student teams apply to work on SRCA's problems |
 | **Staff admin** | `/admin` | SRCA's staff | Inquiries (a small CRM with replies, archive and a quarterly report email), Projects (each project's page, field entries to review, stories), the Website editor (every word and picture on the site, drafts, preview, publish), the University board, Team, Activity history, Data, Spending & traffic and Settings |
-| **Rise On The Go** (the field app) | `/field/` | SRCA's field staff, on Android phones | An app that works with no signal: field staff record visits, numbers, notes, photos and stories; everything waits on the phone and sends itself, exactly once, when there is signal |
+| **Rise OnTheGo** (the field app) | `/field/` | SRCA's field staff, on Android phones | An app that works with no signal: field staff record visits, numbers, notes, photos and stories; everything waits on the phone and sends itself, exactly once, when there is signal |
 
 **The core loop:** a field worker sends an entry from a village with no signal; it arrives
 in **Projects → To review**; a staff member checks its numbers and photos (and the consent of
@@ -36,9 +36,9 @@ with its evidence: [`docs/REQUIREMENTS_STATUS.md`](docs/REQUIREMENTS_STATUS.md).
 | Who | Role | What they can do |
 |---|---|---|
 | Visitors | none (not signed in) | Read the public website, send a form, apply to the University board. No account, no tracking cookies |
-| SRCA's managers | **Admin** | Everything in the admin, and Rise On The Go (the field app) for any project |
+| SRCA's managers | **Admin** | Everything in the admin, and Rise OnTheGo (the field app) for any project |
 | Someone who looks after the website | **Website editor** | Only the Website area (pages, pictures, reports and documents), their own settings and the Admin guide; everything else is locked |
-| Field staff | **Field staff** | Only Rise On The Go, for the projects whose field team they are on |
+| Field staff | **Field staff** | Only Rise OnTheGo, for the projects whose field team they are on |
 | Older accounts | **View only** | Can look at most of the admin and change nothing; kept for accounts that have it, no longer offered |
 | University teams | none (a private link) | Their own application's page: decisions, milestones, progress reports |
 
@@ -204,7 +204,7 @@ To try the other roles, the example data has two invited accounts,
 `field.demo@example.org` (Field staff) and `editor.demo@example.org` (Website editor). In the
 admin, open **Team**, choose one and **Send new invite** (it asks you to confirm): the email,
 with its sign-up link, appears in the terminal running the app (look for `EMAIL_MODE=log`
-and `staff_invite`). Open the link in a private window. The field app, Rise On The Go, is at <http://localhost:8080/field/>; on a phone it needs
+and `staff_invite`). Open the link in a private window. The field app, Rise OnTheGo, is at <http://localhost:8080/field/>; on a phone it needs
 HTTPS (or `localhost`) for its offline features and the camera.
 
 **7. See the example projects.** A new database shows no projects on the public site until

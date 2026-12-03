@@ -126,7 +126,7 @@ describe('a field story waits for consent on the Stories tab', () => {
     assert.match(tab.text, new RegExp(`href="/admin/projects/stories/confirm/${r}"`));
     assert.match(tab.text, /To confirm/);
     assert.match(tab.text, /Story about Example Mary/, 'staff with consent.manage see who it is about');
-    assert.match(tab.text, /Rise On The Go · /);
+    assert.match(tab.text, /Rise OnTheGo · /);
     const toReview = await page(editor, `/admin/projects/review?project=${projectId}`).expect(200);
     assert.doesNotMatch(toReview.text, new RegExp(`id="entry-${r}"`));
     // Viewers see the row without the name and can't open the confirm page.

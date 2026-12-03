@@ -138,7 +138,7 @@ export const blocks = [
   navLabel('admin', 'Footer link staff see instead of "Staff sign in" once signed in', 'Admin', 30, FOOT),
   // §6.1 only names "Admin", but field-only accounts cannot open /admin (§4), so a
   // signed-in field worker gets a working link to their own app instead.
-  navLabel('field_app', 'Footer link field staff see instead of "Staff sign in" once signed in', 'Rise On The Go', 30, FOOT),
+  navLabel('field_app', 'Footer link field staff see instead of "Staff sign in" once signed in', 'Rise OnTheGo', 30, FOOT),
   {
     key: 'global.nav.submenu_toggle',
     page: PAGE,

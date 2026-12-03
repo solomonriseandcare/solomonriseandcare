@@ -283,7 +283,7 @@ export const templates = [
     subject: 'Field app help: a message from {name}',
     body: [
       'Hello,',
-      '{name} sent a message from Contact us in Rise On The Go.',
+      '{name} sent a message from Contact us in Rise OnTheGo.',
       'Read it and reply in the staff site:\n{link}',
       'For privacy, the message itself is not copied into this email.',
     ].join('\n\n'),
@@ -292,7 +292,7 @@ export const templates = [
     key: 'field_help_reply',
     category: 'personal',
     label: 'Reply to a field app help message',
-    sentTo: 'a field worker who used Contact us in Rise On The Go, when staff reply',
+    sentTo: 'a field worker who used Contact us in Rise OnTheGo, when staff reply',
     tokens: {
       name: { label: 'their name' },
       message: { label: 'the reply staff write', multiline: true },

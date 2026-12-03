@@ -1,4 +1,4 @@
-// The field app's name (DECISIONS §151): Julian named it "Rise On The Go". People see
+// The field app's name (DECISIONS §151): Julian named it "Rise OnTheGo". People see
 // that name on the phone (the install prompt and the app list read the manifest's name,
 // the home screen its short_name "Rise", which is short enough not to be cut off; the tab
 // title, the sign-in gate and the top bar read strings.json "app.name", the same in
@@ -25,10 +25,10 @@ import { blocks as globalBlocks } from '../../src/content/pages/global.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
-const NAME = 'Rise On The Go';
+const NAME = 'Rise OnTheGo';
 
-describe('the field app is called Rise On The Go (DECISIONS §151)', () => {
-  test('the manifest: name "Rise On The Go", short_name "Rise" (a home-screen label that fits)', () => {
+describe('the field app is called Rise OnTheGo (DECISIONS §151)', () => {
+  test('the manifest: name "Rise OnTheGo", short_name "Rise" (a home-screen label that fits)', () => {
     const manifest = JSON.parse(read('public/field/manifest.webmanifest'));
     assert.equal(manifest.name, NAME);
     assert.equal(manifest.short_name, 'Rise');
@@ -37,7 +37,7 @@ describe('the field app is called Rise On The Go (DECISIONS §151)', () => {
   });
 
   test('the page title and app.name, the same in English and Pijin (a name, not translated)', () => {
-    assert.match(read('public/field/index.html'), /<title>Rise On The Go<\/title>/);
+    assert.match(read('public/field/index.html'), /<title>Rise OnTheGo<\/title>/);
     const strings = allStrings();
     assert.deepEqual(LANGUAGES, ['en', 'pis']);
     for (const lang of LANGUAGES) {
@@ -63,8 +63,8 @@ describe('the field app is called Rise On The Go (DECISIONS §151)', () => {
 
   test('the staff sign-in page and the footer link for field staff name it', () => {
     const block = (list, key) => list.find((b) => b.key === key);
-    assert.equal(block(authBlocks, 'auth.login.intro').default, 'Sign in to the SRCA admin or Rise On The Go.');
-    assert.match(block(authBlocks, 'auth.login.no_field_notice').default, /can't use Rise On The Go/);
+    assert.equal(block(authBlocks, 'auth.login.intro').default, 'Sign in to the SRCA admin or Rise OnTheGo.');
+    assert.match(block(authBlocks, 'auth.login.no_field_notice').default, /can't use Rise OnTheGo/);
     assert.equal(block(globalBlocks, 'global.nav.field_app').default, NAME);
   });
 

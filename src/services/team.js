@@ -45,7 +45,7 @@ import { clockFormat } from '../admin/format.js';
  * Change role unless the person already holds it (routes/admin/team.js heldRoles).
  */
 export const ROLE_CHOICES = Object.freeze([
-  Object.freeze({ value: 'field', label: 'Field staff', help: 'Uses Rise On The Go on a phone to send entries for their projects.' }),
+  Object.freeze({ value: 'field', label: 'Field staff', help: 'Uses Rise OnTheGo on a phone to send entries for their projects.' }),
   Object.freeze({ value: 'admin', label: 'Admin', help: 'Everything, including Team, Settings and Data.' }),
   Object.freeze({ value: 'editor', label: 'Website editor', help: 'Edits and publishes the website. Can\u2019t open the other parts of the admin.' }),
   Object.freeze({ value: 'viewer', label: 'View only', help: 'Reads the admin without changing anything.', existingOnly: true }),
@@ -75,9 +75,9 @@ function mainRole(roles) {
 export function roleText(roles) {
   const main = mainRole(roles);
   if (!main) return 'No role yet';
-    // "+ Rise On The Go" only for Website editor and View only: field staff are in the field
+    // "+ Rise OnTheGo" only for Website editor and View only: field staff are in the field
     // app already, and an admin may use it without the role.
-  return main !== 'field' && main !== 'admin' && roles.includes('field') ? `${ROLE_LABELS[main]} + Rise On The Go` : ROLE_LABELS[main];
+  return main !== 'field' && main !== 'admin' && roles.includes('field') ? `${ROLE_LABELS[main]} + Rise OnTheGo` : ROLE_LABELS[main];
 }
 
 /**
@@ -138,7 +138,7 @@ export function initialsOf(name, email) {
 export function lastActiveText(at, app, { timeZone, now = new Date(), withApp = false } = {}) {
   if (!at) return 'Never';
   const when = new Date(at);
-  const where = withApp && app ? ` (${app === 'field' ? 'Rise On The Go' : 'admin'})` : '';
+  const where = withApp && app ? ` (${app === 'field' ? 'Rise OnTheGo' : 'admin'})` : '';
   if (now.getTime() - when.getTime() < 5 * 60_000 && now >= when) return `Now${where}`;
   const day = (d) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   const today = day(now);

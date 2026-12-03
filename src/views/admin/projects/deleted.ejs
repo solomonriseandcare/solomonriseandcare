@@ -21,7 +21,7 @@
   const purgeHref = (id) => `/admin/projects/deleted/bulk/confirm?action=purge&ids=${id}`;
 %><%- include('_head', { head: { title: 'Projects', tabs, currentTab } }) %>
 
-<p class="muted proj-tab-lede">Deleted projects stay here for 30 days, off the website, the map and Rise On The Go, then they are deleted for good. A project with approved field entries is kept for the record until an admin deletes it for good.</p>
+<p class="muted proj-tab-lede">Deleted projects stay here for 30 days, off the website, the map and Rise OnTheGo, then they are deleted for good. A project with approved field entries is kept for the record until an admin deletes it for good.</p>
 
 <% if (!rows.length) { %>
 <div class="empty-state">

@@ -21,7 +21,7 @@
 
 <div class="split team-split">
   <section class="split__list card team-help-list" aria-labelledby="help-list-title">
-    <h2 id="help-list-title" class="card__title">Messages from Rise On The Go (<%= list.total %>)</h2>
+    <h2 id="help-list-title" class="card__title">Messages from Rise OnTheGo (<%= list.total %>)</h2>
     <% if (list.rows.length) { %>
     <ul class="item-list">
       <% for (const m of list.rows) { %>
@@ -42,7 +42,7 @@
     </p></nav>
     <% } %>
     <% } else { %>
-    <p class="muted">No messages yet. Field staff send these from Contact us in Rise On The Go.</p>
+    <p class="muted">No messages yet. Field staff send these from Contact us in Rise OnTheGo.</p>
     <% } %>
   </section>
 <%# The panel: drawn by the server for ?message=; detail-dialog.js moves its content into the full-screen dialog and hides it. -%>
@@ -56,6 +56,6 @@
   </section>
 </div>
 <%# The empty full-screen dialog that rows open (srcTemplate fills it; listHref is where Close returns). -%>
-<%- include('../../partials/admin/detail-dialog', { id: 'help-dialog', variant: 'full', param: 'message', srcTemplate: '/admin/team/help/{id}/panel', listHref: '/admin/team/help', label: 'Message from Rise On The Go' }) %>
+<%- include('../../partials/admin/detail-dialog', { id: 'help-dialog', variant: 'full', param: 'message', srcTemplate: '/admin/team/help/{id}/panel', listHref: '/admin/team/help', label: 'Message from Rise OnTheGo' }) %>
 <script type="module" src="<%= asset('/js/admin/detail-dialog.js') %>"></script>
 <script type="module" src="<%= asset('/js/admin/team.js') %>"></script>

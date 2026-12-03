@@ -8036,9 +8036,9 @@ stays as the section cited describes it.
 10. The privacy page's words about Claude stay as built: story text is sent "without names"
     (`src/content/pages/privacy.js`, `docs/PRIVACY_POLICY.md`).
 
-## 151. The field app is called Rise On The Go (Julian, 2026-12-03)
+## 151. The field app is called Rise OnTheGo (Julian, 2026-12-03)
 
-Julian named the field app "Rise On The Go", in exactly that casing. It is a name, so the
+Julian named the field app "Rise OnTheGo", in exactly that casing. It is a name, so the
 Pijin words use it as it is. The rename rides in field app 2.2.1, which was not deployed
 yet, so `APP_VERSION` is not bumped again.
 
@@ -8047,15 +8047,15 @@ yet, so `APP_VERSION` is not bumped again.
   heading and its top bar; the staff sign-in page ("Sign in to the SRCA admin or Rise On The
   Go."), the admin's one-time notice for an account that can't use it, and the footer link
   field staff see once signed in. In the admin, wherever staff are told to open or use it,
-  or where something comes from it or shows in it: the sidebar ("Open Rise On The Go" and
-  the field-only note), Team (the Field staff role's help, "Also works in Rise On The Go",
-  "+ Rise On The Go" in role names and so in invite emails and Activity, the person card's
+  or where something comes from it or shows in it: the sidebar ("Open Rise OnTheGo" and
+  the field-only note), Team (the Field staff role's help, "Also works in Rise OnTheGo",
+  "+ Rise OnTheGo" in role names and so in invite emails and Activity, the person card's
   project line and last-active place), the project page's field team and progress notes,
   Stories (the From column and the untitled story's title), Businesses, Recently deleted
   and bulk delete, the Contact us line in Settings → Notifications, the headings of Team →
   Field app help, the staff alert email's sentence, the error page's button ("Go to Rise On
   The Go"), the server's error messages, and the Data screen's descriptions and column
-  names ("Rise On The Go version", "Language in Rise On The Go"). The Admin guide and the
+  names ("Rise OnTheGo version", "Language in Rise OnTheGo"). The Admin guide and the
   README name it for staff. CMS blocks nobody edited follow the new defaults at the next
   boot (cms.js `refreshUntouched`); a block staff already edited keeps their words.
 - **`short_name` is "Rise".** The home screen shows `short_name`, and Android cuts launcher
@@ -8081,7 +8081,7 @@ yet, so `APP_VERSION` is not bumped again.
     Data labels. It names an admin feature, and the Admin guide's heading "Answering field
     app help" makes the anchor (`answering-field-app-help`) the screen's help link opens;
     renaming it would move that anchor and a dozen labels at once. The sentences on those
-    screens that name the app now say Rise On The Go. Julian can rename the inbox later.
+    screens that name the app now say Rise OnTheGo. Julian can rename the inbox later.
   - The Admin guide's headings "How field staff use the field app" and "Answering field app
     help": the screens link to their anchors and tests pin them. Their text names the app.
   - The phone's "This account can't use the field app." (`gate.forbidden`,

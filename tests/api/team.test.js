@@ -124,7 +124,7 @@ describe('who can open Team', () => {
     const res = await admin.a.get('/admin/team').expect(200);
     const row = (id) => new RegExp(`<tr data-person-id="${id}"[\\s\\S]*?</tr>`).exec(res.text)?.[0] ?? '';
     assert.match(row(other.id), /Mele Viewer/);
-    assert.match(row(other.id), /View only \+ Rise On The Go/);
+    assert.match(row(other.id), /View only \+ Rise OnTheGo/);
     assert.match(row(other.id), /<td data-label="Projects">All<\/td>/);
     assert.match(row(editor.id), /Website editor/);
     assert.match(row(worker.id), /Field staff/);
@@ -158,7 +158,7 @@ describe('who can open Team', () => {
     assert.match(panel, /href="tel:\+6777451123">\+677 745 1123</);
     assert.match(panel, /Field staff/);
     assert.match(panel, /Not needed \(field staff\)/);
-    assert.match(panel, /\(Rise On The Go\)/);
+    assert.match(panel, /\(Rise OnTheGo\)/);
     assert.match(panel, /Entries sent<\/dt><dd>None yet/);
     assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/roles">Change role`));
     assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/new-link">Send new invite`));

@@ -1,10 +1,10 @@
 # Admin guide
 
-This guide is for the people who run the SRCA website, the admin and the field app, **Rise On The Go**. It explains everyday tasks in plain steps, with no technical knowledge needed. You can read it inside the admin: **Admin guide** at the bottom of the menu on the left opens the whole guide, and **Help with this screen** at the top of each screen opens the part about that screen.
+This guide is for the people who run the SRCA website, the admin and the field app, **Rise OnTheGo**. It explains everyday tasks in plain steps, with no technical knowledge needed. You can read it inside the admin: **Admin guide** at the bottom of the menu on the left opens the whole guide, and **Help with this screen** at the top of each screen opens the part about that screen.
 
 ## Getting around
 
-The menu on the left has every part of the admin, in this order: **Dashboard**, **Inquiries**, **Projects**, **Website**, **University board**, **Team**, then, below a line, **Activity history**, **Data**, **Spending & traffic**, **Settings** and **Admin guide**. At the bottom are **View the website** and **Open Rise On The Go** (the field app, for people who use it), then your name (choose it to open your account) and **Sign out**. Always sign out when you finish on a shared computer.
+The menu on the left has every part of the admin, in this order: **Dashboard**, **Inquiries**, **Projects**, **Website**, **University board**, **Team**, then, below a line, **Activity history**, **Data**, **Spending & traffic**, **Settings** and **Admin guide**. At the bottom are **View the website** and **Open Rise OnTheGo** (the field app, for people who use it), then your name (choose it to open your account) and **Sign out**. Always sign out when you finish on a shared computer.
 
 - **What you see depends on your role.** Parts your role can't open are shown greyed with a lock and can't be chosen. If you follow an old link to one, a page says who can open it, with a link back to your start.
 - **A number beside a part of the menu** means something there needs you: new or late inquiries (Inquiries), field entries to review and field stories waiting for consent (Projects) and unanswered field app help (Team). It goes away when the work is done. People who can only view see no numbers.
@@ -15,7 +15,7 @@ The menu on the left has every part of the admin, in this order: **Dashboard**, 
 - Before anything is deleted or taken off the website, the admin asks you to confirm. Choose **Cancel** if you are not sure. Deleting several things at once, or anything that can't be undone, asks for a fresh code from your sign-in code app first.
 - After you save, a short line at the top of the page says what happened. A problem stays there, in red, until you close it.
 - Old bookmarks to screens that were removed open the screen that replaced them.
-- **Roles.** **Admin** can do everything. **Website editor** edits and publishes the website (Website, including Reports & documents), their own Settings and this guide; every other part is locked. **Field staff** use only Rise On The Go, the field app. Older accounts may still have **View only**, which can look but change nothing; it is no longer offered for new people.
+- **Roles.** **Admin** can do everything. **Website editor** edits and publishes the website (Website, including Reports & documents), their own Settings and this guide; every other part is locked. **Field staff** use only Rise OnTheGo, the field app. Older accounts may still have **View only**, which can look but change nothing; it is no longer offered for new people.
 
 ### Signing in
 
@@ -48,7 +48,7 @@ A grid of cards, each linking to its part of the admin:
 - **Check-ins overdue** (admins): how many check-ins are late across projects, and the oldest few, each linking to its project.
 - **This month's hosting cost**, with the month-end estimate.
 - **Website visits, last 7 days**, with a small chart.
-- **Team**: messages field staff sent from Contact us in Rise On The Go, not answered yet (admins).
+- **Team**: messages field staff sent from Contact us in Rise OnTheGo, not answered yet (admins).
 - **Latest website changes**.
 
 ## Inquiries
@@ -151,14 +151,14 @@ Not ready yet? Choose **Save as draft** instead. A draft needs only the name, ki
 
 ### Drafts
 
-**Projects → Drafts** lists projects saved as drafts, with who saved each last and when. A draft is never on the website, the map, the totals, emails or Rise On The Go.
+**Projects → Drafts** lists projects saved as drafts, with who saved each last and when. A draft is never on the website, the map, the totals, emails or Rise OnTheGo.
 
 - **Continue** opens it. Fill in what is missing and choose **Add project**: it becomes a normal project, and its check-ins start.
 - **Delete** (admins) moves a draft you don't need to **Recently deleted**.
 
 ### Deleting a project and Recently deleted
 
-**Delete** on a project, or several with **Select more**, takes it off the website, the map, Rise On The Go and the totals at once, and moves it to **Projects → Recently deleted**. Deleting more than one project, or a project that is on the website, asks for a fresh code first.
+**Delete** on a project, or several with **Select more**, takes it off the website, the map, Rise OnTheGo and the totals at once, and moves it to **Projects → Recently deleted**. Deleting more than one project, or a project that is on the website, asks for a fresh code first.
 
 **Recently deleted** lists each deleted project with who deleted it and when, and what happens next:
 
@@ -173,13 +173,13 @@ Not ready yet? Choose **Save as draft** instead. A draft needs only the name, ki
 
 In **Location**, click the satellite map where the project is: the pin moves there. You can also zoom with **−** and **+**, move the pin with the arrow keys, or type the latitude and longitude (or paste both, like −9.431234, 159.955678, into one box). Type the **Address** in words, the way someone would find it.
 
-- Field workers on the project see this exact spot and the address in Rise On The Go, with directions. **The website shows only a rough point** (about 1 km), worked out from the exact spot, and never the address.
+- Field workers on the project see this exact spot and the address in Rise OnTheGo, with directions. **The website shows only a rough point** (about 1 km), worked out from the exact spot, and never the address.
 - **Province** and **Area shown on the website** are the words visitors see.
 - Without an internet connection, or when the satellite map is not set up, a simple map of the islands shows instead, and you can still type the numbers.
 
 ### Choosing the field team
 
-In **Field team**, the people on the project are listed with **Remove**. **+ Add team member** lists field staff not on it yet: choose **Add** beside a name. Then **Save**. These are the people who see the project in Rise On The Go and can send entries for it. Entries someone already sent stay when they are removed.
+In **Field team**, the people on the project are listed with **Remove**. **+ Add team member** lists field staff not on it yet: choose **Add** beside a name. Then **Save**. These are the people who see the project in Rise OnTheGo and can send entries for it. Entries someone already sent stay when they are removed.
 
 ### What workers report
 
@@ -248,7 +248,7 @@ View only accounts can follow the review but see only how many people gave conse
 
 **Stories.** Where to find them: **Projects → Stories**, or a project's **Stories** section.
 
-- A field worker can send a story from Rise On The Go (Add entry → Story), with an optional first name and photo. It arrives here as **To confirm**: nothing reaches the website until staff confirm the consent of the person it is about.
+- A field worker can send a story from Rise OnTheGo (Add entry → Story), with an optional first name and photo. It arrives here as **To confirm**: nothing reaches the website until staff confirm the consent of the person it is about.
 - **Confirm consent**: choose the consent that covers the story under **Whose consent covers this story?** (it must allow their story to be shared), or **+ Record new consent**. Check the **Title** and **The story** (names appear on the website only if the person agreed to be named), decide the **Photo**, tick **Put it on the website now** if it is ready, then **Confirm consent**. Or **Send it back instead**, with a reason.
 - **On website** switches a story on or off the website; it can only be switched on once consent is on file. A story whose consent was withdrawn can't go back on.
 - **+ Add a story** lets you write one yourself: choose the project, then write it and choose (or record) the consent that covers it.
@@ -271,7 +271,7 @@ Where to find it: **Projects → Tags & indicators**. Two lists, with how many p
 
 - **Indicators** are what field workers count. Admins add, change and remove them; View only accounts see **View** instead of **Rename**. **+ New indicator** adds one (name and what it is counted in). **Rename** opens its page: its name, what it is counted in, **What it means** (in SRCA's own words, shown on the website beside the number) and how entries add up. **On website** shows it among SRCA's public results; it needs "What it means" first. Changing how it is counted takes it off the website until it is switched on again.
 - **Tags** group projects on the website (for example Job creation). **Rename**, **+ New tag**, **Remove**.
-- **Remove**: an item no project uses is deleted. One still in use is retired instead: it is no longer offered on projects or asked for in Rise On The Go, it leaves the website, and past entries keep their numbers. Retired items are listed under **Removed**, with **Bring back**.
+- **Remove**: an item no project uses is deleted. One still in use is retired instead: it is no longer offered on projects or asked for in Rise OnTheGo, it leaves the website, and past entries keep their numbers. Retired items are listed under **Removed**, with **Bring back**.
 
 ## Website
 
@@ -401,7 +401,7 @@ Where to find it: **Team** (admins only). Tabs: **People** and **Field app help*
 ### Adding a team member
 
 1. Open **Team → People**. In **Invite someone**, type their email address.
-2. Choose what they will be: **Field staff** (Rise On The Go only), **Admin** (everything) or **Website editor** (edits and publishes the website; can't open the other parts of the admin). You may be asked for a code from your sign-in code app.
+2. Choose what they will be: **Field staff** (Rise OnTheGo only), **Admin** (everything) or **Website editor** (edits and publishes the website; can't open the other parts of the admin). You may be asked for a code from your sign-in code app.
 3. Choose **Send invite**. They get an email with a link that works for 7 days, where they choose their password and set up their sign-in code app (field staff need no code app).
 4. Until they accept, they show as **Invited**. **Withdraw invite** if it went to the wrong address.
 5. **Change role** changes what someone can do later. Accounts that still have **View only** keep it until you change it.
@@ -425,7 +425,7 @@ To turn an account off completely, for example when someone leaves, choose **Dea
 
 ### Answering field app help
 
-When field staff use **Contact us** in Rise On The Go, their message arrives in **Team → Field app help**, and Team shows a number in the menu. The team inbox gets an email too. Pinned messages come first, then new ones, then the newest. **Unread** messages are in bold.
+When field staff use **Contact us** in Rise OnTheGo, their message arrives in **Team → Field app help**, and Team shows a number in the menu. The team inbox gets an email too. Pinned messages come first, then new ones, then the newest. **Unread** messages are in bold.
 
 1. Choose anywhere on the message's row. It opens over the whole screen: who sent it, their phone, when, the message and any picture.
 2. **Reply by email**: type your answer and **Send reply**. It is signed with your name and the message becomes **Answered**. If you stop before sending, your words are kept as a draft (only you see it; the row shows **Draft**) and are there when you open the message again.
@@ -476,7 +476,7 @@ The other screens come first: they are the everyday way to work. **Tables** list
 3. **Change** opens a form with plain names for each box. A box you can't change says where it is changed.
 
 - Contacts and their emails and phones are changed in **Inquiries → Contacts**, not here. Deleting a contact here deletes it the same way as there.
-- **Settings** that are not on the Settings screen (example data, working days, the time zone, the photo size and sign-in codes in Rise On The Go) can be changed only here. Leave them as they are unless the team asks.
+- **Settings** that are not on the Settings screen (example data, working days, the time zone, the photo size and sign-in codes in Rise OnTheGo) can be changed only here. Leave them as they are unless the team asks.
 - Where history matters, delete only hides or withdraws a row. A row other records still use can't be deleted: the page names them.
 - Some tables can't be changed here and say why: the activity history, sign-in sessions, stored picture files, passwords or sign-in codes (never shown), unsubscribes, project followers, quarterly reports, AI drafts and share counts (change them on their own screens). Reply drafts in Field app help are not listed.
 
@@ -521,11 +521,11 @@ Admins only.
 
 ## How field staff use the field app
 
-The field app is called **Rise On The Go**; on a phone's home screen its icon says **Rise**.
+The field app is called **Rise OnTheGo**; on a phone's home screen its icon says **Rise**.
 
-Admins can open it too (**Open Rise On The Go** at the bottom of the admin menu). An admin sees **every project** there, not only the ones whose field team they are on, and can add entries and stories to any of them. An admin's **To do** lists the updates due on the projects whose field team they are on, plus any of their own entries sent back to fix. An admin's entry on another team's project never counts as that team's update.
+Admins can open it too (**Open Rise OnTheGo** at the bottom of the admin menu). An admin sees **every project** there, not only the ones whose field team they are on, and can add entries and stories to any of them. An admin's **To do** lists the updates due on the projects whose field team they are on, plus any of their own entries sent back to fix. An admin's entry on another team's project never counts as that team's update.
 
-Share these steps with field staff. Rise On The Go works on an Android phone with Chrome, even with no signal. It is in English and in Pijin (the Pijin words are a first draft for SRCA's team to check).
+Share these steps with field staff. Rise OnTheGo works on an Android phone with Chrome, even with no signal. It is in English and in Pijin (the Pijin words are a first draft for SRCA's team to check).
 
 - **Sign in.** On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (no sign-in code app needed). When the phone offers it, choose **Install the app** in Settings so it opens like any other app (its icon is called **Rise**).
 - **Projects** (the first screen) lists your projects. Type in **Search** to find one by name or place. **Due 5 Dec**, **Due today** or **Late** means an entry is due; a red **!** means an entry was sent back to fix.

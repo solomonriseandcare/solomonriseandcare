@@ -35,7 +35,7 @@
           <% if (r.kind === 'sent_back' && r.reviewComment) { %><br><span class="muted">Sent back: <%= r.reviewComment %></span><% } %>
         </td>
         <% if (showProject) { %><td data-label="Project"><a href="/admin/projects/<%= r.projectId %>#stories"><%= r.projectName %></a></td><% } %>
-        <td data-label="From"><%= r.from.source === 'field' ? 'Rise On The Go' : 'Admin' %> · <%= r.from.name %></td>
+        <td data-label="From"><%= r.from.source === 'field' ? 'Rise OnTheGo' : 'Admin' %> · <%= r.from.name %></td>
 <%# Consent: To confirm (a link for people who may confirm), On file (a link to the record), withdrawn, or not allowing a story. -%>
         <td data-label="Consent">
           <% if (r.consent === 'to_confirm') { %>

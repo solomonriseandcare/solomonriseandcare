@@ -158,7 +158,7 @@ export const BULK_LISTS = Object.freeze({
         icon: 'i-trash',
         done: 'deleted',
         confirm: 'Delete {count}? They move to Recently deleted, where an admin can restore them for 30 days.',
-        page: { title: 'Delete {count}?', button: 'Delete {count}', message: 'They leave the website, the map and Rise On The Go, and move to Recently deleted, where an admin can restore them for 30 days.' },
+        page: { title: 'Delete {count}?', button: 'Delete {count}', message: 'They leave the website, the map and Rise OnTheGo, and move to Recently deleted, where an admin can restore them for 30 days.' },
       }),
     },
   }),

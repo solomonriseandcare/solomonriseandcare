@@ -178,7 +178,7 @@ describe('4. a field-only account’s 403 under /admin', () => {
     const button = html(res).querySelector('.error-page a.button');
     assert.ok(button, 'the error page has its button');
     assert.equal(button.getAttribute('href'), '/field/');
-    assert.equal(button.text.trim(), 'Go to Rise On The Go');
+    assert.equal(button.text.trim(), 'Go to Rise OnTheGo');
     // The address the button names opens for this account.
     const app = await f.get('/field/');
     assert.notEqual(app.status, 403);

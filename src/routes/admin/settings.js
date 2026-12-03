@@ -64,7 +64,7 @@ const LOW_CODES = 3;
 const NOTIFY_HELP = Object.freeze({
   inquiries: 'Each time someone fills in a form on the website',
   entries: 'When workers send entries (at most one email every 15 minutes)',
-  field_help: 'When a worker uses Contact us in Rise On The Go',
+  field_help: 'When a worker uses Contact us in Rise OnTheGo',
   applications: 'When a university team applies',
   weekly_summary: 'Mondays: what’s waiting and what’s overdue',
 });
@@ -91,11 +91,11 @@ function tabsFor(user, current) {
   ].map((t) => ({ ...t, current: t.key === current }));
 }
 
-/** ['viewer', 'field'] → "View only + Rise On The Go" (the Team screen's words). */
+/** ['viewer', 'field'] → "View only + Rise OnTheGo" (the Team screen's words). */
 function roleText(roles) {
   const main = ROLE_ORDER.find((r) => roles.includes(r));
   if (!main) return 'No role yet';
-  return main !== 'field' && roles.includes('field') ? `${ROLE_LABELS[main]} + Rise On The Go` : ROLE_LABELS[main];
+  return main !== 'field' && roles.includes('field') ? `${ROLE_LABELS[main]} + Rise OnTheGo` : ROLE_LABELS[main];
 }
 
 /** Field messages from a zod error or a service HttpError that names its field. */
