@@ -14,6 +14,18 @@
 // Only people who may publish the website may undo (website.publish: admins and
 // editors). A change that was changed again later, or a part with unpublished drafts,
 // is refused with a plain message rather than overwritten.
+// In practice only admins reach it: the Activity screen itself needs audit.view or
+// activity.website, which only admins hold since final polish D4, and the route
+// (routes/admin/activity.js POST /activity/:id/undo) checks website.publish as well.
+//
+// Undo never deletes history. A block's undo writes a new version (a copy of the one
+// before) and publishes it; a list item's undo changes its status; each step writes
+// its own audit row, and a content.undo row ties the undo to the change it reversed
+// (after.undoneAuditId), which is also how a second undo of the same change is refused.
+//
+// Tables: audit_log (read the change, write content.undo), content_blocks and
+// content_versions (through versions.js), content_lists, content_list_items, and
+// public_documents (through media.js publishDocument / unpublishDocument).
 
 import db from '../db.js';
 import { audit } from './audit.js';
@@ -57,6 +69,7 @@ export function undoInfo(row) {
   }
 }
 
+// Has a content.undo row already named this audit entry? (A JSON lookup on after.)
 async function alreadyUndone(conn, auditId) {
   const row = await conn('audit_log').where({ action: 'content.undo' }).whereRaw("after->>'undoneAuditId' = ?", [String(auditId)]).first('id');
   return Boolean(row);
@@ -64,6 +77,13 @@ async function alreadyUndone(conn, auditId) {
 
 const conflict = (code, message) => new HttpError(409, code, message);
 
+/**
+ * Undo content.publish: lock the block, refuse if the live version is no longer the one
+ * this change published (changed since) or if a draft is pending (it would be lost),
+ * then restore the version from before (audit's before.versionId) as a new draft and
+ * publish it. The publish runs every guardrail again, so a photo whose consent was
+ * withdrawn since cannot come back this way (422 media_not_usable).
+ */
 async function undoBlockPublish(trx, row, { req, user }) {
   const blockId = Number(row.entity_id);
   const block = await trx('content_blocks').where({ id: blockId }).forUpdate().first('id', 'key', 'label', 'published_version_id', 'draft_version_id');
@@ -79,6 +99,7 @@ async function undoBlockPublish(trx, row, { req, user }) {
   return `“${block.label}” is back as it was before.`;
 }
 
+// The list item an audit row is about, locked (FOR UPDATE OF i), with its list's key and limit.
 async function lockListItem(trx, row) {
   const item = await trx('content_list_items as i')
     .join('content_lists as l', 'l.id', 'i.list_id')
@@ -89,6 +110,11 @@ async function lockListItem(trx, row) {
   return item;
 }
 
+/**
+ * Change an item's status and audit it with the matching list action, so Activity shows
+ * the undo as an ordinary change (which could itself be undone). Bringing an item back
+ * respects the list's maxItems.
+ */
 async function setItemStatus(trx, item, status, { req, user }) {
   if (status !== 'removed' && item.status === 'removed' && item.max_items) {
     const { n } = await trx('content_list_items').where({ list_id: item.list_id }).whereNot('status', 'removed').count({ n: '*' }).first();
@@ -114,6 +140,12 @@ async function undoItemRemove(trx, row, opts) {
   return status === 'published' ? 'The item is back on the website.' : 'The item is back in the list as a draft.';
 }
 
+/**
+ * Undo content.list_reorder: put the items back in the audit row's before.order. Refused
+ * when items were added or removed since (the old order no longer names them all).
+ * Applied at once (sort_order), not staged like an editor's reorder; a staged new order
+ * waiting in pending_sort_order is left as it is.
+ */
 async function undoReorder(trx, row, { req, user }) {
   const listId = Number(row.entity_id);
   const list = await trx('content_lists').where({ id: listId }).forUpdate().first('id', 'key', 'label');
@@ -147,7 +179,10 @@ export async function undoChange(auditId, actor, { req } = {}) {
   const info = undoInfo(row);
   if (!info.undoable) throw new HttpError(422, 'cannot_undo', info.reason);
 
-  // Documents have their own services (each its own transaction, audited).
+  // Documents have their own services (each its own transaction, audited). This path
+  // takes no advisory lock: two clicks at the same moment could both pass the
+  // already-undone check, but the second publish/unpublish then reports no change and
+  // is refused as changed_since, so the document still ends up flipped only once.
   if (row.action === 'document.publish' || row.action === 'document.unpublish') {
     if (await alreadyUndone(db, id)) throw conflict('already_undone', 'This change was already undone.');
     const out = row.action === 'document.publish' ? await unpublishDocument(row.entity_id, { user, req }) : await publishDocument(row.entity_id, { user, req });
@@ -175,6 +210,8 @@ export async function undoChange(auditId, actor, { req } = {}) {
     const u = await trx('audit_log').where({ action: 'content.undo' }).whereRaw("after->>'undoneAuditId' = ?", [String(id)]).orderBy('id', 'desc').first('id');
     return { message, undoAuditId: u.id };
   });
+  // After the commit, so no page view re-caches the old words (versions.publish also
+  // clears it after the outer commit; a second clear is harmless).
   clearCache();
   return result;
 }

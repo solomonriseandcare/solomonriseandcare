@@ -1,12 +1,16 @@
 // The public site's menus (§6.1): the top bar's menus and the footer's links. The
 // structure and every address are fixed in code; each label is a CMS block
 // (global.nav.<key> in the top bar, global.footer.<key> in the footer), so the owner
-// can rename items in Website → Navigation & footer but cannot break the menu.
+// can rename items in Website → Header & footer but cannot break the menu.
 //
 // One module, read by the public partials (partials/public/topbar.ejs and footer.ejs,
-// through app.locals.siteNav) and by the website editor (services/approvals-website.js),
-// so the editor's list of pages and the menus visitors use can be checked against each
-// other (DECISIONS §59) instead of being two lists that drift apart.
+// through app.locals.siteNav) and by the website editor's check (services/website-editor.js
+// siteCheck, run by tests/api/website-editor.test.js), so the editor's list of pages and
+// the menus visitors use can be checked against each other (DECISIONS §59) instead of
+// being two lists that drift apart.
+//
+// Each top menu has a `menuId`: the id of its dropdown, which the toggle button's
+// aria-controls names (WCAG: the button says which list it opens).
 
 /**
  * Top bar. There is no separate "Home" item: the logo and name link to Home (team

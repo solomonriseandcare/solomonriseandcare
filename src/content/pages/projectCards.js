@@ -8,6 +8,9 @@
 // owner words a card, a status or a progress line once, here. (These used to live
 // with the public Project board page, removed at the team's request on 2026-12-01.)
 
+// "Project cards" is shared by several editor views (Our impact and each Our work
+// page list it in their registryPages), and its changes are counted on none of them
+// alone (website-editor.js websiteViews), so the same draft is not shown three times.
 const PAGE = 'Project cards';
 const CARD = 'Project cards (Our work and Our impact pages, a project’s Progress)';
 const STATUS = 'Project status words (used on every project)';

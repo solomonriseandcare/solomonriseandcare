@@ -6,6 +6,9 @@
 //
 // Formatted text allows only p, strong, em, a, ul, ol, li and br (§8.2), so each
 // paragraph opens with its topic in bold instead of a heading.
+//
+// The page also hosts the Website editor's Header & footer view (it is short, so the
+// header and footer fill the frame; services/website-editor.js).
 
 import { pageBasics, heroImage } from './_page.js';
 

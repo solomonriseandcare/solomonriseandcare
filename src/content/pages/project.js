@@ -5,6 +5,10 @@
 // The goals, the check-in plan, recent check-ins, the stories heading and the business
 // section left the page (DECISIONS §49); their declarations were removed from the
 // registry (LC-1); their database rows are kept, as §49 keeps retired words.
+//
+// The map on a project page shows only the project's public, area-level location
+// (projects.public_lat/public_lon on a coarse grid), never a field entry's exact GPS;
+// only its heading is a word here.
 
 import { heading } from './_page.js';
 

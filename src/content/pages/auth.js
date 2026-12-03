@@ -3,7 +3,12 @@
 // editable (§8.1). Owned by the auth engineer; rendered by src/views/public/auth/*.ejs.
 //
 // Error messages are deliberately generic (§15): none of them says whether an email
-// has an account or whether that account is locked.
+// has an account or whether that account is locked. An editor can reword them, but
+// should keep them generic for the same reason.
+//
+// The figures in the defaults (5 tries, 15 minutes, 12 and 72 characters, 7-day
+// invites) describe rules enforced in the auth code; a change there needs a change of
+// wording here too, since nothing ties the two together.
 
 const PAGE = 'Staff sign-in';
 

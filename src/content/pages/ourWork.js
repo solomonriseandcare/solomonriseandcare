@@ -3,6 +3,11 @@
 // template can build them from the pillar row: `our_work.${pillar.key}.hero.title`.
 // Each pillar's goals are SRCA's to set, so they ship as placeholders (§8.8).
 //
+// The registry page names ("Our work – Education") must match the pillar names in the
+// database: the Website editor builds each Our work view from the pillars table as
+// "Our work – <pillar name>" (services/website-editor.js), so renaming a pillar on the
+// Data screen without renaming it here detaches its page's words from its view.
+//
 // Only what differs per pillar (heading, introduction, goals) is declared three times.
 // The section headings and empty-state sentences are one set shared by the three
 // pages: the owner words "Projects" once, and a pillar added later through the Data

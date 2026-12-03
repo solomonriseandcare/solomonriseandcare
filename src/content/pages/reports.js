@@ -16,6 +16,9 @@
 //
 // Foundation (F7) wrote the words; the web/docs lane draws the page
 // (src/views/public/reports.ejs, src/services/public-documents.js).
+//
+// Only published documents reach the public page; the admin list
+// (src/views/admin/website/documents/index.ejs) shows every one with its state.
 
 import { pageBasics, heroImage } from './_page.js';
 

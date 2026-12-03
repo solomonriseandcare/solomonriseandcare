@@ -9,7 +9,14 @@
 // below names a deadline, an amount or a person SRCA has not approved (§2.1).
 //
 // Amounts and dates are filled into {count} and {date} tokens, so the sentence around
-// a number stays the owner's to word ("Funding available: US${count}").
+// a number stays the owner's to word ("Funding available: US${count}"). In those
+// defaults "US$" is literal text, not a JavaScript template: the strings are in
+// single quotes, so ${count} is never interpolated here and reaches the page as
+// "US$" followed by the {count} token.
+//
+// The applicant's private page is reached by a secret link (a token in the address);
+// its words say so and ask the team not to share it. The new-link message is the same
+// whether or not the email matched, so the form cannot be used to learn who applied.
 
 import { pageBasics, heading, heroImage } from './_page.js';
 

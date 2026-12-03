@@ -3,6 +3,8 @@
 // The documents themselves come from public_documents; only their headings and
 // empty-state sentence are text. The data-and-consent section describes what this
 // website enforces (§2.5, §2.7), not a claim about SRCA's wider practices.
+// The legal-status blocks (about.legal.*) are declared in about.js but belong to this
+// page; their keys kept the about. prefix when they moved, so edited words stayed.
 
 import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 

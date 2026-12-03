@@ -1,7 +1,8 @@
 // CMS registry declarations: Get involved (§6.3). The page is a short introduction and
 // the shared inquiry form with every kind of inquiry in a drop-down and none chosen, so visitors pick the one that
 // describes them (team request, 2026-12-01: it replaces the "Ways to get involved"
-// cards). The form's own words are in forms.js; the kinds of inquiry are data.
+// cards). The form's own words are in forms.js; the kinds of inquiry are data (the
+// inquiry_types table, edited on Admin → Data).
 
 import { pageBasics, heroImage } from './_page.js';
 

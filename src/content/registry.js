@@ -9,6 +9,20 @@
 // A page module exports:
 //   export const blocks = [ { key, page, section, label, type, default, ... } ];
 //   export const lists  = [ { key, page, label, maxItems, fields: [...], emptyKey, defaultItems } ];
+//
+// The words of the four fields in plain terms:
+//   key      the stable name a template uses (cms.text('home.hero.kicker')); renaming it
+//            orphans the stored text, so keys are never renamed lightly
+//   page     the plain page name the editor groups by ("Home", "Everywhere"); also how a
+//            Website editor view (services/website-editor.js) finds its blocks
+//   section  the part of the page ("Top of page"), shown as a heading in the editor
+//   type     text | rich_text (the §8.2 tag allowlist) | link | image
+// The registry is the declaration; content_blocks holds the values. services/cms.js
+// syncRegistry() inserts a row for every new key at boot, so code and database meet.
+//
+// Who imports it: services/cms.js (rendering, sync), services/approvals-website.js and
+// website-editor.js (the editor), the content API route, and many tests. It is loaded
+// once per process with a top-level await; the frozen arrays and maps are shared.
 
 import { readdirSync } from 'node:fs';
 import { z } from 'zod';
@@ -57,6 +71,7 @@ const DEFAULT_BY_TYPE = { text: z.string(), rich_text: z.string(), image: imageD
 const LINK_LABEL_MAX = 80;
 const NEEDS_MAX_LENGTH = new Set(['text', 'rich_text']);
 
+// Give a link without a maxLength the default limit for its label.
 function withLinkLimit(entry) {
   return entry.type === 'link' && entry.maxLength == null ? { ...entry, maxLength: LINK_LABEL_MAX } : entry;
 }
@@ -68,6 +83,10 @@ function visibleText(type, value) {
   return typeof value === 'string' ? value : '';
 }
 
+// One block declaration. .strict() refuses an unknown property, so a misspelt option
+// ("maxlength") stops the boot instead of being ignored. The superRefine checks the
+// rules that span fields: the default fits the type and the length limit, text needs a
+// limit, only text has a format, a placeholder reads as a public sentence.
 const blockSchema = z
   .object({
     key: z.string().regex(KEY),
@@ -108,6 +127,9 @@ const blockSchema = z
   })
   .transform(withLinkLimit);
 
+// One field of a repeatable list (an item's name, photo, website…). Each item's field
+// becomes its own block at run time, so a field has the same options as a block,
+// except a default (an empty value of its type) and a placeholder flag.
 const listFieldSchema = z
   .object({
     name: z.string().regex(/^[a-z][a-z0-9_]*$/),
@@ -171,6 +193,9 @@ const listSchema = z
     });
   });
 
+// Load every page module in file-name order. "_page.js" sorts first and declares
+// nothing; a module without blocks or lists contributes nothing. Any invalid entry
+// throws here, with the file, index and key, which stops the server from starting.
 const pagesDir = new URL('./pages/', import.meta.url);
 const files = readdirSync(pagesDir)
   .filter((f) => f.endsWith('.js'))
@@ -193,6 +218,7 @@ for (const file of files) {
   }
 }
 
+// Keys are unique across blocks and lists, in every module.
 const seen = new Map();
 for (const item of [...blocks, ...lists]) {
   if (seen.has(item.key)) {
