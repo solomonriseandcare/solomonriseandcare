@@ -6,6 +6,14 @@
   to this page shared on Facebook or LinkedIn previews the flyer. Every word is a CMS
   block in src/content/pages/share.js; the flyers are the Share kit's (a saved one, else
   the one that ships with the site, public/brand/v1/share-*.png).
+
+  Route: GET /share (src/routes/public.js PAGES, extra { ogFlyer: true }). No data of
+  its own: everything comes from cms.share() (the Share kit setting and the share.js
+  CMS blocks). Sections: the share buttons (link platforms open the platform's own
+  share address in a new tab; Instagram and TikTok jump to their steps below), the
+  three flyers to download, the caption to paste, how to share on each app (one <li>
+  per app whose words are declared; its id is the platform, the target of the
+  footer's no-JavaScript links) and the link in a read-only box to copy by hand.
 -%>
 <%
   const share = cms.share();

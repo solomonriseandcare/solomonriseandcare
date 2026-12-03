@@ -20,6 +20,8 @@ import { randomBytes, createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { generateSecret, generateSync } from 'otplib';
 
+// Makes each generated email unique within the process; the pid and random tag make
+// it unique across parallel files too.
 let counter = 0;
 
 /**
@@ -122,12 +124,17 @@ export async function signIn(agent, user, { next } = {}) {
   assert.equal(login.status, 303, `sign-in accepted (got ${login.status})`);
   let location = login.headers.location;
 
+  // A password that is accepted always leads to /mfa: either the set-up page (first
+  // sign-in, no MFA yet) or the code page. The set-up page shows the new secret in
+  // #mfa-secret, which the helper reads as a person would read it into an app.
   if (location === '/mfa') {
     const mfaPage = await agent.get('/mfa').expect(200);
     const enrolling = /id="mfa-secret">([^<]+)</.exec(mfaPage.text);
     if (enrolling) {
       user.mfaSecret = enrolling[1].replace(/\s+/g, '');
       const done = await agent.post('/mfa').type('form').send({ _csrf: csrfFrom(mfaPage.text), code: await freshTotp(user.mfaSecret) }).expect(200);
+      // The recovery codes are shown once, as a list; they are kept on the user object so
+      // a test can sign in with one later.
       user.recoveryCodes = [...done.text.matchAll(/<li><code>([A-Z0-9-]+)<\/code><\/li>/g)].map((m) => m[1]);
       const link = /<a\b[^>]*auth\.recovery_codes\.continue[^>]*>/.exec(done.text)?.[0] ?? '';
       location = /href="([^"]+)"/.exec(link)?.[1]?.replace(/&amp;/g, '&');

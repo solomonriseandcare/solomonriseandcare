@@ -31,6 +31,22 @@
 // back with errors and after a thank-you, the sign-in steps, the 404 page, and the page a
 // form gets once its session has ended.
 
+// Why it matters: the owner must be able to change every word the public sees from the
+// admin, without a developer (§8.1). A hard-coded sentence in a template is a word the
+// owner cannot fix, so this test treats it as a failure.
+//
+// Set-up: one database with seed-demo.sql, so every page has records to show. The
+// before() hook syncs the CMS registry (as the server does at boot), builds the two
+// rule sets (cmsRules: every published CMS text; recordRule: every text value stored
+// in a record table) and crawls the site with discoverPages() from the routers. Each
+// test renders the pages in one state with check(), which collects problems into
+// `results`; report() prints one line per problem, naming the state, the page and the
+// element, e.g. [visitor] /about: text "Our team" (section.team > h2). Fix such a
+// failure by moving the words into a CMS key (src/content/registry.js) and marking the
+// element with data-cms-key, not by loosening the rule.
+//
+// The last three tests check the rule itself: on a fixture, with the real matchers,
+// and by planting hard-coded words into a real rendered page.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from 'node-html-parser';
@@ -64,6 +80,9 @@ const MEDIA = new Set(['img', 'picture', 'canvas', 'video', 'object', 'embed', '
 const READ_ATTRS = ['alt', 'title', 'aria-label', 'placeholder'];
 
 const MONTH = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?';
+// What a data-cms-data element may contain: a number, a percentage, or a date in one of
+// the formats the site prints. Anything with words in it fails, so the data marker
+// cannot be used to hide a sentence.
 const DATA_VALUE = new RegExp(
   [
     '^[-+]?[\\d.,\\s]*\\d[\\d.,\\s]*%?$', // 1,234 · 87% · 3.5
@@ -74,6 +93,7 @@ const DATA_VALUE = new RegExp(
   'i',
 );
 
+// Parse without comments; script and style content is kept as raw text (and skipped).
 const parsePage = (html) => parse(html, { comment: false, blockTextElements: { script: true, style: true } });
 
 const TOKEN = /\{([a-z_]+)\}/gi;
@@ -260,6 +280,11 @@ async function recordRule() {
  * }} rules
  * @returns {string[]} one line per problem
  */
+// Walks the body once, carrying the nearest marker down the tree. Rules in short:
+// under data-cms-key anything goes (the editor owns it); under data-cms-source each run
+// of words must be a stored value; under data-cms-data it must look like a number or
+// date; with no marker, no visible text, media or illustration is allowed. Readable
+// attributes are checked everywhere.
 function coverageProblems(html, { isCmsText, isTabTitle, isRecordText }) {
   const doc = parsePage(html);
   const problems = [];
@@ -340,6 +365,8 @@ const get = (path, cookie) => {
 };
 const isHtml = (res) => /text\/html/.test(res.headers['content-type'] ?? '');
 
+// Turns the show_example_data setting on or off and clears the settings cache, so the
+// next request sees the change at once.
 async function setShowExamples(on) {
   await db('settings').where({ key: 'show_example_data' }).update({ value: JSON.stringify(on) });
   clearSettingsCache();
@@ -356,6 +383,8 @@ const results = []; // { state, path, status, statusOk, html, problems }
  * @param {string} path
  * @param {{cookie?: string, expect?: number[], res?: import('supertest').Response}} [opts]
  */
+// Pass `res` to check a response the test already has (a POST result or a page from a
+// signed-in agent) instead of fetching the path again.
 async function check(state, path, { cookie, expect = [200], res } = {}) {
   const r = res ?? (await get(path, cookie));
   results.push({
@@ -430,13 +459,14 @@ before(async () => {
 // ---------------------------------------------------------------------------------
 // Tests
 
+// A guard on the crawl: if discoverPages() found too little, the later tests would
+// pass while checking almost nothing.
 test('the routers list every §6.3 page, and each dynamic route has real records to render', () => {
   const section63 = [
     '/',
     '/about',
     '/about/impact',
-    '/about/accountability',
-    '/about/reports', // R-DOCS (web-docs request 6)
+    '/about/accountability', // with Reports and documents (DECISIONS §152; /about/reports redirects here)
     '/contact',
     '/get-involved',
     '/get-involved/donate',
@@ -485,6 +515,8 @@ test('as signed-in staff: the Admin menu label and the "where does this number c
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 
+// With examples hidden, lists come out empty and the pages print their empty-state
+// sentences, which are words too. Example records' own pages now answer 404.
 test('with example data hidden: the empty states are CMS text', async () => {
   await setShowExamples(false);
   try {
@@ -508,17 +540,19 @@ test('with the owner’s own entries filled in (contact person, board, footer em
   // The new words are CMS text and records now, so the rules are built again.
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   const start = results.length;
-  for (const path of ['/', '/about', '/about/accountability', '/about/reports', '/contact', '/get-involved/donate']) await check('owner content', path);
+  for (const path of ['/', '/about', '/about/accountability', '/contact', '/get-involved/donate']) await check('owner content', path);
   const rows = results.slice(start);
   const about = await get('/about');
   assert.match(about.text, new RegExp(`data-cms-key="about\\.partners\\.items\\.${partnerItemId}\\.name"`), 'the partner really rendered');
   assert.match((await get('/about/accountability')).text, new RegExp(`data-cms-source="document:${documentId}"`), 'the report really rendered');
-  assert.match((await get('/about/reports')).text, new RegExp(`data-cms-source="document:${documentId}"`), 'and on Reports and documents');
+  assert.equal((await get('/about/reports')).status, 301, 'the old Reports and documents page redirects to Accountability (DECISIONS §152)');
   assert.match((await get('/contact')).text, /Test Contact Person/, 'the contact person really rendered');
   assert.match(about.text, /href="mailto:test-contact@example.org"/, 'the footer email became a link');
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 
+// The words a visitor sees only after posting: the error summary and field messages,
+// and the thank-you flash. Rate limits are reset because one visitor posts many times.
 test('the inquiry form sent back with errors, and its thank-you message, are CMS text', async () => {
   await resetRateLimits();
   const visitor = agent();
@@ -613,6 +647,8 @@ test('the sign-in steps (password refused, 6-digit code, recovery code, first-ti
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 
+// A test of the test, with stub matchers: each `ok` body must pass and each `bad` body
+// must be reported with the expected message.
 test('the rule itself catches unmarked text, images, illustrations, attributes and fake data values', () => {
   const page = (body) => `<!doctype html><html><head><title>Home</title></head><body>${body}</body></html>`;
   const stub = {

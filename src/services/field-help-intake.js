@@ -8,6 +8,14 @@
 // → 409. Arriving messages are not audited (like arriving entries); the one change to
 // an account they can make, filling an empty users.phone with the number typed, is.
 // The email to staff never copies what the worker wrote (privacy; it links to the admin).
+//
+// Who calls it: routes/api/field.js POST /api/field/help (field.use, after multer has
+// read the parts). Flow: parse meta → repeat check → daily caps (field-quota.js) →
+// check the picture's bytes → one transaction (picture as a private media row, the
+// message row, maybe the account's phone) → after the commit, email staff at most once
+// per sender per 15 minutes (DECISIONS §94).
+// Tables written: field_help_messages, media (kind help_picture), users.phone,
+// audit_log (only for the phone). Read: email_log (the 15-minute gap).
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -18,12 +26,16 @@ import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { LIMITS, insertMedia, sha256Hex, validateUpload } from './media.js';
 import { assertHelpQuota, logQuota, overUploadQuota, reserveUpload } from './field-quota.js';
-import { notifyStaff } from './notify.js';
+import { NOTIFY_TEMPLATES, notifyStaff } from './notify.js';
 import { adminLinks } from '../admin/nav.js';
 
 /** Same characters and length as users.phone (users_phone_check). */
 export const PHONE = /^[0-9+()./ -]{3,40}$/;
 
+/**
+ * The `meta` part of a Contact us message. The id is made on the phone (the repeat key);
+ * sha256, when sent, must match the picture's bytes.
+ */
 export const helpMetaSchema = z.object({
   id: z.uuid(),
   message: z.string().trim().min(1, 'Write a message.').max(2000),
@@ -48,11 +60,15 @@ export function helpMessagePath(id) {
   return adminLinks.team.helpMessage(encodeURIComponent(id));
 }
 
+/** A message id already stored: 200 duplicate for its sender, 409 for anyone else. */
 function repeat(row, user, id) {
   if (Number(row.user_id) === user.id) return { status: 200, body: { id, status: row.status, duplicate: true } };
   throw new HttpError(409, 'id_conflict', 'This message could not be sent. Contact the office another way.');
 }
 
+// Thrown inside the transaction when a copy of the same message committed first, so
+// the picture inserted in this one rolls back with it; caught below and answered as a
+// repeat.
 class LostRace extends Error {}
 
 /**
@@ -80,6 +96,9 @@ export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }
     pictureSkipped = true;
   }
 
+  // The picture is checked before the transaction: a bad one (not a JPEG, metadata
+  // left in, damaged on the way) refuses the whole message with a 4xx, which the phone
+  // shows with Send again or Delete (DECISIONS §94).
   let image = null;
   if (picture?.buffer?.length && !pictureSkipped) {
     const info = validateUpload(picture.buffer, { allowed: ['image/jpeg'], maxBytes: LIMITS.fieldPhoto, label: 'picture' });
@@ -141,6 +160,8 @@ export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }
       // Another copy committed between the check above and this insert: undo the
       // picture and answer as for a repeat.
       if (!inserted.length) throw new LostRace();
+      // Only an empty phone is filled (whereNull): a number typed in a message never
+      // overwrites one the account already has.
       if (meta.phone) {
         const filled = await trx('users').where({ id: user.id }).whereNull('phone').update({ phone: meta.phone });
         if (filled) {
@@ -158,6 +179,7 @@ export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }
     return repeat(await db('field_help_messages').where({ id: meta.id }).first('user_id', 'status'), user, meta.id);
   }
 
+  // After the commit, so staff are never emailed about a message that rolled back.
   await notifyHelp(meta.id, user);
   return { status: 201, body: { id: meta.id, status: 'new', ...(phoneFilled ? { phoneSaved: true } : {}), ...(pictureSkipped ? { pictureSkipped: true } : {}) } };
 }
@@ -171,11 +193,19 @@ export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }
  */
 export const HELP_EMAIL_GAP_MINUTES = 15;
 
-/** True when staff were emailed about another message from this sender inside the gap. */
+/**
+ * True when staff were emailed about another message from this sender inside the gap.
+ * email_log.related_id is text, so the join casts the message id. Only the staff
+ * notification counts (template field_help_notification), a failed one included. A
+ * staff reply TO the sender is logged under the same related type and id
+ * (services/field-help.js, template field_help_reply) and must not count: the
+ * worker's answer to it is news staff should hear about.
+ */
 async function emailedAboutSenderRecently(id, userId) {
   const row = await db('email_log as e')
     .joinRaw('join field_help_messages as m on m.id::text = e.related_id')
     .where('e.related_type', 'field_help')
+    .where('e.template_key', NOTIFY_TEMPLATES.field_help)
     .where('m.user_id', userId)
     .whereNot('m.id', id)
     .where('e.created_at', '>', db.raw(`now() - make_interval(mins => ?)`, [HELP_EMAIL_GAP_MINUTES]))
@@ -187,6 +217,8 @@ async function emailedAboutSenderRecently(id, userId) {
  * Tell staff (after commit; never throws) through the staff notifications service: the
  * team inbox plus staff who chose field app help emails (notify.js). At most one email
  * per sender per HELP_EMAIL_GAP_MINUTES (returns [] for a message inside it).
+ * The email holds the sender's name and a link to the message in the admin
+ * (config.publicBaseUrl), never the message text, the phone number or the picture.
  */
 export async function notifyHelp(id, user) {
   const data = { name: user.displayName ?? 'A field worker', link: `${config.publicBaseUrl}${helpMessagePath(id)}` };

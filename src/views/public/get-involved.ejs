@@ -2,7 +2,12 @@
     do), then the shared inquiry form with every kind of inquiry in a drop-down and none
     chosen (formMode 'open', set by the route), so the visitor picks the one
     that describes them; it replaced the "Ways to get involved" cards (team request,
-    2026-12-01). #message-form is the form's address for links. -%>
+    2026-12-01). #message-form is the form's address for links.
+
+    Route: GET /get-involved (src/routes/public.js PAGES, extra { formMode: 'open' }).
+    "Help with this project" links arrive here as /get-involved?project=<slug>: the
+    form then starts with that project chosen and its area of work ticked (prepared in
+    src/routes/site/inquiries.js). The form posts to POST /inquiries. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section" id="message-form" aria-label="<%= cms.value('get_involved.form.label') %>">

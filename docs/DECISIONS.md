@@ -7106,7 +7106,10 @@ and 2 (triage and draft replies) stay deferred.
   figures and real programme names (source `template`, audited as `system`), once even if
   two people open it at once. Call 22 said "seeded": a seed row would need a migration or a
   production seed run, and the figures should be the ones on the day SRCA first opens the
-  screen. It is never written by the model.
+  screen. It is never written by the model. *Changed 2026-12-03 (rollback rehearsal RB-7,
+  sweep final notes):* a page view must not write, so opening the screen makes nothing; while
+  there are no reports the list offers **Make the example report**, which makes the same draft
+  under the same lock, audited as the admin who pressed it.
 - **The template** (no key, AI off, a refusal, an error or the limit reached) builds a draft
   from the public facts: one section per live, published, non-example project with activity
   in the period (its summary, figures with as-of dates, approved updates, published stories'
@@ -7570,8 +7573,9 @@ merge.
 - **Secrets** (in `srca/prod/app`, as Beanstalk environment secrets): `ANTHROPIC_API_KEY`
   (§135) and `EMAIL_LINK_SECRET` (§110; 48 random bytes, base64, made by the build session,
   in place before the sending switches go on and before `SESSION_SECRET` is ever rotated).
-  The Beanstalk mappings are given in the hand-over as exact JSON. No IAM change: the
-  instance role already reads that secret.
+  The Beanstalk mappings are given as exact JSON in the build session's hand-over and, since
+  the sweep's final notes (2026-12-03), in `docs/REDESIGN_HANDOVER.md` §5 step 4. No IAM change:
+  the instance role already reads that secret.
 - **Environment variables: none required.** Defaults, left unset in production: `AI_MODE`
   (live with the key), `AI_DAILY_DRAFTS` (3), `AI_MONTHLY_DRAFTS` (30), `HOLIDAYS_FETCH`
   (auto: on in production), `COST_EXPLORER` (auto). `AI_LIVE` and `AI_MOCK_SCENARIO` stay
@@ -7645,6 +7649,10 @@ standing papers apart, a short statement first and "more on request" at the end.
   (a link to it from the report's page is left for later).
 - **What SRCA puts here is its call.** The site states nothing beyond what SRCA uploads;
   which Solomon Islands registration papers apply depends on how SRCA is constituted.
+
+*Amended by §152 (Julian, 2026-12-03)*: there is no separate page. The full list is
+Accountability's "Reports and documents" section, `/about/reports` answers 301 there, and
+the menus and the footer have no Reports and documents item.
 ## 139. Review fixes to the several check-ins and picture framing (main 13156e9, 2026-12-02)
 
 GitHub `main` at `13156e9` (§100 merged) was verified again before the deploy. Reviewers
@@ -7953,21 +7961,21 @@ The build session must apply the file only once it is on `main` (§134).
 ## 148. The quarterly report's late review decisions (email-report, 2026-12-02)
 
 Carried from the email-report lane's decisions 15 to 22 (its late review, merged at
-integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
+integration). **15, 16, 17, 18 and 22 were approved by Julian as built (§150)**; 19 to 21 are settled.
 
-- **15 (needs Julian's OK): Stop.** A send in progress can be stopped from the report's Send
+- **15 (approved by Julian as built, §150): Stop.** A send in progress can be stopped from the report's Send
   card ("Stop sending", confirm, `news.manage`, audited `quarterly_report.stop`, no fresh
   sign-in code). The report shows **Stopped**; people who already have it keep it, and a
   later Send carries on with the rest, nobody twice.
-- **16 (needs Julian's OK): "Send news" off pauses a send.** The loop stops before the next
+- **16 (approved by Julian as built, §150): "Send news" off pauses a send.** The loop stops before the next
   email and the 5-minute job sends nothing while the switch is off; the report stays
   Sending, shown as "Paused: sending news is switched off", and carries on when it is back
   on. Stop ends a send for good.
-- **17 (needs Julian's OK): the greeting.** "Hello {name}," only when staff recorded the news
+- **17 (approved by Julian as built, §150): the greeting.** "Hello {name}," only when staff recorded the news
   yes and the name looks like a plain name; everyone who signed up through the website's
   form gets "Hello there," (the form is single opt-in: anyone can type any name). Confirmed
   (double) opt-in is a known gap (REDESIGN_HANDOVER, leftovers).
-- **18 (needs Julian's OK): names out of story text before Claude.** `prepareFacts`
+- **18 (approved by Julian as built, §150): names out of story text before Claude.** `prepareFacts`
   (ai-draft.js) replaces capitalised words in story titles and text that are not everyday
   words, SRCA's name, places, months or days, or the facts' own words with "a community
   member". It over-redacts on purpose. The report page tells the admin to check the draft
@@ -7982,7 +7990,7 @@ integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
   cap for everyone stops the loop until the job's next run; three capped answers without a
   kind in a row count as a cap for everyone. (At the merge, `sendEmail`'s capped answer
   keeps both sides: `cap` and `reason: null`.)
-- **22 (needs Julian's OK): the no-AI draft's wording stays in code** (decision 12), not in
+- **22 (approved by Julian as built, §150): the no-AI draft's wording stays in code** (decision 12), not in
   `emails.quarterly_report.*` CMS blocks, until Julian decides.
 
 ## 149. The final review's small changes (integration, 2026-12-02)
@@ -8003,3 +8011,308 @@ integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
 - **README quick start step 7:** turn on "Show example projects on the website" to see the
   examples; `db:migrate` runs every migration on a new database, and one switches example
   data off in the admin's counts.
+
+## 150. Julian approved the open judgment calls as built (2026-12-02)
+
+Julian approved all ten judgment calls made while he was away, as built, on 2026-12-02 at
+about 22:10 ("all 10 decisions are approved as built"). Nothing changes in the code; each
+stays as the section cited describes it.
+
+1. A photo-only Entry never clears a check-in that asks for numbers (field decision 14).
+2. A website form cannot restart project updates that someone or staff stopped; a follow
+   stopped because the project was deleted still restarts (inbox decision 15). No
+   "confirm you want updates" email is built.
+3. Example projects stay visible in staff lists, with the Example label, and out of every
+   total, donation, export and email (examples lane).
+4. The quarterly report's template draft is the report's own text, written in code from
+   public facts; the words around it in the email are CMS blocks (§148, 22).
+5. The accent's "3:1 against Deep Ocean" rule is a note, not a block; the default accent is
+   Forest Green and a published coral accent falls back to it (§140).
+6. The logo's sun rays stay 7 units wide (the team artwork has 4), so no stroke is under the
+   1.5 px floor at 32 px.
+7. `admin.solomonriseandcare.org` redirects to the apex sign-in, like `field.`, before and
+   after launch.
+8. The full logo keeps the 320 px / 56 mm minimum in `brand-files.test.js`; the captions
+   quote the team guide's 180 px, and the header draws the white full logo at about 189 px.
+9. Quarterly report sending (§148, 15-18): Stop marks the report "Stopped" and a later Send
+   carries on; "Send news" off pauses a send; the greeting uses a name only when staff
+   recorded the opt-in; capitalised words are removed from story text before Claude.
+10. The privacy page's words about Claude stay as built: story text is sent "without names"
+    (`src/content/pages/privacy.js`, `docs/PRIVACY_POLICY.md`).
+
+## 151. The field app is called Rise OnTheGo (Julian, 2026-12-03)
+
+Julian named the field app "Rise OnTheGo", in exactly that casing. It is a name, so the
+Pijin words use it as it is. The rename rides in field app 2.2.1, which was not deployed
+yet, so `APP_VERSION` is not bumped again.
+
+- **Where people see it.** The manifest's `name`; the page title and strings.json
+  `app.name` in English and Pijin, which app.js uses for the tab title, the sign-in gate's
+  heading and its top bar; the staff sign-in page ("Sign in to the SRCA admin or Rise
+  OnTheGo."), the admin's one-time notice for an account that can't use it, and the footer
+  link field staff see once signed in. In the admin, wherever staff are told to open or
+  use it, or where something comes from it or shows in it: the sidebar ("Open Rise
+  OnTheGo" and the field-only note), Team (the Field staff role's help, "Also works in
+  Rise OnTheGo", "+ Rise OnTheGo" in role names and so in invite emails and Activity, the
+  person card's project line and last-active place), the project page's field team and
+  progress notes, Stories (the From column and the untitled story's title), Businesses,
+  Recently deleted and bulk delete, the Contact us line in Settings → Notifications, the
+  headings of Team → Field app help, the staff alert email's sentence, the error page's
+  button ("Go to Rise OnTheGo"), the server's error messages, and the Data screen's
+  descriptions and column names ("Rise OnTheGo version", "Language in Rise OnTheGo"). The
+  Admin guide and the README name it for staff. CMS blocks nobody edited follow the new
+  defaults at the next boot (cms.js `refreshUntouched`); a block staff already edited
+  keeps their words.
+- **`short_name` is "Rise".** The home screen shows `short_name`, and Android cuts launcher
+  labels at about 12 characters: the full name (12, at that limit) could read "Rise
+  OnThe…". "Rise" is its first word and the one SRCA's own name ("Rise & Care") shares.
+- **Phones that already have it.** A phone that installed the app from Chrome picks up the
+  new name with Chrome's own manifest update check, which can take a day or more. The
+  sideloaded Android (TWA) app keeps its old launcher label until Julian rebuilds it with
+  Bubblewrap (he holds the keystore); `twa/` was not touched (`docs/REDESIGN_HANDOVER.md`,
+  Known limits).
+- **What deliberately did not change.**
+  - Addresses and what phones store: `/field/` and the manifest's `id`, `start_url` and
+    `scope`; the Android package id `org.solomonriseandcare.field` (`TWA_PACKAGE_NAME`,
+    assetlinks); the IndexedDB name `srca-field`, the shell caches `srca-field-shell-v*`,
+    the BroadcastChannel `srca-field`, meta keys, `data-testid`s, CSS classes, log fields
+    and code identifiers. Changing any of them would strand a phone's saved work or its
+    installed app: a migration, not a rename.
+  - "Field staff" (the role) and "field" as an adjective (field entries, field team, field
+    visits). "SRCA" and "admin" (the overall system's name is undecided); `app.logo` stays
+    "SRCA".
+  - **"Field app help"**, the name of Team's help inbox, with its messages, replies, alert
+    email subject ("Field app help: a message from …"), Notifications choice, Activity and
+    Data labels. It names an admin feature, and the Admin guide's heading "Answering field
+    app help" makes the anchor (`answering-field-app-help`) the screen's help link opens;
+    renaming it would move that anchor and a dozen labels at once. The sentences on those
+    screens that name the app now say Rise OnTheGo. Julian can rename the inbox later.
+  - The Admin guide's headings "How field staff use the field app" and "Answering field app
+    help": the screens link to their anchors and tests pin them. Their text names the app.
+  - The phone's "This account can't use the field app." (`gate.forbidden`,
+    `banner.forbidden`): `docs/RUNBOOK.md` quotes it for support, and the runbook is not
+    this change's to edit. Rename both in one change when the runbook can follow.
+  - Stored text: audit reasons ("From a field app help message") and the change note
+    "Confirmed from the field app" on a confirmed story's version, so new rows read like
+    old ones (and `db/` is not touched); earlier sections of this file, which are history.
+  - Code comments and test titles, which use "the field app" as a description.
+- **Tests.** `tests/api/field-name.test.js` checks the manifest's name and short_name,
+  `app.name` in both languages, the page title and the sign-in and footer defaults, and that
+  the addresses, the package id and the IndexedDB, cache and channel names did not change.
+  The tests that pinned the old words follow the new ones.
+
+## 152. Reports and documents is a section of Accountability, not its own page (Julian, 2026-12-03)
+
+*Julian, 2026-12-03*: "also reports and doucments wasn't supposed to be its own tab, it is
+supposed to be where this screenshot is in the accountability section". His screenshot is
+Accountability's "Reports and documents" section in its empty state ("SRCA reports to its
+donors every month on how their money is spent. To ask for a copy of a report, contact
+us."). This amends §138: the separate page `/about/reports` and its menu and footer items
+are gone. Everything else in §138 stands: the seven kinds in their fixed order, how each
+document looks, the year and position model, Website → Reports & documents, the PDF
+checks, no seeded examples. Code only: no migration and no change to the schema or seeds.
+
+- **Where the documents are.** Accountability's "Reports and documents" section, in the
+  same place (after "Where the money goes", before Governance), is the full list. With
+  nothing on the website it is the screenshot: the heading and the one sentence with its
+  link to Contact. With documents, under the section's h2: "Last updated {date}", "Latest
+  annual report" (the newest annual report, featured; it is also listed in its kind), the
+  jump list, the seven kinds (h3; yearly kinds split by year, h4, newest first; standing
+  kinds as one list), each document as before (title, year or period, "Dated …", a
+  description, "PDF, {size}"), and "Asking for a document" last. Ids are unique on the
+  page: the section is `#reports-and-documents`, a kind `#documents-<kind>`, a year
+  `#documents-<kind>-<year>`.
+- **The jump list stays, from three kinds on** (`JUMP_LIST_FROM` in
+  `src/services/public-documents.js`), headed "In this section" (the block's default was
+  "On this page", which no longer fits inside one section; changed only where nobody
+  edited it). With one or two kinds the links would only repeat the headings right under
+  them; from three the section is long enough, on a phone especially, that going
+  straight to Policies or Financial statements helps. At 960 px and wider it stays a
+  narrow sticky list beside the documents. Only kinds with a document on the website
+  count towards the three, in the Website editor too: a kind that holds only
+  unpublished documents is drawn for the editor but does not bring in a jump list that
+  visitors and Preview would not get.
+- **Two kinds are headed differently on the page.** "Where the money goes" and
+  "Governance" are also the names of Accountability's own sections (its h2s), so as
+  kinds under "Reports and documents" their headings' defaults are now "Budgets and
+  spending summaries" and "Governance documents" (DOCUMENT_SECTIONS' `heading`). Without
+  it a screen reader's list of headings named each twice, and the jump link "Where the
+  money goes" led to the documents, not to the section of that name. The keys stay
+  (`accountability.documents.category_where_the_money_goes`, `…_governance`), so wording
+  SRCA edited is kept, and `syncRegistry` changes the default only where nobody edited
+  it. In the admin (the form, the list, the Data table) the kinds keep their names.
+- **No impact numbers here.** The separate page's "At a glance" (the three key figures) is
+  not carried over: "Where the money goes" is about money, not these counts, the figures
+  are on Home and Our impact, and no test or decision needs a third copy. The block
+  `reports.glance.heading` is retired.
+- **Landmarks and headings.** The section is one region named by its h2; the jump list is
+  a nav inside it; the kinds are not landmarks of their own (seven more regions would
+  crowd a screen reader's landmark list), but each takes focus when its jump link is
+  followed (`tabindex="-1"`).
+- **The old address.** `GET /about/reports` (and HEAD, with or without a trailing slash)
+  answers **301** to `/about/accountability#reports-and-documents`, keeping the query
+  string before the anchor (utm tags, an editor's `?edit=1`), so old links, emails and
+  search results land on the documents. 301 rather than the 302 of `/our-businesses`
+  (§49): this page is not coming back, and search engines should move the result to
+  Accountability. A redirect is not counted as a page view (only 200 and 304 are);
+  Spending & traffic names the old address's earlier days "Reports and documents (now on
+  Accountability)".
+- **Menus.** The About menu and the footer have no Reports and documents item;
+  `global.nav.reports` and `global.footer.reports` are retired.
+- **Website editor.** No "Reports and documents" page in the list. The section's words
+  keep their keys (`accountability.documents.category_<kind>`, `reports.updated`,
+  `reports.latest.heading`, `reports.jump.heading`, `reports.section.<kind>.intro`,
+  `reports.item.file`, `reports.item.date`, `reports.request.heading`,
+  `reports.request.body`) and are filed under the registry page Accountability (parts
+  "Reports and documents", "Kinds of document", "Asking for a document"; declared in
+  `src/content/pages/reports.js`, spread into `accountability.js` in the page's order);
+  `syncRegistry` moves the stored rows to their new page and part at boot, words and
+  drafts included. They are edited in place on Accountability. Clicking a document opens
+  the documents summary as before; unpublished documents are listed in edit mode, marked
+  "Not on the website"; "Asking for a document" is drawn in edit mode even before a
+  document is published, so its words can be reached. An old
+  `/admin/website?page=reports` link answers 301 to `?page=accountability`.
+- **Retired keys.** The separate page's own blocks (`reports.meta.title`,
+  `reports.meta.description`, `reports.hero.title`, `reports.hero.intro`,
+  `reports.hero.image`, `reports.glance.heading`, `reports.empty_note`), the link
+  `accountability.documents.all_link` ("See all reports and documents") and the two menu
+  labels are no longer declared. Their rows and history stay in `content_blocks`, as for
+  any retired key (§49), so nothing SRCA wrote is lost; the boot log lists them.
+- **Admin.** Website → Reports & documents (upload, publish, Move up and Move down) is
+  unchanged; its hints, the Data table's description and the Website editor's summary now
+  say the documents are listed on Accountability.
+
+## 153. Example projects without an "Example" label, as an admin's choice (Julian, 2026-12-03)
+
+Julian decided on 2026-12-03 that example projects shown on the public website beside SRCA's own
+("Show example projects on the website", D7, R56) must be able to show with no "Example" label at
+all. It is a choice an admin can turn back on, not a removal:
+
+1. **One new setting, `label_example_projects`** (boolean, in `src/services/settings.js` with the
+   others, validated, cached and audited `settings.update` like every setting, named "Mark example
+   projects with an Example label" in Activity history). **The default keeps the labels on**: a
+   missing row means on, so deploying the change (code only, no migration) changes nothing on the
+   site until an admin turns it off.
+2. **The switch** is in Website → Projects on the website, in the Example projects card, beside
+   "Show example projects on the website", saved with the card by the same `settings.manage`
+   capability (a Website editor sees it read-only). The card now posts the values it was drawn
+   with (`was_show`, `was_label`), the lost-update guard of Settings → Organization: a save writes
+   only the switches this person changed. A post from a page drawn before the label switch existed
+   leaves the label alone.
+3. **With the labels off, no public surface marks an example**, whatever made it public (the
+   example projects of the switch, or every example row while `show_example_data` is on):
+   `middleware/cmsLocals.js` puts the setting on every page as `exampleLabels`, and every
+   `global.example_badge` badge in `src/views/public` and `src/views/partials/public` checks it, as
+   do the inquiry form's "Example" group (example projects then join the one list) and the Home
+   tour (no "Example data" chip, `home.outro.text` rather than `home.outro.text_example`, no
+   `home.outro.example_note`). `#story` carries `data-example-labels="0"`, the CSP-safe page data
+   `public/js/map/tour.js` reads, so the cards and dots it draws carry no badge and no "(Example)".
+   The Website editor's view of a page (`?edit=1`) follows the switch, as visitors see the page.
+4. **The sample pictures' own "Example illustration:" goes too** (review of 2026-12-03; Julian's
+   request: "we don't want example labels!"). `db/seed-demo.sql` opens every sample picture's
+   description with those words, production's ten included (phase 10, §122), and each project
+   card, project page, business page and tour card reads the description out as the picture's
+   `alt`. With the labels off the public site leaves the words out and reads the rest
+   ("Example illustration: a row of taps…" is read "A row of taps…"; nothing left, the usual
+   "Photo from {project}"): `withoutExampleWords` in `middleware/cmsLocals.js` for the pages and
+   its twin in `public/js/map/art.js` for the tour. The stored description is untouched (no data
+   change ships with this), so turning the labels back on brings the words back. Words that are a
+   record's own name or text otherwise stay as written and are changed where the record is edited:
+   on the full local demo only, seed.sql's sample indicator "People reached (example)" and the
+   demo's story, open problem, team and milestone texts ("Example story: …"); production's example
+   projects record none of them.
+5. **Everything else about examples stays as it was:** they never count in public totals, the three
+   figures, Donate, follows, emails or the field app; `show_example_projects` still decides whether
+   they appear at all; the admin's own screens (Projects, entries, stories) keep their Example
+   badges, because staff must always know which projects are samples. The public JSON (`/api/public/results`,
+   `/api/public/map-pins`, Home's `#pins-data`) is unchanged and still flags `isExample` (and keeps
+   each picture's stored description), so a partner reading it can't take an example for SRCA's
+   work. No email to the public or share kit flyer carried an example marker (examples never reach
+   them), so none needed changing.
+
+`tests/api/example-labels.test.js` and `tests/e2e/example-labels.desktop.spec.js` check both states;
+on production's set-up the API test also reads every public page for the word "example" in what a
+visitor reads or hears, against an explicit allow-list (the forms' "for example" help,
+`@example.org` placeholders and the full demo's sample indicator). Every earlier test runs with the
+default and stays as it was, apart from two pinned lists: the defaults in
+`tests/api/settings.test.js` gain the new key, and `tests/api/docs.test.js` counts this section.
+`tests/api/example-labels-invariants.test.js` (integration, 2026-12-03) proves on production's
+set-up, against real-only numbers the test writes itself, that the switch changes labels only:
+the totals, the three figures, Our impact's list on every page, the map, the quarterly report's
+facts, Donate and the forms' choices, "Help with this project" and the social tags are the same
+with the labels off and on, and no example counts in them. Our impact's count line counts the
+cards the list shows, so while example projects are shown it includes them; the switch does not
+change it.
+
+## 154. Our impact shows 12 projects a page (Julian, 2026-12-03)
+
+Julian asked: "for the impact page, can we make it so that it shows max 12 projects per
+page and then they have to click like a a next page and have the page numbers near the
+bottom". Built as follows (`impactData()` and `pagerItems()` in `src/routes/public.js`,
+`src/views/public/impact.ejs`, the `.impact-pager` rules in `public/css/site.css`).
+
+- **12 cards a page, in the list's order** (`IMPACT_PAGE_SIZE`): the map tour's stops
+  first, in tour order, then by name, as before. Pages are `?page=N` (1-based) and combine
+  with the filter: `?tag=<slug>&page=N#our-work`. Page 1's links carry no page parameter,
+  so Home's "See all projects" (`/about/impact#our-work`), the Accessibility page's link
+  and every old link still open page 1. A chip never carries a page: changing the tag
+  starts at page 1.
+- **A malformed page is page 1, a page past the end is the last page.** A page that is not
+  a plain whole number from 1 (0, -1, 2.5, 02, a word, more than nine digits, repeated) is
+  dropped by zod `.catch`, as a malformed `?tag=` already was. A well-formed page past the
+  end shows the last page with 200, not a 404 or an empty grid: a link shared before some
+  projects were unpublished, or a filter's list got shorter, still lands on projects, the
+  way an unknown tag lands on "All". With no published project the page shows
+  `impact.projects.empty` as before.
+- **The pager** sits under the cards, inside `#our-work`, only when the filter's projects
+  take more than one page: a `nav` named by `impact.projects.pages_label` ("Project
+  pages") holding Previous, the page numbers and Next, in reading order (so the Tab order
+  is the order on screen). Up to 640 px wide the numbers take a row of their own, with
+  Previous above and Next below, so the two buttons stay in one place from page to page
+  (left to wrap freely, they moved between rows as the numbers changed). Previous is
+  left out on page 1 and Next on the last page (no link that goes nowhere; the GOV.UK
+  pager does the same). The current page is a `span` with `aria-current="page"`, not a
+  link. Each number reads "Page N": a word hidden from sight (`impact.projects.page`,
+  "Page") and then the number shown, which screen readers hear too. The number is never
+  part of the CMS text, so whatever an editor publishes, every number's name holds what
+  is seen and no two share a name (2.5.3, 2.4.4); with CSS off it reads "Page 2".
+  The numbers shown are the first, the last and the current page ± 1, with an ellipsis
+  for the rest; a gap of one page shows that page instead, because an ellipsis standing
+  for a single number takes as much room and hides it for nothing. The ellipsis is drawn
+  by CSS and hidden from screen readers. Every link lands on `#our-work`, the list's top.
+  Numbers are 44 × 44 px pills like the filter chips (the current one Deep Ocean like the
+  chosen chip); Previous and Next are the site's secondary button.
+- **The count line states the filter's total.** All on one page: `impact.projects.count`
+  ("Projects shown: 8"), unchanged. Several pages: the new `impact.projects.range`
+  ("Showing 13 to 24 of 30 projects"), so the line never says "shown: 30" over 12 cards;
+  "to" rather than a dash, which screen readers at their usual punctuation level leave
+  unsaid. A last page with one project says `impact.projects.range_one` ("Showing
+  project 25 of 25"). The Website editor names their placeholders (`TOKENS` in
+  `src/services/cms.js`).
+  The `role="status"` came off it: it was there for the script's in-place count, and a
+  status present at load announces nothing.
+- **The server alone filters and pages; `public/js/site/impact.js` is removed.** It
+  filtered in place by toggling `hidden` on every card. Paging in the browser as well
+  would have meant drawing every card on every page and keeping a copy of the pager
+  (numbers, ellipses, the two ends) in JavaScript that must always agree with the
+  server's. Plain links answered by the server are the simplest way for the two paths to
+  agree, since there is only one: with JavaScript on or off the same address gives the
+  same cards, count and page numbers. A chip now reloads the page, which costs little:
+  the page draws 12 cards instead of all of them, and the photos are cached.
+  `impact.projects.no_match` stays declared (existing keys are kept) but is no longer
+  drawn: only tags that some shown project carries are offered, so the server's filter
+  never comes up empty, and its only use was the script's.
+- **Search and page views.** The site emits no `<link rel="prev/next">` or canonical tags,
+  so none were added; Previous and Next carry `rel="prev"` and `rel="next"` on the links,
+  as the admin's review pages do. Every page keeps Our impact's tab title and
+  description, and `og:url` is the path without the query. Page views count
+  `/about/impact` once per view whatever the query (`countablePath` drops it), as before.
+  Since a chip or page number now loads a page, each click counts as a view of
+  `/about/impact` (a chip used to filter in place and count nothing), so Our impact's
+  figure in Website visits will rise with no more visitors.
+- **Tests:** `tests/api/impact-pagination.test.js` (61 projects made through the projects
+  service: every page, the ends, out of range, malformed, with a tag, the pager's markup,
+  no pager at 12, page views) and `tests/e2e/impact-pagination.spec.js` (phone and
+  desktop, a number and Next, a tag then Next, keyboard only, JavaScript off, 320 px,
+  axe). Tests that looked for a project's card on the one Our impact page now look on its
+  pages.

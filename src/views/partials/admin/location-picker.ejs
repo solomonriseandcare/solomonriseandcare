@@ -12,6 +12,18 @@
     errors    {exactLat?, exactLon?, address?} (optional)
     asset     the layout's asset() helper
   Form fields: exactLat, exactLon, address.
+
+  Included by views/admin/projects/_sec-location.ejs (the project page's Location
+  section), inside that page's form; the project save route validates and stores the
+  three fields. Privacy rule (DECISIONS §69: exact location and address are staff and
+  field only, the public point derived): the exact point and
+  the address are drawn only here, for signed-in staff; the website and its map read
+  the rounded public point, which Postgres derives from the exact one, so the two can
+  never disagree. The words under the boxes say which point the website shows.
+  Accessibility: the map is optional (the boxes are the real controls), the keyboard
+  help says how to move the pin, and changes are spoken through the polite regions
+  (#loc-error, #loc-public, data-location-live). Read-only accounts get readonly boxes
+  and no keyboard help. No inline script: the module below is a separate file.
 %>
 <%
   const loc = locals.location ?? {};
@@ -37,6 +49,7 @@
   }
   const describe = (id, hint) => [hint, errs[id] ? `${id}-error` : null].filter(Boolean).join(' ');
 %>
+<%# The wrapper carries the settings location-picker.js reads (data-*). -%>
 <div class="locpick" data-location-picker data-readonly="<%= editable ? 'false' : 'true' %>"
      data-described-by="loc-help<%= editable ? ' loc-keys' : '' %>"
      data-public-lat="<%= shown(loc.publicLat) %>" data-public-lon="<%= shown(loc.publicLon) %>">
@@ -48,6 +61,7 @@
   <p class="field__help" id="loc-keys">With the keyboard: select the map, then use the arrow keys to move the pin (hold Shift to move it further) and + or − to zoom.</p>
   <% } %>
   <p class="locpick__error" id="loc-error" aria-live="polite"></p>
+<%# The real controls: six-decimal latitude and longitude, typed or set by the map. -%>
   <div class="locpick__coords">
     <div class="field locpick__coord">
       <label class="field__label" for="exactLat">Latitude</label>

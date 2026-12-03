@@ -8,6 +8,16 @@
 // Delete for good keeps no exact GPS of the entries' photos; "Deleted for good on"
 // names the purge job's run.
 
+// Why these matter: a project with approved entries is "Kept for the record" and is
+// never purged. If its entries, stories or business could still be changed while it
+// sits in Recently deleted, someone could withdraw the approved entries and let the
+// purge job erase the record. So every write under a deleted project is refused (409
+// "Restore it first" for admins, 403 or 404 for everyone else), in the routes and in
+// the services, whichever screen calls them.
+//
+// Set-up: one database with seed-demo.sql (the seeded "Bakery training kitchen" has a
+// story, approved entries and a business profile). Sessions come from
+// signedInCookie(); staleCode() ages a session's sign-in code.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -33,6 +43,8 @@ async function session(roles) {
 }
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 /** A Website editor's answer after R23: 403, or 404 where the deleted project is checked first. */
+// Passed to supertest's expect(): accepts 403 or 404, the two ways a Website editor is
+// turned away depending on which check runs first.
 const refused = (res) => {
   if (![403, 404].includes(res.status)) throw new Error(`expected 403 or 404, got ${res.status}`);
 };
@@ -101,6 +113,8 @@ before(async () => {
   };
 });
 
+// The seed bakery is deleted once in before(); each test then probes its pages and
+// every write path under it.
 describe('a deleted project is closed under its whole address (R18, D8)', () => {
   let bakery;
   let story;
@@ -222,6 +236,8 @@ describe('a deleted project is closed under its whole address (R18, D8)', () => 
   });
 });
 
+// The purge job pages through candidates in batches; projects it must keep may not stop
+// it reaching later ones. When a project is purged its photos lose their exact GPS too.
 describe('the purge job reads every batch (R18)', () => {
   test('projects kept for the record with lower ids do not hold back a later deleted project', async () => {
     const kept = [];
@@ -260,6 +276,8 @@ describe('the purge job reads every batch (R18)', () => {
   });
 });
 
+// No route around the sign-in-code rule: deleting one project at a time, hiding it
+// first, or mixing a draft into the selection all still ask for a fresh code.
 describe('a fresh sign-in code for every Delete but a draft’s (R17, D1)', () => {
   const deletedCount = (ids) => db('projects').whereIn('id', ids).whereNotNull('deleted_at').count({ n: '*' }).first().then((r) => Number(r.n));
 
@@ -307,6 +325,9 @@ describe('a fresh sign-in code for every Delete but a draft’s (R17, D1)', () =
   });
 });
 
+// Drafts may be saved incomplete; a live project may not. A hand-made form that claims
+// to save a live project as a draft must get the full validation, not the relaxed
+// draft rules and not a database CHECK error page.
 describe('a forged saveAs=draft on a live project (R19)', () => {
   test('gets the full rules: 422 with the goal messages, never the database CHECK; no draft defaults', async () => {
     const p = await makeProject({ published: true });

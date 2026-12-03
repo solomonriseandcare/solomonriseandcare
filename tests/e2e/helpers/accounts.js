@@ -3,7 +3,7 @@
 // a conflict of interest while the first one scores (§4 note 2, §9.10).
 //
 //   import { addAccount } from './helpers/accounts.js';
-//   addAccount('reviewer2', { roles: ['editor'], displayName: 'Test Second Reviewer' });
+//   addAccount('reviewer2', { roles: ['admin'], displayName: 'Test Second Reviewer' });
 //   const second = await staffSession(browser, 'reviewer2', { baseURL });
 //
 // The account is created in the run's database by create-account.mjs and registered
@@ -26,6 +26,7 @@ import { readTarget } from './target.js';
 export function addAccount(key, { roles, displayName }) {
   const users = JSON.parse(process.env.E2E_USERS ?? 'null');
   if (!users) throw new Error('E2E_USERS is not set: run the specs with `npm run test:e2e` so global setup creates the accounts.');
+  // create-account.mjs prints the new account as JSON on its last line of output.
   const out = execFileSync(process.execPath, [path.join('tests', 'e2e', 'helpers', 'create-account.mjs'), key, roles.join(','), displayName], {
     cwd: ROOT_DIR,
     // NODE_ENV=test: silent logger (stdout carries only the JSON) and cheap bcrypt, as

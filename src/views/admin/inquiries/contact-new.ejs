@@ -1,6 +1,11 @@
 <%#
   "+ Add a contact" (by hand, e.g. a donor who phoned): name, kind, country (and US
   state), email, phone, notes. Locals: tabs, kinds, countries, usStates, usCode, values, errors.
+  Rendered by GET /admin/inquiries/contacts/new and a refused POST
+  /admin/inquiries/contacts (crm.edit). The form starts on Donor and Solomon Islands
+  (SB). novalidate: the server's messages, beside each field and in the summary, are the
+  ones shown, not the browser's. An address already on another contact gets a link to
+  that contact (errors.otherId).
 %><% const v = values; const e = errors; %>
 <%- include('_header', { tabs }) %>
 <section class="card inq-form-card" aria-labelledby="new-contact-title">

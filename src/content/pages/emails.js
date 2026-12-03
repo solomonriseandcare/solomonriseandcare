@@ -21,6 +21,20 @@
 // as chips (§8.6). A token marked `url` becomes a clickable link in the HTML copy;
 // only those (and addresses typed into the template itself) are ever linked, so text
 // a visitor typed, such as their name, can never turn into a link we send for them.
+//
+// Who reads it: src/content/registry.js (collects `blocks` from every page file; the
+// boot-time sync creates any block the database lacks, with these defaults as version
+// 1); services/email.js (templates, categories, the digest and unsubscribe line keys);
+// services/email-wording.js (the Automatic emails screen); services/notify.js and
+// project-follow.js (the line keys of the weekly summary and the project updates);
+// services/crm.js (the reply starting texts); services/board.js (decision words).
+// The defaults here are what an email says until someone saves new words, and what it
+// falls back to if the CMS cannot be read (services/email.js liveTexts).
+//
+// The categories below decide the line after the footer, the List-Unsubscribe headers
+// and whether the suppression list applies (news, project_updates, automatic only).
+// Changing a template's category changes who can stop it, so it is a decision, not a
+// wording change.
 
 /**
  * @typedef {object} EmailToken
@@ -60,6 +74,8 @@ export const EMAIL_CATEGORIES = Object.freeze(['news', 'project_updates', 'autom
 /** Categories whose emails carry a one-click unsubscribe link and List-Unsubscribe headers. */
 export const ONE_CLICK_CATEGORIES = Object.freeze(['news', 'project_updates', 'automatic']);
 
+// The usual {link} token: a web address the app builds (an invite, a portal page, the
+// staff site), linked in the HTML copy.
 const LINK = { label: 'the link', url: true };
 
 /** @type {EmailTemplate[]} Every §13 template, in the order the Emails screen lists them. */
@@ -151,6 +167,10 @@ export const templates = [
       "The link works until {expires}. If you weren't expecting this invitation, you can ignore this email.",
     ].join('\n\n'),
   },
+  // University board emails. The receipts (applicant_confirmation,
+  // submission_confirmation) are `automatic`, so "stop automatic emails" stops them; the
+  // emails about an application already under way (decision, milestone due, report
+  // reviewed, new portal link) are `service` and are always sent (design D5).
   {
     key: 'applicant_confirmation',
     category: 'automatic',
@@ -263,7 +283,7 @@ export const templates = [
     subject: 'Field app help: a message from {name}',
     body: [
       'Hello,',
-      '{name} sent a message from Contact us in the field app.',
+      '{name} sent a message from Contact us in Rise OnTheGo.',
       'Read it and reply in the staff site:\n{link}',
       'For privacy, the message itself is not copied into this email.',
     ].join('\n\n'),
@@ -272,7 +292,7 @@ export const templates = [
     key: 'field_help_reply',
     category: 'personal',
     label: 'Reply to a field app help message',
-    sentTo: 'a field worker who used Contact us in the field app, when staff reply',
+    sentTo: 'a field worker who used Contact us in Rise OnTheGo, when staff reply',
     tokens: {
       name: { label: 'their name' },
       message: { label: 'the reply staff write', multiline: true },
@@ -459,6 +479,8 @@ export const templates = [
 /** key → template */
 export const TEMPLATES_BY_KEY = new Map(templates.map((t) => [t.key, t]));
 
+// Length limits the editor enforces (maxlength on the boxes, and saveWording on the
+// server). A subject is further cut to 200 characters when sent (services/email.js).
 const SUBJECT_MAX = 150;
 const BODY_MAX = 4000;
 const LINE_MAX = 150;
@@ -488,7 +510,7 @@ const DIGEST_LINE_DECLS = [
     key: 'inquiries_heading',
     label: 'Heading above the inquiries waiting for a reply',
     default: 'Inquiries with no reply after {days} working days: {count}',
-    help: '{days} is the reply limit set in Inquiries → Automatic emails; {count} is how many inquiries are listed.',
+    help: '{days} is the reply limit set in Settings → Organization; {count} is how many inquiries are listed.',
   },
   {
     name: 'inquiriesHeadingOne',
@@ -710,6 +732,13 @@ const PROJECT_UPDATE_LINE_DECLS = [
     default: '- 1 new photo on the project’s page',
     help: 'Used instead of the line above when there is one photo.',
   },
+  {
+    name: 'moreLine',
+    key: 'more_line',
+    label: 'Line after the updates when there are too many to list',
+    default: 'And more updates on the project’s page.',
+    help: 'An email lists at most 50 updates (the newest). When there are more, this line follows them, above the link to the project’s page.',
+  },
 ];
 /** @type {Readonly<Record<string, string>>} a project update's line phrases: name → CMS key */
 export const PROJECT_UPDATE_LINES = Object.freeze(
@@ -797,10 +826,16 @@ export const UNSUBSCRIBE_LINES = Object.freeze(Object.fromEntries(UNSUBSCRIBE_LI
 
 /** "You can use: {name} (their name), {link} (the link)." for the editor's help line. */
 function tokenHelp(tokens) {
+  // Built from the template's own token list, so the help can never name a token the
+  // email does not fill.
   const parts = Object.entries(tokens).map(([name, t]) => `{${name}} (${t.label})`);
   return `You can use: ${parts.join(', ')}.`;
 }
 
+// Every CMS block this page declares, in the order "All text & images" lists them:
+// each template's subject and message, the reply starting texts, the summary's lines,
+// the decision and reason words, the project update lines, the test prefix, the footer
+// and the lines after it. All are plain `text` (no formatting), all required.
 export const blocks = [
   ...templates.flatMap((t) => [
     {
@@ -905,4 +940,5 @@ export const blocks = [
   })),
 ];
 
+// No repeatable lists on this page (an empty export, like the other page files).
 export const lists = [];

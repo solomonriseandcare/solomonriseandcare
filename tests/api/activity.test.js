@@ -18,6 +18,17 @@
 //     index), the reason, item link and "All activity on it" on each row, and a
 //     skipped check-in's link to its project's check-in plan.
 
+// Set-up: one database for the file (plain seed). Sessions come from signedInCookie(),
+// so no sign-in pages are walked. The before() hook writes six known rows through the
+// real audit() service (ids.mine), and later groups add their own; tests then filter
+// the rendered list down to just those ids, because other rows (from session set-up and
+// fixtures) are in the same log. Groups (d) and (e) insert rows directly with fixed
+// timestamps, since audit() always stamps "now". Nothing here sends mail or calls out.
+//
+// Why (a) matters: the activity page must never show a raw code like
+// "crm.record_update" (§2.9 plain words). Rather than trust people to remember, the
+// test reads the source of src/ and scripts/ for every `action:` and `entityType:`
+// string and fails until each one has a label in src/services/activity-labels.js.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -48,6 +59,7 @@ const BEFORE_REDESIGN = JSON.parse(readFileSync(new URL('./audit-actions-before-
 // ---------------------------------------------------------------------------------
 // Scanning the code for what it writes to the audit log
 
+// Every .js and .mjs file under a folder, recursively.
 function* sourceFiles(dir) {
   for (const name of readdirSync(dir)) {
     const p = path.join(dir, name);
@@ -80,16 +92,18 @@ function expressionAt(src, i) {
   return out;
 }
 
-/**
- * Every string literal assigned to `key` (as `key: …` or `key = …`), including both
- * arms of a ternary (`action: spam ? 'crm.inquiry_spam' : 'crm.inquiry_not_spam'`),
- * and every template literal there.
- */
 /** Block comments and whole-line // comments, blanked (string contents such as URLs stay). */
 function stripComments(src) {
   return src.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/^[ \t]*\/\/.*$/gm, '');
 }
 
+/**
+ * Every string literal assigned to `key` (as `key: …` or `key = …`), including both
+ * arms of a ternary (`action: spam ? 'crm.inquiry_spam' : 'crm.inquiry_not_spam'`),
+ * and every template literal there, across src/ and scripts/. Each literal is mapped
+ * to the first file that writes it; template literals cannot be resolved, so they are
+ * returned separately and test (a) checks them on their own.
+ */
 function scan(key) {
   const literals = new Map();
   const templates = [];
@@ -122,6 +136,8 @@ function versionActions() {
   return prefixes.flatMap((p) => [`${p}.publish`, `${p}.restore`]);
 }
 
+// All audit actions the code can write: the scanned literals that look like
+// "family.verb", plus the publish and restore actions versions.js builds per kind.
 function writtenActions() {
   const { literals, templates } = scan('action');
   const actions = new Map([...literals].filter(([v]) => ACTION.test(v)));
@@ -129,6 +145,8 @@ function writtenActions() {
   return { actions, templates };
 }
 
+// All item kinds the code can write. The Data screen and versions.js build theirs from
+// variables, so their table names and kinds are added from the registries.
 function writtenEntityTypes() {
   const { literals, templates } = scan('entityType');
   const types = new Map([...literals].filter(([v]) => /^[a-z][a-z0-9_]*$/.test(v)));
@@ -138,6 +156,10 @@ function writtenEntityTypes() {
   return { types, templates };
 }
 
+// Labels and the scanner. The first test guards the scanner itself: if it stopped
+// finding known actions, every later "nothing is missing" check would pass vacuously.
+// BEFORE_REDESIGN (audit-actions-before-redesign.json) lists labels that must never be
+// removed, because old rows in production still carry those actions.
 describe('(a) every audit action and item kind has a plain label', () => {
   test('the scan finds the actions it should (a guard on the scanner itself)', () => {
     const { actions } = writtenActions();
@@ -247,6 +269,8 @@ async function signedIn(roles, displayName) {
 }
 
 /** A request-like object, as the app passes to audit(). */
+// audit() reads the actor, client address and request id from the request. The address
+// is stored only as a salted hash (hashIp), which group (f) checks is never shown.
 const reqAs = (userId, extra = {}) => ({ user: userId ? { id: userId } : null, ip: '203.0.113.9', id: `req-${Math.random().toString(36).slice(2, 10)}`, ...extra });
 
 const lastId = async () => (await db('audit_log').orderBy('id', 'desc').first('id')).id;
@@ -293,6 +317,9 @@ before(async () => {
 
 // ---------------------------------------------------------------------------------
 
+// The describe title is older than final polish D4: Website editors are now refused
+// as well, and the second test below proves it. The history shows who did what to
+// whom, including people's names and reasons, so it is for admins only.
 describe('(b) admins see everything; editors only website changes; viewers nothing (§4, §21.1 #4 narrowed)', () => {
   test('an admin opens the list and an entry', async () => {
     const res = await people.admin.get('/admin/activity').expect(200);
@@ -326,7 +353,7 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
       const res = await people.field.get(url);
       assert.ok(res.status === 403 || (res.status === 303 && res.headers.location.startsWith('/field')), `${url} → ${res.status}`);
       assert.doesNotMatch(res.text, /data-activity-id=|Fixing a typo/);
-      if (res.status === 403) assert.match(res.text, /This account is for the field app/);
+      if (res.status === 403) assert.match(res.text, /This account is for Rise OnTheGo/);
     }
   });
 
@@ -338,6 +365,10 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
   });
 });
 
+// Filters: who (a person, System, a visitor or an applicant), what (one action or a
+// whole area), the item (a kind, optionally with its number) and dates. Bad input is
+// answered with a 400 and a message beside the field, never a 500 or a half-filtered
+// list; the list is only ever read, so the filters run as parameterised SQL.
 describe('(c) each filter narrows the list', () => {
   const mineOn = async (query) => {
     const res = await people.admin.get(`/admin/activity${query}`).expect(200);
@@ -428,6 +459,9 @@ describe('(c) each filter narrows the list', () => {
   });
 });
 
+// A date filter means a whole day where the staff are, not a UTC day. Four rows sit one
+// second either side of midnight in Denver; changing the staff_time_zone setting must
+// move which day they fall on. The after() hook restores the configured zone.
 describe('(d) dates are whole days in the staff time zone', () => {
   const rows = {};
   before(async () => {
@@ -469,6 +503,10 @@ describe('(d) dates are whole days in the staff time zone', () => {
   });
 });
 
+// Paging and performance. Two rows share a timestamp, so ordering must also use the id
+// or a row could appear on both pages or neither. The index test runs EXPLAIN with
+// sequential scans turned off to prove each filter can use an index on the real
+// production-sized log (db/schema.sql's ix_audit_log_* indexes).
 describe('(e) paging: 50 to a page, newest first', () => {
   const pageIds = [];
   before(async () => {
@@ -534,6 +572,9 @@ describe('(e) paging: 50 to a page, newest first', () => {
   });
 });
 
+// The entry page: who, when (staff time zone), what, the item with links, the reason
+// and the request reference; before and after as a table of plain values. It must never
+// show raw JSON, the masked credential values or the client's hashed address.
 describe('(f) one entry, in plain words', () => {
   const longText = `${'A long note. '.repeat(40)}THE END`;
   before(async () => {
@@ -671,7 +712,7 @@ describe('(f) one entry, in plain words', () => {
     const invite = await people.admin.get(`/admin/activity/${await lastId()}`).expect(200);
     assert.match(invite.text, /<li>Website editor<\/li>\s*<li>Field staff<\/li>/);
     // What happened: the invite in words, with whether it was used.
-    assert.match(invite.text, /Invite sent to invitee@example\.org as Website editor \+ field app\./);
+    assert.match(invite.text, /Invite sent to invitee@example\.org as Website editor \+ Rise OnTheGo\./);
     assert.match(invite.text, /Number in the system: \d+/, 'an account number is shown');
 
     await audit(reqAs(people.admin.id), { action: 'settings.update', entityType: 'setting', entityId: 'online_giving_link', before: { online_giving_link: '' }, after: { online_giving_link: 'https://example.org/give' } });
@@ -691,6 +732,9 @@ describe('(f) one entry, in plain words', () => {
   });
 });
 
+// The history is read-only at two levels: the app has no write routes for it, and the
+// database role cannot UPDATE or DELETE audit_log (db/roles.sql), so even a bug in the
+// app could not rewrite history (§15).
 describe('(g) nothing can be written here', () => {
   test('POST, PUT, PATCH and DELETE find no route, even with a valid form token', async () => {
     const page = await people.admin.get('/admin/activity').expect(200);
@@ -709,6 +753,9 @@ describe('(g) nothing can be written here', () => {
   });
 });
 
+// Behaviour kept from the first version of this screen: its older URL forms (bookmarks
+// and links still work), whole families of actions, choices only the log itself
+// names, the side panel, and the item links each kind of entry gets.
 describe('(h) carried over from the first Activity history (DECISIONS §59, §61)', () => {
   const mineOn = async (query) => {
     const res = await people.admin.get(`/admin/activity${query}`).expect(200);

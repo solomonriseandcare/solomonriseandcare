@@ -7,6 +7,18 @@
 //   - a pixel cap on uploaded pictures;
 //   - caps, counted in email_log, on auto-replies, confirmations and notifications;
 //   - University board records hidden from viewers in the content sources API.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). Before each test the rate limits and the /media memory cache are cleared,
+// so every test starts cold. Pictures are tiny JPEG-shaped buffers (jpegBytes) inserted
+// straight into media and media_blobs; the portal tests build a funded application the
+// way the board leaves it. The email-cap tests switch the caps on for their describe
+// only (they are off in other tests so ordinary flows never hit them) and pre-fill
+// email_log rows to reach a cap without sending hundreds of emails.
+// Why it matters: anything a stranger can trigger without signing in (downloading files,
+// posting reports, causing emails) could be used to exhaust memory, bandwidth or SES's
+// sending reputation. Each limit here keeps one person from taking the site down or
+// getting SRCA's email flagged as spam.
 
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,6 +36,8 @@ const crm = await import('../../src/services/crm.js');
 const notify = await import('../../src/services/notify.js');
 const { setEmailCapsForTests, emailCapReached, EMAIL_CAPS, STAFF_ALERT_TEMPLATES } = await import('../../src/services/emailCaps.js');
 
+// Helpers: sha256 of a buffer (as media rows store it), a JPEG-shaped buffer (start and end markers around random bytes, so each
+// call is unique), a minimal valid PDF, and a counter for unique names.
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 const jpegBytes = (n = 200) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(n), Buffer.from([0xff, 0xd9])]);
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');
@@ -43,8 +57,13 @@ async function publicPicture({ data = jpegBytes(), thumb = jpegBytes() } = {}) {
   return { id: m.id, data };
 }
 
+// Send a request as if from this client address, behind the load balancer.
 const fromIp = (ip) => (req) => req.set('X-Forwarded-For', `${ip}, 10.42.0.9`);
 
+// SB-3, F10: /media serves public pictures to everyone. A public answer carries no
+// cookie (so a CDN may cache it), one address is held to a byte budget, public bytes are
+// kept in memory after the first read, and a semaphore caps how many files are read
+// from the database at once.
 describe('/media under load (SB-3, F10)', () => {
   test('a public answer carries no cookie, even for a signed-in person, so a shared cache may keep it', async () => {
     const pic = await publicPicture();
@@ -116,6 +135,8 @@ describe('/media under load (SB-3, F10)', () => {
   });
 });
 
+// F11: a small PNG can claim huge dimensions and exhaust memory when decoded (a
+// decompression bomb), so a picture over 40 megapixels is refused as unreadable.
 describe('pictures have a pixel cap (F11)', () => {
   test('a PNG that claims more than 40 megapixels is refused as unreadable', () => {
     const png = (w, h) => {
@@ -138,6 +159,7 @@ describe('pictures have a pixel cap (F11)', () => {
 // ---------------------------------------------------------------------------------
 // The applicant portal's progress report (F2)
 
+// A problem open for applications, inserted directly.
 async function makeProblem() {
   seq += 1;
   const { id: pillarId } = await db('pillars').where({ key: 'education' }).first('id');
@@ -158,6 +180,8 @@ async function makeProblem() {
   return p;
 }
 
+// An approved application with milestones, as the board's decision leaves it, plus a
+// working portal token.
 async function fundedApplication() {
   const problem = await makeProblem();
   seq += 1;
@@ -191,12 +215,15 @@ async function fundedApplication() {
   return { ...out, open: open.id, planned: planned.id };
 }
 
+// A visitor with a session and a CSRF token, as for the public forms.
 async function visitor() {
   const a = agent();
   const page = await a.get('/login').expect(200);
   return { a, csrf: csrfFrom(page.text) };
 }
 
+// POST a progress report from the private portal page as a browser would (multipart),
+// optionally from a given client address.
 async function postReport(token, milestoneId, { body = 'We surveyed six tanks.', files = [], who, ip } = {}) {
   const v = who ?? (await visitor());
   let req = v.a.post(`${portal.portalPath(token)}/milestones/${milestoneId}/report?_csrf=${encodeURIComponent(v.csrf)}`);
@@ -212,6 +239,9 @@ async function sentBack(milestoneId) {
   return rows[0]?.sess?.portalForm ?? null;
 }
 
+// F2: the report form takes files, so its checks (is a report due, is this the
+// applicant's milestone, the rate limits) run before the upload is read. Otherwise a
+// stranger with any link could make the server read megabytes for nothing.
 describe('progress report uploads are checked before they are read (F2)', () => {
   const big = () => ({ data: Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(10 * 1024 * 1024 + 10)]), name: 'big.pdf', type: 'application/pdf' });
 
@@ -271,6 +301,10 @@ describe('progress report uploads are checked before they are read (F2)', () => 
 // ---------------------------------------------------------------------------------
 // Email caps (SB-6, F5)
 
+// SB-6, F5: auto-replies, confirmations and staff notifications go to addresses a
+// stranger types. Caps counted in email_log stop one script from sending hundreds of
+// emails through SRCA in an hour, while the inquiry or application itself is still
+// stored.
 describe('emails a stranger can trigger are capped, counted in email_log', () => {
   let rangeId;
   before(async () => {
@@ -363,6 +397,8 @@ describe('emails a stranger can trigger are capped, counted in email_log', () =>
 // ---------------------------------------------------------------------------------
 // ACC-1
 
+// ACC-1: the content sources API (the editor's record picker) must not give viewers or
+// Website editors University board records, which are admin-only (§4).
 describe('the content sources API keeps University board records from viewers (ACC-1)', () => {
   test('a viewer and a Website editor get nothing for problems, applications, milestones and board files; an admin gets them', async () => {
     const app = await fundedApplication();

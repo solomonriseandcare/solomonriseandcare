@@ -6,6 +6,10 @@
   consent on the review card, so this page no longer links or unlinks them).
   Thumbnails come from /media/:id?size=thumb, which serves staff any picture (§11.4).
   Locals: consent (see routes/admin/consent.js consentView).
+  Rendered by GET /admin/consent/:id (consent.manage only: the page names community
+  members and children). Each photo row says in words whether the website may show it
+  and, if not, why, so colour is never the only signal. Thumbnails carry width and
+  height so the table does not jump while they load.
 %><% const c = consent; %>
 <%- include('../projects/_head', { head: {
   title: `Consent from ${c.consenterName}`,
@@ -17,6 +21,7 @@
   ].filter(Boolean),
 } }) %>
 
+<%# A withdrawn record says so first: when, by whom and why. -%>
 <% if (c.withdrawnAt) { %>
 <div class="notice notice--warning">
   <p><strong>Withdrawn on <%= c.withdrawnText %><% if (c.withdrawnByName) { %>, recorded by <%= c.withdrawnByName %><% } %>.</strong></p>
@@ -25,6 +30,7 @@
 </div>
 <% } %>
 
+<%# Details: who agreed, for whom, to what, how and when, and the entry it came with. -%>
 <section class="admin-section" aria-labelledby="consent-details-title">
   <h2 id="consent-details-title">Details</h2>
   <dl class="details-list">
@@ -41,6 +47,7 @@
   </dl>
 </section>
 
+<%# Linked photos, newest first, deleted ones included, each with its public verdict. -%>
 <section class="admin-section" aria-labelledby="consent-photos-title">
   <h2 id="consent-photos-title">Photos (<%= c.photos.length %>)</h2>
   <% if (!c.allowsPhoto && c.photos.length) { %>
@@ -81,6 +88,7 @@
   <% } %>
 </section>
 
+<%# Stories about this person, with their status in words. -%>
 <section class="admin-section" aria-labelledby="consent-stories-title">
   <h2 id="consent-stories-title">Stories (<%= c.stories.length %>)</h2>
   <% if (c.stories.length) { %>
@@ -103,6 +111,8 @@
   <% } %>
 </section>
 
+<%# Website places showing these photos (map pins, page images, project covers,
+    business photos), live or only in an unpublished draft. -%>
 <% if (c.usedOn.length) { %>
 <section class="admin-section" aria-labelledby="consent-used-title">
   <h2 id="consent-used-title">Where these photos are used</h2>

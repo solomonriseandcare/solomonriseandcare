@@ -4,6 +4,12 @@
   (src/routes/site/universities.js), so this form only ever shows format problems.
     linkForm  { action, email, errors }
     intro     true on a working page: asking for a new link ends this one, so say so
+  Included by portal/index.ejs and portal/invalid.ejs. Posts to
+  /get-involved/universities/my/:token/new-link (an ordinary form with a hidden _csrf
+  field). If the email is the lead contact's, a fresh link is emailed and the old one
+  stops working (services/portal.js requestNewLink, with a cooldown so someone who only
+  knows the address can't keep revoking a fresh link). Whatever was typed, the visitor
+  sees the same answer, so the form can't be used to test which addresses applied.
 -%>
 <%
   const lf = linkForm;

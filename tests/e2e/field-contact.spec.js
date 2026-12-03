@@ -6,6 +6,10 @@
 //
 // The refusal is stubbed for the first two sends (context.route, so the page's sync and
 // the service worker's both see it); the account is this spec's own, on no project.
+//
+// Why it matters: a refused message must not retry for ever (it would never succeed and
+// would drain data and battery), but it must not vanish silently either. The worker
+// decides: send a fresh copy or delete it.
 
 import { test, expect } from '@playwright/test';
 import { addAccount } from './helpers/accounts.js';
@@ -25,6 +29,8 @@ test('a refused Contact us message: listed on Contact us, sent again with a new 
   });
   const worker = addAccount('fieldcontact', { roles: ['field'], displayName: 'Test Contact Worker' });
 
+  // The stub answers the first two POSTs with a 422 (as the server does for an unreadable
+  // picture) and lets every later request through to the real server.
   let refuse = 2;
   await context.route('**/api/field/help', (route) => {
     if (refuse > 0) {
@@ -56,6 +62,8 @@ test('a refused Contact us message: listed on Contact us, sent again with a new 
     await expect(failed.getByTestId('contact-failed-item')).toHaveCount(2);
   });
 
+  // The same accessibility rules as the rest of the field app: axe, 48 px touch targets
+  // (§10.12) and a Tab walk, once in the normal colours and once in high contrast.
   await test.step('the list passes axe, 48 px targets and a Tab walk (the field app’s rules, a11y-staff.spec.js)', async () => {
     const log = scanLog(testInfo);
     const problems = [];
@@ -77,6 +85,8 @@ test('a refused Contact us message: listed on Contact us, sent again with a new 
   });
 
   const [first, second] = (await readStore(page, 'outbox_help')).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // A new id is used because the server may have stored and then refused the old one; a
+  // fresh id can never collide with it. The server ends up holding the message once.
   await test.step('Send again: a new copy goes, and the server holds it once', async () => {
     await page.locator(`[data-testid="contact-failed-item"][data-help-id="${first.id}"]`).getByTestId('contact-retry').click();
     await expect.poll(async () => (await query('select message from field_help_messages where user_id = $1', [worker.id])).map((r) => r.message)).toEqual([first.payload.message]);
@@ -85,6 +95,8 @@ test('a refused Contact us message: listed on Contact us, sent again with a new 
     await expect(page.getByTestId('contact-failed-item')).toHaveCount(1);
   });
 
+  // Delete is the one action that loses words the worker typed, so it asks first, and
+  // afterwards focus goes to the message box so the worker can write again.
   await test.step('Delete asks first; Keep keeps it, Delete removes it', async () => {
     const item = page.locator(`[data-testid="contact-failed-item"][data-help-id="${second.id}"]`);
     await item.getByTestId('contact-delete').click();

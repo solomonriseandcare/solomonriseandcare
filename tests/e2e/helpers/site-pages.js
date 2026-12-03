@@ -2,7 +2,7 @@
 // must cover "every public route" (§8.1 content coverage, §16 axe, §21.1 #14 contrast).
 //
 //   // API tests (supertest), with the app's own routers as the list of addresses:
-//   const routes = await publicRoutes();                     // ['/', '/about', '/projects/:slug', …]
+//   const routes = await publicRoutes(ROOT_DIR);             // ['/', '/about', '/projects/:slug', …]
 //   const { pages, missing } = await discoverPages({ get, routes, samples });
 //
 //   // End-to-end specs (no access to the app's modules): follow links from Home.
@@ -80,6 +80,7 @@ export function patternRegex(pattern) {
   return new RegExp(`^${source}$`);
 }
 
+// True for a route pattern with a parameter (":slug"), which needs a real value to visit.
 export const isDynamic = (pattern) => /(^|\/):/.test(pattern);
 
 /**

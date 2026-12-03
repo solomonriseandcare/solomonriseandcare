@@ -21,6 +21,8 @@ import { pageBasics, placeholderRich, heading, SEED, heroImage } from './_page.j
 
 const PAGE = 'About';
 
+// Tiny builders for the formatted-text defaults below. They only join trusted strings
+// from this file; every value still passes the §8.2 allowlist when stored and drawn.
 const p = (text) => `<p>${text}</p>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 const item = (name, text) => `<strong>${name}</strong> ${text}`;

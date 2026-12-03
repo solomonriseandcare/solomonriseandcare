@@ -9,6 +9,12 @@
 // Words from the admin (project and indicator names, units, staff reasons) never pass
 // through here and stay as staff wrote them.
 
+// Who calls it: every screen module (t), prefs.js (setLanguage, LANGUAGES), screens-menu.js
+// (isDraft for the Settings note), app.js (applyStrings fills index.html's data-t words).
+// A missing key shows the key itself, and tests/api/field-client.test.js checks that
+// every key the code asks for exists in strings.json, in both languages.
+// The top-level await means every module that imports this one waits for strings.json;
+// it is precached and modulepreloaded (index.html), so that wait is one cache read.
 const DATA = await loadTables();
 
 async function loadTables() {

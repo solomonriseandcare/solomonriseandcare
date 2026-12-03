@@ -115,6 +115,12 @@ export function selfSignedCertificate() {
 
 // ---------------------------------------------------------------------------------
 // The front
+//
+// For each browser request: copy its headers except HTTP/2 pseudo-headers (":path" and
+// so on) and hop-by-hop ones, set Host from :authority, append the peer to
+// X-Forwarded-For and set X-Forwarded-Proto to https (so the app, which trusts the
+// proxy, sees a secure request as it would behind the load balancer), then stream the
+// body both ways. A backend that does not answer gets a 502 with a short text reason.
 
 // Connection-specific headers HTTP/2 forbids (RFC 9113 §8.2.2), dropped from the
 // backend's answers; HTTP/1.1 clients get their own from Node.
@@ -186,7 +192,9 @@ export async function startFront({ port = DEFAULT_PORT, backend = DEFAULT_BACKEN
   };
 }
 
-// Run as a script (not when imported by perf-all.mjs).
+// Run as a script. (perf-all.mjs does not import this file: run the front yourself and
+// point BASE at it.) It listens on 127.0.0.1 only, so nothing outside this machine can
+// reach it.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.argv[2] ?? DEFAULT_PORT);
   const backend = process.argv[3] ?? process.env.BACKEND ?? DEFAULT_BACKEND;

@@ -6,6 +6,10 @@
   from here. A refused form comes back with what was typed and a message under each
   box. expectedUpdatedAt makes a save on top of someone else's change fail plainly.
   Locals: table, form (services/data.js formModel), action, cancelHref, errors.
+  Rendered by GET /admin/data/:table/new and …/:key/edit, and again with status 422
+  when a POST is refused (routes/admin/data-tables.js). It posts to the list (add) or
+  the row (change). novalidate: the server's checks give the messages, in plain words,
+  the same with or without JavaScript.
 %><%
   const t = table;
   const count = Object.keys(errors).filter((k) => k !== '_form').length;
@@ -21,6 +25,10 @@
 <p class="notice">This is usually done on <a href="<%= t.mainScreen.href %>"><%= t.mainScreen.label %></a>. A change here follows the same rules.</p>
 <% } %>
 
+<%#
+  The error summary at the top: role=alert so it is announced, and tabindex=-1 so
+  focus can be moved to it.
+-%>
 <% if (form.formError || count) { %>
 <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors">
   <p><%= form.formError ?? 'Please fix the highlighted parts below.' %></p>
@@ -28,6 +36,10 @@
 <% } %>
 
 <form method="post" action="<%= action %>" class="panel" novalidate>
+<%#
+  The CSRF token every POST carries, and the row's updated_at as loaded (optimistic
+  locking: a save on top of someone else's change is refused with 409).
+-%>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <% if (form.expectedUpdatedAt) { %><input type="hidden" name="expectedUpdatedAt" value="<%= form.expectedUpdatedAt %>"><% } %>
 
@@ -37,6 +49,10 @@
   <p>Nothing here can be changed.</p>
   <% } %>
 
+<%#
+  Public text (§5.1) in its own fieldset. _versionFields tells the server this group was
+  on the page, so an unticked box in it reads as "no".
+-%>
   <% if (form.versionFields.length) { %>
   <input type="hidden" name="_versionFields" value="1">
   <fieldset class="fieldset">
@@ -52,6 +68,7 @@
   </p>
 </form>
 
+<%# The columns this form doesn't change, shown as they are. -%>
 <% if (form.fixed.length) { %>
 <section class="admin-section" aria-labelledby="data-fixed-title">
   <h2 id="data-fixed-title">Not changed here</h2>
@@ -65,4 +82,5 @@
 </section>
 <% } %>
 
+<%# The reference-box search (an external module: the CSP allows no inline script). -%>
 <script type="module" src="<%= asset('/js/admin/data.js') %>"></script>

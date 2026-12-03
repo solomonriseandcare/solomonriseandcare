@@ -2,11 +2,20 @@
 // programmes replace the example data, the deck's figures become approved baseline
 // entries with their source, the remaining placeholders are filled, and a second run
 // changes nothing.
+//
+// Set-up: createTestApp with the demo seed, so the database starts as the demo site
+// did, then before() runs the loader's main() in-process with --apply as a real admin
+// (and a content folder that does not exist, so no outside files are read). The
+// expected programmes, blocks and figures come from scripts/srca-projects/data.js
+// itself, so the test follows the data file when SRCA's words change. Why it matters:
+// this is the script that put SRCA's real programmes on production, and it may be run
+// again, so it must be safe to repeat and must never overwrite a person's edits.
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
+import { impactCards } from '../helpers/impact.js';
 
 const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const { createUser } = await import('../helpers/auth.js');
@@ -78,17 +87,22 @@ test('the remaining placeholders are filled and no page shows example data', asy
   }
   const impact = parse((await request.get('/about/impact').expect(200)).text);
   assert.deepEqual(impact.querySelectorAll('.impact-figure__number').map((n) => n.text), ['977', '105', '110']);
-  assert.equal(impact.querySelectorAll('[data-impact-card]').length, PROJECTS.length);
+  // Every page of the list (12 cards a page, DECISIONS §154).
+  assert.equal((await impactCards(request)).length, PROJECTS.length);
   const jobs = parse((await request.get('/our-work/job-creation').expect(200)).text);
   assert.match(jobs.querySelector('[data-cms-key="our_work.jobs.goals.body"]').text, /a job first, then a business/);
 });
 
+// Idempotence: every step of a second run reports an unchanged outcome.
 test('a second run changes nothing', async () => {
   const again = await main(['--apply', '--as', admin.email, '--content-dir', '/nonexistent'], { log: () => {} });
   const changed = again.steps.filter((s) => !['exists', 'recorded', 'pinned', 'same', 'same text', 'already off'].includes(s.outcome));
   assert.deepEqual(changed, []);
 });
 
+// The loader recognises its own earlier words (by its change note) and updates
+// them, but a name or text a person changed since is reported "kept (edited)" and
+// left alone.
 test('a later run brings the loader’s own earlier words up to date and leaves a person’s edits alone', async () => {
   const projects = await import('../../src/services/projects.js');
   const pins = await import('../../src/services/pins.js');

@@ -8,6 +8,13 @@
 // The progress line is not a live region: it changes every few seconds, and a screen
 // reader would read it out again each time. The hidden status line beside it is, and it
 // is given the progress at most every 30 seconds (and at once when a send pauses).
+//
+// Runs on /admin/inquiries/reports/:id (views/admin/inquiries/reports/report.ejs). It
+// finds the page by [data-qr-report], whose data-qr-status says whether there is
+// anything to watch and data-qr-status-url where to ask (GET .../status, JSON, with the
+// session cookie; adminFetch sends no CSRF token on a GET, which needs none). It changes
+// no data. While the report sends for longer than 15 minutes the line stops updating;
+// Refresh still works.
 
 import { adminFetch } from './shell.js';
 
@@ -38,6 +45,9 @@ if (root && BUSY.has(root.dataset.qrStatus)) {
     }
   };
 
+  // One poll: done (the status is no longer busy) → reload to draw the result; still
+  // sending → update the line and the badge; drafting → wait. Each tick schedules the
+  // next one only after the answer, so slow answers never pile up.
   const tick = async () => {
     if (Date.now() - started > STOP_AFTER_MS) return;
     try {

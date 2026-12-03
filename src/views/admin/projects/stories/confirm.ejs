@@ -5,6 +5,16 @@
   put it on the website now. Or send it back with a reason.
   Locals: report, card, consentOptions, defaults, values, errors, canPublish, back,
   today.
+  Drawn by routes/admin/projects-stories.js for GET /admin/projects/stories/confirm/:id
+  (entries.review and consent.manage) and after a refused POST (422, or 403). The data
+  comes from services/review.js fieldStoryToConfirm; the POST goes to
+  services/reports.js confirmFieldStory, which in one transaction links the consent
+  (it must allow stories, be in force and belong to this project or to no entry),
+  applies the photo decisions, creates the story as a draft and, when asked and
+  allowed, publishes it. expectedVersion refuses a confirm over a newer version of the
+  entry (409, flashed on the Stories tab).
+  report.aboutName (who the worker said the story is about) is staff only: it fills
+  the consent dialog's name box and is never published.
 %><%
   const err = (name) => errors[name];
   const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
@@ -28,6 +38,7 @@
 <% } else { %>
 <% if (report.own) { %><p class="rev-card__own muted" data-own-entry>You sent this story. As an admin you can confirm it; Activity history notes it.</p><% } %>
 <% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
+<%# The confirm form: the consent, the title and text, the photo decisions, and "Put it on the website now". data-review-form makes review.js check the photos first. -%>
 <form method="post" action="/admin/projects/stories/confirm/<%= report.id %>" class="card rev-confirm-form" data-review-form data-story-confirm novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <input type="hidden" name="expectedVersion" value="<%= report.version %>">
@@ -69,6 +80,7 @@
   <p class="rev-confirm__actions"><button type="submit" class="button button--primary">Confirm consent</button></p>
 </form>
 
+<%# Or send it back to the worker: the same Send back route as a review card, with a required reason. -%>
 <details class="card rev-confirm-back">
   <summary class="button button--secondary">Send it back instead</summary>
   <form method="post" action="/admin/projects/review/<%= report.id %>/send-back" data-sendback-form novalidate>

@@ -58,6 +58,8 @@ export async function portFree(port) {
   });
 }
 
+// Up to 50 random tries in the team range; random rather than sequential so two runs
+// started together are unlikely to race for the same port.
 async function pickPort() {
   for (let i = 0; i < 50; i += 1) {
     const port = PORT_MIN + Math.floor(Math.random() * (PORT_MAX - PORT_MIN + 1));

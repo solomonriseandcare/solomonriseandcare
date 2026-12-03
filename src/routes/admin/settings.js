@@ -21,6 +21,16 @@
 //
 // Every form works without JavaScript (POST + 303 + status line); preferences.js
 // autosaves Notifications and Display through the same POST addresses with JSON.
+//
+// Guards: app.js already keeps everyone without an admin-site role out of /admin
+// (field-only accounts never get here). Each route here then asks for admin.home
+// (every admin-site role) or settings.manage (admins). Moving the code app and making
+// new recovery codes also need a sign-in code from the last 15 minutes (requireRecentMfa,
+// §15). The account services (password, code app, recovery codes) are in
+// services/users.js; the organization switches in services/settings.js; personal
+// preferences in services/preferences.js. Views: src/views/admin/settings/*.ejs.
+// Tables: users, mfa_recovery_codes, session (counted for "Signed in on N devices"),
+// settings, user_preferences, audit_log.
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
@@ -54,17 +64,19 @@ const LOW_CODES = 3;
 const NOTIFY_HELP = Object.freeze({
   inquiries: 'Each time someone fills in a form on the website',
   entries: 'When workers send entries (at most one email every 15 minutes)',
-  field_help: 'When a worker uses Contact us in the field app',
+  field_help: 'When a worker uses Contact us in Rise OnTheGo',
   applications: 'When a university team applies',
   weekly_summary: 'Mondays: what’s waiting and what’s overdue',
 });
 
 const TEXT_SIZE_LABELS = Object.freeze({ small: 'Small', normal: 'Normal', large: 'Large' });
 
+/** Render one Settings view inside the admin layout (sidebar, header, display preferences). */
 function render(res, view, locals) {
   return res.renderPage(`admin/settings/${view}`, locals, { layout: 'admin' });
 }
 
+/** A one-time status line on the next page (app.js saves the session before the redirect). */
 function flash(req, type, message) {
   req.session.flash = { type, message };
 }
@@ -79,11 +91,11 @@ function tabsFor(user, current) {
   ].map((t) => ({ ...t, current: t.key === current }));
 }
 
-/** ['viewer', 'field'] → "View only + field app" (the Team screen's words). */
+/** ['viewer', 'field'] → "View only + Rise OnTheGo" (the Team screen's words). */
 function roleText(roles) {
   const main = ROLE_ORDER.find((r) => roles.includes(r));
   if (!main) return 'No role yet';
-  return main !== 'field' && roles.includes('field') ? `${ROLE_LABELS[main]} + field app` : ROLE_LABELS[main];
+  return main !== 'field' && roles.includes('field') ? `${ROLE_LABELS[main]} + Rise OnTheGo` : ROLE_LABELS[main];
 }
 
 /** Field messages from a zod error or a service HttpError that names its field. */
@@ -100,9 +112,10 @@ function fieldErrors(err) {
   return null;
 }
 
+// True for preferences.js's fetch calls (Accept: application/json without text/html).
 const wantsJson = (req) => (req.get('accept') ?? '').includes('application/json') && !(req.get('accept') ?? '').includes('text/html');
 
-/** Live sessions for this person (sess.userId is indexed). */
+/** Live sessions for this person (sess.userId is indexed). Half-finished sign-ins are not counted. */
 async function activeSessions(userId) {
   const row = await db('session').whereRaw(`sess ->> 'userId' = ?`, [String(userId)]).where('expire', '>', db.fn.now()).count({ n: '*' }).first();
   return Number(row?.n ?? 0);
@@ -111,6 +124,10 @@ async function activeSessions(userId) {
 // ---------------------------------------------------------------------------------
 // Your account
 
+/**
+ * The Your account tab. `values` and `errors` are passed back when the details form is
+ * refused, so the person's typing is kept; otherwise the stored name and phone are shown.
+ */
 async function renderAccount(req, res, { values = null, errors = {} } = {}, status = 200) {
   const me = await getUser(req.user.id);
   const phoneRow = await db('users').where({ id: req.user.id }).first('phone').catch(() => null);
@@ -129,8 +146,11 @@ async function renderAccount(req, res, { values = null, errors = {} } = {}, stat
   });
 }
 
+// GET /admin/settings: Your account (every admin-site role).
 router.get('/settings', canUse, (req, res) => renderAccount(req, res));
 
+// POST /admin/settings/account: save your own name and phone (users.updateUserDetails,
+// audited user.update without the phone number). A refused value → 422 with the form.
 router.post('/settings/account', canUse, async (req, res) => {
   const values = { displayName: String(req.body?.displayName ?? '').slice(0, 200), phone: String(req.body?.phone ?? '').slice(0, 60) };
   try {
@@ -147,6 +167,7 @@ router.post('/settings/account', canUse, async (req, res) => {
 
 // --- Change password
 
+/** The Change password page; `errors` maps a field name to its message. */
 function renderPassword(req, res, errors = {}, status = 200) {
   res.status(status);
   return render(res, 'password', { title: 'Change your password', tabs: tabsFor(req.user, 'account'), errors });
@@ -154,6 +175,12 @@ function renderPassword(req, res, errors = {}, status = 200) {
 
 router.get('/settings/account/password', canUse, (req, res) => renderPassword(req, res));
 
+/**
+ * POST /admin/settings/account/password: users.changePassword checks the current
+ * password (counted toward the per-address lock, 423 when locked), the new one against
+ * §15, then saves it and ends every other session (audited user.password_change). The
+ * passwords are never echoed back into the form.
+ */
 router.post('/settings/account/password', canUse, async (req, res) => {
   const current = String(req.body?.current ?? '');
   const password = String(req.body?.password ?? '');
@@ -173,6 +200,11 @@ router.post('/settings/account/password', canUse, async (req, res) => {
 
 // --- Move the sign-in code app to a new phone
 
+/**
+ * The Move-to-a-new-phone page. A new secret is made once and kept in the session
+ * (encrypted, session.mfaMove) so a wrong code re-shows the same QR code. Someone with no
+ * code app yet is sent back to Your account: they set one up at their next sign-in.
+ */
 async function renderCodeApp(req, res, error = null, status = 200) {
   const me = await getUser(req.user.id);
   if (!me.mfaEnabled) {
@@ -187,6 +219,9 @@ async function renderCodeApp(req, res, error = null, status = 200) {
 
 router.get('/settings/account/code-app', canUse, recentMfa, (req, res) => renderCodeApp(req, res));
 
+// POST /admin/settings/account/code-app: a code from the new phone proves the new
+// secret; users.moveMfaApp then replaces the old one (audited mfa.change_app). 409 when
+// the session lost the pending secret, 401 for a wrong code.
 router.post('/settings/account/code-app', canUse, recentMfa, async (req, res) => {
   const move = req.session.mfaMove;
   if (move?.userId !== req.user.id) return renderCodeApp(req, res, 'The set-up expired. Scan the new code below, then type the code your new phone shows.', 409);
@@ -199,6 +234,8 @@ router.post('/settings/account/code-app', canUse, recentMfa, async (req, res) =>
 
 // --- Recovery codes and signing out everywhere (moved from the old Your account page)
 
+// GET: a confirmation page (shared admin/team/confirm view), because making new codes
+// cancels the printed ones. The POST below does the work.
 router.get('/settings/account/recovery-codes', canUse, recentMfa, (req, res) =>
   res.renderPage(
     'admin/team/confirm',
@@ -233,6 +270,8 @@ router.post('/settings/account/recovery-codes', canUse, recentMfa, async (req, r
   return render(res, 'recovery-codes', { title: 'Your new recovery codes', codes });
 });
 
+// GET: confirm "Sign out everywhere". The form posts to /logout with everywhere=1
+// (routes/auth.js), which ends every session including this one.
 router.get('/settings/account/sign-out-everywhere', canUse, (req, res) =>
   res.renderPage(
     'admin/team/confirm',
@@ -257,6 +296,10 @@ router.get('/settings/account/sign-out-everywhere', canUse, (req, res) =>
 // ---------------------------------------------------------------------------------
 // Notifications
 
+/**
+ * The Notifications tab: one switch per staff email this person's roles can get
+ * (getPreferences already leaves out the kinds their role never receives).
+ */
 async function renderNotifications(req, res, status = 200) {
   const prefs = await getPreferences(req.user);
   res.status(status);
@@ -269,6 +312,9 @@ async function renderNotifications(req, res, status = 200) {
 
 router.get('/settings/notifications', canUse, (req, res) => renderNotifications(req, res));
 
+// POST /admin/settings/notifications: JSON {kind, on} for one switch (autosave), or the
+// whole form. Only kinds this person can see are accepted, so nobody can sign up for an
+// email their role is not meant to get. Saved in user_preferences, not audited.
 router.post('/settings/notifications', canUse, async (req, res) => {
   const prefs = await getPreferences(req.user);
   const visible = Object.keys(prefs.notify);
@@ -291,6 +337,7 @@ router.post('/settings/notifications', canUse, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Display
 
+/** The Display tab: text size, high contrast, reduce motion (this person's admin only). */
 async function renderDisplay(req, res, errors = {}, status = 200) {
   const prefs = await getPreferences(req.user);
   res.status(status);
@@ -305,6 +352,10 @@ async function renderDisplay(req, res, errors = {}, status = 200) {
 
 router.get('/settings/display', canUse, (req, res) => renderDisplay(req, res));
 
+// POST /admin/settings/display: JSON with only the keys that changed (autosave), or the
+// whole form (an unticked checkbox sends nothing, so it reads as off). Validation is in
+// services/preferences.js; a bad value is a 422 (the page again for the form; for JSON
+// the error goes on to the error handler).
 router.post('/settings/display', canUse, async (req, res) => {
   const json = req.is('application/json');
   const b = req.body ?? {};
@@ -346,8 +397,13 @@ const SENDING_SWITCHES = Object.freeze([
   },
 ]);
 
+// The three forms on the Organization tab; each POST names its own in the hidden `form`.
 const ORG_FORMS = Object.freeze(['inbox', 'replies', 'sending']);
 
+/**
+ * The Organization tab. After a refused post, `form` says which card it came from:
+ * that card shows the person's values and errors, the other cards the stored settings.
+ */
 async function renderOrganization(req, res, { values = {}, errors = {}, form = null } = {}, status = 200) {
   const settings = await getSettings();
   res.status(status);
@@ -358,7 +414,9 @@ async function renderOrganization(req, res, { values = {}, errors = {}, form = n
     value: form === 'inbox' ? (values.notification_email ?? '') : (settings.notification_email ?? ''),
     error: form === 'inbox' ? (errors.notification_email ?? errors._form ?? null) : null,
     replies: { autoReply: pick('auto_reply_enabled'), replyWithin: pick('inquiry_response_business_days') },
-    switches: SENDING_SWITCHES.map((sw) => ({ ...sw, on: Boolean(pick(sw.key)) })),
+    // The stored values, posted back as was_<name> (see the POST below).
+    was: { autoReply: Boolean(settings.auto_reply_enabled), replyWithin: settings.inquiry_response_business_days },
+    switches: SENDING_SWITCHES.map((sw) => ({ ...sw, on: Boolean(pick(sw.key)), was: Boolean(settings[sw.key]) })),
     form,
     errors: form ? errors : {},
   });
@@ -366,11 +424,31 @@ async function renderOrganization(req, res, { values = {}, errors = {}, form = n
 
 router.get('/settings/organization', canManage, (req, res) => renderOrganization(req, res));
 
+// A checkbox's value as a boolean ('on', '1' or 'true'; missing is off). A repeated
+// field arrives as an array (urlencoded extended:false); its last value counts.
 const ticked = (v) => {
   const one = Array.isArray(v) ? v.at(-1) : v;
   return one === 'on' || one === '1' || one === 'true';
 };
 
+// The Replies and Sending cards also post each control's value as the page drew it
+// (was_<name>), and only what this person changed is written. Without that, a page
+// opened before another admin saved would put back the old value of every switch on
+// it, silently: turning news sending back on after it was switched off because mail
+// was failing, say (house rule 19). A post without was_ fields (a page from before
+// this change) writes everything, as before.
+const flipped = (b, name) => !Object.hasOwn(b, `was_${name}`) || ticked(b[name]) !== ticked(b[`was_${name}`]);
+
+/**
+ * POST /admin/settings/organization (admins). Saves only the card that was sent:
+ *   inbox    notification_email (empty = no team inbox);
+ *   replies  auto_reply_enabled and inquiry_response_business_days (1-30);
+ *   sending  news_sending_enabled, project_updates_enabled, ai_features_enabled.
+ * Replies and sending write only the values this person changed from the page they
+ * were shown (was_<name>, see flipped). services/settings.js validates each value and
+ * audits every change as settings.update.
+ * A refused value → 422 with that card's values kept.
+ */
 router.post('/settings/organization', canManage, async (req, res) => {
   const b = req.body ?? {};
   const raw = Array.isArray(b.form) ? b.form.at(-1) : b.form;
@@ -396,11 +474,15 @@ router.post('/settings/organization', canManage, async (req, res) => {
     if (!/^\d{1,2}$/.test(text) || days < 1 || days > 30) {
       return renderOrganization(req, res, { form, values, errors: { replyWithin: 'Enter a number of working days from 1 to 30.' } }, 422);
     }
-    const changed = await setSettings({ auto_reply_enabled: autoReply, inquiry_response_business_days: days }, req.user, { req });
+    const wasWithin = String(Array.isArray(b.was_replyWithin) ? b.was_replyWithin.at(-1) : (b.was_replyWithin ?? '')).trim();
+    const patch = {};
+    if (flipped(b, 'autoReply')) patch.auto_reply_enabled = autoReply;
+    if (!Object.hasOwn(b, 'was_replyWithin') || wasWithin !== text) patch.inquiry_response_business_days = days;
+    const changed = await setSettings(patch, req.user, { req });
     flash(req, changed?.length === 0 ? 'info' : 'success', changed?.length === 0 ? 'Nothing changed.' : 'Replies to forms saved.');
     return res.redirect(303, '/admin/settings/organization#set-replies');
   }
-  const patch = Object.fromEntries(SENDING_SWITCHES.map((sw) => [sw.key, ticked(b[sw.key])]));
+  const patch = Object.fromEntries(SENDING_SWITCHES.filter((sw) => flipped(b, sw.key)).map((sw) => [sw.key, ticked(b[sw.key])]));
   const changed = await setSettings(patch, req.user, { req });
   flash(req, changed?.length === 0 ? 'info' : 'success', changed?.length === 0 ? 'Nothing changed.' : 'Sending and AI switches saved.');
   return res.redirect(303, '/admin/settings/organization#set-sending');

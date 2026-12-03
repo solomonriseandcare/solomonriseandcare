@@ -14,6 +14,12 @@
 // `git add` a new file before zipping, or it is left out (the script says how many).
 // Outside a git checkout (an unpacked copy of this zip) it falls back to excluding
 // those paths by name.
+//
+// The zip is what production runs, so what goes in matters: the deploy is exactly the
+// committed tree. node_modules is never shipped; Beanstalk's Node.js platform installs
+// the dependencies from package.json and package-lock.json on the instance. -X leaves
+// out extra file attributes (owner ids, macOS extended attributes) that mean nothing on
+// the server.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
@@ -41,6 +47,8 @@ const EXCLUDE = [
   '*.DS_Store',
 ];
 
+// core.quotePath=false makes git print non-ASCII file names as they are, not as quoted
+// octal escapes, so zip receives names it can open.
 const git = (...args) => spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
 mkdirSync(path.dirname(out), { recursive: true });
@@ -52,6 +60,7 @@ if (tracked.status === 0) {
   // Tracked files still in the working tree (one deleted but not yet committed would
   // make zip fail).
   const files = tracked.stdout.split('\n').filter((f) => f && existsSync(path.join(root, f)));
+  // zip -@ reads the list of names from stdin, one per line.
   res = spawnSync('zip', ['-q', '-X', out, '-@'], { cwd: root, input: `${files.join('\n')}\n`, stdio: ['pipe', 'inherit', 'inherit'] });
   const untracked = git('ls-files', '--others', '--exclude-standard');
   const left = untracked.status === 0 ? untracked.stdout.split('\n').filter(Boolean).length : 0;

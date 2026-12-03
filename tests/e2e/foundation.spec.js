@@ -1,9 +1,15 @@
 // Phase 1 in a real browser (§19 "every page renders", §21.2): every public page has
 // the top bar and footer with no serious or critical axe violations, the menus work
-// with hover (and its 120 ms / 300 ms delays), click and keyboard on desktop, including
-// the Donate flyout, and as a focus-trapping panel on phones, and the owner's first
-// sign-in goes from the create-admin link through password and MFA set-up to the admin
-// shell.
+// with hover (and its 120 ms / 300 ms delays), click and keyboard on desktop (Donate has
+// been a plain menu item since 2026-12-01), and as a focus-trapping panel on phones,
+// and the owner's first sign-in goes from the create-admin link through password and
+// MFA set-up to the admin shell.
+//
+// Set-up: the run's shared server and database (demo seed, global-setup.js); no test
+// account is used. The file runs in the phone project (Pixel 7), and the desktop blocks
+// switch to a 1440 px mouse viewport with test.use. The last block makes a brand-new
+// owner account with the real scripts/create-admin.mjs, the way the owner is set up in
+// production, and signs it in from the invite link alone.
 
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -38,6 +44,9 @@ function watchErrors(page) {
   return errors;
 }
 
+// Every page: 200, the shared chrome (top bar, h1, footer), no serious axe finding and no
+// script or console error. A CSP violation logs a console error, so a stray inline script
+// or style fails here too.
 test.describe('public pages', () => {
   for (const path of PUBLIC_PAGES) {
     test(`${path} renders with the top bar and footer`, async ({ page }) => {
@@ -52,6 +61,8 @@ test.describe('public pages', () => {
     });
   }
 
+  // The 404 page is CMS text (errors.not_found.*) drawn inside the normal chrome, so a lost
+  // visitor still has the menu and footer.
   test('an unknown address gets the editable 404 page inside the chrome', async ({ page }) => {
     const res = await page.goto('/our-work/nope');
     expect(res.status()).toBe(404);
@@ -60,7 +71,10 @@ test.describe('public pages', () => {
   });
 });
 
+// On a phone the menu is a panel behind the Menu button. It must behave like a modal:
+// focus stays inside it and Escape gives focus back to the button that opened it.
 test.describe('menus on a phone (§6.1)', () => {
+  // The first Escape closes the open Get involved sub-menu, the second closes the panel.
   test('Menu opens the panel; Escape closes it and returns focus to Menu', async ({ page }) => {
     await page.goto('/contact');
     const open = page.locator('button[data-nav-open]');
@@ -91,6 +105,9 @@ test.describe('menus on a phone (§6.1)', () => {
   });
 });
 
+// Desktop menus open three ways (hover, click on the chevron, keyboard focus) and each
+// way has its own closing rule. These tests pin down each rule so a change to the nav
+// script cannot quietly break one of them.
 test.describe('menus on a desktop (§6.1)', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
 
@@ -118,6 +135,9 @@ test.describe('menus on a desktop (§6.1)', () => {
     await expect(page.locator('#site-menu-about')).toBeHidden();
   });
 
+  // The delays stop a menu flashing open as the pointer crosses the bar, and give a shaky
+  // hand time to reach the panel. The upper bounds are loose because a busy test machine
+  // can only make timers late, never early.
   test('hover opens after about 120 ms and closes about 300 ms after leaving', async ({ page }) => {
     await page.goto('/about');
     // Timed inside the page from the pointer events themselves, so the gap between
@@ -166,6 +186,8 @@ test.describe('menus on a desktop (§6.1)', () => {
     await expect(gi).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // The first Tab after the logo lands on About, and its menu opens so keyboard users can
+  // see and reach the sub-pages.
   test('keyboard focus on a parent link opens its menu', async ({ page }) => {
     await page.goto('/about');
     await page.locator('.site-top__logo').focus();
@@ -174,6 +196,8 @@ test.describe('menus on a desktop (§6.1)', () => {
     await expect(page.locator('[aria-controls="site-menu-about"]')).toHaveAttribute('aria-expanded', 'true');
   });
 
+  // Mouse and keyboard used together: a menu must not close under a focused link just
+  // because the pointer moved away (WCAG 2.4.7, focus must stay visible).
   test('a hover menu holding keyboard focus stays open when the pointer leaves', async ({ page }) => {
     await page.goto('/about');
     await page.locator('li:has(> #site-menu-about) > .site-nav__row > a').hover();
@@ -192,6 +216,8 @@ test.describe('menus on a desktop (§6.1)', () => {
   });
 });
 
+// Progressive enhancement: with scripts off the chevron buttons would do nothing, so the
+// CSS hides them and the parent links still lead to their pages.
 test.describe('menus without JavaScript (§6.1)', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, javaScriptEnabled: false });
 
@@ -204,6 +230,11 @@ test.describe('menus without JavaScript (§6.1)', () => {
   });
 });
 
+// The owner's first sign-in from nothing: create-admin.mjs prints an invite link, the
+// invite page asks for a name and a password, /mfa shows a QR code and the secret, the
+// code is accepted, ten recovery codes are shown once, and the admin shell opens. Then
+// every sidebar area and every tab in their headers must open with a 200, so a broken
+// admin screen fails here even if no other spec visits it.
 test.describe('the owner signs in for the first time (§9.11, §15)', () => {
   test('create-admin link → name and password → MFA set-up → admin home', async ({ page, baseURL }) => {
     const errors = watchErrors(page);

@@ -1,6 +1,17 @@
 // Field posts, consents and revisions (§11.2): entry idempotency (§21.1 #1), the
 // check-in requirement rule (§21.1 #5 "an entry whose ticked check-in lacks a
 // requirement is rejected") and "Fix and resend" revisions with conflicts (§9.7).
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in two field workers with signedInCookie() and makes a
+// school project with both on its team and three check-in rules (a monthly visit asking
+// for a photo and attendance, a quarterly written report, a well check counting people
+// served). Posts go to the real /api/field/reports and /api/field/consents routes with
+// the X-SRCA-Client: field header. These are posts WITHOUT a `form` field, as older
+// shells send them; the new app's forms are tests/api/field-forms.test.js.
+// Why it matters: the phone queues posts offline and resends them until it hears back.
+// The server must store each post exactly once however often it arrives, and a Fix built
+// on an old version must never overwrite a newer one.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +22,8 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
+// seq keeps slugs unique; "today" is the database's srca_today(), the organization's own
+// date, so due days agree with the server.
 let seq = 0;
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -54,10 +67,14 @@ async function makeProject({ members = [], rules = [] } = {}) {
   return { id: project.id, checkins };
 }
 
+// Requests as the field app makes them (the X-SRCA-Client header is required on the
+// field API and stands in for a CSRF token).
 const asField = (cookie) => ({
   post: (url, body) => request.post(url).set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body),
 });
 
+// A valid post as an older shell builds it (no form): the phone's own UUID makes a
+// resend idempotent.
 function report(projectId, overrides = {}) {
   return {
     id: randomUUID(),
@@ -76,6 +93,7 @@ function report(projectId, overrides = {}) {
   };
 }
 
+// A consent record as the phone sends it, valid by default.
 function consent(overrides = {}) {
   return {
     id: randomUUID(),
@@ -110,6 +128,8 @@ before(async () => {
   });
 });
 
+// §21.1 #1: the same post sent twice (or ten times at once) is one row. The repeat is
+// acknowledged with 200 so the phone can drop it from its outbox.
 describe('entry idempotency (§21.1 #1)', () => {
   test('the same entry sent twice is stored once; the repeat is a 200 duplicate', async () => {
     const body = report(school.id);
@@ -163,6 +183,7 @@ describe('entry idempotency (§21.1 #1)', () => {
   });
 });
 
+// What a post stores and the input it refuses with a 400 naming the field.
 describe('what a post stores', () => {
   test('a new post waits for review, with its GPS, numbers and check-ins', async () => {
     const attendance = await metricId('attendance');
@@ -222,6 +243,9 @@ describe('what a post stores', () => {
   });
 });
 
+// §21.1 #5: a post that ticks a check-in must give what that check-in asks for (photos,
+// numbers, a written report); a check-in removed while the phone was offline is dropped
+// from the post rather than refusing it.
 describe('check-in requirements (§10.3, §11.2 step 2, §21.1 #5)', () => {
   test('a ticked check-in missing its photo and number is rejected, saying what is missing', async () => {
     const body = report(school.id, { checkinIds: [school.checkins['Monthly check-in']] });
@@ -287,6 +311,8 @@ describe('check-in requirements (§10.3, §11.2 step 2, §21.1 #5)', () => {
   });
 });
 
+// Consents are sent before the posts and photos that use them, in batches that may be
+// resent. A child's consent must come from a parent or guardian (§2.5).
 describe('consents (§10.3, POST /api/field/consents)', () => {
   test('a batch is stored once, and sending it again accepts it again', async () => {
     const batch = [consent(), consent({ subjectKind: 'child', relationship: 'parent_or_guardian', subjectName: 'Example Child' })];
@@ -328,6 +354,9 @@ describe('consents (§10.3, POST /api/field/consents)', () => {
   });
 });
 
+// Fix and resend (§9.7): a revision names the version it was built on. On the current
+// version it replaces the content; on an old one it is stored as a conflict for staff,
+// and the post is not touched.
 describe('revisions ("Fix and resend", §11.2, §9.7)', () => {
   test('a revision on the current version replaces the content, bumps the version and goes back to review', async () => {
     const attendance = await metricId('attendance');

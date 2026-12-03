@@ -2,6 +2,13 @@
 // append-only at the database level: srca_app has SELECT and INSERT on it and nothing
 // else (db/schema.sql), so neither a bug nor an injected query can rewrite history.
 // This module therefore only ever inserts.
+//
+// Who calls it: nearly every service that changes something (content, projects, field
+// entries, CRM, settings, users, exports…), the sign-in routes for every attempt, and
+// the jobs (with req = null). Activity history (services/activity.js) reads the rows
+// back for admins, and services/users.js reads them to count wrong passwords and earlier
+// lockouts. Privacy: no row stores an IP address (only hashIp's salted hash), and
+// credential-named keys are masked; sign-in failures never record the typed email.
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -29,6 +36,10 @@ const eventSchema = z.object({
 // are not credentials and stay visible.
 const SECRET_KEY = /(password|secret|token|code_hash|_enc$)/i;
 
+/**
+ * A JSON-safe copy of a before/after snapshot: credential-named keys masked, bigints and
+ * dates as strings, buffers as their size, anything nested deeper than 8 cut short.
+ */
 function scrub(value, depth = 0) {
   if (value === null || value === undefined) return value ?? null;
   if (depth > 8) return '[truncated]';
@@ -48,6 +59,8 @@ function scrub(value, depth = 0) {
 // Postgres array literal, which jsonb rejects.
 const toJsonb = (value) => (value === undefined || value === null ? null : JSON.stringify(scrub(value)));
 
+// Cut text to a column's width (null stays null), so a long reason or label never makes
+// the insert, and with it the caller's whole transaction, fail.
 const clip = (text, max) => (text == null ? null : String(text).slice(0, max));
 
 /**

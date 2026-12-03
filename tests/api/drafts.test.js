@@ -3,6 +3,15 @@
 // project.add_draft), and a draft never reaching the website, the map, follows, the
 // inquiry form or the field app. The database refuses a published draft.
 
+// What a draft is: a project saved half-finished (projects.is_draft). It needs only the
+// columns the database requires, stays Planned, gets no check-ins and can never be
+// published (a CHECK constraint enforces that). "Add project" turns it into a live
+// project, writing its check-ins back to the start date.
+//
+// Set-up: one database (plain seed). Sessions from signedInCookie(); `editor` is an
+// admin since R23. The before() hook adds a project type with no default area of work,
+// so the tests can prove the area of work is still required. Drafts are saved through
+// the real New project form (saveDraft below), as staff would.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -33,6 +42,7 @@ const checkinCount = (projectId) =>
   db('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').where('r.project_id', projectId).count({ n: '*' }).first().then((r) => Number(r.n));
 
 /** Only what the database needs: name, kind, area of work, province, area label (start: today). */
+// The smallest form a draft accepts, with a fresh name each call.
 function required(overrides = {}) {
   seq += 1;
   return {
@@ -69,6 +79,9 @@ before(async () => {
   };
 });
 
+// What saving a draft does and does not do. Rules that only make sense for a live
+// project (a goal, the website and map switches, check-ins) wait for Add project, so a
+// draft can be saved at any point without errors about things not decided yet.
 describe('Save as draft (R19)', () => {
   test('the new-project page offers Add project, Save as draft and Cancel', async () => {
     const res = await page(people.editor, '/admin/projects/new').expect(200);
@@ -113,6 +126,8 @@ describe('Save as draft (R19)', () => {
   });
 });
 
+// Drafts have their own tab (admins), are left out of All projects, and their page
+// offers Add project instead of the live project's sections.
 describe('the Drafts tab and the draft page (R19)', () => {
   test('lists drafts with kind and who saved them last; All projects does not', async () => {
     const d = await saveDraft(people.editor, required());
@@ -162,6 +177,10 @@ describe('the Drafts tab and the draft page (R19)', () => {
   });
 });
 
+// D8's live-project rule from the outside: no public page, map pin, inquiry-form choice,
+// follow, nightly check-ins, Data page row or field app project. (The two comments below
+// about assertions turning on at integration are history: integration has happened and
+// all three tests run normally.)
 describe('a draft reaches nobody outside the admin (D8)', () => {
   test('not the website, the map, the inquiry form, follows or check-in generation', async () => {
     const d = await saveDraft(people.admin, required({ status: 'active', startDate: daysFrom(today, -30) }));
@@ -195,6 +214,7 @@ describe('a draft reaches nobody outside the admin (D8)', () => {
   });
 });
 
+// The website switch itself refuses a draft or a deleted project, whichever screen calls it.
 describe('the Website editor\'s switch (setProjectShown)', () => {
   test('refuses to show a draft or a deleted project, with a plain reason', async () => {
     const d = await saveDraft(people.admin, required());

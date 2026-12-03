@@ -9,6 +9,10 @@
 //   <prefix>.hero.intro        the sentence or two under it: empty by default, so the
 //                              banner shows the heading alone until staff add one
 //   <prefix>.hero.image        the photo behind the heading (pages given an `image`)
+//
+// Also home of the hero photo sizes and their WebP copies (HERO_WIDTHS,
+// heroVariantPath), shared by services/cms.js (cms.img's <picture>) and
+// scripts/make-hero-variants.mjs, and of the §6.3 seed sentences (SEED).
 
 /**
  * @param {{ prefix: string, page: string, title: string, description: string,

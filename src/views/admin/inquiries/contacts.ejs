@@ -5,6 +5,12 @@
   (_contact.ejs) or a hint. The tick column shows only while Select more is on.
   Locals: tabs, list, query, bulk, prevHref, nextHref, contact, form, errors, values,
   kinds, statuses, perms, fmt.
+  Rendered by renderContacts in src/routes/admin/inquiries-contacts.js for GET
+  /admin/inquiries/contacts, GET /admin/inquiries/contacts/:id and a refused form on a
+  contact (crm.view to read). The search is a GET form (role="search"), so the address
+  holds the search and "Show archived"; `query` carries both into every row link. The
+  table becomes stacked cards on a phone (table--cards, each cell's data-label).
+  emailPrefs is also passed for the email lane's "Emails they get" box in _contact.ejs.
 %>
 <%- include('_header', { tabs }) %>
 
@@ -19,6 +25,7 @@
   <% if (perms.canEdit) { %><a class="button" href="/admin/inquiries/contacts/new"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>Add a contact</a><% } %>
 </div>
 
+<%# The list and the panel beside it from 80rem; below that the open contact replaces the list (admin-inquiries.css). -%>
 <div class="inq-contacts<%= contact ? ' inq-contacts--open' : '' %>">
   <div class="inq-contacts__main">
     <% if (!list.rows.length) { %>
@@ -31,6 +38,7 @@
       <p class="list-count"><%= list.total %> <%= list.total === 1 ? 'contact' : 'contacts' %><%= list.archived ? ', archived ones included' : '' %></p>
       <% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'toggle' }) %><% } %>
     </div>
+<%# The table: a hidden caption names it for screen readers; the name cell is the row header (th scope="row") and the link to the contact. -%>
     <div class="table-wrap">
       <table class="table table--cards inq-table">
         <caption class="visually-hidden">Contacts, the most recently heard from first<% if (list.total > list.rows.length) { %> (<%= list.total %> in all)<% } %></caption>
@@ -61,6 +69,7 @@
     </nav>
     <% } %>
   </div>
+<%# The panel: the open contact, or a hint (the hint is hidden below 80rem so the list has the whole width). -%>
   <aside class="inq-panel" id="contact-detail" aria-label="<%= contact ? contact.name : 'Contact' %>">
     <% if (contact) { %><p class="inq-back"><a class="page-header__back" href="/admin/inquiries/contacts<%= query %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>All contacts</a></p><% } %>
     <% if (contact) { %>

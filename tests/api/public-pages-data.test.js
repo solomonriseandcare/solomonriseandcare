@@ -8,6 +8,18 @@
 //
 // Entries are approved by writing the status the review screen writes, so these tests
 // pin what the public sees whichever admin screen did the approving.
+//
+// Set-up: one app and database for the whole file (createTestApp). The fixtures are
+// written straight into the tables (projects, check-in rules and check-ins, metric
+// definitions with a published version, field_reports with their metric values,
+// media, consents, stories, business profiles), so each test controls exactly which
+// rows are approved, example or consented. Pages are fetched anonymously with
+// supertest and parsed with node-html-parser; the assertions read data-cms-key and
+// data-cms-source markers rather than CSS layout. The tests share state through ctx
+// and run in file order: later blocks rely on the bakery entry approved earlier.
+// Groups: approval moves the public pages; on-schedule projects; the staff-only
+// "Where does this number come from?" link; project cards; example data, photos and
+// stories; CMS coverage and CSP; each pillar's share of the figures.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,16 +31,23 @@ const { request, db } = await createTestApp();
 // Imported after the test app has pointed the config at the test database.
 const { publicResults } = await import('../../src/routes/public.js');
 
+// Small readers: parse a page, fetch-and-parse a page that must answer 200, and the
+// visible text of an element with white space collapsed (null for a missing one).
 const html = (res) => parse(res.text, { comment: false });
 const get = async (path) => html(await request.get(path).expect(200));
 const text = (el) => el?.text.replace(/\s+/g, ' ').trim() ?? null;
 
+// The §2.3 switch that shows or hides example data everywhere, written as the
+// Settings screen saves it.
 async function setShowExamples(on) {
   await db('settings').insert({ key: 'show_example_data', value: JSON.stringify(on) }).onConflict('key').merge();
 }
 
+// Ids shared between tests (users, projects, entries), filled in by before() hooks.
 const ctx = {};
 
+// A published project in a focus area and province. A summary or goals creates
+// version 1 and makes it both the published and the draft version, as publishing does.
 async function makeProject(slug, { focusKey = 'jobs', provinceName = 'Malaita', isExample = false, status = 'active', summary = null, goals = null } = {}) {
   const [type] = await db('project_types').orderBy('id').limit(1).select('id');
   const focus = await db('focus_areas').where({ key: focusKey }).first('id');
@@ -85,6 +104,8 @@ async function makePlan(projectId) {
   return { rules: rules.map((r) => r.id), checkins: checkins.map((c) => c.id) };
 }
 
+// A metric with a published label and definition. Public metrics need approved_at to
+// reach the website; existing keys (seeded ones such as employees) are reused.
 async function makeMetric(key, { unit = 'people', isPublic = true, valueType = 'integer', aggregation = 'sum', period = 'all_time', pillarKey = null } = {}) {
   const existing = await db('metric_definitions').where({ key }).first('id');
   if (existing) return existing.id;
@@ -115,6 +136,9 @@ async function setGoal(projectId, metricKey, target) {
   await db('projects').where({ id: projectId }).update({ progress_mode: 'goal', goal_metric_id: metric.id, goal_target: target });
 }
 
+// A field entry as the phone would send it, with optional metric values and the
+// check-ins it covers. status 'approved' also fills reviewed_by and reviewed_at, as the
+// review screen does.
 async function entry({ projectId, visitDate, status = 'pending_review', values = {}, checkinIds = [], isExample = false }) {
   const id = randomUUID();
   await db('field_reports').insert({
@@ -145,6 +169,8 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400
 
 const approve = (id) => db('field_reports').where({ id }).update({ status: 'approved', reviewed_by: ctx.reviewer, reviewed_at: new Date() });
 
+// A field photo on an entry. people_in_photo, review_status and an optional linked
+// consent are the three things the public photo rule looks at (§2.5).
 async function photo(reportId, { people = 'none', reviewStatus = 'approved', consentId = null, alt = 'A photo' } = {}) {
   const [m] = await db('media')
     .insert({
@@ -164,6 +190,7 @@ async function photo(reportId, { people = 'none', reviewStatus = 'approved', con
   return m.id;
 }
 
+// A consent record with the three separate permissions: photo, story and name.
 async function consent({ allowsPhoto = true, allowsStory = true, allowsName = false, name = 'Test person' } = {}) {
   const [c] = await db('consent_records')
     .insert({
@@ -213,6 +240,8 @@ function unmarkedImages(doc) {
     .map((img) => img.getAttribute('src'));
 }
 
+// The CSP (§15) refuses inline style, inline event handlers and inline script, so the
+// pages must contain none. JSON data blocks (type="application/json") are allowed.
 function cspProblems(doc) {
   const problems = [];
   for (const el of doc.querySelectorAll('*')) {
@@ -240,6 +269,8 @@ async function pillarPageOf(projectId) {
 /** A project's card on its pillar's Our work page. */
 const cardOf = async (projectId) => cardIn(await pillarPageOf(projectId), projectId);
 
+// Two plain user rows (the field worker and the reviewer) so entries have real
+// foreign keys; nobody signs in as them.
 before(async () => {
   const users = await db('users')
     .insert([
@@ -489,6 +520,9 @@ describe('Project cards on the Our work pages (§6.3)', () => {
     ctx.school = await makeProject('pages-school', { focusKey: 'edu', provinceName: 'Western', summary: 'x'.repeat(500) });
     ctx.paused = await makeProject('pages-paused', { focusKey: 'water', provinceName: 'Temotu', status: 'paused' });
     ctx.featured = await makeProject('pages-featured', { focusKey: 'water', provinceName: 'Western' });
+    // A public location, as the tour needs: without one the pin is off the map and the
+    // card gets no star (featured follows listPublicPins' gate).
+    await db('projects').where({ id: ctx.featured }).update({ public_lat: -8.1, public_lon: 156.84 });
     await entry({ projectId: ctx.featured, visitDate: '2026-02-02', status: 'approved' });
     const [pin] = await db('map_pins').insert({ project_id: ctx.featured, status: 'published', tour_order: 1, published_at: new Date() }).returning('id');
     const [pv] = await db('map_pin_versions').insert({ map_pin_id: pin.id, version_no: 1, card_text: 'Card', art_key: 'tank' }).returning('id');

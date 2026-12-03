@@ -1,8 +1,9 @@
 // The scroll-map tour's pure maths (§7.2–§7.5), ported from the Appendix C prototype:
 // easing, the scroll timeline, the camera, the state at a scroll position, snapping,
 // the record cleaner and the MapLibre style. §7 asks for these in one module "so the
-// admin pin editor (§9.5) and tests reuse it": nothing here touches the DOM, so Node
-// can import it as well as the browser.
+// admin pin editor (§9.5) and tests reuse it" (the editor has since been removed; the
+// tests still do): nothing here touches the DOM, so Node can import it as well as the
+// browser.
 //
 // Port, not rewrite: every function body below is the prototype's line for line.
 // The prototype kept the stage size, the pins and the timeline in script-wide `let`s;
@@ -12,11 +13,23 @@
 //
 // Camera values are [centreX, centreY, visible width] in map units (§7.5: 300 per
 // degree, see coastline.js).
+//
+// Who imports it: tour.js (everything), the Node tests (tests/api/image-framing.test.js
+// for clean()) and the browser tests, which import it inside the page
+// (tests/e2e/helpers/tour.js) to read the timeline and the camera.
+//
+// The timeline in plain words: the scroll track is cut into segments: an intro (the
+// country from above), a flight to stop 1, a hold on each stop, a flight between each
+// pair of stops, a flight out, and the outro. Each segment has a length in "units";
+// one unit is 52 % of the window's height of scrolling (storyHeight). evalState turns a
+// position along the track (0..1) into what the page should show at that point.
 
 import { PILLARS, ART } from "./art.js";
 import { PATHS, BOUNDS, CX, K, unproj, toFC } from "./coastline.js";
 
 /* ---------- Helpers (prototype) ---------- */
+// clamp to [a, b]; eio ease-in-out cubic; eo ease-out cubic; back an ease-out that
+// overshoots a little (the pins' pop-in); r2 rounds to 2 decimals.
 export const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
 export const eio = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 export const eo = t => 1 - Math.pow(1 - t, 3);
@@ -45,9 +58,14 @@ export function setStage(w, h) { W = w; H = h; mobile = W <= 760; cache = {}; }
 export function setReduce(on) { reduce = Boolean(on); cache = {}; }
 export function setPins(list) { pins = list; N = pins.length; cache = {}; }
 export function clearCache() { cache = {}; }
+// The segment that contains track position u (in units); past the end, the last one.
 export const segAt = u => SEG.find(s => u < s.start + s.len) || SEG[SEG.length - 1];
 
 /* ---------- Scroll timeline built from the published pins ---------- */
+// Segments in order, each {type, len, a, b, start}: a and b are stop indexes, -1 the
+// overview and -2 the outro frame. HOLD is each stop's centre as a fraction of the
+// track (where a click on a pin scrolls to); OUTRO_P is where the closing card is read.
+// With no pins the track is just intro and outro.
 export function buildTimeline() {
  SEG = []; T = 0;
  const add = (type, len, a, b) => { SEG.push({type, len, a, b, start: T}); T += len; };
@@ -65,6 +83,11 @@ export function buildTimeline() {
 export const storyHeight = vh => Math.round(T * .52 * vh + vh);
 
 /* ---------- Camera: [centreX, centreY, visible map width] in map units ---------- */
+// overview: the whole country, fitted to the stage (a little narrower box on phones).
+// outroFrame: the overview pulled back and shifted so the islands sit above the card.
+// frameAt: a camera that puts pin p at screen point (tx, ty) at its own zoom (span).
+// stopFrame: where a stop is framed (right of the card on desktop, above the bottom
+// sheet on phones). holdFrame: the slow 6 % push-in while holding on a stop.
 export function overview() {
  const x0 = mobile ? 200 : 0, x1 = mobile ? 3650 : 4180, y0 = 230, y1 = 2080;
  const s = Math.min(W * (mobile ? .98 : .9) / (x1 - x0), H * (mobile ? .6 : .82) / (y1 - y0));
@@ -85,15 +108,25 @@ export function zoomPath(p0, p1, rho = 1.45) {
  const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0), r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1), S = (r1 - r0) / rho;
  return t => { const s = t * S, u = w0 / (q2 * d1) * (Math.cosh(r0) * Math.tanh(rho * s + r0) - Math.sinh(r0)); return [ux0 + u * dx, uy0 + u * dy, w0 * Math.cosh(r0) / Math.cosh(rho * s + r0)]; };
 }
+// The camera path for one flight, memoised per pair of stops (zoomPath does real maths,
+// and a flight is evaluated every frame while scrolling). The setters above empty the
+// memo whenever the stage, motion setting or pins change.
 export function flight(a, b) {
  const key = a + ">" + b;
  if (!cache[key]) { const A = a < 0 ? overview() : holdFrame(a, 1), B = b === -2 ? outroFrame() : b < 0 ? overview() : holdFrame(b, 0); cache[key] = {A, B, f: zoomPath(A, B)}; }
  return cache[key];
 }
 // The prototype's camera expressed as a MapLibre camera: centre in lon/lat, zoom from the visible width.
+// Web Mercator shows 360° in 512 px at zoom 0, so the zoom that fits dlon degrees
+// across W pixels is log2(360·W / (512·dlon)). Mercator stretches latitude a little
+// at 9°S, which is why MapLibre and the canvas line up closely but not exactly.
 export function toML(c) { const [lon, lat] = unproj(c[0], c[1]), dlon = c[2] / (CX * K); return {center: [lon, lat], zoom: Math.log2(360 * W / (512 * dlon))}; }
 
 /* ---------- State for a scroll position ---------- */
+// The page at track position p (0..1): the segment and how far into it (t), the camera,
+// how open each card is (card[i], 0..1), the active stop, the intro and outro progress,
+// and how much of the current route is drawn (routeT). Pure: same p, same answer.
+// Under reduced motion every change is a cut, never an animation.
 export function evalState(p) {
  const u = clamp(p) * T, seg = segAt(u), t = clamp((u - seg.start) / seg.len);
  const st = {seg, t, cam: null, card: new Array(N).fill(0), active: -1, intro: 1, outro: 0, routeT: 0};
@@ -115,6 +148,10 @@ export function evalState(p) {
 /* ---------- Magnetic stops (§7.4) ---------- */
 // The prototype read the scroll direction from a script-wide `dir`; it belongs to the
 // page's scroll listener (tour.js), so it arrives as an argument: 1 down, -1 up.
+// Returns the progress value to glide to, or null to stay. Inside the middle 80 % of a
+// hold, stay; at its edges, pull back to its centre. During a flight, go on to the next
+// stop (or the outro) when scrolling down, back to the previous one when scrolling up.
+// The very start of the intro and the end of the outro are left alone.
 export function snapTarget(p, dir) {
  const u = p * T, seg = segAt(u), t = (u - seg.start) / seg.len;
  if (p <= 0 || p >= 1) return null;
@@ -139,15 +176,22 @@ export const PHOTO_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 const SITE_PATH = /^\/(projects|our-businesses)\/[a-z0-9][a-z0-9-]{0,99}$/;
 // A project's address, for the card's "Help with this project" (/get-involved?project=).
 const SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
+// Text is cut to the card's lengths here (title and area to 60, as the card form's own
+// limits). The server's area_label may be up to 120 characters and a title can fall
+// back to a project name of up to 120, so a longer title or area ends in "…" (still 60
+// at most): the card, the pin's label, the rail and the "Stop n of N" announcement then
+// show that words are missing. 60 stays the cap because the pin's label (.tip in
+// tour.css) does not wrap.
 export function clean(id, d) {
  d = d || {};
  const s = (v, n) => (typeof v === "string" ? v : "").trim().slice(0, n);
+ const cut = (v, n) => { const t = s(v, 10000); return t.length > n ? t.slice(0, n - 1).trimEnd() + "\u2026" : t; };
  const num = v => (typeof v === "number" && isFinite(v)) ? v : (typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : NaN);
  // A photo's pixel size, for the <img>'s width and height (§16); 0 when unknown.
  const px = v => { const n = num(v); return n >= 1 && n <= 10000 ? Math.round(n) : 0; };
  const lat = num(d.lat), lon = num(d.lon), m = d.metric && typeof d.metric === "object" ? d.metric : null;
  return {
-  id: String(id), title: s(d.title, 60), area: s(d.area, 60), desc: s(d.desc, 280),
+  id: String(id), title: cut(d.title, 60), area: cut(d.area, 60), desc: s(d.desc, 280),
   pillar: PILLARS[d.pillar] ? d.pillar : "edu", art: ART[d.art] ? d.art : "tank",
   lat: lat >= BOUNDS.lat0 && lat <= BOUNDS.lat1 ? lat : NaN, lon: lon >= BOUNDS.lon0 && lon <= BOUNDS.lon1 ? lon : NaN,
   span: isFinite(num(d.span)) ? clamp(num(d.span), 200, 700) : 330,
@@ -162,6 +206,8 @@ export function clean(id, d) {
   slug: typeof d.slug === "string" && SLUG.test(d.slug) ? d.slug : ""
  };
 }
+// placed: has a point inside the box. isPublic: what the tour shows (published, placed,
+// titled, with an area). byOrder: tour order, as services/pins.js sortByTour.
 export const placed = r => isFinite(r.lat) && isFinite(r.lon);
 export const isPublic = r => r.status === "published" && placed(r) && r.title && r.area;
 export const byOrder = (a, b) => a.order - b.order || a.title.localeCompare(b.title);
@@ -186,6 +232,9 @@ export const fromCollection = fc => (fc && Array.isArray(fc.features) ? fc.featu
  .filter(f => f && f.properties && f.properties.id != null).map(fromFeature);
 
 /* ---------- MapLibre style (§7.6) ---------- */
+// The basemap is the same coastline as the canvas renderer, given to MapLibre as two
+// GeoJSON sources built in the browser (no tile server, no outside request): reef and
+// shelf bands are wide lines along the coast, then the land fill and its sand rim.
 export const phys = (km, minPx) => { // a width that stays the same size on the ground, never thinner than minPx
  const px = z => Math.max(minPx, km * 1000 * Math.pow(2, z) / 77200);
  return ["interpolate", ["exponential", 2], ["zoom"], 4, px(4), 8, px(8), 12, px(12)];

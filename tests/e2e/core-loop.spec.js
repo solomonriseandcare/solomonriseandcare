@@ -5,8 +5,9 @@
 //   2. Nothing about it is public yet: not the number, not the photo (§2.2, §2.5).
 //   3. A second admin approves it (§9.7; since R23 the Website editor opens only the Website).
 //   4. The approved, dated data updates the project's goal ("17 of 40 people reached",
-//      brief 2.3.5: approved entries only) and the public site: the Our impact figure
-//      and its "As of" date, the project card's photo, the project page's figure and
+//      brief 2.3.5: approved entries only) and the public site: the public results
+//      behind the Our impact figure (v_public_results) and its "As of" date, the
+//      project card's photo, the project page's figure and
 //      its consented photo (§5.3, §6.3).
 //   5. The person withdraws their consent; once it is recorded on the consent's page, the
 //      photo is gone from every public page and its address answers 404 (§9.9), while
@@ -21,6 +22,15 @@
 // number ticked in What workers report, a goal on it) and posted to by `field2`, so the
 // demo seed's due check-ins and the `field` account stay as the offline spec needs
 // them. Everything is waited for by app state, never by sleeping.
+//
+// Set-up: the phone project (Pixel 7) with a fixed GPS fix near Honiara and the
+// geolocation permission granted, so the entry carries a location without a prompt.
+// Three people take part: the run's admin (sets up the project and records the
+// withdrawal), a second admin made by addAccount (the reviewer: nobody approves their
+// own entry, §9.7) and the field2 account on the phone. The camera photo comes from
+// fixtures/camera-photos.mjs (a generated camera-sized JPEG with EXIF GPS, which the
+// field app removes by shrinking and re-encoding it, §10.4).
+// One test in named steps, because the whole loop is one story.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -43,6 +53,8 @@ const REACHED = 17;
 const GOAL = 40;
 
 /** What v_public_results says about one metric right now (§5.3). */
+// v_public_results is the one place the public pages read approved numbers from, so
+// asserting on it checks what every public figure will show.
 async function publicResult(metricId) {
   const [row] = await query('select value::float8 as value, as_of_date, source_report_count from v_public_results where metric_definition_id = $1', [metricId]);
   return { value: row?.value ?? 0, asOf: row?.as_of_date ?? null, sources: row?.source_report_count ?? 0 };
@@ -88,6 +100,10 @@ test('an approved field entry updates the project card and Our impact with its d
         startDate: today,
       });
       await addToFieldTeam(admin.page, project.id, fieldUser);
+      // addCheckin is the old-plan shim (helpers/admin.js): it uses only `schedule`, `every`
+      // and `numbers` here (a Monthly check-in, the public number ticked in What workers
+      // report). The other options are left from the old plan editor and are ignored, so
+      // the check-in does not itself require a photo; the step adds one anyway.
       const { ruleId } = await addCheckin(admin.page, project.id, {
         name: RULE_NAME,
         schedule: 'monthly',
@@ -142,6 +158,8 @@ test('an approved field entry updates the project card and Our impact with its d
     expect(report.status).toBe('pending_review');
     const [photo] = await query('select id, people_in_photo, review_status from media where report_id = $1', [reportId]);
     expect(photo).toMatchObject({ people_in_photo: 'unknown', review_status: 'pending' });
+    // The one place this spec writes behind the app: the consent record a reviewer would
+    // pick at review. Everything after it goes through the real pages.
     // The phone asks nothing about people in a photo any more (brief §1.4); the person's
     // consent is recorded by staff at review (brief §2.3.6). Until the review screen of
     // the redesign records it (projects lane, then 3B rewrites this step through it), the
@@ -156,6 +174,9 @@ test('an approved field entry updates the project card and Our impact with its d
     await query("update media set people_in_photo = 'yes' where id = $1", [photo.id]);
     const thumbUrl = `/media/${photo.id}?size=thumb`;
 
+    // Rule (§2.2, §2.5): nothing a field worker sends is public until staff approve it.
+    // The number is not in the public results, the photo's address is 404 and the goal
+    // has not moved.
     await test.step('while it waits for review, nothing of it is public', async () => {
       expect(await publicResult(metric.id)).toEqual(before);
       expect((await request.get(thumbUrl)).status(), 'a photo waiting for review is not served publicly').toBe(404);
@@ -207,6 +228,8 @@ test('an approved field entry updates the project card and Our impact with its d
       await withdrawConsent(admin.page, { consenterName: consenter, consentId, reason: 'Example: the person asked for their photo to be taken off the website.' });
     });
 
+    // A withdrawn consent hides every photo it covers at once, everywhere, including the
+    // direct /media address a visitor may have saved.
     await test.step('the photo is gone from every public page and its address answers 404', async () => {
       expect((await request.get(thumbUrl)).status()).toBe(404);
       expect((await request.get(`/media/${photo.id}`)).status()).toBe(404);

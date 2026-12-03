@@ -16,6 +16,16 @@
 // field_* and online_giving_link are changed, when the admin guide says so, in
 // Data → Tables (admins only). They stay here, typed and validated, because the app
 // still reads every one of them.
+//
+// Who calls it: getSetting/getSettings are read across the app (users.mfaRequired on
+// every request of a password-only field session, the field bootstrap, emails, public
+// pages, the Dashboard); setSettings is called by routes/admin/settings.js
+// (Organization), Inquiries → Automatic emails (the signature), the Website's key
+// figures, example projects and share kit, and Data → Tables → Settings. Callers check
+// the capability (settings.manage, website.edit…); this module only validates and audits.
+//
+// Caching across instances: each app server caches for CACHE_MS (10 s) and clears its
+// own cache on a change, so another server can show the old value for up to 10 seconds.
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -63,6 +73,12 @@ export const SETTING_DEFAULTS = Object.freeze({
   // on the website"). The migration writes the row false; the SQL function
   // srca_show_example_projects() reads it.
   show_example_projects: false,
+  // Whether those example projects carry an "Example" label on the public site (Julian,
+  // 2026-12-03, DECISIONS §153; the same card, "Mark example projects with an Example
+  // label"). No row means true, so deploying it changes nothing until an admin turns it
+  // off. Read for each page by middleware/cmsLocals.js (res.locals.exampleLabels); the
+  // admin keeps its Example badges either way, and examples never count in the totals.
+  label_example_projects: true,
   // Website → Share kit (R41): the share text, hashtags, the link to share (a path on
   // the site's own origin), which buttons show, and the saved flyers.
   share_kit: Object.freeze({
@@ -119,6 +135,7 @@ const flyerSchema = z
   .strict()
   .nullable();
 
+// True for an IANA zone name Intl knows ("Pacific/Guadalcanal"); Intl throws on any other.
 const isTimeZone = (tz) => {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
@@ -128,6 +145,7 @@ const isTimeZone = (tz) => {
   }
 };
 
+// An optional text setting: a blank form field is stored as JSON null, not "".
 const emptyToNull = (schema) => z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), schema.nullable());
 
 /**
@@ -205,6 +223,7 @@ export const SETTING_SCHEMAS = Object.freeze({
     .length(3, 'Choose exactly three figures.')
     .refine((list) => new Set(list.map((f) => f.id)).size === 3, 'Each figure needs its own slot.'),
   show_example_projects: z.boolean(),
+  label_example_projects: z.boolean(),
   share_kit: z
     .object({
       text: z.string().trim().max(500, 'Keep the share text under 500 characters.').nullable(),
@@ -232,13 +251,21 @@ export const SETTING_SCHEMAS = Object.freeze({
 
 const CACHE_MS = 10_000;
 let cache = null; // { values, expiresAt }
+// The read in progress, shared so a burst of requests on a cold cache makes one query.
 let inflight = null;
+// Bumped by clearSettingsCache. A read that started before a change finishes with an
+// old generation and is not cached, so a stale value cannot be put back after a save.
 let generation = 0;
 
+/** Throws for a key with no default: a typo in code, never a visitor's input. */
 function assertKey(key) {
   if (!Object.hasOwn(SETTING_DEFAULTS, key)) throw new Error(`Unknown setting "${key}"`);
 }
 
+/**
+ * Every known setting row, validated. Keys without a row (or with an invalid one) are
+ * simply absent; callers fill them from SETTING_DEFAULTS.
+ */
 async function readAll(conn = db) {
   const rows = await conn('settings').whereIn('key', Object.keys(SETTING_DEFAULTS)).select('key', 'value');
   const values = {};
@@ -252,6 +279,7 @@ async function readAll(conn = db) {
   return values;
 }
 
+/** The cached stored values, reading them again when the cache is empty or older than CACHE_MS. */
 async function stored() {
   if (cache && cache.expiresAt > Date.now()) return cache.values;
   if (!inflight) {
@@ -312,6 +340,7 @@ export async function setSettings(patch, user, { req, trx } = {}) {
   for (const key of Object.keys(patch)) {
     if (!Object.hasOwn(SETTING_DEFAULTS, key)) throw new HttpError(400, 'unknown_setting', 'That setting does not exist.');
   }
+  // One schema built from just the keys sent, so a ZodError names the setting at fault.
   const next = z.object(Object.fromEntries(Object.keys(patch).map((k) => [k, SETTING_SCHEMAS[k]]))).strict().parse(patch);
   const run = async (t) => {
     const keys = Object.keys(next);
@@ -339,6 +368,8 @@ export async function setSettings(patch, user, { req, trx } = {}) {
     return changed;
   };
   const changed = trx ? await run(trx) : await db.transaction(run);
+  // Clear this server's cache only once the change is committed: inside a caller's
+  // transaction, wait for that transaction to finish (and skip it if it rolls back).
   if (changed.length) {
     if (trx?.executionPromise) trx.executionPromise.then(clearSettingsCache, () => {});
     else clearSettingsCache();

@@ -11,6 +11,14 @@
   Final polish R26 (Julian: "put view website and open field app above the
   profile/sign out"): the two links are quiet full-width rows above the person, with a
   divider above the person.
+
+  Included by layouts/admin.ejs with { shell }. Locals read: shell (items, home, me,
+  canUseFieldApp), user (signed in or not), csrfToken (for Sign out). The current area
+  has aria-current="page". A field-only account (no items) sees only a note pointing
+  to the field app. Sign out is a POST form with the CSRF token, never a link, so a
+  stray image or prefetch cannot sign anyone out. Open the field app shows only to
+  accounts that may use it (admins and field staff; DECISIONS §98). DECISIONS §75 and
+  §121 record the layout.
 %><%
   const items = shell?.items ?? [];
   const groups = [items.filter((i) => i.group === 'main'), items.filter((i) => i.group === 'more')];
@@ -22,6 +30,7 @@
     <a class="side-brand" href="<%= home %>"><img class="side-brand__logo" src="/brand/v1/logo-icon-white.svg" alt="" width="36" height="36"><span class="side-brand__name">SRCA <span class="side-brand__sub">Admin</span></span></a>
     <a class="side-close" href="#main" data-sidebar-close><svg class="side-close__icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg>Close<span class="visually-hidden"> the menu</span></a>
   </div>
+<%# The areas: the main group, a divider (from the list's CSS), then the rest. -%>
   <% if (items.length) { %>
   <nav class="side-nav" aria-label="Admin">
     <% groups.forEach((list, gi) => { if (!list.length) return; %>
@@ -37,13 +46,14 @@
     <% }) %>
   </nav>
   <% } else if (shell?.canUseFieldApp) { %>
-  <p class="side-note">This account is for the field app. <a href="/field/">Open the field app</a></p>
+  <p class="side-note">This account is for Rise OnTheGo. <a href="/field/">Open Rise OnTheGo</a></p>
   <% } %>
+<%# The foot: View the website, Open the field app, then the person and Sign out. -%>
   <% if (user) { %>
   <div class="side-me">
     <ul class="side-me__links">
       <li><a class="side-me__link" href="/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-website"></use></svg><span>View the website</span></a></li>
-      <% if (shell?.canUseFieldApp) { %><li><a class="side-me__link" href="/field/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-phone"></use></svg><span>Open the field app</span></a></li><% } %>
+      <% if (shell?.canUseFieldApp) { %><li><a class="side-me__link" href="/field/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-phone"></use></svg><span>Open Rise OnTheGo</span></a></li><% } %>
     </ul>
     <div class="side-me__top">
       <% if (me?.accountHref) { %>

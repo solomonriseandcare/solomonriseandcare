@@ -75,6 +75,8 @@ export function assetLinks({ packageName, sha256Fingerprints }) {
 }
 
 /**
+ * The router for both files. Parameters exist so tests can build it with other values;
+ * the app uses the default export, built from config.
  * @param {{packageName: string, sha256Fingerprints: readonly string[]}} [twa] defaults to config.twa
  * @returns {import('express').Router}
  */

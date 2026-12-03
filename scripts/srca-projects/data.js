@@ -15,6 +15,14 @@
 // Every figure is entered as one approved baseline entry per project, dated
 // AS_OF, whose note names the source, so "Where does this number come from?" leads to
 // it and staff can correct or withdraw it like any field entry.
+//
+// Read by scripts/load-srca-projects.mjs and tests/api/srca-projects.test.js only; the
+// app never imports it. Editing it changes nothing until the loader runs again, and then
+// only where the database still holds this loader's own earlier words (see EARLIER and
+// the loader's header).
+//
+// Privacy: map points here are area-level (two decimal places, about 1 km), never a
+// family's home, and no person is named.
 
 /** The date the deck's figures are current to ("SR&C program data, November 2026"). */
 export const AS_OF = '2026-11-30';
@@ -24,6 +32,9 @@ export const SOURCE = 'SR&C program data, November 2026 (deck “Solomon Rise & 
 const NOTE_END = 'loaded from SRCA’s materials (command line, SRCA projects)';
 export const CHANGE_NOTE = `SRCA’s programs and figures, ${NOTE_END}`;
 export const isLoaderNote = (note) => typeof note === 'string' && note.endsWith(NOTE_END);
+// Stored in field_reports.client_app_version of the baseline entries. The field app
+// writes its own version there; this value marks an entry as this loader's, so a re-run
+// can tell the figures are already recorded.
 export const CLIENT_APP_VERSION = 'srca-program-data';
 
 /**
@@ -45,7 +56,9 @@ const HONIARA = 'Honiara (capital territory)';
 
 /**
  * The numbers SRCA counts. `existing` metrics are the seed's own (their text is
- * replaced); the others are created. Only `approve: true` metrics go on the website.
+ * replaced); the others are created, and found again on a later run by `createdKey`
+ * (the key createMetric derives from the label) before their label. Only
+ * `approve: true` metrics go on the website.
  */
 export const METRICS = Object.freeze([
   {
@@ -69,6 +82,9 @@ export const METRICS = Object.freeze([
     dedupeRuleText: 'Each person is counted once, whatever work they do.',
   },
   {
+    // The key metrics.createMetric gives this label, so a later run finds the number
+    // by it even after staff rename it (seed-demo.sql phase 9 uses the same key).
+    createdKey: 'wash_stations_built',
     label: 'Wash stations built',
     approve: true,
     order: 2, // "Position on Our impact": order in lists of public figures
@@ -77,6 +93,8 @@ export const METRICS = Object.freeze([
     dedupeRuleText: 'Each station is counted once, when it is finished.',
   },
   {
+    // The key metrics.createMetric gives this label (see the wash stations above).
+    createdKey: 'microloans_provided',
     label: 'Microloans provided',
     approve: true,
     order: 4, // "Position on Our impact": order in lists of public figures
@@ -121,6 +139,11 @@ export const METRICS = Object.freeze([
  * The programmes. tags are project_tags slugs; figures are metric labels or keys with
  * their values from the deck; photo is a file in the client photos (used as the cover
  * and the map card when it is in the media library and usable).
+ * type, focus and province must match project_types.name, focus_areas.key and
+ * provinces.name in db/seed.sql (the loader stops on an unknown one before writing).
+ * entryType is the baseline entry's field_reports.entry_type. pin.art names a map
+ * illustration (public/js/map/art.js) for a card without a photo; pin.order is kept
+ * for reference and not read by the loader. pin null: not featured on the map.
  */
 export const PROJECTS = Object.freeze([
   {

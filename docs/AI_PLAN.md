@@ -209,9 +209,9 @@ one place the client is built), `src/services/public-safe.js` (the facts),
 screen and sending).
 
 **What:** a draft of the quarterly report to people who asked for SRCA's news, written
-around SRCA's public figures, which an admin edits and sends. The first time the screen
-opens, an example **Q4 2026 (October to December)** draft is made from the template (never
-by the model) for SRCA to edit and send.
+around SRCA's public figures, which an admin edits and sends. While there are no reports,
+the screen offers **Make the example report**, which makes an example **Q4 2026 (October to
+December)** draft from the template (never by the model) for SRCA to edit and send.
 
 **Every figure comes from the database, linked to its source entries.**
 

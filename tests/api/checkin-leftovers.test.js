@@ -5,6 +5,16 @@
 // asked now" says Late by the one rule (due-state.js: before today in the staff time
 // zone), as the phone does. The bootstrap's own due words are the field lane's part.
 
+// Why it matters: when an admin removes a check-in from a project, the dates already
+// missed would otherwise stay on every field worker's Late list for ever, asking for
+// visits nobody plans to make. They are skipped (kept for the record, with a reason),
+// in the same transaction as the Save, and audited once as checkin.skip.
+//
+// Set-up: one database (plain seed); an admin (`editor`, named before R23) and a field
+// worker, both from signedInCookie(). Projects are created and saved through the real
+// project page form; ckFields() builds the check-in rows the page posts
+// (ckId-1, ckName-1...). The field worker is on each project's team, so the tests can
+// read what their phone would download (bootstrap).
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -43,6 +53,8 @@ function basics(overrides = {}) {
     ...overrides,
   };
 }
+// The check-in section of the project form, as the page posts it: a saved row carries
+// its id, a new row ckAdd, and a removed row ckRemove.
 function ckFields(rows) {
   const out = { checkinsSent: '1' };
   rows.forEach((r, i) => {
@@ -66,6 +78,7 @@ async function saveViaPage(projectId, rows) {
   const p = await db('projects').where({ id: projectId }).first();
   return form(people.editor, `/admin/projects/${projectId}`, { ...basics({ name: p.name, startDate: p.start_date }), expectedUpdatedAt: p.updated_at.toISOString(), ...ckFields(rows) });
 }
+// The check-in rows as the page shows them, ready to be changed and posted back.
 const savedRows = async (projectId) => (await projectCheckins(projectId)).rows.map((r) => ({ id: r.id, name: r.name, type: r.type, every: r.every, startOn: r.startOn }));
 // Late ones and the one due today: a removed check-in asks for neither.
 const lateOf = (ruleId) => db('checkins').where({ rule_id: ruleId }).where('due_date', '<=', today).orderBy('due_date');
@@ -81,6 +94,8 @@ before(async () => {
   };
 });
 
+// Removing a check-in, or changing its type, skips only the dates nobody sent. A date an
+// entry already covers is never touched, and other check-ins keep their late dates.
 describe('a removed check-in\'s late dates leave To do (R22)', () => {
   test('Remove skips its late check-ins nobody sent, with one Activity row; the next bootstrap has none of them', async () => {
     const start = daysFrom(today, -70);
@@ -134,6 +149,9 @@ describe('a removed check-in\'s late dates leave To do (R22)', () => {
   });
 });
 
+// The admin and the phone use one rule (src/services/due-state.js): late means due before
+// today in the staff time zone, even while v_checkins still calls it due (inside its
+// window). See due-state.test.js for the rule on its own.
 describe('one rule for "late" in the admin (R22, due-state.js)', () => {
   test('a check-in due yesterday reads Late, one due today Due now, a later one Next', async () => {
     const id = await addViaPage([]);
@@ -154,6 +172,8 @@ describe('one rule for "late" in the admin (R22, due-state.js)', () => {
   });
 });
 
+// Rules from the old plan screens with entry type Photos still exist in production
+// data; they read as an Entry that needs photos, on the page and on the phone.
 describe('the old plans\' Photos check-ins are Entry check-ins with their photos (R21)', () => {
   test('a legacy Photos rule reads Entry with Photos needed; the bootstrap sends form "entry" and photosRequired', async () => {
     const id = await addViaPage([]);

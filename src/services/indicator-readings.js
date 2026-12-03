@@ -27,14 +27,22 @@
 // services/metrics.js). "Now" is all time up to the period's last day, while a public
 // figure with a period (for example "this month") shows only its newest period: the
 // page says so.
+//
+// Caller: routes/admin/data.js (Data → Indicators, insights.view: admins and View
+// only). Read-only. Tables: field_metric_values, field_reports, projects,
+// project_indicators, metric_definitions (+ versions), focus_areas, pillars. All
+// filter values are bound parameters (?), never pasted into the SQL; the only SQL
+// built from strings is the fixed fragments below.
 
 import { z } from 'zod';
 import db from '../db.js';
 import { liveProjectSql } from './project-state.js';
 import { isPercentUnit, formatFigure, AGGREGATION_WORDS } from './metrics.js';
 
+// The example rule on a table alias (a constant from this file, never input).
 const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
 
+// Filter values from the address: an id of 1-9 digits, a pillar key in lower case.
 const idText = z.string().trim().regex(/^\d{1,9}$/).transform(Number);
 const keyText = z.string().trim().regex(/^[a-z][a-z0-9_]{0,59}$/);
 
@@ -57,6 +65,8 @@ export function parseIndicatorFilters(query = {}) {
 /** "%" and "_" in a search are letters, not wildcards. */
 const likeText = (q) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+// numeric columns arrive as strings from node-pg: num makes them numbers (null kept);
+// round trims float noise (0.1 + 0.2); finite drops nulls before combining.
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 const round = (n, digits = 4) => (n === null ? null : Math.round(n * 10 ** digits) / 10 ** digits);
 const finite = (xs) => xs.filter((x) => x !== null && Number.isFinite(x));
@@ -79,7 +89,11 @@ export function combine(m, readings, entryValues = readings) {
   return round(xs.reduce((a, b) => a + b, 0));
 }
 
-/** A project's reading of one indicator from its row of the grouped query. */
+/**
+ * A project's reading of one indicator from its row of the grouped query. `which` is
+ * 'now' (as of the period's last day) or 'before' (as of the day before it starts;
+ * null when the project had no entry yet then).
+ */
 function projectReading(m, r, which) {
   const now = which === 'now';
   if (!now && r.before_count === 0) return null;
@@ -88,6 +102,8 @@ function projectReading(m, r, which) {
   return num(now ? r.latest_now : r.latest_before);
 }
 
+// A reading in words with its unit ("1,050 people", "62.5%"); signed: "+12 people",
+// "−3 people" (a true minus sign) or "No change".
 const fmt = (value, m) => {
   if (value === null || value === undefined) return null;
   const f = formatFigure(value, { unit: m.unit, valueType: m.valueType });
@@ -128,7 +144,9 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
   const pf = projectFilter(f);
 
   // Each project's reading of each indicator: as of the period's last day, and as of
-  // the day before it starts (for "In this period"). One grouped query.
+  // the day before it starts (for "In this period"). One grouped query. Bindings in
+  // order: the period's last day, the project filter's values, then the period's first
+  // day once for each of the eight `filter (where visit_date …)` placeholders.
   const { rows: readings } = await conn.raw(
     `with vals as (
        select v.metric_definition_id as metric_id, fr.project_id, v.value, fr.visit_date, fr.received_at

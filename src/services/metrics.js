@@ -21,6 +21,44 @@
 //   website until approved and switched public.
 // * The key is made from the first label and never changes: code resolves the
 //   entry-type defaults by key (services/checkins.js).
+//
+// Vocabulary: "metric", "number" and "indicator" are the same thing, a
+// metric_definitions row. The older screens said "number"; Projects → Tags & indicators
+// (brief 2.3) says "indicator". The functions below the "Tags & indicators" line are that
+// screen's.
+//
+// Who calls it:
+//   * src/routes/admin/projects-tags.js: Tags & indicators (list, new, rename, remove,
+//     bring back, the On website switch). Admins only for changes (metrics.edit; the
+//     switch needs metrics.approve, also admins only).
+//   * src/routes/admin/metrics.js: "Where does this number come from?" (metricSources),
+//     for admins and View only (metrics.view).
+//   * src/routes/public.js, services/pins.js, public-safe.js, project-follow.js and
+//     indicator-readings.js: formatFigure and isPercentUnit, the one number format of
+//     every public figure.
+//   * services/projects.js: createIndicator ("+ Add a new indicator" on a project).
+//   * services/data.js (Data → Tables): createMetric, updateMetricSettings,
+//     saveMetricText.
+//   * listMetrics, getMetric, approveMetric, removeMetricApproval, publishMetricText,
+//     restoreMetricText and discardMetricText served the older "Numbers we count"
+//     screen. No route calls them today (tests/api/metrics.test.js still does); their
+//     rules live on in the Tags & indicators functions below.
+//
+// Tables: metric_definitions (settings, approval, retired_at, the two version
+// pointers), metric_definition_versions (the public text: label, definition_text,
+// dedupe_rule_text; written through services/versions.js), and for usage counts
+// project_indicators, field_metric_values, project_checkin_rule_metrics,
+// checkin_template_rule_metrics and projects.goal_metric_id. Every change writes an
+// audit row (metric.create, metric.update, metric.approve, metric.unapprove,
+// metric.retire, metric.unretire, metric.delete, metric.show_on_website,
+// metric.hide_from_website) in the same transaction.
+//
+// How a public figure is worked out is not in this file: the database views
+// v_public_metrics (is_public, approved_at set, not retired, published text, and the
+// example rule), v_public_results,
+// v_project_results and v_pillar_results add up the approved entries' values according
+// to each definition's aggregation and period. So approving or editing here changes the
+// website on the next request, with nothing to recompute.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -52,6 +90,8 @@ export const PERIOD_LABELS = Object.freeze({
 // same test v_public_metrics uses to average rather than add.
 export const isPercentUnit = (unit) => /^\s*(percent|%)\s*$/i.test(unit ?? '');
 
+// Three formatters made once (index = most decimals shown): building an Intl formatter
+// is far slower than using one, and the map and Our impact format many figures.
 const NUMBER_FMT = [0, 1, 2].map((d) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d }));
 
 /**
@@ -65,6 +105,8 @@ const NUMBER_FMT = [0, 1, 2].map((d) => new Intl.NumberFormat('en-US', { maximum
  * @returns {{number: string, unit: string|null}}
  */
 export function formatFigure(value, { unit, valueType } = {}) {
+  // Callers pass a real value; null would read as 0, so they check for a missing figure
+  // before formatting. maximumFractionDigits means 7.50 shows as "7.5", not "7.50".
   const n = Number(value);
   const digits = Number.isInteger(n) ? 0 : valueType === 'currency' ? 2 : 1;
   const number = NUMBER_FMT[digits].format(n);
@@ -102,20 +144,30 @@ function indicatorProblemMessage(problem) {
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
+/** A metric id from a URL or form, or a 404 (a bad id is "not found", never a 500). */
 function parseId(id) {
   const r = idSchema.safeParse(id);
   if (!r.success) throw new HttpError(404, 'not_found', 'That number was not found.');
   return r.data;
 }
 
+/**
+ * The person making a change: opts.user, else the request's user. Every write needs
+ * one for its audit row, so a missing user is a 401, not a silent anonymous change.
+ * Role checks (metrics.edit, metrics.approve) are the routes' job; this only proves
+ * someone signed in.
+ */
 function actorOf(opts) {
   const user = opts.user ?? opts.req?.user;
   if (!user) throw new HttpError(401, 'unauthenticated', 'Please sign in.');
   return user;
 }
 
+// A checkbox from an HTML form: present ('on', '1', 'true') is true, absent is false.
 const bool = z.preprocess((v) => v === true || v === 'true' || v === 'on' || v === '1', z.boolean());
 
+// How a number is counted and shown (the Data screen's metric form). Every message is a
+// sentence the form shows next to its field.
 const settingsSchema = z
   .object({
     unit: z.string({ error: 'Say what the number counts, for example “people”.' }).trim().min(1, 'Say what the number counts, for example “people”.').max(40, 'Use at most 40 characters.'),
@@ -137,12 +189,18 @@ const settingsSchema = z
   // the number is money, so the default is applied here rather than refused.
   .transform((s) => ({ ...s, currency: s.valueType === 'currency' ? (s.currency ?? 'SBD') : null }));
 
+// The public text of a number, kept as versions (draft and published).
 const textSchema = z.object({
   label: z.string().trim().min(1, 'Give the number a name.').max(80, 'Use at most 80 characters.'),
   definitionText: z.string().trim().max(2000, 'Use at most 2000 characters.').default(''),
   dedupeRuleText: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(2000, 'Use at most 2000 characters.').nullable()).default(null),
 });
 
+/**
+ * A baseQuery() row in the shape the admin screens use. `label` is the working copy (the
+ * draft if there is one); `liveLabel` is what the website shows. needsDefinition is
+ * judged on the live text, since that is what approval would publish.
+ */
 function rowToMetric(r) {
   return {
     id: r.id,
@@ -178,6 +236,12 @@ function rowToMetric(r) {
   };
 }
 
+/**
+ * Every metric_definitions column plus: the live text (lv, the published version), the
+ * working text (dv, the draft or else the published one), the pillar's name, the
+ * approver's name and how many entry values use it. Example and retired rows are
+ * included: these are staff screens, and each caller filters what it needs.
+ */
 function baseQuery(conn = db) {
   return conn('metric_definitions as md')
     .leftJoin('metric_definition_versions as lv', 'lv.id', 'md.published_version_id')
@@ -199,7 +263,7 @@ function baseQuery(conn = db) {
     );
 }
 
-/** Every definition, by label, for the list screen. */
+/** Every definition, by label (case-insensitive, then id), for the list screen. */
 export async function listMetrics() {
   const rows = await baseQuery().orderByRaw('lower(coalesce(dv.label, lv.label, md.key)), md.id');
   return rows.map(rowToMetric);
@@ -219,7 +283,22 @@ export async function pillarChoices() {
   return db('pillars').orderBy('sort_order').select('id', 'name');
 }
 
-/** lower_snake key from a label, made unique with a number when needed. */
+/**
+ * New numbers are made one at a time (createMetric, createIndicator): a transaction
+ * advisory lock, held until the caller's transaction ends, so the second of two at once
+ * sees the first's committed row (its key, or for an indicator its name to reuse).
+ */
+const lockCreates = (trx) => trx.raw("select pg_advisory_xact_lock(hashtextextended('srca.metric_definitions.create', 0))");
+
+/**
+ * lower_snake key from a label, made unique with a number when needed. "People reached"
+ * → people_reached, then people_reached_2. Anything outside a-z and 0-9 becomes one
+ * underscore (NFKD splits an accented letter, so its accent mark does too: "é" → "e_");
+ * a label that starts with a digit gets a number_ prefix (the key must start with a
+ * letter, a CHECK on the column). Callers hold lockCreates first: without it two
+ * creates racing for the same key would both pick it, and the second would fail on the
+ * column's unique index (a 500).
+ */
 async function keyFor(trx, label) {
   let base = label
     .toLowerCase()
@@ -235,6 +314,9 @@ async function keyFor(trx, label) {
 
 /**
  * "+ New number" (§9.6): a definition with its first text, not public and not approved.
+ * Caller: services/data.js (Data → Tables, admins). One transaction: the row, its first
+ * text saved and published as version 1, and the metric.create audit row. A ZodError
+ * (the form's field messages) or a 422 for an unknown pillar comes back to the form.
  * @param {unknown} input settings and text fields together
  * @returns {Promise<{id: number, key: string}>}
  */
@@ -250,6 +332,7 @@ export async function createMetric(input, opts = {}) {
   const settings = settingsResult.data;
   const text = textResult.data;
   return db.transaction(async (trx) => {
+    await lockCreates(trx);
     if (settings.pillarId && !(await trx('pillars').where({ id: settings.pillarId }).first('id'))) {
       throw new HttpError(422, 'unknown_pillar', 'Choose one of the pillars.', { field: 'pillarId' });
     }
@@ -289,6 +372,8 @@ export async function updateMetricSettings(id, input, opts = {}) {
   const user = actorOf(opts);
   const s = settingsSchema.parse(input ?? {});
   return db.transaction(async (trx) => {
+    // FOR UPDATE: a second save of the same number waits here, then sees this one's
+    // updated_at and is refused as stale (409) instead of silently overwriting it.
     const row = await trx('metric_definitions').where({ id: metricId }).forUpdate().first();
     if (!row) throw new HttpError(404, 'not_found', 'That number was not found.');
     if (opts.expectedUpdatedAt != null && new Date(opts.expectedUpdatedAt).getTime() !== row.updated_at.getTime()) {
@@ -298,6 +383,8 @@ export async function updateMetricSettings(id, input, opts = {}) {
       throw new HttpError(422, 'unknown_pillar', 'Choose one of the pillars.', { field: 'pillarId' });
     }
     const next = { unit: s.unit, value_type: s.valueType, currency: s.currency, aggregation: s.aggregation, period: s.period, pillar_id: s.pillarId, is_public: s.isPublic, public_order: s.publicOrder };
+    // Only the columns that really change are written and audited; a save with no change
+    // writes nothing (and keeps the approval).
     const changed = Object.keys(next).filter((k) => (row[k] ?? null) !== (next[k] ?? null));
     if (!changed.length) return { changed: [], approvalCleared: false };
     const approvalCleared = row.approved_at != null && changed.some((k) => COUNTING_FIELDS.includes(k));
@@ -315,7 +402,9 @@ export async function updateMetricSettings(id, input, opts = {}) {
 
 /**
  * "Approve for the public site" (§9.6). Sets approved_by and approved_at; the number
- * reaches v_public_results once it is also switched public.
+ * reaches v_public_results once it is also switched public. Refused (422) until the
+ * published text says what the number means in SRCA's own words (notPublicReady).
+ * Approving twice is a no-op ({ changed: false }). Audit: metric.approve.
  */
 export async function approveMetric(id, opts = {}) {
   const metricId = parseId(id);
@@ -340,7 +429,10 @@ export async function approveMetric(id, opts = {}) {
   });
 }
 
-/** Take back an approval: the number leaves the website at once. */
+/**
+ * Take back an approval: the number leaves the website at once (v_public_metrics needs
+ * approved_at), and every figure built on it with it. Audit: metric.unapprove.
+ */
 export async function removeMetricApproval(id, opts = {}) {
   const metricId = parseId(id);
   const user = actorOf(opts);
@@ -361,7 +453,10 @@ export async function removeMetricApproval(id, opts = {}) {
 // ---------------------------------------------------------------------------------
 // Public text through the shared versions service (§5.1, §8.5 "Same controls everywhere")
 
-/** "Save draft" of the label and explanations. */
+/**
+ * "Save draft" of the label and explanations. A draft is never public; the versions
+ * service keeps it next to the published text and audits the save.
+ */
 export async function saveMetricText(id, input, opts = {}) {
   const metricId = parseId(id);
   const user = actorOf(opts);
@@ -398,7 +493,10 @@ export async function publishMetricText(id, opts = {}) {
   });
 }
 
-/** "Discard draft": back to the published text. */
+/**
+ * "Discard draft": back to the published text. Not audited (versions.discardDraft
+ * writes no audit row: nothing public changes).
+ */
 export async function discardMetricText(id, opts = {}) {
   return discardDraft('metric_definition', parseId(id), { expectedUpdatedAt: opts.expectedUpdatedAt });
 }
@@ -432,7 +530,9 @@ export async function restoreMetricText(id, versionId, opts = {}) {
 export const AGGREGATION_WORDS = Object.freeze({ sum: 'Add up every entry', latest: 'Use the latest entry', max: 'Use the highest entry' });
 
 /**
- * Where an indicator is used.
+ * Where an indicator is used: five counts, run in parallel on the caller's connection
+ * (pass the transaction when the answer decides a delete). inUse is true if any is
+ * above zero, and decides Remove = retire (in use) or delete (unused).
  * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
  * @param {number} id
  * @returns {Promise<{projects: number, values: number, ruleMetrics: number, templateMetrics: number, goals: number, inUse: boolean}>}
@@ -454,6 +554,8 @@ export async function indicatorUsage(conn, id) {
  * it is on the website and whether it may be (a published meaning in SRCA's words).
  */
 export async function listIndicators() {
+  // The same "in use" test as indicatorUsage, as one EXISTS per table so the list needs
+  // a single query however many indicators there are.
   const rows = await baseQuery()
     .select(
       db.raw('(select count(*) from project_indicators pi where pi.metric_definition_id = md.id)::int as project_count'),
@@ -506,7 +608,16 @@ const newIndicatorSchema = z.object({
 export async function createIndicator(input, opts = {}) {
   const user = actorOf(opts);
   const { label, unit } = newIndicatorSchema.parse(input ?? {});
+  // `run` works on the caller's transaction when given one (a project save that creates
+  // an indicator on the way), so the new indicator and the project change commit or
+  // roll back together.
   const run = async (trx) => {
+    // First, so that of two creates of one name at once (a double-click on Add
+    // indicator, two editors) the second finds the first's row and reuses it.
+    await lockCreates(trx);
+    // Look for the same name, any case, in the working label or the live one. Example
+    // and retired indicators are included: a retired one is brought back rather than
+    // duplicated.
     const same = await trx('metric_definitions as md')
       .leftJoin('metric_definition_versions as lv', 'lv.id', 'md.published_version_id')
       .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
@@ -520,6 +631,8 @@ export async function createIndicator(input, opts = {}) {
       }
       return { id: same.id, key: same.key, reused: true, restored: Boolean(same.retired_at) };
     }
+    // "percent", "%" and anything about hours may be fractional; everything else is a
+    // whole count. An admin can change it later in Data.
     const decimal = /^\s*(percent|%)\s*$/i.test(unit) || /hour/i.test(unit);
     const key = await keyFor(trx, label);
     const [row] = await trx('metric_definitions')
@@ -568,6 +681,8 @@ export async function updateIndicator(id, input, opts = {}) {
     if (opts.expectedUpdatedAt != null && opts.expectedUpdatedAt !== '' && new Date(opts.expectedUpdatedAt).getTime() !== row.updated_at.getTime()) {
       throw new HttpError(409, 'stale_update', 'Someone else changed this indicator. Reload the page to see their version.');
     }
+    // Compare against the working copy (a draft from the older Data form, else the live
+    // text): only real changes make a new version.
     const working = await trx('metric_definition_versions').where({ id: row.draft_version_id ?? row.published_version_id }).first();
     const changed = [];
     const dedupe = f.dedupeRuleText === undefined ? (working?.dedupe_rule_text ?? null) : f.dedupeRuleText;
@@ -605,7 +720,11 @@ export async function updateIndicator(id, input, opts = {}) {
 }
 
 /**
- * Remove: retire an indicator in use, delete an unused one.
+ * Remove: retire an indicator in use, delete an unused one. Retiring keeps every past
+ * value (entries keep their numbers) but takes the indicator off projects' choices, the
+ * field app's forms and the public results (v_public_metrics needs retired_at null).
+ * Deleting is only possible when nothing refers to it, so no entry loses a number.
+ * Audit: metric.retire or metric.delete. Removing a retired one again is a no-op.
  * @returns {Promise<{label: string, retired: boolean, deleted: boolean, usage: object}>}
  */
 export async function removeIndicator(id, opts = {}) {
@@ -641,7 +760,11 @@ export async function removeIndicator(id, opts = {}) {
   });
 }
 
-/** "Bring back" a retired indicator. */
+/**
+ * "Bring back" a retired indicator. Its approval and On website switch were kept while
+ * it was retired, so an indicator that was on the website is on it again at once.
+ * Audit: metric.unretire.
+ */
 export async function restoreIndicator(id, opts = {}) {
   const metricId = parseId(id);
   const user = actorOf(opts);
@@ -658,6 +781,9 @@ export async function restoreIndicator(id, opts = {}) {
 /**
  * The On website switch: on = approve when not approved yet (needs SRCA's own
  * published meaning) and is_public; off = not public (the approval stays).
+ * Caller: Tags & indicators (admins, metrics.approve). Turning it on twice is a no-op; a
+ * retired indicator must be brought back first (409). The approver recorded is the
+ * admin who switched it on. Audit: metric.show_on_website / metric.hide_from_website.
  * @returns {Promise<{onWebsite: boolean, changed: boolean}>}
  */
 export async function setIndicatorOnWebsite(id, on, opts = {}) {
@@ -704,6 +830,9 @@ export async function setIndicatorOnWebsite(id, on, opts = {}) {
  * @param {{projectId?: number|string, pillarId?: number|string}} [opts]
  */
 export async function metricSources(id, { projectId, pillarId } = {}) {
+  // Caller: GET /admin/projects/numbers/:id/sources (metrics.view: admins and View only).
+  // The list names the field worker who sent each entry, which is why it is staff-only.
+  // A bad projectId or pillarId is ignored (Our impact's figure is shown instead).
   const metricId = parseId(id);
   const optionalId = (v) => (v == null || v === '' ? null : (idSchema.safeParse(v).data ?? null));
   const pid = optionalId(projectId);
@@ -717,6 +846,9 @@ export async function metricSources(id, { projectId, pillarId } = {}) {
       : await db('v_public_results').where({ metric_definition_id: metricId }).first();
   const project = pid ? await db('projects').where({ id: pid }).first('id', 'name') : null;
   const pillar = pillarIdNum ? await db('pillars').where({ id: pillarIdNum }).first('id', 'name') : null;
+  // The entry views carry a flag per figure (counts_in_public_result,
+  // counts_in_project_result): an entry can be approved yet not counted, for example
+  // when the figure uses only each project's latest entry or only the latest period.
   const rows = await (pillarIdNum
     ? db('v_pillar_metric_entries as e').where('e.pillar_id', pillarIdNum)
     : db('v_public_metric_entries as e').whereRaw(pid ? 'e.counts_in_project_result' : 'e.counts_in_public_result'))

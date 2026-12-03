@@ -1,48 +1,47 @@
-/* Reports and documents (/about/reports; final polish R-DOCS). Loaded by that page only
-   (reportsPageData's `styles`). Colours and sizes come from the site's tokens (D12): no
-   colour literal here, so brand pass 2 restyles this page with the rest. The document
-   item's base look (.doc-list__item, __link, __meta and its separators) is site.css's,
-   shared with Accountability. */
+/* Reports and documents: Accountability's section (#reports-and-documents; final polish
+   R-DOCS, and since DECISIONS §152 the full list: there is no separate page). Loaded by
+   Accountability (accountabilityData's `styles`). Colours and sizes come from the
+   site's tokens (D12): no colour literal here, so brand pass 2 restyles it with the
+   rest. The document item's base look (.doc-list__item, __link, __meta and its
+   separators) is site.css's.
 
-.reports-updated {
-  padding-block: 18px 0;
-}
+   Despite the name, this file has nothing to do with services/reports.js (field entry
+   review): it styles the documents in src/views/public/accountability.ejs (with
+   partials/public/document-item.ejs). The page is server-rendered with no JavaScript;
+   the "jump to a kind" list is plain in-page links. Layout: one column on phones; from
+   960px, when the jump list is drawn (three kinds or more), a narrow sticky list beside
+   the documents. Headings: the section's h2, h3 for the latest report, the jump list,
+   each kind and "Asking for a document", h4 for a year. */
 
+/* "Last updated …" under the section's heading, in the site's muted text colour. */
 .reports-updated__line {
   margin-block: 0;
   color: var(--muted);
   font-size: 15px;
 }
 
-/* At a glance: Home's light figures band, with its own heading. */
-.reports-glance {
-  padding-block: clamp(28px, 4vw, 48px);
-}
-
-.reports-glance__heading {
-  margin: 0;
-}
-
-.reports-latest h2 {
+.reports-latest h3 {
   margin-top: 0;
 }
 
-/* The list of sections beside the documents on wide screens, above them on phones. */
+/* The list of kinds beside the documents on wide screens, above them on phones. */
 .reports-body {
-  padding-top: clamp(28px, 4vw, 48px);
-}
-
-.reports-body__inner {
   display: grid;
   gap: clamp(28px, 4vw, 56px);
 }
 
+.stack > .reports-body,
+.stack > .reports-request {
+  margin-top: clamp(28px, 4vw, 48px);
+}
+
 @media (min-width: 960px) {
-  .reports-body__inner {
+  .reports-body--jump {
     grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
     align-items: start;
   }
 
+  /* Sticks below the site's fixed top bar (--bar-h) while the documents scroll. */
   .reports-jump {
     position: sticky;
     top: calc(var(--bar-h) + 16px);
@@ -74,6 +73,7 @@
   color: var(--ink);
 }
 
+/* A jump link lands the kind's heading below the fixed top bar, not under it. */
 .reports-section {
   scroll-margin-top: calc(var(--bar-h) + 16px);
 }
@@ -82,6 +82,8 @@
   margin-top: clamp(36px, 5vw, 56px);
 }
 
+/* A kind receives focus only as a jump target (tabindex="-1" in the view), so the whole
+   kind isn't outlined; links and buttons inside keep their focus ring. */
 .reports-section:focus {
   outline: none;
 }
@@ -102,7 +104,11 @@
 
 .reports-year__heading {
   margin: 0 0 10px;
-  font-size: 20px;
+}
+
+/* Asking for a document: last, after the documents. */
+.reports-request h3 {
+  margin-top: 0;
 }
 
 /* One document: the title and "PDF, size" on the first line, then the date and period,
@@ -115,6 +121,9 @@
   border: 1px solid var(--line);
 }
 
+/* The link holds the title and "PDF, 850 KB": they share a line when they fit, and the
+   size wraps under the title on a narrow phone. 24px minimum height: WCAG 2.5.8's
+   target size. The date and description are siblings of the link, below it. */
 .doc-item__link {
   display: inline-flex;
   flex-wrap: wrap;
@@ -123,6 +132,8 @@
   min-height: 24px;
 }
 
+/* Only the title is underlined, not the file size, so the link reads as a link without
+   relying on colour alone (WCAG 1.4.1). */
 .doc-item__title {
   text-decoration: underline;
   text-underline-offset: 3px;

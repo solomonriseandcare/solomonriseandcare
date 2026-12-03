@@ -17,6 +17,18 @@
   escaped: a string, {href, label} (a link) or {badge, tone, attrs} (a .badge, tone
   like 'badge--ok').
   attrs: only data-* and aria-* keys are written (escaped).
+
+  Included by almost every admin screen (directly, or through views/admin/_header.ejs).
+  The admin layout looks for data-page-header in the rendered page: when it is
+  missing, the layout draws its own "Help with this screen" link above the page.
+  Safety: every value is written with EJS's escaping output; only the partial's own
+  markup is raw; action attributes are limited to data-* and aria-* names, so a caller can
+  never add an event handler (which the CSP would block anyway) or a style. A form
+  action carries the CSRF token in a hidden field; an action with `confirm` asks
+  through shell.js's dialog before it posts.
+  Accessibility: one h1 per page; tabs are a <nav> named after the area, with
+  aria-current="page" on the current tab; a count is aria-hidden and its words
+  ("3 to review") follow for screen readers.
 %><%
   const ph = {
     title: locals.title ?? '',
@@ -37,6 +49,7 @@
   const attrsOf = (attrs) => Object.entries(attrs ?? {}).filter(([k]) => /^(data|aria)-[a-z0-9-]+$/.test(k));
   const kindClass = (k) => (k === 'primary' ? ' button--primary' : k === 'danger' ? ' button--danger' : k === 'dark' ? ' button--dark' : '');
 %>
+<%# Back link, then the title row: h1 on the left, status chip, actions and help on the right. -%>
 <header class="page-header" data-page-header>
   <% if (ph.back) { %><a class="page-header__back" href="<%= ph.back.href %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg><%= ph.back.label %></a><% } %>
   <div class="page-header__row">
@@ -44,6 +57,7 @@
     <% if (ph.meta || ph.actions.length || helpId) { %>
     <div class="page-header__actions">
       <% if (ph.meta) { %><span class="badge badge--waiting"><%= ph.meta %></span><% } %>
+<%# An action is a small POST form (formAction) or a plain link (href). -%>
       <% for (const a of ph.actions) { %>
         <% if (a.formAction) { %>
         <form class="page-header__form" method="post" action="<%= a.formAction %>"<% if (a.confirm) { %> data-confirm="<%= a.confirm.message %>"<% if (a.confirm.title) { %> data-confirm-title="<%= a.confirm.title %>"<% } %><% if (a.confirm.confirmLabel) { %> data-confirm-label="<%= a.confirm.confirmLabel %>"<% } %><% } %>>
@@ -59,9 +73,11 @@
     </div>
     <% } %>
   </div>
+<%# The one-line introduction: plain text, or parts (text, links, badges). -%>
   <% if (Array.isArray(ph.lede) ? ph.lede.length : ph.lede) { %>
   <p class="page-header__lede"><% if (Array.isArray(ph.lede)) { %><% for (const part of ph.lede) { %><% if (typeof part === 'string') { %><%= part %><% } else if (part?.href) { %><a href="<%= part.href %>"><%= part.label %></a><% } else if (part?.badge) { %><span class="badge<%= part.tone ? ` ${part.tone}` : '' %>"<% for (const [k, v] of attrsOf(part.attrs)) { %> <%= k %>="<%= v %>"<% } %>><%= part.badge %></span><% } %><% } %><% } else { %><%= ph.lede %><% } %></p>
   <% } %>
+<%# The area's tabs: links, not ARIA tabs, so each is a real address that works without JavaScript. -%>
   <% if (tabList.length) { %>
   <nav class="tabs" aria-label="<%= shellArea?.label ?? ph.title %>" data-admin-tabs>
     <ul class="tabs__list">

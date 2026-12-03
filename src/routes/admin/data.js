@@ -1,7 +1,7 @@
 // Admin → Data (brief 2.9, "the intense spot"): insights for a chosen period, and the
 // spreadsheet downloads at the bottom.
 //
-//   GET  /admin/data?range=30d|3m|year|all   the dashboard (admin, editor, view-only)
+//   GET  /admin/data?range=30d|3m|year|all   the dashboard (admin and view-only)
 //   GET  /admin/data?range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD   a custom period (R30;
 //        bad dates show the default period with one error under the form, never a 400)
 //        &project=&pillar=&q=&removed=1      the Indicators section's filters (R31)
@@ -15,7 +15,18 @@
 // over the data.
 // Each download is audited before the first byte (crm.export_csv for inquiries and
 // contacts, as before, so Activity's Inquiries filter still finds them; data.export_csv
-// for the other two). The Tables editor is routes/admin/data-tables.js (loads first).
+// for the other three). The Tables editor is routes/admin/data-tables.js (loads first).
+//
+// Who sees what: the dashboard needs insights.view (admins and view-only staff; not a
+// Website editor since the 2026-12 redesign, src/middleware/roles.js);
+// the download cards are listed only to people allowed each file (exports.js
+// downloadList), and the download routes check the capability again (DOWNLOAD_GUARDS),
+// so a hand-typed address gets no further than the card would have let it.
+// Time: "today" and every period are days on the staff clock (crmClock: the staff time
+// zone, Pacific/Guadalcanal in production), never the server's own zone.
+// Tables read (through services): inquiries, field_reports, page_view_counts,
+// projects and their progress views, metric values (Indicators); audit_log is
+// written once per download. Nothing on this page changes data.
 
 import { Router } from 'express';
 import db from '../../db.js';
@@ -32,8 +43,12 @@ import { filterChips } from '../../admin/filters.js';
 import { columnChart, barList } from '../../admin/charts.js';
 
 const router = Router();
+// insights.view: the dashboard. requireRecentMfa(15): a sign-in code from the last 15
+// minutes, asked again before a download (§15).
 const canView = requireCan('insights.view');
 const recentMfa = requireRecentMfa(15);
+// Each download's own capability: CRM files need crm.export, the others data.manage.
+// Both are admin-only today (§4), but the guard follows the capability, not the role.
 const DOWNLOAD_GUARDS = Object.freeze({
   inquiries: requireCan('crm.export'),
   contacts: requireCan('crm.export'),
@@ -51,6 +66,8 @@ function downloadGuard(req, res, next) {
   return guard(req, res, next);
 }
 
+// Small formatters for the page: whole numbers with thousands separators, "3 inquiries",
+// and a 'YYYY-MM-DD' day as "Dec 2, 2026" (formatted in UTC so the day never shifts).
 const fmt = (n) => Number(n ?? 0).toLocaleString('en-US');
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 const dayText = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -86,6 +103,14 @@ function indicatorChips(filters, choices, period) {
 // ---------------------------------------------------------------------------------
 // The dashboard
 
+// GET /admin/data: the insights dashboard.
+// 1. crmClock() gives the staff today; resolvePeriod() turns ?range (and a custom
+//    from/to) into a period, falling back to the last 3 months with one error message.
+// 2. insightsData() reads every figure for that period in parallel (services/insights.js);
+//    indicatorReadings() reads the Indicators section with its filters (R31).
+// 3. The chart models are built here (src/admin/charts.js) and drawn by the EJS partials
+//    as inline SVG, each with a summary line and a table of its numbers.
+// Renders admin/data/insights. Read only: nothing is written.
 router.get('/data', canView, async (req, res) => {
   const clock = await crmClock();
   const period = resolvePeriod(req.query, clock.today);
@@ -139,6 +164,7 @@ router.get('/data', canView, async (req, res) => {
   const projectViews = barList(data.views.topProjects.map((p) => ({ label: p.name, value: p.views, href: `/admin/projects/${p.id}` })));
 
   const reply = data.reply;
+  // The four headline tiles, each with its change on the period before (none for All time).
   const stats = [
     { label: 'Inquiries received', value: fmt(data.headline.inquiries.value), change: data.headline.inquiries.change },
     {
@@ -197,6 +223,8 @@ const CLIENT_GONE = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_DESTROYED
 
 // The period of a download: the page's, re-read from the address (a custom range is
 // checked again, so a crafted from/to falls back to the default period).
+// Returns the export's spec, the period window and the env the export functions take
+// (win is null for the files that are always complete: contacts, projects, hosting costs).
 async function downloadEnv(kind, query) {
   const spec = exportSpec(kind);
   const clock = await crmClock();
@@ -205,6 +233,8 @@ async function downloadEnv(kind, query) {
   return { spec, win, env: { win: spec.usesRange ? win : null, clock } };
 }
 
+// What each file leaves out, said on the confirmation page before anyone downloads it.
+// These sentences must match services/exports.js: they are a promise about the file.
 const LEFT_OUT = {
   inquiries: 'Suspected spam is left out. Archived messages are in it, marked in the Archived column.',
   contacts: 'Every contact is in it, whatever the period on the Data page, except those only suspected spam made. Archived contacts are marked in the Archived column.',
@@ -219,6 +249,10 @@ const backOf = (kind, query, win) =>
     ? { href: '/admin/spending', label: 'Back to Spending & traffic', back: '&back=spending' }
     : { href: `/admin/data?${periodQuery(win)}#downloads`, label: 'Back to Data', back: '' };
 
+// GET /admin/data/download/:kind: the confirmation page. It counts the rows the file
+// will have (countExport), says which period, what is left out and how to keep the file
+// safe, and offers one POST button. A GET never hands over data, so a link preview or a
+// prefetch can't download anything. Renders admin/data/download-confirm.
 router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
   const kind = req.params.kind;
   const { spec, win, env } = await downloadEnv(kind, req.query);
@@ -226,6 +260,8 @@ router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) =>
   let what;
   if (!env.win) what = kind === 'hosting-costs' ? 'Every month the website has copied from AWS.' : `Every one of SRCA's ${spec.many}.`;
   else if (env.win.key === CUSTOM_RANGE) what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} from ${dayText(env.win.from)} to ${dayText(env.win.to)}.`;
+  // All time has no first day in the file (exports.js), so the sentence names none.
+  else if (env.win.key === 'all') what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} at any time up to ${dayText(env.win.to)}.`;
   else what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} in the ${env.win.short} (${env.win.text}).`;
   const lines = [
     count === 0 ? `There are no ${spec.many} to put in it, so the file will only have column headings.` : `The file will have ${plural(count, spec.one, spec.many)}.`,
@@ -252,6 +288,12 @@ router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) =>
   );
 });
 
+// POST /admin/data/download/:kind: the file itself (CSRF-checked like every POST).
+// The audit entry (crm.export_csv or data.export_csv, with the kind, the period and the
+// row count) is written before the first byte, so a download is on record even if it is
+// cut off. If the person cancels mid-download, the error is logged at info level and the
+// response is left alone (it is already destroyed); any other error goes to the error
+// handler.
 router.post('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
   const kind = req.params.kind;
   const { spec, win, env } = await downloadEnv(kind, req.query);

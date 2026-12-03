@@ -11,10 +11,10 @@
 //     own "Reduce motion" toggle and its srca_motion cookie (§7.11).
 //
 // The data is the demo seed's example pins (phase 2's six and phase 10's ten, R39) plus
-// whatever earlier specs in the run have published (pin-flow.spec.js adds one), so
-// nothing here assumes a number of stops: the number
-// of stops, their titles and every visitor-facing word are read from the page (the
-// tour's own data and #tour-strings, the CMS texts it prints), so an owner rewording a
+// whatever other specs in the run have published (inquiries-select.desktop.spec.js
+// adds a real one), so nothing here assumes a number of stops: the number of stops,
+// their titles and every visitor-facing word are read from the page (the tour's own
+// data and #tour-strings, the CMS texts it prints), so an owner rewording a
 // button doesn't break the test and a missing word on the page does.
 //
 // The rail is tested on the desktop only: §7.7 hides it on phones (width ≤ 760), where
@@ -24,6 +24,12 @@
 // Waiting is by the tour's own state (which card is open, which pin is active, the
 // scroll at rest), never by sleeping, apart from the one check that something does NOT
 // happen: under reduced motion, no snap arrives after the visitor stops scrolling.
+//
+// Set-up: no account. Each test opens Home as a visitor (helpers/tour.js openTour) and
+// reads the tour's own model from the page (tourModel), so the expectations come from
+// the same data the tour is drawn from. The R39 block at the end is the one place this
+// file writes to the database: it adds one real (non-example) stop and switches the
+// example settings, and puts both back in afterAll.
 
 import { test, expect, devices } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -52,6 +58,8 @@ import {
 const { defaultBrowserType: _desktopBrowser, ...DESKTOP } = devices['Desktop Chrome'];
 const { defaultBrowserType: _phoneBrowser, ...PIXEL_7 } = devices['Pixel 7'];
 
+// Every test in the loop below runs once per viewport. `rail` says whether the rail
+// of stop buttons exists there (desktop only, §7.7).
 const VIEWPORTS = [
   { name: 'desktop 1440×900', use: { ...DESKTOP, viewport: { width: 1440, height: 900 }, screen: { width: 1440, height: 900 } }, rail: true },
   { name: 'Pixel 7', use: PIXEL_7, rail: false },
@@ -135,6 +143,7 @@ async function expectAtOnce(page, y, what) {
   expect(Math.abs(now - y), `${what} jumps there at once`).toBeLessThanOrEqual(2);
 }
 
+// Script and console errors from every test's page; afterEach fails the test on any.
 let problems = [];
 test.beforeEach(({ page }) => {
   problems = [];
@@ -460,12 +469,19 @@ for (const vp of VIEWPORTS) {
 // "Example data" chip, and at the end the note that says what the badge means
 // (home.outro.example_note) under the usual closing words. SRCA's own stop is a real
 // project this test adds and takes away again; the two settings are put back.
+// R39: SRCA's own stops and example stops can be shown together, the examples marked
+// with an Example badge, so the site never passes demo data off as real work (§2.3).
+// The tests switch show_example_data off (examples hidden everywhere) and
+// show_example_projects on (example projects back on the website only, with the badge).
 test.describe('“Show example projects on the website” on, example data off (R39)', () => {
   test.use({ ...DESKTOP, viewport: { width: 1440, height: 900 }, screen: { width: 1440, height: 900 } });
   const REAL = 'e2e-real-tour-stop';
   let saved = [];
 
   /** One of SRCA's own projects with an approved entry and a published pin. */
+  // Written straight to the database: the admin's "Map & featured projects" screen that
+  // made pins was removed in the 2026-12 redesign, and the tour only needs a published pin on a
+  // real project with an approved entry.
   async function addRealStop(slug, name, [lat, lon]) {
     await query(`
       with admin as (select ur.user_id as id from user_roles ur join roles r on r.id = ur.role_id where r.key = 'admin' order by ur.user_id limit 1),

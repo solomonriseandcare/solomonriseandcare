@@ -1,3 +1,12 @@
+<%#
+  Included by dashboard/index.ejs for the card of kind 'metric' (insights.view: admins
+  and View only). c.data: { reply, onSchedule, from, to }. reply is
+  services/insights.js replySpeed() (medianDays, withinPct, limitDays, answered,
+  pending), onSchedule is services/progress.js overallOnSchedule() (pct, kept, overdue).
+  Each figure has a words state ("No replies yet", "No check-ins due yet") for a null
+  value, so the card never shows "null" or "NaN%". data-key-figure marks the two
+  figures for the tests.
+-%>
 <%# Key figures (spec §9.2's key metric, IS 403): the median first reply over the last
     30 days with the share answered within the reply limit, and check-ins on schedule.
     Data: services/dashboard.js dashboardMetric. %><%

@@ -4,6 +4,15 @@
 // link stays for the past; "+ Add a new indicator" reuses a same-named one (bringing
 // a removed one back) instead of making a duplicate; the field app's read API
 // (services/indicators.js) sees exactly what was saved.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). An admin is signed in with signedInCookie() (a session row written
+// directly); each test makes its own indicators with metric() and its own project
+// through the real + New project page (newProject()), then reads back what was saved
+// with the same service the field app's bootstrap uses.
+// Why it matters: the indicators ticked here are the number boxes a field worker sees,
+// and Required decides whether an entry can be sent without them. Retired indicators
+// must stay linked for past entries but never be offered again.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,6 +29,7 @@ let today;
 let refs;
 let seq = 0;
 
+// A signed-in staff member plus their CSRF token, read from the session API.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -27,6 +37,7 @@ async function session(roles) {
 }
 const form = (url, body) => request.post(url).set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf).type('form').send(body);
 
+// A new indicator with a first published version, optionally already retired.
 async function metric(label, { retired = false } = {}) {
   seq += 1;
   const [m] = await db('metric_definitions')
@@ -37,6 +48,8 @@ async function metric(label, { retired = false } = {}) {
   return Number(m.id);
 }
 
+// The project page's fields for a new project, valid by default. The *Sent markers say
+// the team, indicators and website sections were on the page.
 function body(overrides = {}) {
   seq += 1;
   return {
@@ -53,6 +66,7 @@ function body(overrides = {}) {
   };
 }
 
+// Create a project through + New project; returns its id.
 async function newProject(overrides) {
   const res = await form('/admin/projects', body(overrides));
   assert.equal(res.status, 303, res.text?.slice(0, 300));

@@ -5,6 +5,13 @@
 // in validateUpload (which every upload path calls: services/sync.js for field photos,
 // services/media.js for Photos & files and documents, services/portal.js for the
 // university board) and through the Photos & files upload API.
+//
+// Why: a photo's hidden metadata can carry the exact place it was taken, which for a
+// child's photo is the child's home or school. Uploads with any such block are refused
+// outright, and the field app strips them on the phone before sending.
+// Set-up: one app and database. Clean images come from tests/fixtures/make-fixtures.mjs;
+// the helpers below insert an XMP packet with GPS tags where each format keeps it, the
+// way cameras and editors write it, so the check is proven on realistic files.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +22,7 @@ import { makeJpeg, makePng } from '../fixtures/make-fixtures.mjs';
 const { request, db } = await createTestApp();
 const { validateUpload, findMetadata, LIMITS } = await import('../../src/services/media.js');
 
+// The XMP namespace header and a minimal packet with GPS latitude and longitude.
 const XMP_NS = 'http://ns.adobe.com/xap/1.0/\0';
 const XMP_PACKET =
   '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +

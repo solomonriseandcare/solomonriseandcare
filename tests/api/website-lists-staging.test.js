@@ -2,6 +2,12 @@
 // DECISIONS "Website editor"): removing a live item, or giving the items visitors see
 // a new order, waits for Publish. Edit and Preview already show it; visitors keep the
 // live list until then. Data → Tables' removal stays immediate (removeItem).
+//
+// Set-up: one database and app, the CMS registry synced (so "Ways to give" has its
+// default items), and one Website editor session. Changes are made through the Website
+// service (approvals-website.js); the Donate page is then fetched three ways: as a
+// visitor (the live list), with ?preview=1 and with ?edit=1 (the staged list). titles()
+// returns the ids of the list items a page shows, in order.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,6 +62,7 @@ describe('staged removal', () => {
     await website.publishChanges({ lists: [LIST] }, { user });
   });
 
+  // Nothing public to protect: an item that was never published is removed at once.
   test('a new item that was never published leaves at once', async () => {
     const { item } = await website.addItem(LIST, { title: 'A draft way' }, { user });
     await website.stageItemRemoval(LIST, item.id, { user });
@@ -95,6 +102,8 @@ describe('staged order', () => {
     assert.equal(audit.after.websiteChanged, true);
   });
 
+  // Moving only items visitors cannot see yet changes nothing public, so it applies
+  // at once and nothing waits for Publish.
   test('moving only new items applies at once and changes nothing public', async () => {
     const { item } = await website.addItem(LIST, { title: 'New way' }, { user });
     const ids = (await website.getList(LIST)).items.map((i) => i.id);

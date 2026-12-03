@@ -2,7 +2,13 @@
     data: URL rendered on the server (the CSP allows data: images); the same key is
     printed for people who can't scan. The key and the recovery codes are generated per
     person, not words anyone edits, so they are marked as data (cms.source, §8.1); keep
-    `id` last, tests/helpers/auth.js reads the key with id="mfa-secret">. %>
+    `id` last, tests/helpers/auth.js reads the key with id="mfa-secret">.
+    Route: GET /mfa (src/routes/auth.js) when the signed-in person has no MFA yet, in
+    the bare layout. The new secret is held, encrypted, in the pending session until a
+    correct code is posted to POST /mfa; only then is it saved to the account, the
+    sign-in completes and the recovery codes page follows. A wrong code renders this
+    page again with the same secret (no rescanning) and the error.
+    The page is private, no-store (it printed a CSRF token and a secret). %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.mfa_enrol.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.mfa_enrol.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
@@ -15,7 +21,7 @@
       <p><%- cms.text('auth.mfa_enrol.manual_label') %> <code class="auth__secret"<%- cms.source('mfa_key', 'new') %> id="mfa-secret"><%= secretGrouped %></code></p>
     </li>
     <li>
-      <form class="form auth__form" method="post" action="/mfa">
+      <form class="form auth__form" method="post" action="/mfa" data-submit-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
         <div class="field">

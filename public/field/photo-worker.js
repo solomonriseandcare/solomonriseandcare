@@ -6,6 +6,12 @@
 // instead of assuming one kind of canvas.
 
 /** Thumbnail for lists and the upload's `thumb` part: 240 px at quality 0.6 (§10.4 step 2). */
+// Who calls it: photo.js, as a module worker (new Worker(..., {type:'module'})), or by
+// importing processImage on the page when OffscreenCanvas is missing.
+// The output: a JPEG no larger than photoMaxPx on its long side (1600, bootstrap
+// settings) at photoQuality (0.7), a 240 px thumbnail, the sizes, and the SHA-256 of the
+// full JPEG in hex, which the server checks on upload (a damaged upload is refused, not
+// stored).
 const THUMB_PX = 240;
 const THUMB_QUALITY = 0.6;
 
@@ -17,6 +23,8 @@ const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padSt
  * photo never sends, so the output is checked once here rather than trusted.
  */
 function exifSegment(bytes) {
+  // A JPEG is a list of segments after its 2-byte start marker: 0xFF, a marker byte, then
+  // a 2-byte big-endian length that counts itself. Walk them until the image data starts.
   let i = 2;
   while (i + 4 < bytes.length && bytes[i] === 0xff) {
     const marker = bytes[i + 1];
@@ -28,6 +36,8 @@ function exifSegment(bytes) {
   return null;
 }
 
+// Cut every APP1 Exif segment out of the encoded JPEG (in practice there is none), and
+// hand back the bytes too, so the hash is taken over exactly what is uploaded.
 async function withoutExif(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let seg = exifSegment(bytes);

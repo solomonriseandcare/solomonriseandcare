@@ -5,6 +5,9 @@
   and file contents) are listed with the reason instead of a link, so nothing looks
   missing. Locals: groups [{ key, label, tables: [{ name, label, about, count,
   hidden, reason, href, canAdd }] }].
+  Rendered by GET /admin/data/tables (routes/admin/data-tables.js, data.manage). Row
+  counts come from one query (services/data.js listTables). Each group is a section
+  named by its h2, so a screen reader's heading list jumps between groups.
 %>
 <%- include('../../partials/admin/page-header', {
   title: 'Tables',
@@ -13,6 +16,10 @@
   help: 'using-the-data-screen',
 }) %>
 
+<%#
+  One table per group: the table's name (a link, or plain text with the reason for a
+  hidden table), what it holds, and how many rows it has.
+-%>
 <% for (const g of groups) { %>
 <section class="admin-section" aria-labelledby="data-group-<%= g.key %>">
   <h2 id="data-group-<%= g.key %>"><%= g.label %></h2>

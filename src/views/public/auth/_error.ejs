@@ -1,6 +1,10 @@
 <%# Form-level error for the sign-in screens. `error` is a CMS key (never raw text) so
     the wording stays editable; role="alert" announces it as soon as the page loads.
-    Inputs point at it with aria-describedby="form-error". %>
+    Inputs point at it with aria-describedby="form-error".
+    Included by the sign-in views under public/auth/ that take input. The sign-in
+    error (auth.login.error) is deliberately general: it never says whether the email
+    has an account, only to check the details, and that sign-in pauses after 5 wrong
+    tries. %>
 <% if (error) { %>
 <div class="notice notice--error auth__error" id="form-error" role="alert">
   <%- cms.text(error, { tag: 'p' }) %>

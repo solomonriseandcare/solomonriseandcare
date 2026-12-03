@@ -1,6 +1,17 @@
 // Email service (§13): templates come from the CMS registry with their published
 // wording, tokens are filled safely, EMAIL_MODE=log records without sending, the SES
 // path records 'sent' or 'failed', and a delivery failure never throws.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). Templates are read from the CMS registry and their published wording
+// from the database; publish() changes wording the way the CMS does, to prove a send
+// uses what the owner published. Sending is tested with fakeSes(): a stand-in SES client
+// whose answer each test chooses (a message id, an error, a MessageRejected), installed
+// with setEmailTransportForTests(); nothing is really sent.
+// Why it matters: every automatic email SRCA sends goes through this one service. Its
+// words must be the owner's (§8.1), values typed by strangers must never add links or
+// lines to an email, and a failed send must be recorded without crashing the request
+// that caused it.
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,9 +25,9 @@ const { clearCache } = await import('../../src/services/cms.js');
 
 after(() => email.setEmailTransportForTests());
 
-// The nine templates §13 lists, by the keys the rest of the app sends with, plus the
-// CRM's reply wrapper (§9.4 "Reply by email: pick a template"), which is edited the
-// same way.
+// Every template the app sends, by the keys the rest of the app sends with: the nine
+// §13 lists, the CRM's reply wrapper (§9.4 "Reply by email: pick a template"), which is
+// edited the same way, and those added since (each group marked below).
 const SECTION_13 = [
   'inquiry_auto_reply',
   'inquiry_notification',
@@ -63,6 +74,8 @@ async function publish(key, textValue) {
   clearCache(); // as the CMS's own publish does, so the next email reads the new words
 }
 
+// A stand-in SES client: records each command's input in calls and answers with what
+// behaviour(input) returns (or throws).
 function fakeSes(behaviour) {
   const calls = [];
   return {
@@ -76,6 +89,8 @@ function fakeSes(behaviour) {
   };
 }
 
+// Every template in the list above exists in the registry with an editable subject and
+// message, and renders with every token filled.
 describe('templates', () => {
   test('every §13 template has an editable subject and message in the registry', () => {
     assert.deepEqual(templates.map((t) => t.key).sort(), [...SECTION_13].sort());
@@ -112,7 +127,7 @@ describe('templates', () => {
     const link = 'https://solomonriseandcare.org/admin/x';
     const help = await email.renderEmail('field_help_notification', { name: 'Mere Field', link });
     assert.equal(help.subject, 'Field app help: a message from Mere Field');
-    assert.match(help.text, /^Hello,\n\nMere Field sent a message from Contact us in the field app\./);
+    assert.match(help.text, /^Hello,\n\nMere Field sent a message from Contact us in Rise OnTheGo\./);
     assert.match(help.text, /For privacy, the message itself is not copied into this email\./);
     assert.match(help.html, /<a href="https:\/\/solomonriseandcare\.org\/admin\/x">/);
 
@@ -136,6 +151,8 @@ describe('templates', () => {
   });
 });
 
+// renderEmail fills tokens safely: HTML is escaped, a value can't add a line or a link,
+// and only a real web address becomes a link.
 describe('renderEmail', () => {
   const data = {
     inviter: 'Ana <b>Bold</b> & Co',
@@ -188,6 +205,9 @@ describe('renderEmail', () => {
   });
 });
 
+// sendEmail records every send in email_log: logged (EMAIL_MODE=log), sent, failed or
+// held (mail not ready). A failure is recorded, never thrown, so the visitor's form
+// still succeeds.
 describe('sendEmail', () => {
   const invite = {
     to: 'new.person@solomonriseandcare.org',

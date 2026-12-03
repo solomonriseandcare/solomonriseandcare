@@ -5,7 +5,14 @@
     contact details; its legal status is on Accountability) and Current partners (About's
     own list, about.partners.items: name, logo, website; brief §2.4) once there are any. A section with nothing in it is left out for
     visitors and shown in the site editor, so its words stay editable. Data: aboutData()
-    in src/routes/public.js. -%>
+    in src/routes/public.js.
+
+    Route: GET /about (src/routes/public.js PAGES). aboutData() returns nothing: every
+    word, photo and list on this page is a CMS block or a CMS list (founders, board,
+    partners), edited in Website → About, so the page reads no tables of its own.
+    cms.list() returns published items for visitors and drafts too in edit and preview.
+    A partner's website link is shown only when it is a proper http(s) address
+    (cms.webHref) and carries a visually hidden "opens another website" hint. -%>
 <%
   const board = cms.list('about.board.members');
   const partners = cms.list('about.partners.items');
@@ -20,6 +27,7 @@
 -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
+<%# Our mission, with What we do and Our values as two columns under it. -%>
 <section class="section" aria-labelledby="about-mission-heading">
   <div class="wrap about-mission">
     <%- cms.text('about.mission.heading', { tag: 'h2', attrs: { id: 'about-mission-heading' } }) %>
@@ -49,6 +57,9 @@
   </div>
 </section>
 
+<%# The founders: one card per item of the about.founders.items list. The section is
+    always drawn (SRCA always has founders); each card's photo, name, role and bio are
+    separate blocks so the editor opens each on its own. -%>
 <section class="section" aria-labelledby="about-founders-heading">
   <div class="wrap">
     <%- cms.text('about.founders.heading', { tag: 'h2', attrs: { id: 'about-founders-heading' } }) %>
@@ -67,6 +78,7 @@
   </div>
 </section>
 
+<%# Board and leadership: left out for visitors while the list is empty. -%>
 <% if (board.length || editing) { -%>
 <section class="section" aria-labelledby="about-board-heading">
   <div class="wrap">
@@ -111,6 +123,8 @@
   </div>
 </section>
 
+<%# Current partners: About's own CMS list (no longer the CRM). A logo is decorative
+    (alt="") because the partner's name follows it as text. -%>
 <% if (partners.length || editing) { -%>
 <section class="section" aria-labelledby="about-partners-heading">
   <div class="wrap">

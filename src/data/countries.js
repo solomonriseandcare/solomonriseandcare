@@ -12,6 +12,11 @@
 //
 // The source lists are written in code order so they're easy to check against the ISO
 // table; the exports are sorted by name for display.
+//
+// Used by the public inquiry and University application forms (routes/site/inquiries.js,
+// routes/site/universities.js, content/pages/forms.js) to draw and check the dropdowns,
+// and by the CRM (services/crm.js, crm-contacts.js, routes/admin/inquiries-contacts.js)
+// to show and validate a contact's country. Pure data: no database access.
 
 const BY_CODE = [
   ['AD', 'Andorra'],

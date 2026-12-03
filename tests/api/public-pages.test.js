@@ -9,6 +9,13 @@
 //
 // Runs on the demo seed, so Home has example results and the six example projects with
 // approved entries that pins can feature.
+//
+// Set-up: createTestApp with db/seed-demo.sql loaded on top of the normal seed, then
+// syncRegistry() as server.js runs at boot, so every CMS list has its starting items.
+// Pages are fetched anonymously (or with a signedInCookie for editor views) and parsed
+// with node-html-parser. Tests that change shared rows (pins, list items, the Give
+// online link, documents) undo their change in t.after or a finally block, because
+// the whole file shares one database.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,6 +33,8 @@ const { setSetting, clearSettingsCache } = await import('../../src/services/sett
 const { syncRegistry, addListItem, clearCache } = await import('../../src/services/cms.js');
 const versions = await import('../../src/services/versions.js');
 
+// Content blocks are versioned (src/services/versions.js): the public page reads the
+// published version, so a test must publish, not just write the row.
 /** Publish a block's new value as the editor would (save a draft, then publish). */
 async function publishBlock(key, textValue) {
   const row = await db('content_blocks').where({ key }).first('id');
@@ -37,6 +46,7 @@ async function publishBlock(key, textValue) {
 // As server.js does at boot: lists get their starting items (ways to give, cards, FAQs).
 await syncRegistry();
 
+// The pages this phase added; the first test walks all of them.
 const PAGES = [
   '/',
   '/about',
@@ -58,6 +68,9 @@ const page = async (path, opts = {}) => {
 const main = (doc) => doc.querySelector('main');
 const byKey = (root, key) => root.querySelector(`[data-cms-key="${key}"]`);
 
+// The §8.1 rule as a test: walk the DOM and collect any visible text that is not
+// inside an element marked data-cms-key (editable words) or data-cms-source (a data
+// record). An empty list means every word on the page can be edited or traced.
 /** Visible text outside any element marked as CMS content or dynamic data (§8.1). */
 function unmarkedText(root) {
   const found = [];
@@ -101,6 +114,9 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.ok(m.querySelector('h1 #w2[data-cms-key="home.hero.title_word_2"]'));
   });
 
+  // The Home map draws two layers: tour stops (pins-data, the animated tour) and
+  // plain dots for every other published, located project (project-dots). A dot carries
+  // only its id, name and public point: never the exact GPS.
   test('Home: every published project that is not a tour stop is a dot on the map', async (t) => {
     // Every demo project is a tour stop, so one pin is set aside (withdrawn) for the test.
     const pin = await db('map_pins').where({ status: 'published' }).whereNull('deleted_at').orderBy('id').first('id', 'project_id');
@@ -114,7 +130,9 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.ok(dots.some((d) => d.id === pin.project_id), 'the project whose pin was withdrawn is a dot');
     for (const d of dots) {
       assert.ok(located.includes(d.id), `${d.name}: a published project with a location, not a tour stop`);
-      assert.deepEqual(Object.keys(d).sort(), ['id', 'lat', 'lon', 'name'], 'its name and point only');
+      // isExample lets tour.js badge an example project's dot (sweep 2026-12-02, §2.3, D7).
+      assert.deepEqual(Object.keys(d).sort(), ['id', 'isExample', 'lat', 'lon', 'name'], 'its name, point and example flag only');
+      assert.equal(typeof d.isExample, 'boolean');
     }
     assert.ok(doc.querySelector('#stage #dots[aria-hidden="true"]'), 'the dots layer is decoration for screen readers');
   });
@@ -296,6 +314,9 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
+  // The policy must name every cookie the site can set, no more and no fewer. The test
+  // gathers cookies from real responses (visitors, sign-in, staff, field) and from
+  // every document.cookie write in public/ scripts, then compares with the list.
   test('the privacy policy lists exactly the cookies the website sets (§14)', async () => {
     const body = byKey(main(await page('/privacy')), 'privacy.body');
     const listed = body.querySelectorAll('ul > li > strong:first-child').map((el) => el.text.trim());
@@ -346,6 +367,9 @@ describe('top bar logo (§6.5, final polish D12)', () => {
 });
 
 describe('the "Give online" button (§6.3, §2.4)', () => {
+  // A Donate page block holds the link. Only an https address shows the button, so a
+  // javascript: or protocol-relative value that reached the table some other way can
+  // never become a live link.
   const giveOnline = async (opts) => main(await page('/get-involved/donate', opts)).querySelector('.giving-note a.button');
 
   // A Donate page block now (brief §2.4, §3): empty = no button.
@@ -372,6 +396,9 @@ describe('the "Give online" button (§6.3, §2.4)', () => {
   });
 });
 
+// About's board list is a CMS list: the section stays out for visitors while it has
+// no published member (DECISIONS §48), but stays visible in the editor so the words
+// remain editable.
 describe('board and leadership (About, §6.3)', () => {
   test('left out for visitors while empty (shown in the editor), then its heading and each published member', async (t) => {
     assert.equal(main(await page('/about')).querySelector('#about-board-heading'), null, 'no section while the list is empty');
@@ -435,7 +462,7 @@ describe('current partners (About, §6.3)', () => {
 });
 
 describe('reports and documents (Accountability, §6.3)', () => {
-  test('the latest annual report and a link to Reports and documents; example files follow the setting', async (t) => {
+  test('every published document, the latest annual report first; example files follow the setting', async (t) => {
     const pdf = (n, isExample = false) => ({
       kind: 'document',
       mime_type: 'application/pdf',
@@ -459,17 +486,19 @@ describe('reports and documents (Accountability, §6.3)', () => {
       await db('media').whereIn('id', media.map((x) => x.id)).del();
     });
 
-    // R-DOCS (web-docs request 5): Accountability shows only the latest annual report and
-    // a link to Reports and documents, where the grouped list now lives
-    // (tests/api/reports-documents.test.js Accept 7).
+    // DECISIONS §152 (amending §138): Accountability's Reports and documents section is the
+    // full list, by kind, with the latest annual report first (the grouped list's rules
+    // are tests/api/reports-documents.test.js Accept 7); there is no separate page.
     let m = main(await page('/about/accountability'));
     assert.equal(byKey(m, 'accountability.documents.empty_note'), null);
-    const shown = m.querySelectorAll('[data-cms-source^="document:"]');
-    assert.equal(shown.length, 1, 'one document: the featured annual report');
-    assert.equal(shown[0].getAttribute('data-cms-source'), `document:${docs[0].id}`);
-    assert.equal(shown[0].querySelector('a').getAttribute('href'), `/media/${media[0].id}`);
-    assert.ok(shown[0].text.includes('2026'), 'period label');
-    assert.equal(m.querySelector('a[href="/about/reports"]').getAttribute('data-cms-key'), 'accountability.documents.all_link');
+    const featured = m.querySelectorAll('.reports-latest [data-cms-source^="document:"]');
+    assert.equal(featured.length, 1, 'the latest annual report, featured');
+    assert.equal(featured[0].getAttribute('data-cms-source'), `document:${docs[0].id}`);
+    assert.equal(featured[0].querySelector('a').getAttribute('href'), `/media/${media[0].id}`);
+    assert.ok(featured[0].text.includes('2026'), 'period label');
+    const listed = m.querySelectorAll('.reports-section [data-cms-source^="document:"]').map((el) => el.getAttribute('data-cms-source'));
+    assert.deepEqual(listed, [`document:${docs[0].id}`, `document:${docs[1].id}`, `document:${docs[3].id}`], 'every published one, in the kinds’ order');
+    assert.equal(m.querySelector('a[href^="/about/reports"]'), null, 'no link to a separate page');
     assert.ok(!m.text.includes('Unpublished draft'));
 
     await setShowExamples(false);
@@ -501,6 +530,8 @@ test('the old Our businesses list sends visitors to the projects on Our impact',
   assert.equal(res.headers.location, '/about/impact#our-work');
 });
 
+// The Home tour reads published map pins. Pins are versioned like other content, so
+// addPin writes a published version, as the pin editor does.
 describe('Home: featured projects and results follow the pins and the setting (§6.3, §7.10)', () => {
   // The demo seed publishes the six §7.14 example pins, one per project (a project has
   // at most one live pin). They are set aside here, as removed pins, so these tests
@@ -571,6 +602,8 @@ describe('Home: featured projects and results follow the pins and the setting (�
   });
 });
 
+// The public Privacy and Accessibility texts must match their drafts in docs/ word
+// for word, so a change to one without the other fails here.
 describe('Privacy and Accessibility are seeded from the drafts in docs/ (§6.3)', () => {
   // Words only, so markdown and HTML markup, quotes and apostrophes don't matter.
   const words = (text) =>
@@ -602,6 +635,8 @@ describe('Privacy and Accessibility are seeded from the drafts in docs/ (§6.3)'
   }
 });
 
+// The Website editor groups blocks by page name; a name with no blocks would be an
+// empty, confusing page in the editor.
 test('every named page in the editor’s page order exists in the registry', async () => {
   const { PAGE_ORDER } = await import('../../src/services/approvals-website.js');
   const { REGISTRY } = await import('../../src/content/registry.js');

@@ -1,6 +1,12 @@
 // Field sync API (§11.2), mounted at /api/field. The logic lives in services/sync.js,
 // services/consent.js and services/media.js; this file is the HTTP contract.
 //
+// The only client is the field PWA (public/field/sync.js and api.js), usually its
+// service worker replaying the outbox. Handlers are async; Express 5 passes a thrown
+// error to middleware/errors.js, which turns an HttpError into its status and
+// {"error": {...}} body and a ZodError into 400 `invalid_input`. A handler therefore
+// only maps the service's {status, body} onto the response.
+//
 // Every route needs a signed-in account with the field role, or admin for testing
 // (capability field.use, §4), the header `X-SRCA-Client: field`, and stays under the
 // fieldApi limit (600 per 15 min per user, §15). There is no CSRF token here: the
@@ -129,6 +135,8 @@
 //   409 id_conflict · 422 as for posts, or report_mismatch.
 //   applied: baseVersion was current, the post now has `version` and waits for review.
 //   conflict: someone changed the post first; both versions are kept for an editor.
+//   A rejected or withdrawn post is never reopened: the answer is conflict (applied
+//   false, status rejected or withdrawn) and the phone's copy is kept as not used.
 //
 // PUT /photos/:id   multipart: photo (JPEG, ≤ 3 MB), thumb (JPEG, ≤ 200 KB, optional),
 //                   meta (a text field, or a part holding JSON) {reportId, sha256, width,
@@ -175,8 +183,10 @@ const router = Router();
 
 // Signed-in check first, so an expired session gets the 401 the sync engine turns
 // into "Sign in to send your saved posts" (§10.7); the limiter then counts per user.
+// requireFieldClient answers 400 `field_client_required` without the header.
 router.use(requireCan('field.use'), requireFieldClient, fieldApi);
 
+// Ids in the path are UUIDs made on the phone; anything else is a 400 (ZodError).
 const idParam = z.uuid();
 
 /** True when If-None-Match names this tag (weak comparison, as RFC 9110 §13.1.2 requires). */
@@ -186,6 +196,8 @@ function matchesEtag(header, etag) {
   return header.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag);
 }
 
+// GET /bootstrap: everything the phone caches (services/sync.js getBootstrap). The
+// whole answer is built even for a 304, because the tag is a hash of it.
 router.get('/bootstrap', async (req, res) => {
   const { body, etag } = await getBootstrap(req.user, req.query);
   // no-cache, not no-store: the browser may keep it but must revalidate every time,
@@ -195,15 +207,19 @@ router.get('/bootstrap', async (req, res) => {
   res.json(body);
 });
 
+// POST /consents: the outbox's consent batch, always sent before the posts that name
+// them. Always 200; ids someone else owns come back in `rejected`.
 router.post('/consents', async (req, res) => {
   res.json(await recordConsents(req.user, req.body));
 });
 
+// POST /reports: one new post (201, or 200 duplicate for a resend).
 router.post('/reports', async (req, res) => {
   const { status, body } = await createReport(req.user, req.body);
   res.status(status).json(body);
 });
 
+// POST /reports/:id/revisions: "Fix and resend" of the user's own post.
 router.post('/reports/:id/revisions', async (req, res) => {
   const { status, body } = await createRevision(req.user, idParam.parse(req.params.id), req.body);
   res.status(status).json(body);
@@ -221,7 +237,11 @@ const photoUpload = multer({
   { name: 'meta', maxCount: 1 },
 ]);
 
-/** meta arrives as a text field, or as a JSON Blob part when the app appends one. */
+/**
+ * meta arrives as a text field, or as a JSON Blob part when the app appends one.
+ * 400 `invalid_input` when it is missing, over 16 KB or not JSON; its fields are
+ * checked by the service's schema.
+ */
 function readMeta(req, what = 'photo') {
   const raw = req.files?.meta?.[0]?.buffer?.toString('utf8') ?? req.body?.meta;
   if (typeof raw !== 'string' || raw.length > 16 * 1024) throw new HttpError(400, 'invalid_input', `The ${what} details are missing.`);
@@ -242,6 +262,8 @@ async function photoQuota(req, res, next) {
   next();
 }
 
+// PUT /photos/:id: one photo of a post already sent. Order matters: the cheap quota
+// check, then multer reads the parts into memory, then the service checks the bytes.
 router.put('/photos/:id', photoQuota, photoUpload, async (req, res) => {
   const id = idParam.parse(req.params.id);
   const { status, body } = await storeFieldPhoto(req.user, id, {
@@ -262,6 +284,8 @@ const helpUpload = multer({
   { name: 'meta', maxCount: 1 },
 ]);
 
+// POST /help: a Contact us message. No pre-multer quota check here: over the photo
+// allowance the message is still stored, without its picture (field-help-intake.js).
 router.post('/help', helpUpload, async (req, res) => {
   const { status, body } = await receiveHelpMessage(
     req.user,
@@ -271,6 +295,7 @@ router.post('/help', helpUpload, async (req, res) => {
   res.status(status).json(body);
 });
 
+// PUT /prefs: the field app's language and text size for this account.
 router.put('/prefs', async (req, res) => {
   res.json(await setFieldPrefs(req.user, req.body));
 });

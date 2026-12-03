@@ -7,6 +7,20 @@
 // photos.json that also lists an internal photo and the founders' portrait, which must
 // be skipped without their files ever being read.
 
+// Why the loader exists: SRCA's real words and photos arrive after the site is built.
+// The loader publishes them through the same services the editor uses (so they get
+// versions, audit rows and the placeholder flag cleared), and it must never trample
+// what the owner has already written or is still writing.
+//
+// Set-up: one database (plain seed, CMS registry synced as at boot). The before() hook
+// writes a temporary content folder under the OS temp directory (removed in after())
+// holding two generated JPEGs from tests/fixtures/make-fixtures.mjs. The loader's main()
+// is imported and called directly, with its log silenced or captured; the last test
+// runs the real script as a child process against this file's database.
+//
+// The tests run in order and build on each other: dry run, then --apply, then a
+// second --apply that changes nothing, then the owner's own edits and how later runs
+// respect them. Reading one test alone, check what the tests above it left behind.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -33,8 +47,11 @@ const LABEL = 'command line (client content)';
 const FOUNDED = 'Solomon Rise & Care Association (SRCA) is a nonprofit charitable association in the Solomon Islands, established in 2025.';
 const quiet = () => {};
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+// What the database holds for a block: formatted text is sanitised on save, so the
+// comparison is against the sanitised form.
 const stored = (b) => (b.type === 'rich_text' ? cms.sanitizeRich(b.value) : b.value);
 const blockOf = (key) => content.BLOCKS.find((b) => b.key === key);
+// Formatted text reduced to plain words, for comparing meaning rather than markup.
 const plain = (html) =>
   String(html ?? '')
     .replace(/<\/(p|li)>|<br\s*\/?>/g, ' ')
@@ -105,6 +122,8 @@ after(() => {
 
 const run = (...args) => main([...args, '--content-dir', dir], { log: quiet });
 
+// Counts and block pointers before and after a run: equal snapshots prove a run wrote
+// nothing at all (no version, audit row, media row or list item).
 async function snapshot() {
   const count = async (table) => Number((await db(table).count({ n: '*' }).first()).n);
   return {
@@ -116,6 +135,7 @@ async function snapshot() {
   };
 }
 
+// A block's row and its live (published) version.
 async function liveOf(key) {
   const row = await db('content_blocks').where({ key }).first();
   const live = await db('content_versions').where({ id: row.published_version_id }).first();
@@ -486,6 +506,9 @@ describe('client content loader', () => {
     await website.discardBlock(key);
   });
 
+  // A race: onPlanned runs between the loader's plan and its writes, standing in for an
+  // editor who saves in that gap. The loader must notice and write nothing, so neither
+  // the owner's draft is overwritten nor their words published under the script's name.
   test('an editor’s save between the plan and the writes stops the run, and nothing is written', async () => {
     const key = 'about.legal.body';
     const srca = stored(blockOf(key));
@@ -574,6 +597,9 @@ describe('client content loader', () => {
     }
   });
 
+  // Exit status 1 means "a person must decide" (text someone edited). DB_POOL_MAX=1
+  // proves the loader's whole transaction runs on one connection; a second connection
+  // would wait forever and the run would time out.
   test('from the command line: exit status 1 for edited text, and it works with a one-connection pool', async () => {
     const exec = (args, env = {}) =>
       promisify(execFile)(process.execPath, ['scripts/load-client-content.mjs', ...args], {

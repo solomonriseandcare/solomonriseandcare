@@ -1,9 +1,17 @@
 <%#
   Error summary for one form (WCAG 3.3.1): the problems as a list of links to their
   fields. Locals: errors (object: field → message), fieldIds (object: field → input id).
+  Included inside the Reply form, the contact form, the contact's Email form and
+  "+ Add a contact", and in the Quarterly report forms (reports/list.ejs, report.ejs).
+  It takes the focus when the refused page loads: autofocus, because the report pages
+  load no script that would, and on Inquiries pages public/js/admin/inquiries.js also
+  focuses it (data-form-errors, tabindex="-1"). A role="alert" already in the page at
+  load is not announced, so the focus is what leads people to it. A field
+  with no entry in fieldIds is listed as plain text. errors.otherId is not a message:
+  it is the id of the contact that already has an address, drawn as a link at the end.
 %><% const list = Object.entries(errors || {}).filter(([k]) => k !== 'otherId'); %>
 <% if (list.length) { %>
-<div class="notice notice--error inq-errors" role="alert" tabindex="-1" data-form-errors>
+<div class="notice notice--error inq-errors" role="alert" tabindex="-1" autofocus data-form-errors>
   <p><strong>Please check <%= list.length === 1 ? 'this' : 'these' %>:</strong></p>
   <ul>
     <% for (const [field, message] of list) { %>

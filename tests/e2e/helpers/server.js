@@ -16,8 +16,9 @@
 // check, and the whole suite would run against the wrong app and database. So the port
 // is checked before the spawn, and once the child has tried to listen, a probe request
 // must turn up in the child's own log (only it writes to that file). Its start-up line
-// alone proves nothing: Express 5's app.listen hands a failed bind (EADDRINUSE) to the
-// same callback that logs "SRCA web listening", and the child then stays up unbound.
+// alone would not prove the answers come from this child. (A failed bind, EADDRINUSE,
+// makes server.js log "could not listen" and exit, which shows here as the child exiting
+// during start-up.)
 
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
@@ -30,6 +31,8 @@ export const serverLog = ({ outputDir }) => path.join(outputDir, 'server.log');
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 15_000;
 
+// Whether a process still exists. kill(pid, 0) sends no signal; EPERM means the process
+// exists but belongs to another user, which still counts as alive.
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -41,6 +44,8 @@ const alive = (pid) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The last lines of the server log, put into start-up errors so a failed boot explains
+// itself without anyone opening the file.
 function logTail(file, lines = 30) {
   if (!existsSync(file)) return '(no server log)';
   return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-lines).join('\n');
@@ -81,6 +86,46 @@ async function answeredByChild(baseURL, log) {
 }
 
 /**
+ * The environment the app under test runs with: the caller's (with .env loaded by
+ * global setup), then the run's own port, database and address, and the settings that
+ * keep the test server off the network and away from real email and the real AI.
+ * @param {{port: number, dbName: string, baseURL: string}} target
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function serverEnv({ port, dbName, baseURL }, env = process.env) {
+  return {
+    ...env,
+    NODE_ENV: 'development',
+    PORT: String(port),
+    DB_NAME: dbName,
+    // Origin checks (CSRF, §15) and links in emails must name this server.
+    PUBLIC_BASE_URL: baseURL,
+    EMAIL_MODE: 'log',
+    // The quarterly report's Draft with AI path runs against the mock (house rule 13),
+    // never live, whatever .env says: a developer's local live trial (AI_MODE=live with
+    // AI_LIVE=on) must not reach the test server. AI_MODE=off is passed through, for
+    // quarterly-report.spec.js's "isn't set up yet" path.
+    AI_MODE: env.AI_MODE === 'off' ? 'off' : 'mock',
+    // No satellite tiles from a developer's .env: specs that test the map stub a tile
+    // host themselves. Empty means unset (src/config.js).
+    MAP_TILES_URL: env.E2E_MAP_TILES_URL ?? '',
+    MAP_TILES_ATTRIBUTION: env.E2E_MAP_TILES_ATTRIBUTION ?? '',
+    // Nothing the test server does may leave the machine. A fresh database has no
+    // holidays, so holidays.refresh would fetch them from nagerholidays.com at boot:
+    // every outbound fetch goes to a closed local port instead (it fails at once and
+    // the app keeps weekends only), and only the run's own host is reached directly.
+    NODE_USE_ENV_PROXY: '1',
+    HTTP_PROXY: 'http://127.0.0.1:9',
+    HTTPS_PROXY: 'http://127.0.0.1:9',
+    http_proxy: 'http://127.0.0.1:9',
+    https_proxy: 'http://127.0.0.1:9',
+    NO_PROXY: 'localhost,127.0.0.1,::1',
+    no_proxy: 'localhost,127.0.0.1,::1',
+  };
+}
+
+/**
  * Start `node server.js` on the run's port and database and wait until it says it is
  * listening and /api/health answers. The child's pid goes into E2E_SERVER_PID so
  * teardown can stop it even though it is loaded as a separate module.
@@ -97,32 +142,7 @@ export async function startServer(target) {
   let exited = null;
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT_DIR,
-    env: {
-      ...process.env,
-      NODE_ENV: 'development',
-      PORT: String(port),
-      DB_NAME: dbName,
-      // Origin checks (CSRF, §15) and links in emails must name this server.
-      PUBLIC_BASE_URL: baseURL,
-      EMAIL_MODE: 'log',
-      // The quarterly report's Draft with AI path runs against the mock (house rule 13).
-      AI_MODE: process.env.AI_MODE || 'mock',
-      // No satellite tiles from a developer's .env: specs that test the map stub a tile
-      // host themselves. Empty means unset (src/config.js).
-      MAP_TILES_URL: process.env.E2E_MAP_TILES_URL ?? '',
-      MAP_TILES_ATTRIBUTION: process.env.E2E_MAP_TILES_ATTRIBUTION ?? '',
-      // Nothing the test server does may leave the machine. A fresh database has no
-      // holidays, so holidays.refresh would fetch them from nagerholidays.com at boot:
-      // every outbound fetch goes to a closed local port instead (it fails at once and
-      // the app keeps weekends only), and only the run's own host is reached directly.
-      NODE_USE_ENV_PROXY: '1',
-      HTTP_PROXY: 'http://127.0.0.1:9',
-      HTTPS_PROXY: 'http://127.0.0.1:9',
-      http_proxy: 'http://127.0.0.1:9',
-      https_proxy: 'http://127.0.0.1:9',
-      NO_PROXY: 'localhost,127.0.0.1,::1',
-      no_proxy: 'localhost,127.0.0.1,::1',
-    },
+    env: serverEnv(target),
     stdio: ['ignore', out, out],
   });
   closeSync(out);

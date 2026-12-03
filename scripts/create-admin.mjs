@@ -14,6 +14,17 @@
 //
 // The link is written to this terminal only (stdout), never to the application log:
 // it is a credential until it is used.
+//
+// What it writes, all through src/services/users.js createInvite in one transaction:
+// a `users` row with status 'invited' when the email is new; an `invites` row holding
+// only the SHA-256 of the token (the plain token exists only in the printed link), with
+// expires_at seven days ahead; an `invite_roles` row granting admin on acceptance; and
+// an audit_log row 'user.invite' whose actor is "command line (create-admin)". Any
+// earlier open invite for the same email stops working. No email is sent: the person
+// running the script passes the link on.
+//
+// It runs wherever the app's configuration points (.env locally; DB_* variables in a
+// CloudShell VPC environment for production), with the app's own database login.
 
 import { parseArgs } from 'node:util';
 
@@ -59,6 +70,13 @@ try {
   await closeDb();
 }
 
+/**
+ * Create the admin invite and print its link. allowExisting lets it re-invite an active
+ * account (the recovery route: using the link replaces the password and MFA and signs
+ * the account out everywhere); invitedBy null and actorLabel make the audit row say the
+ * command line did it. The service refuses a disabled account too, as a second guard.
+ * @param {{status: string}|null|undefined} existing the account for this email, if any
+ */
 async function issueInvite(existing) {
   const invite = await createInvite(
     { email, roles: ['admin'], invitedBy: null, allowExisting: true, actorLabel: 'command line (create-admin)' },
@@ -70,6 +88,8 @@ async function issueInvite(existing) {
     console.log('Using it will replace that account\'s password and sign-in code, and sign it out everywhere.');
   }
   console.log(`\nOpen this link to finish setting up (works once, until ${invite.expiresAt.toISOString()}):\n\n  ${invite.url}\n`);
+  // The link is built from PUBLIC_BASE_URL; a non-https value usually means a local
+  // .env, so say which base the link uses before someone sends it on.
   if (!config.publicBaseUrl.startsWith('https://')) {
     console.log(`(The link uses PUBLIC_BASE_URL, currently ${config.publicBaseUrl}.)\n`);
   }

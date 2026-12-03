@@ -15,6 +15,12 @@
 //   import { hash, compare } from './passwordHash.js';
 //   const stored = await hash('a long passphrase', 12);
 //   const ok = await compare('a long passphrase', stored);
+//
+// Only services/users.js calls it (through hashPassword and checkPassword, which turn
+// 'busy' into the 503). The moving parts: `queue` holds jobs waiting for a thread,
+// `idle` the threads with nothing to do, `workers` every live thread. submit() queues a
+// job and pump() hands queued jobs to idle threads (starting new ones up to POOL_SIZE);
+// when a thread answers, next() gives it the following job or marks it idle.
 
 import { Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
@@ -43,12 +49,19 @@ function runInline({ msg, resolve, reject }) {
   work.then(resolve, reject);
 }
 
+/** The refusal when QUEUE_LIMIT jobs are already waiting (code 'busy'). */
 function busyError() {
   const err = new Error('Too many password checks at once.');
   err.code = 'busy';
   return err;
 }
 
+/**
+ * Start one worker thread and wire up its answers and its failure handling. If it dies
+ * before finishing any job (it could not start), its job is queued again once, and the
+ * pool falls back to hashing on the main thread; a thread that dies after working
+ * refuses the job it held (the caller gets an error, never a wrong answer).
+ */
 function start() {
   // execArgv: [] so the thread does not inherit flags meant for the main script
   // (--input-type, --watch), which would stop it from starting.
@@ -99,6 +112,7 @@ function start() {
 
 let lastJobId = 0;
 
+/** Give a job to a thread. The id lets the thread's answer be matched to this job only. */
 function run(worker, job) {
   job.id ??= ++lastJobId;
   worker.job = job;
@@ -106,12 +120,14 @@ function run(worker, job) {
   worker.postMessage({ ...job.msg, id: job.id });
 }
 
+/** A thread finished: give it the next waiting job, or put it back in the idle list. */
 function next(worker) {
   const job = queue.shift();
   if (job) run(worker, job);
   else idle.push(worker);
 }
 
+/** Start as many waiting jobs as there are free (or startable) threads. */
 function pump() {
   if (inline) {
     while (queue.length) runInline(queue.shift());
@@ -124,6 +140,7 @@ function pump() {
   }
 }
 
+/** Queue a job, refusing at once when the line is full; resolves with the thread's answer. */
 function submit(msg) {
   return new Promise((resolve, reject) => {
     if (queue.length >= QUEUE_LIMIT) return reject(busyError());

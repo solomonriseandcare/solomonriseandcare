@@ -7,10 +7,17 @@
 //
 // The public side is read in a separate visitor context (no staff cookie), because a
 // signed-in reader could be shown drafts; what a visitor sees is the point.
+//
+// Set-up: the admin test account in its own desktop context (staffSession) and a fresh
+// signed-out context for every visitor read. The new picture is tests/fixtures/
+// photo-clean.jpg. The test ends by restoring and publishing the earlier versions, so
+// Home is back as seeded for the specs that run after it.
 
 import { test, expect } from '@playwright/test';
 import { staffSession } from './helpers/admin.js';
 
+// The first word of Home's headline (the hero's words are separate CMS keys; #w1 is
+// where the public page prints this one).
 const HEADLINE_KEY = 'home.hero.title_word_1';
 // The picture at the top of Home: the first CMS image inside the hero (the editor's
 // edit mode draws an empty image block as a marked placeholder, so it can be chosen
@@ -42,6 +49,8 @@ async function editorFrame(page) {
 }
 
 /** Click something on the framed page and wait for that one part in the side panel. */
+// Each check pins down the "one part at a time" rule (amendment I1): the panel shows
+// exactly one field, and says which section it is part of.
 async function choose(page, frame, selector) {
   const target = frame.locator(selector).first();
   const key = await target.getAttribute('data-cms-key');
@@ -73,6 +82,8 @@ async function publishPage(page) {
  * More → Earlier versions for one field, then Restore the version that was on the
  * website before the newest one, and confirm. Returns that version's number.
  */
+// Restore copies the old version into a new draft (it does not rewrite history), so the
+// version list keeps every step and the restored words still need Publish.
 async function restorePrevious(page, block, ownerName) {
   await block.locator('details.editor-more > summary').click();
   await block.getByRole('button', { name: 'Earlier versions' }).click();
@@ -130,6 +141,8 @@ async function ownerFlow(browser, baseURL, admin, before) {
   // The hero picture: Upload a picture, with its description (brief §2.4).
   const hero = frame.locator(HERO_IMAGE);
   const hasHeroImage = (await hero.count()) > 0;
+  // A soft check: if a seed change ever removes the hero image, the headline half of the
+  // flow still runs and the report still shows the missing picture as a failure.
   expect.soft(hasHeroImage, 'Home’s hero has an editable image (§21.2 "change the Home headline and hero image")').toBe(true);
   let imageKey = null;
   if (hasHeroImage) {

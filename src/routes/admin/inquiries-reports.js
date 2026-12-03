@@ -3,6 +3,23 @@
 // Draft with AI, Send a test to me, Send to N people), the AI status the page polls,
 // and the Send confirmation behind a fresh sign-in code. Admins only (news.manage).
 // The work is in src/services/quarterly-reports.js and ai-draft.js.
+//
+// Routes (under /admin; every one needs news.manage):
+//   GET  /admin/inquiries/reports                the list (writes nothing)
+//   POST /admin/inquiries/reports                New report for a quarter
+//   POST /admin/inquiries/reports/example        Make the example report (only while
+//                                                there is no report at all)
+//   GET  /admin/inquiries/reports/:id            one report
+//   POST /admin/inquiries/reports/:id            save the words
+//   GET  /admin/inquiries/reports/:id/status     JSON polled by public/js/admin/reports.js
+//   POST /admin/inquiries/reports/:id/draft      Draft with AI (answers at once)
+//   POST /admin/inquiries/reports/:id/test       Send a test to me
+//   POST /admin/inquiries/reports/:id/stop       Stop sending
+//   GET  /admin/inquiries/reports/:id/send       the confirmation (sign-in code from the
+//   POST /admin/inquiries/reports/:id/send       last 15 minutes, checked on both)
+// Every POST answers with a redirect (303) and a flash message, or redraws the form with
+// its errors (422, or 409 for a send that is blocked or whose count changed).
+// Long work (the AI call, the send loop) runs after the answer (qr.inBackground).
 
 import { Router } from 'express';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
@@ -23,6 +40,7 @@ async function locals(req) {
   return { ...base, tabs: inquiryTabs('reports', messagesTab?.count ?? 0, { showReports: true }) };
 }
 
+// The :id from the URL as a number, or a 404 for anything that is not an id.
 function reportId(req) {
   if (!isId(req.params.id)) throw new HttpError(404, 'not_found', 'That report was not found.');
   return Number(req.params.id);
@@ -31,13 +49,9 @@ function reportId(req) {
 // ---------------------------------------------------------------------------------
 // The list and New report
 
+// A page view writes nothing: the example report is made only by its own button
+// (POST .../example below), which the list shows while there is no report.
 router.get('/inquiries/reports', canManage, async (req, res) => {
-  try {
-    await qr.ensureExampleReport();
-  } catch (err) {
-    // The list still opens; the example is made on a later visit.
-    req.log?.error({ err }, 'quarterly report: the example report could not be made');
-  }
   const [reports, quarters] = await Promise.all([qr.listReports(), qr.quarterOptions()]);
   return res.renderPage('admin/inquiries/reports/list', { title: 'Quarterly reports', ...(await locals(req)), reports, quarters, errors: {}, values: {} }, { layout: 'admin' });
 });
@@ -56,9 +70,28 @@ router.post('/inquiries/reports', canManage, async (req, res) => {
   }
 });
 
+// Make the example report (R14, call 22). Declared before the /:id routes, which would
+// answer 404 for "example". When a report already exists (someone else was quicker, or
+// an old page), nothing is made and the list says so.
+router.post('/inquiries/reports/example', canManage, async (req, res) => {
+  const id = await qr.ensureExampleReport({ req });
+  if (!id) {
+    flash(req, 'info', 'There already is a report, so no example was made.');
+    return res.redirect(303, BASE);
+  }
+  flash(req, 'success', 'Example report made from what the public website shows. Edit it, then send a test to yourself.');
+  return res.redirect(303, `${BASE}/${id}`);
+});
+
 // ---------------------------------------------------------------------------------
 // One report
 
+/**
+ * Draw one report's page: its words (or the typed values after a refused save), the AI
+ * card (switch, set-up, limits, last outcome), the Send card (numbers, blockers or the
+ * Send button, or progress and Stop while sending) and the preview. A preview that
+ * cannot be drawn shows a short message instead of failing the page.
+ */
 async function renderReport(req, res, id, { values = null, errors = {}, status = 200 } = {}) {
   const report = await qr.getReport(id);
   const [ai, limits, lastAi, numbers, preview] = await Promise.all([
@@ -111,6 +144,8 @@ async function renderReport(req, res, id, { values = null, errors = {}, status =
 
 router.get('/inquiries/reports/:id', canManage, async (req, res) => renderReport(req, res, reportId(req)));
 
+// POST: save the words. `seen` (the updated_at the form was drawn from) guards against
+// overwriting someone else's save; a report that started sending or is drafting is 409.
 router.post('/inquiries/reports/:id', canManage, async (req, res) => {
   const id = reportId(req);
   const input = qr.editInput(req.body ?? {});
@@ -139,6 +174,9 @@ router.get('/inquiries/reports/:id/status', canManage, async (req, res) => {
   });
 });
 
+// POST: Draft with AI. startAiDraft checks the switch, the set-up and the limits and
+// marks the report Drafting; the Claude call runs after the redirect. A refusal (switch
+// off, limit reached, not a draft) becomes the flash message, not an error page.
 router.post('/inquiries/reports/:id/draft', canManage, async (req, res) => {
   const id = reportId(req);
   try {
@@ -157,6 +195,8 @@ router.post('/inquiries/reports/:id/draft', canManage, async (req, res) => {
   return res.redirect(303, `${BASE}/${id}#ai-draft`);
 });
 
+// POST: Send a test to me (the signed-in admin's own address only). The flash says
+// what happened: sent, capped (which cap), held (mail not ready) or failed.
 router.post('/inquiries/reports/:id/test', canManage, async (req, res) => {
   const id = reportId(req);
   try {
@@ -185,6 +225,7 @@ router.post('/inquiries/reports/:id/stop', canManage, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Send: a confirmation page with a fresh sign-in code (D1), the POST checks it too
 
+// Draw the Send confirmation: the exact number still to send, or the blockers.
 async function renderSend(req, res, id, { errors = {}, cap = '', status = 200 } = {}) {
   const report = await qr.getReport(id);
   const numbers = await qr.recipientNumbers(id);
@@ -195,6 +236,12 @@ async function renderSend(req, res, id, { errors = {}, cap = '', status = 200 } 
 
 router.get('/inquiries/reports/:id/send', canManage, recentMfa, async (req, res) => renderSend(req, res, reportId(req)));
 
+/**
+ * POST: Send. `cap` (optional) sends to at most that many now; `expected` is the count
+ * the confirmation showed, and startSend refuses (409 count_changed) if it moved, so
+ * the admin never sends to a number they did not see. On success the loop starts after
+ * the redirect; the 5-minute job carries it on after a restart.
+ */
 router.post('/inquiries/reports/:id/send', canManage, recentMfa, async (req, res) => {
   const id = reportId(req);
   const capRaw = String(lastOf(req.body?.cap) ?? '').trim();

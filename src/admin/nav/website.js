@@ -1,9 +1,14 @@
 // Sidebar item 4: Website (brief §2.4). Owner: website-editor.
 // FINAL values (MASTER_PLAN §3.1, §3.21): one editor screen at /admin/website, a page
 // of it by ?page=<view id> ('home', 'about', … 'header-footer', 'projects',
-// 'accountability'), and the view that edits one block by ?block=<key>. Photos & files,
-// Map & featured projects and Documents are gone (their old addresses are 301 rows in
-// src/admin/redirects/website.js and projects.js).
+// 'accountability'), and the view that edits one block by ?block=<key>. Photos & files
+// and Map & featured projects are gone (their old addresses are 301 rows in
+// src/admin/redirects/website.js and projects.js). Documents came back as the
+// Reports & documents tab (final polish R-DOCS, below).
+//
+// Read by src/admin/nav.js, which builds the admin sidebar and shows an item or tab
+// only to someone holding one of its `capabilities`, and which exposes `links` as
+// adminLinks.website.* so other screens link here without spelling out addresses.
 
 /** @type {import('../nav.js').NavItem} */
 export const item = {

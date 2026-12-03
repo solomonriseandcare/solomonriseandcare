@@ -1,8 +1,14 @@
 <%#
   Inquiries → Quarterly reports (final polish R14): every report (title, period, status,
-  recipients, sent) and New report for a quarter. The first visit with no reports makes
-  the example Q4 2026 draft (src/services/quarterly-reports.js ensureExampleReport).
+  recipients, sent) and New report for a quarter. While there is no report, "Make the
+  example report" posts to /admin/inquiries/reports/example, which makes the example
+  Q4 2026 draft (src/services/quarterly-reports.js ensureExampleReport); opening this
+  page writes nothing.
   Locals: tabs, reports, quarters, errors, values, fmt.
+  Rendered by GET and POST /admin/inquiries/reports (news.manage). The table uses the
+  admin's stacked-card style on small screens (data-label on each cell) and a hidden
+  caption for screen readers. Period dates are drawn at noon UTC so no time zone can
+  move them to the day before. New report offers this quarter and the four before it.
 %><% const tone = { draft: '', drafting: ' badge--waiting', sending: ' badge--waiting', sent: ' badge--ok', cancelled: ' badge--off' }; %>
 <%- include('../_header', { tabs }) %>
 
@@ -12,6 +18,11 @@
     <p class="muted qr-lede">A quarterly report is an email about one quarter for the people who asked for news from SRCA. Each report starts as a draft written from the public figures, approved updates and published stories of its quarter. You edit it, send a test to yourself, then send it.</p>
     <% if (!reports.length) { %>
     <p>No reports yet.</p>
+    <form method="post" action="/admin/inquiries/reports/example" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <p class="muted" id="qr-example-help">To see what a report looks like, make an example draft for Q4 2026 (October to December) from what the public website shows today. Nothing is sent.</p>
+      <button class="button" type="submit" aria-describedby="qr-example-help">Make the example report</button>
+    </form>
     <% } else { %>
     <div class="table-wrap">
       <table class="table table--cards qr-table">

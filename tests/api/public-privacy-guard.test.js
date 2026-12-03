@@ -14,6 +14,16 @@
 //   5. a field story shows its title and body, never its about_name;
 //   6. the staff-only "Where does this number come from?" links under public figures
 //      lead to admin pages that answer (they catch a moved Numbers or entry page).
+//
+// Set-up: createTestApp with the demo seed. before() plants "sentinel" values (an
+// exact point, a street address, an entry's GPS fix and a story subject's name) on a
+// project that is a stop on the Home tour, so it appears in every public place. The
+// crawler from the end-to-end helpers (tests/e2e/helpers/site-pages.js) then lists
+// every public route and follows links to find every public page. The tests search
+// each response for the sentinels' text, so any future change that prints one of
+// them, however it gets there, fails here. Why sentinels: a value like "9.4372" is
+// the exact point's own digits; the public point is rounded to 2 decimals (-9.44), so
+// the sentinel can only appear if the exact value leaked.
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,6 +46,7 @@ const ADDRESS = 'Sentinel Lane 42, Kola Ridge';
 const ABOUT_NAME = 'Zebedee Sentinel';
 const SENTINELS = ['9.4372', '159.9583', '9.4366', '159.9577', 'Sentinel Lane', 'Zebedee'];
 
+// The staff-only columns, by table. Views and public code must never read them.
 const STAFF_ONLY_COLUMNS = {
   projects: ['exact_lat', 'exact_lon', 'address'],
   field_reports: ['gps_lat', 'gps_lon', 'gps_accuracy_m', 'about_name'],
@@ -158,6 +169,8 @@ before(async () => {
   assert.ok(ctx.pages.some((p) => p.path === `/projects/${project.slug}`), 'the sentinel project’s page is crawled');
 });
 
+// Layer 1, the database: if no view reads these columns, no public query built on
+// the views can print them.
 test('no database view reads an exact point, an address, GPS or a story’s about_name', async () => {
   // Read from pg_depend, not information_schema.view_column_usage: that view lists only
   // columns of tables the current role owns, and the app's role (srca_app) owns none,
@@ -187,6 +200,8 @@ test('no database view reads an exact point, an address, GPS or a story’s abou
   assert.deepEqual(bad, []);
 });
 
+// Layer 1, the code: a text scan of the public routes and views (comments removed)
+// for the column names, so a raw query in a public route is caught too.
 test('the public routes and views never name a staff-only column', async () => {
   const files = [path.join(ROOT_DIR, 'src/routes/public.js'), path.join(ROOT_DIR, 'src/routes/api/public.js')];
   for (const f of await readdir(path.join(ROOT_DIR, 'src/routes/site'))) if (f.endsWith('.js')) files.push(path.join(ROOT_DIR, 'src/routes/site', f));
@@ -209,6 +224,8 @@ test('the public routes and views never name a staff-only column', async () => {
   assert.deepEqual(bad, []);
 });
 
+// Layer 2, the rendered pages: every crawled page as a visitor, and as signed-in
+// staff in preview and edit modes (which show more), must contain no sentinel.
 test('every public page, as a visitor and as staff previewing or editing, carries no staff-only value', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const problems = [];
@@ -232,6 +249,8 @@ test('every public page, as a visitor and as staff previewing or editing, carrie
   assert.deepEqual(problems, []);
 });
 
+// Layer 3, the APIs: no sentinel in the JSON, and each object has exactly the
+// documented keys, so a new field (a location, a note) cannot slip in unnoticed.
 test('the public APIs and Home’s #pins-data carry no staff-only value and keep their key sets', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const results = await get('/api/public/results').expect(200);
@@ -269,6 +288,9 @@ test('the public APIs and Home’s #pins-data carry no staff-only value and keep
   }
 });
 
+// Public pages load nothing from another host, so a visitor's browser never tells a
+// third party which page they read. Map tiles from an outside server are for staff
+// screens only.
 test('public pages’ CSP names no other host', async () => {
   for (const p of ['/', '/about/impact', `/projects/${ctx.project.slug}`, '/our-work/basic-needs', '/get-involved/donate']) {
     const res = await get(p).expect(200);

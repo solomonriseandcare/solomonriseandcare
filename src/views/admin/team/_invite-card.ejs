@@ -3,13 +3,17 @@
   role, then Send invite. Posts to /admin/team/invite (MFA re-check first when it is
   older than 15 minutes). A refused invite redraws People with the messages here.
   Locals: invite {values {email, role}, errors}, choices, inviteDays.
+  Included by people.ejs. The form is novalidate: the server's messages (beside each
+  field, tied with aria-describedby) are the ones people see, the same with or without
+  JavaScript. The error notice is role="alert" and focusable. Field staff is chosen when
+  nothing else was.
 %><%
   const e = invite.errors;
 %>
 <section class="card team-invite" id="invite" aria-labelledby="invite-title">
   <h2 id="invite-title" class="card__title">Invite someone</h2>
   <% if (Object.keys(e).length) { %><p class="notice notice--error" role="alert" tabindex="-1" id="invite-errors">The invite was not sent. Fix the part marked below.</p><% } %>
-  <form method="post" action="/admin/team/invite" novalidate data-invite-form>
+  <form method="post" action="/admin/team/invite" novalidate data-invite-form data-submit-once>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="field">
       <label class="field__label" for="invite-email">Email</label>

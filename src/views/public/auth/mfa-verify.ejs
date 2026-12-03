@@ -1,11 +1,16 @@
 <%# The 6-digit code (§15): at sign-in (mode "signin") and before sensitive actions
     (mode "recheck", which returns to `next`). autocomplete="one-time-code" lets phones
-    offer the code from the authenticator. %>
+    offer the code from the authenticator.
+    Route: GET /mfa (src/routes/auth.js) once the person has MFA; POST /mfa checks the
+    code. At sign-in each try is counted before the check, so parallel guesses can't
+    slip under the five-failure lock; a re-check is counted per session instead, so
+    nobody else's failures can block it. The box takes "123 456" as well as "123456"
+    (pattern and maxlength 7 allow the space). %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.mfa.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text(mode === 'recheck' ? 'auth.mfa.recheck_intro' : 'auth.mfa.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
   <%- include('_error', { error }) %>
-  <form class="form auth__form" method="post" action="/mfa">
+  <form class="form auth__form" method="post" action="/mfa" data-submit-once>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
     <div class="field">

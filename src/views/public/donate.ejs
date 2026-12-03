@@ -8,7 +8,16 @@
     brief §2.4, §3); in the Website editor an empty address shows a stand-in so the
     button's words stay editable. It leaves the site, so it
     carries rel="noopener", an external-link icon and a hidden "opens another website"
-    hint. It stays in the same tab, so the Back button still returns here. -%>
+    hint. It stays in the same tab, so the Back button still returns here.
+
+    Route: GET /get-involved/donate (src/routes/public.js PAGES; donateData();
+    extra { formMode: 'donate', inquiryType: 'donor' }). Locals: givingLink (an https
+    address or null) and donateProjects (featured, real projects in alphabetical
+    order; an example project is never a donation choice, D7).
+    What a donor's submission becomes: POST /inquiries files it in the CRM (Admin →
+    Inquiries) as a donor inquiry with the chosen project and ways to give; after the
+    save, services/crm.js sends the automatic thank-you (when Automatic emails has it
+    on) and alerts the team. No money moves through this site (§2.4). -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section" id="message-form" aria-label="<%= cms.value('donate.form.label') %>">

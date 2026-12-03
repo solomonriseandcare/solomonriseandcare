@@ -4,6 +4,14 @@
   copyright line and the map credit. Every word is a CMS block
   (src/content/pages/global.js, share.js); the year is the only value filled in here (§8.1).
   Contact keeps the same place on every page (WCAG 3.2.6, §16).
+
+  Included by layouts/public.ejs after <main>. Locals it reads: cms, siteNav (the
+  footer link list), currentPath (aria-current) and, through cms.accountLink(), the
+  signed-in user, so the last link says "Staff sign in", "Admin" or "Field app".
+  The copyright year is today's year in the staff time zone (thisYear, set for every
+  page by src/app.js from STAFF_TZ, Honiara in production), so it turns over at
+  midnight in Solomon Islands rather than on the server's UTC clock; the server's own
+  year only if that local is missing.
 -%>
 <%
   // Addresses live in src/content/siteNav.js (DECISIONS §59), shared with the website editor.
@@ -53,7 +61,7 @@
         </ul>
       </div>
       <div class="site-footer__meta">
-        <%- cms.text('global.footer.copyright', { tag: 'p', vars: { year: new Date().getFullYear() } }) %>
+        <%- cms.text('global.footer.copyright', { tag: 'p', vars: { year: locals.thisYear ?? new Date().getFullYear() } }) %>
         <%- cms.text('global.footer.map_credit', { tag: 'p' }) %>
       </div>
     </div>

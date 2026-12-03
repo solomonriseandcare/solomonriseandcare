@@ -23,8 +23,33 @@
 // as-of date, so the model writes prose around tokens and the app fills in the numbers.
 //
 // The project page's update carousel (src/routes/public.js) reads the same query with
-// { site: true }, which keeps the page's own example rule (show_example_data) exactly
-// as it was before the move.
+// { site: true }, which keeps the website's own example rule (as before the move):
+// example entries while
+// show_example_data is on, and an example project's approved entries while "Show
+// example projects on the website" is on (R56, see SITE_EXAMPLE_RULE below).
+//
+// Who calls it today:
+//   * src/services/project-follow.js (the project update emails to followers, job
+//     project-updates): listApprovedUpdates with an approvedAfter/approvedThrough window.
+//   * src/services/quarterly-reports.js: collectFacts (the template report) and forAi
+//     (the facts sent to Claude for a draft, through services/ai-draft.js).
+//   * src/routes/public.js: listApprovedUpdates({ site: true }) for a project page.
+//   * src/routes/site/inquiries.js: listPublicProjects for the inquiry form's project
+//     list (cached for seconds with services/shortCache.js).
+// The flyers (public/js/admin/flyers.js) are drawn in the browser from the Share kit's
+// own data (the three impact figures), not from this module.
+//
+// Everything here is read-only. Tables and views: projects, provinces, focus_areas,
+// pillars, project_versions, field_reports, field_metric_values, media, stories,
+// story_versions, consent_records, metric_definitions, v_public_metrics,
+// v_project_results, v_public_results, v_project_goal_progress, v_media_public_usable,
+// and settings (the staff time zone, through services/settings.js getSetting).
+//
+// Why a separate module rather than reusing the public routes' queries: the public
+// pages follow the "show example data" switches (useful for a demonstration), while an
+// email or a report goes to real people and must never contain example data, so these
+// queries hard-code `not is_example`. The column lists are exported so a test can prove
+// that no staff-only column (STAFF_ONLY_COLUMNS) is ever selected.
 
 import config from '../config.js';
 import db from '../db.js';
@@ -32,6 +57,7 @@ import { REGISTRY } from '../content/registry.js';
 import { formatFigure } from './metrics.js';
 import { publicNameFor } from './stories.js';
 import { liveProjectSql } from './project-state.js';
+import { getSetting } from './settings.js';
 
 /**
  * Columns that must never be selected by this module (DX §6 "Staff-only"); the test
@@ -78,12 +104,17 @@ export const SELECTED_COLUMNS = Object.freeze({
   stories: Object.freeze(['s.id', 's.published_at', 'v.title', 'v.body', 'p.id', 'p.name', 'c.allows_name', 'c.subject_name', 'c.relationship', 'c.consenter_name']),
 });
 
+// The guard behind "includeExamples: false is the only value": a caller that tries to
+// ask for example rows gets a TypeError at once instead of a quietly wider answer.
 function noExamples(includeExamples) {
   if (includeExamples !== false) throw new TypeError('public-safe: includeExamples must be false (D6)');
 }
 
+// One id or a list of ids, as unique positive integers (anything else dropped), so a
+// whereIn never receives a bad value.
 const ids = (list) => [...new Set((Array.isArray(list) ? list : [list]).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
 
+// "1,234 people" or "45%": the public site's own number format (metrics.formatFigure).
 const figureText = (value, unit, valueType) => {
   if (value == null) return null;
   const f = formatFigure(value, { unit, valueType });
@@ -94,7 +125,10 @@ const figureText = (value, unit, valueType) => {
 // Projects and figures
 
 /**
- * Published, live, non-example projects, by name.
+ * Published, live, non-example projects, by name. The joins are inner on province and
+ * focus area (every project has both) and left on the published version (a project
+ * published before it had a summary still appears, with summary null). The url is
+ * absolute (PUBLIC_BASE_URL) because emails and reports are read outside the site.
  * @param {{projectIds?: number[]|null, includeExamples?: false, trx?: import('knex').Knex}} [opts]
  */
 export async function listPublicProjects({ projectIds = null, includeExamples = false, trx } = {}) {
@@ -151,6 +185,9 @@ export async function projectFigures(projectIds, { includeExamples = false, trx 
   const list = ids(projectIds);
   const out = new Map(list.map((id) => [id, []]));
   if (!list.length) return out;
+  // v_project_results holds each project's figure per indicator; joining
+  // v_public_metrics keeps only indicators that are public, approved and not retired,
+  // and the two is_example tests drop any figure that includes example data.
   const rows = await conn('v_project_results as r')
     .join('projects as p', 'p.id', 'r.project_id')
     .join('v_public_metrics as pm', 'pm.id', 'r.metric_definition_id')
@@ -179,6 +216,8 @@ export async function projectFigures(projectIds, { includeExamples = false, trx 
 
 /**
  * Organisation-wide public figures (v_public_results) with a value, real data only.
+ * v_public_results is already limited to public, approved indicators; a figure with no
+ * source entries is left out so a report never states "0" for something not measured.
  * @returns {Promise<Array<{metricId: number, key: string, label: string, meaning: string|null, value: number, unit: string|null, valueType: string, asOf: string|null, display: string}>>}
  */
 export async function organisationFigures({ includeExamples = false, trx } = {}) {
@@ -267,8 +306,11 @@ export async function listApprovedUpdates(projectIds, { limit = 24, site = false
   // entries and projects while example data is on, and an example project's approved
   // entries while "Show example projects on the website" is on (R56). Everything else
   // (update emails, the report, flyers) is real-only.
+  // In words: show the entry if example data is on; or if neither the entry nor its
+  // project is an example; or if the project is an example and example projects are on.
   const SITE_EXAMPLE_RULE =
     'exists (select 1 from projects ep where ep.id = r.project_id and (srca_show_example_data() or (not r.is_example and not ep.is_example) or (ep.is_example and srca_show_example_projects())))';
+  // `??` is knex's identifier placeholder: the column name is quoted, never pasted raw.
   const exampleRule = (column) => (site ? conn.raw(SITE_EXAMPLE_RULE) : conn.raw('not ??', [column]));
   const reports = await conn('field_reports as r')
     .whereIn('r.project_id', list)
@@ -286,6 +328,9 @@ export async function listApprovedUpdates(projectIds, { limit = 24, site = false
     .andWhere(exampleRule('r.is_example'))
     .modify((q) => {
       if (!site) q.whereExists(conn('projects as p').whereRaw('p.id = r.project_id').andWhereRaw(safeProjectSql('p')));
+      // The window is on reviewed_at, the moment of approval. Photos decided later
+      // (setPhotoDecision, reviewPendingPhotos) do not move reviewed_at, so a photo that
+      // arrives after its entry's window has passed does not make the entry new again.
       if (approvedAfter) q.where('r.reviewed_at', '>', approvedAfter);
       if (approvedThrough) q.where('r.reviewed_at', '<=', approvedThrough);
     })
@@ -343,6 +388,13 @@ export async function listApprovedUpdates(projectIds, { limit = 24, site = false
 // ---------------------------------------------------------------------------------
 // Stories
 
+/**
+ * The raw story rows behind listPublicStories and forAi: published stories whose
+ * consent allows a story and was not withdrawn, on nameable projects, real only. The
+ * consent's names are selected here (staff-only data) so publicNameFor can decide what
+ * the public may see and forAi can scrub them; neither returns them as such. The limit
+ * is clamped to 1–200. publishedTo is exclusive.
+ */
 async function storyRows({ projectIds = null, publishedFrom = null, publishedTo = null, limit = 50, trx } = {}) {
   const conn = trx ?? db;
   return conn('stories as s')
@@ -389,6 +441,15 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * Remove every form of the given names from a text: the whole name and each part of
  * three letters or more, as whole words, case-insensitive. Possessives go with them
  * ("Mary's" → "a community member's").
+ *
+ * Whole word means "not touching another letter or digit in any script" (the \p{L}\p{N}
+ * look-arounds), so "Ann" does not cut "Annual". Limits, known and accepted
+ * (docs/REDESIGN_HANDOVER.md): no Unicode normalisation (an accent typed as a separate
+ * mark won't match the stored name), a name part of one or two letters stays, a
+ * nickname or misspelling the consent record doesn't hold stays, and an ordinary word
+ * that is also a name part ("Rose", "Hope") is replaced wherever it appears.
+ * ai-draft.js prepareFacts adds a second guard (it redacts capitalised words in story
+ * text, DECISIONS §148).
  */
 export function scrubNames(text, names, replacement = 'a community member') {
   if (!text) return text ?? '';
@@ -412,6 +473,25 @@ export function scrubNames(text, names, replacement = 'a community member') {
 // The report's facts and the AI shape
 
 /**
+ * The publish-time window of a report period, for storyRows: from midnight at the start
+ * of periodStart to midnight at the end of periodEnd (exclusive), both on the staff
+ * clock (the staff_time_zone setting, else STAFF_TZ, the zone srca_today() reads).
+ * Report periods are staff calendar days; compared with a bare 'YYYY-MM-DD',
+ * published_at (timestamptz) would be cut at midnight in the database session's time
+ * zone (UTC), 11 hours off Honiara's day. Also used by quarterly-reports.js
+ * (notOnWebsite), so Send checks the same stories the draft was written from. Inside a
+ * transaction (`conn` is not the pool) the setting is read on that connection, as
+ * staffToday does, never on a second pooled one.
+ */
+export async function storyWindow(conn, periodStart, periodEnd) {
+  const tz = (await getSetting('staff_time_zone', conn === db ? undefined : { trx: conn })) || config.staffTz;
+  return {
+    publishedFrom: conn.raw('(?::date)::timestamp at time zone ?', [periodStart, tz]),
+    publishedTo: conn.raw('(?::date + 1)::timestamp at time zone ?', [periodEnd, tz]),
+  };
+}
+
+/**
  * Everything the quarterly report may say about a period, from the projection above:
  * each nameable project with its figures, goal, approved updates in the period and
  * stories published in the period, plus the organisation-wide figures.
@@ -426,21 +506,33 @@ export async function collectFacts({ periodStart, periodEnd, includeExamples = f
   const conn = trx ?? db;
   const projects = await listPublicProjects({ trx });
   const pids = projects.map((p) => p.id);
-  const [figures, goals, org, counts, stories] = await Promise.all([
-    projectFigures(pids, { trx }),
-    goalProgress(pids, { trx }),
-    organisationFigures({ trx }),
-    pids.length
-      ? conn('field_reports as r')
-          .whereIn('r.project_id', pids)
-          .where({ 'r.status': 'approved', 'r.is_example': false })
-          .whereNot('r.entry_type', 'story')
-          .whereBetween('r.visit_date', [periodStart, periodEnd])
-          .groupBy('r.project_id')
-          .select('r.project_id', conn.raw('count(*)::int as n'))
-      : [],
-    pids.length ? listPublicStories({ projectIds: pids, publishedFrom: periodStart, publishedTo: conn.raw("?::date + 1", [periodEnd]), trx }) : [],
-  ]);
+  // Figures and goals are as of now (the site's current numbers); the update count is
+  // by visit date inside the period, and stories by publish date inside the period
+  // (periodEnd + 1 day, exclusive, so the whole last day counts). The period's days are
+  // staff calendar days, like visit_date, so the story window runs from midnight on the
+  // staff clock (storyWindow), not midnight UTC.
+  // On the pool the five reads run at once. Inside a transaction (trx) they share its
+  // one connection, where pg must not be sent a query while another is still running
+  // (a deprecation warning in pg 8, an error from pg 9), so there they run in turn.
+  const reads = [
+    () => projectFigures(pids, { trx }),
+    () => goalProgress(pids, { trx }),
+    () => organisationFigures({ trx }),
+    async () =>
+      pids.length
+        ? conn('field_reports as r')
+            .whereIn('r.project_id', pids)
+            .where({ 'r.status': 'approved', 'r.is_example': false })
+            .whereNot('r.entry_type', 'story')
+            .whereBetween('r.visit_date', [periodStart, periodEnd])
+            .groupBy('r.project_id')
+            .select('r.project_id', conn.raw('count(*)::int as n'))
+        : [],
+    async () => (pids.length ? listPublicStories({ projectIds: pids, ...(await storyWindow(conn, periodStart, periodEnd)), trx }) : []),
+  ];
+  const results = [];
+  if (trx) for (const read of reads) results.push(await read());
+  const [figures, goals, org, counts, stories] = trx ? results : await Promise.all(reads.map((read) => read()));
   const updateCount = new Map(counts.map((c) => [Number(c.project_id), c.n]));
   return {
     period: { start: periodStart, end: periodEnd },
@@ -473,7 +565,7 @@ export async function forAi({ periodStart, periodEnd, trx } = {}) {
   const facts = await collectFacts({ periodStart, periodEnd, trx });
   const pids = facts.projects.map((p) => p.id);
   // Names to scrub come straight from the consent rows, used here and dropped.
-  const raw = pids.length ? await storyRows({ projectIds: pids, publishedFrom: periodStart, publishedTo: (trx ?? db).raw('?::date + 1', [periodEnd]), trx }) : [];
+  const raw = pids.length ? await storyRows({ projectIds: pids, ...(await storyWindow(trx ?? db, periodStart, periodEnd)), trx }) : [];
   const scrubbed = new Map(
     raw.map((r) => {
       const names = [r.subject_name, r.consenter_name, publicNameFor(r)];
@@ -481,6 +573,10 @@ export async function forAi({ periodStart, periodEnd, trx } = {}) {
     }),
   );
 
+  // Tokens are numbered in the order they are made, [F1], [F2] … for figures and [C1] …
+  // for counts. The model is asked to write the tokens, never digits; the app then
+  // replaces each token with its value, so a number in the report can only be one the
+  // site itself shows (ai-draft.js refuses a draft with a number outside a token).
   const figures = [];
   const counts = [];
   const figureToken = (label, meaning, value, asOf) => {

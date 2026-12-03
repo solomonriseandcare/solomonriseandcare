@@ -5,6 +5,10 @@
   step. Only what a project needs is asked here; the rest (location, field team,
   indicators) is set from Projects.
   Locals: app, values, errors, types, provinces.
+  Rendered by routes/admin/board.js renderNewProject: GET and a refused POST
+  /admin/board/applications/:id/new-project (board.manage and projects.edit). The two
+  selects are written out here (not the form-field partial) because they need their
+  option lists; each ties its error to the control with aria-describedby.
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
 %>

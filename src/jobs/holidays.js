@@ -5,6 +5,8 @@
 // HOLIDAYS_FETCH (src/config.js) gates it: auto = production only, so tests, lane
 // servers and a local `node server.js` on a fresh database never call the API (house
 // rule 13; F8). Business days then count weekends only until holidays are stored.
+// For the emails: the weekly summary's "no reply after N working days" list counts
+// working days with this table, so a holiday is never counted against a late reply.
 
 import config from '../config.js';
 import { registerJob } from '../jobs.js';

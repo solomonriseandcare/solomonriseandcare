@@ -1,2 +1,8 @@
+<%#
+  The foot every Dashboard card shares (included by the four card partials): the
+  warning when the card's loader failed (services/dashboard.js loadDashboard catches
+  it, so the rest of the page still opens), then the card's "more" link to its area,
+  when the person may open one. Locals: c (one card from loadDashboard).
+-%>
 <% if (c.state === 'error') { %><p class="notice notice--warning">This card could not be loaded just now. Reload the page to try again.</p><% } %>
 <% if (c.more) { %><p class="card__more"><a href="<%= c.more.href %>"><%= c.more.label %></a></p><% } %>

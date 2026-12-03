@@ -8,6 +8,25 @@
   Locals: project, canEdit, business, figures, values {name, whatItDoes, photoMediaId},
   details {stage, startedOn}, errors, detailErrors, stages, photos [{id, label}],
   versions, day(), canPublish, expectedUpdatedAt, base.
+
+  Route: GET /admin/projects/:id/business (src/routes/admin/businesses.js, renderBusiness),
+  admin layout. Who may do what (§4): projects.view sees the page read-only;
+  projects.edit gets the forms (canEdit); website.publish adds Publish and "Take off
+  the website" (canPublish). A project in Recently deleted is read-only for everyone
+  (projectDeleted; canEdit and canPublish are false).
+
+  The three forms and where they post (all with a hidden _csrf field):
+    base/details   stage and start date, live at once;
+    base           name, description, photo: action=save keeps a draft, action=publish
+                   makes it the version the public page shows;
+    base/discard   throws the unpublished draft away (asks first through the admin's
+                   confirm dialog).
+  expectedUpdatedAt guards against lost updates: if someone else saved the profile
+  since this page was drawn, the save is refused instead of overwriting their work.
+  A refused form is drawn again with status 422 and its messages; each field's error
+  is tied to it with aria-describedby and aria-invalid.
+  day() formats a calendar day in UTC so it never shifts by a day with the server's
+  time zone.
 %><%
   const err = (name) => errors[name];
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
@@ -35,9 +54,11 @@
   </p>
 </section>
 
+<%# The two public figures, read-only. figures is null for an example business while
+    example data is off, because the public page would not show it either. -%>
 <section class="panel admin-section" aria-labelledby="figures-title">
   <h2 id="figures-title">Numbers on the website</h2>
-  <p>These come only from approved field entries with business numbers, so they can’t be typed in here. To change them, field staff send new numbers from the field app, and you approve them in Projects → To review.</p>
+  <p>These come only from approved field entries with business numbers, so they can’t be typed in here. To change them, field staff send new numbers from Rise OnTheGo, and you approve them in Projects → To review.</p>
   <% if (!figures) { %>
   <p class="notice">Example data is switched off in Settings, so this example business and its numbers are not on the website.</p>
   <% } else { %>
@@ -96,6 +117,10 @@
   <% } %>
 </section>
 
+<%# The versioned text. The photo list holds only pictures the public may see; a photo
+    chosen earlier that is no longer usable (consent withdrawn) stays selected as its
+    own option, so saving does not silently drop it, and the public page simply
+    leaves it out. -%>
 <section class="admin-section" aria-labelledby="text-title">
   <h2 id="text-title">Name, description and photo</h2>
   <% if (canEdit) { %>
@@ -168,5 +193,9 @@
 </section>
 <% } %>
 
+<%# "See earlier versions" (§8.5), shared with stories: Restore copies an earlier
+    version into a new draft, which still has to be published. public/js/admin/stories.js
+    adds the "42 of 120 characters" counters to the fields marked data-count-max (the
+    server checks every limit again). -%>
 <%- include('../stories/_versions', { versions, hasDraft: business.hasUnpublishedChanges, canRestore: canEdit, restoreBase: `${base}/restore`, liveLabel: business.isPublished ? 'On the website' : 'Last published' }) %>
 <script type="module" src="<%= asset('/js/admin/stories.js') %>"></script>

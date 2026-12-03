@@ -8,6 +8,18 @@
 // approved photo's own address is listed; one email SES refuses does not stop the
 // others, while an account-wide refusal does; and a follower of more projects than the
 // per-address cap gets the capped one first on the next evening.
+//
+// Set-up: createTestApp with the demo seed. email-mail-fixtures.js turns one demo
+// project into a real one (example data hidden, as on production), makes people who
+// follow it, and approves entries at chosen moments; those entries carry marker text
+// (STAFF-ONLY-NOTE-5521 and the like) so a string search of every email sent can
+// prove private data never leaks. Email goes to a stand-in SES client that records
+// each message, or to refusingSes() to stage SES errors. sendProjectUpdates is called
+// with an explicit "now", so each run is a chosen evening (07:00 UTC is 18:00 in
+// Honiara) and no test waits for the clock. Every test stops its followers at the
+// end, so the next test's runs see only its own people.
+// Groups: the job's schedule; the watermark; the switch and mail-not-ready holds;
+// SES refusals; the per-address cap; who gets an email and what it may say.
 
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,6 +44,10 @@ const ses = {
     return { MessageId: `m-${sent.length}` };
   },
 };
+// Small readers: run() is one evening's run at a fixed time; mailsTo() is the plain
+// text of each email to an address; watermark() is a follow's last_sent_through, the
+// moment up to which that person has been told everything; entryLines() counts the
+// dated update lines in an email.
 const at = (iso) => new Date(iso);
 const run = (iso) => sendProjectUpdates({ now: at(iso) });
 const mailsTo = (address) => sent.filter((i) => i.Destination.ToAddresses[0] === address).map((i) => i.Content.Simple.Body.Text.Data);
@@ -98,6 +114,9 @@ describe('the job', () => {
   });
 });
 
+// The watermark is what makes the emails exact: each follow remembers the moment it
+// was last told up to, the run sends every approval after it, and moves it only once
+// the email is safely sent. A missed run is caught up; a repeated run sends nothing.
 describe('the watermark (R12)', () => {
   test('one email for three approvals in a day; none for a day without; the first email says why they get it', async () => {
     const f = await follower('2026-10-01T07:00:00Z');
@@ -147,6 +166,9 @@ describe('the watermark (R12)', () => {
     await stopAll();
   });
 
+  // email_log's related_id (follower:through) is the second guard: if a crash left the
+  // watermark behind after the email went out, the next run sees that email in the log
+  // and does not send those entries again.
   test('a restart sends nothing twice, even after a crash between the send and the watermark', async () => {
     const f = await follower('2026-10-25T07:00:00Z');
     await approveEntry(db, project, at('2026-10-25T09:00:00Z'));
@@ -202,6 +224,9 @@ describe('the watermark (R12)', () => {
   });
 });
 
+// "Send project updates" is off by default until SRCA goes live (D5). With the
+// switch off, or mail not ready, nothing is sent and no watermark moves, so nothing is
+// lost when mail starts working.
 describe('going live and mail not ready (D5, house rule 19)', () => {
   test('with the switch off nothing is sent and no watermark moves', async () => {
     const f = await follower('2026-11-16T07:00:00Z');
@@ -235,6 +260,9 @@ describe('going live and mail not ready (D5, house rule 19)', () => {
   });
 });
 
+// How SES errors are told apart: MessageRejected for one address defers only that
+// person; an account-wide error (sending paused), or the same refusal for everyone in
+// a row, means mail is not ready and stops the run.
 describe('one refused email, and SES refusing everything (house rule 19)', () => {
   test('SES refusing one follower’s email (MessageRejected) defers only that follower; the next one is sent, and the refused one goes last next time', async () => {
     const refused = await follower('2026-09-01T07:00:00Z');
@@ -290,6 +318,9 @@ describe('one refused email, and SES refusing everything (house rule 19)', () =>
   });
 });
 
+// The per-address daily cap (emailCaps) limits one person to three emails a day.
+// A follow that was capped keeps its watermark, so it goes first the next evening and
+// still carries both days.
 describe('the per-address cap over consecutive evenings', () => {
   test('a follower of four projects gets three a day, and the capped one goes first the next evening', async () => {
     const projects = [project, await bareProject('Cap test well'), await bareProject('Cap test school'), await bareProject('Cap test clinic')];
@@ -324,6 +355,9 @@ describe('the per-address cap over consecutive evenings', () => {
   });
 });
 
+// What may reach a follower: only approved entries and usable photos of a live,
+// published, real project; never a note, GPS, review comment, private figure or a
+// name typed into a form that does not read like a name.
 describe('who gets one, and what it can say', () => {
   test('a name typed into a form is greeted only when it reads like a name', async () => {
     const spam = await follower('2026-09-16T07:00:00Z', { name: 'WIN $500 at evil-prize.example now' });

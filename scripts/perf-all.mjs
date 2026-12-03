@@ -24,6 +24,10 @@
 //     as LCP beside it (docs/DECISIONS.md §50).
 // The field app's own budget is 250 kB (§10.12); the admin has none, so its row is
 // information only.
+//
+// Exit status 1 when any public or field page is over budget, so it can gate a check.
+// Medians, not means, because one run disturbed by the machine (a background build, a
+// garbage collection) should not move the reported figure.
 
 import { writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -66,7 +70,13 @@ async function allLinks(api, path, pattern) {
   return [...new Set([...html.matchAll(/href="([^"#?]+)"/g)].map((m) => m[1]).filter((h) => pattern.test(h)))];
 }
 
-/** @param {import('@playwright/test').Browser} browser */
+/**
+ * The pages to measure, in order: fixed public pages, the pillar pages, one project,
+ * business and application form found by following links (so the list follows the data
+ * on that server), then sign-in, a 404, the field app and the admin. ONLY narrows it.
+ * @param {import('@playwright/test').Browser} browser
+ * @returns {Promise<Array<{path: string, kind: 'public'|'field'|'admin', label?: string}>>}
+ */
 async function pageList(browser) {
   const pages = PUBLIC_PAGE_PATHS.map((path) => ({ path, kind: 'public' }));
   for (const slug of PILLAR_SLUGS) pages.push({ path: `/our-work/${slug}`, kind: 'public' });
@@ -122,6 +132,8 @@ async function signedInContext(browser) {
   return ctx;
 }
 
+// The lower middle value when the count is even (no averaging), so a median is always a
+// value one run actually measured. Missing values (null) are left out.
 const median = (values) => {
   const v = values.filter((x) => typeof x === 'number').sort((a, b) => a - b);
   return v.length ? v[Math.floor((v.length - 1) / 2)] : null;
@@ -165,6 +177,8 @@ function summarise(page, runs) {
   return row;
 }
 
+// Main: one browser for the whole run; the signed-in context (if any) is made once and
+// reused for /admin. A run that throws is reported and skipped, not fatal.
 const browser = await chromium.launch();
 const all = [];
 const rows = [];

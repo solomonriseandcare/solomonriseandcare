@@ -6,6 +6,15 @@
 // the totals, the three headline figures and Donate. With it off, nothing example shows.
 // The switch on the Website page is admins' (settings.manage): a Website editor gets 403
 // and sees it read-only; a change writes a settings.update audit row.
+//
+// Set-up: one app and database for the file, example data off as on production. Two
+// projects are written straight to the tables: a real one (4 tanks) and an example one
+// (50 tanks, a goal, a photo and a business). Each test then reads the public pages
+// anonymously and checks which numbers and cards appear. The switch tests sign in
+// real users (createUser + signIn) because the switch is a form with CSRF. Why two
+// switches: show_example_data shows every example row (for demos), while
+// show_example_projects shows only whole example projects as showcases, always badged
+// and never added into the real totals.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +22,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser, signIn } from '../helpers/auth.js';
+import { impactCards, impactPages } from '../helpers/impact.js';
 
 const { request, db, agent } = await createTestApp();
 const { clearSettingsCache } = await import('../../src/services/settings.js');
@@ -134,11 +144,14 @@ before(async () => {
   await setSetting('show_example_data', false);
 });
 
+// The all-projects total of wex_tanks as the public API serves it.
 const resultsTotal = async () => {
   const r = await request.get('/api/public/results').expect(200);
   return r.body.find((x) => x.key === 'wex_tanks')?.value ?? null;
 };
 
+// Showcase mode: the example project is visible and badged, but every total,
+// headline figure and the Donate list stay real-only.
 describe('show_example_projects on (production: show_example_data off)', () => {
   before(() => setSetting('show_example_projects', true));
 
@@ -154,8 +167,8 @@ describe('show_example_projects on (production: show_example_data off)', () => {
   });
 
   test('Our impact and its Our work page list it with the Example badge', async () => {
-    const impact = await get('/about/impact');
-    const card = impact.querySelectorAll('article').find((a) => a.querySelector('a[href="/projects/wex-example-tank"]'));
+    // On whichever page of the list it falls (12 cards a page, DECISIONS §154).
+    const card = (await impactCards(request)).find((a) => a.querySelector('a[href="/projects/wex-example-tank"]'));
     assert.ok(card, 'card on Our impact');
     assert.ok(card.querySelector('[data-cms-key="global.example_badge"]'), 'badged');
     assert.equal(card.querySelector('a[href^="/get-involved"]'), null, 'no help link on its card');
@@ -189,8 +202,7 @@ describe('show_example_projects off', () => {
   test('nothing example shows: page 404, no cards, no business, no photo, totals unchanged', async () => {
     await request.get('/projects/wex-example-tank').expect(404);
     await request.get('/our-businesses/wex-example-co').expect(404);
-    const impact = await get('/about/impact');
-    assert.equal(impact.querySelector('a[href="/projects/wex-example-tank"]'), null);
+    for (const impact of await impactPages(request)) assert.equal(impact.querySelector('a[href="/projects/wex-example-tank"]'), null, impact.path);
     assert.equal(await db('v_media_public_usable').where({ media_id: ctx.examplePhoto }).first(), undefined, 'not usable');
     assert.equal(await resultsTotal(), 4);
     // The real project is unaffected.
@@ -230,6 +242,8 @@ describe('the Website switch (R56)', () => {
   });
 });
 
+// The Website screen draws links only to screens the person may open. The partial is
+// rendered directly with ejs to check the case of someone without projects.view.
 describe('Website editor links (D4)', () => {
   test('Automatic emails and the no-JS Framing link are drawn only for people who can follow them', async () => {
     const admin = await createUser({ roles: ['admin'] });

@@ -5,7 +5,9 @@
 // What changed is what the porting map lists, and each change is marked "Port:":
 //   - ES modules: the maths in core.js, the markup in art.js, the canvas renderer in
 //     canvas.js, the §7.8 pin–card link in connector.js; the admin half went to the
-//     staff-only pin editor (/admin/map, §9.5), so every adminOpen branch is gone;
+//     staff-only pin editor (/admin/map, §9.5), so every adminOpen branch is gone
+//     (that editor is gone too since the redesign: the map card is on each project's
+//     page now, services/pins.js setProjectFeature);
 //   - the data layer is an API adapter (§7.10): the page's #pins-data first, then
 //     GET /api/public/map-pins every 30 s with If-None-Match while the page is visible,
 //     each feature through the same clean() and the same onData();
@@ -16,6 +18,35 @@
 // Added for the real site: the "Reduce motion" toggle and its cookie (§7.11), the
 // pin–card link and two-way highlight (§7.8), and the static layout the editor uses
 // (§7.1 "Edit mode").
+//
+// Where it runs: Home only. boot.js imports it when the page has #stage. The markup it
+// drives comes from src/views/public/home.ejs and its tour partials: #story (the tall
+// scroll track), #stage (the sticky map box), #map (MapLibre's container), #ov (the
+// overlay canvas), #pins, #dots, #cards, #rail, the hero, cue, outro and HUD elements,
+// and three JSON islands: #pins-data (the API's FeatureCollection, printed by the
+// server), #project-dots and #tour-strings (the CMS words). Elements are found by id.
+//
+// How it works, in one breath: the page's scroll position inside #story becomes a
+// progress value p from 0 to 1 (readProg); core.js turns p into a state (which stop,
+// which card is open and by how much, where the camera is: evalState); apply() draws
+// that state every animation frame (canvas or MapLibre underneath, the overlay on top,
+// pins and cards moved with transforms). Clicking a pin, a rail button or a card arrow
+// scrolls the page to that stop's position, and the same loop flies the camera there.
+//
+// What it sends to the server: only GET /api/public/map-pins every 30 s (with
+// If-None-Match, credentials same-origin so staff previews work) and the GETs for
+// /media/:id photos and the self-hosted /vendor scripts. Nothing is posted. The only
+// thing it stores is the srca_motion cookie.
+//
+// Without JavaScript the page shows the static layout (tour.css html:not(.js)): the
+// hero, the cue and the closing panel with its links, one under another; the projects
+// themselves are on the Projects pages, which need no script. Offline (a dropped
+// connection) the tour keeps the pins it has; a failed poll is logged and the next one
+// tries again.
+//
+// Home no longer has the Featured list under the tour (no .item[data-pin] is rendered),
+// so the ".item" branches below (stopOf, onPoint) and tour.css's .list / .item rules are
+// kept but have nothing to act on today.
 
 import { proj, unproj, KM } from "./coastline.js";
 import {
@@ -23,7 +54,7 @@ import {
  setStage, setReduce, setPins, clearCache, buildTimeline, storyHeight, overview, evalState, snapTarget, toML,
  isPublic, byOrder, fromCollection, mapStyle, MAP_OPTIONS
 } from "./core.js";
-import { esc, fill, ARROW, artHTML, cardBody, exampleBadge } from "./art.js";
+import { esc, fill, ARROW, artHTML, cardBody, exampleBadge, withoutExampleWords } from "./art.js";
 import { drawCanvasBase, drawGraticule, drawLabels, accentRGB } from "./canvas.js";
 import { cardBox, drawConnector } from "./connector.js";
 
@@ -34,6 +65,8 @@ document.documentElement.classList.add("js");
 
 /* ---------- Helpers ---------- */
 const $ = id => document.getElementById(id);
+// Read a <script type="application/json"> island; null when missing or broken, so a bad
+// payload degrades to "no data" instead of stopping the script.
 const readJSON = id => { const el = $(id); if (!el) return null; try { return JSON.parse(el.textContent); } catch (e) { return null; } };
 
 // Port: visitor-facing words (§7.12 rule 7). home.ejs prints the CMS texts the script
@@ -51,13 +84,22 @@ document.documentElement.classList.toggle("tour-reduced", reduce);
 
 /* ---------- State ---------- */
 const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d"), pinsEl = $("pins"), dotsEl = $("dots");
+// Whether example projects carry their "Example" label (§2.3). An admin can turn the
+// labels off (Website → Projects on the website, "Mark example projects with an Example
+// label"; DECISIONS §153): home.ejs then prints data-example-labels="0" on #story, and
+// the tour treats every stop and dot as a normal one: no badge on a card, no "(Example)"
+// after a dot's name, no hero chip, the usual closing words and no note.
+const LABEL_EXAMPLES = story.dataset.exampleLabels !== "0";
 // Every other published project as a small red dot, unnumbered and never flown to (user
-// request, 2026-12-01): name and point only, from home.ejs's #project-dots. Hovering one
-// shows its name; they are decoration for screen readers, who have Our impact's list.
+// request, 2026-12-01): name, point and example flag, from home.ejs's #project-dots.
+// Hovering one shows its name, followed by "(Example)" (global.example_badge) for an
+// example project (§2.3, D7: every example record is badged) while the labels are on
+// (LABEL_EXAMPLES); they are decoration for screen readers, who have Our impact's list.
 const DOTS = (readJSON("project-dots") || [])
- .map(d => ({name: typeof d.name === "string" ? d.name.slice(0, 120) : "", lat: Number(d.lat), lon: Number(d.lon)}))
+ .map(d => ({name: typeof d.name === "string" ? d.name.slice(0, 120) : "", lat: Number(d.lat), lon: Number(d.lon), isExample: d.isExample === true}))
  .filter(d => d.name && Number.isFinite(d.lat) && Number.isFinite(d.lon));
-if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}</span></span>`).join("");
+const dotExample = ` (${esc(S["global.example_badge"] || "Example")})`;
+if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}${LABEL_EXAMPLES && d.isExample ? dotExample : ""}</span></span>`).join("");
 const dotEls = dotsEl ? [...dotsEl.children] : [];
 // §7.1 "Edit mode": in the visual editor the tour is laid out statically (tour.css
 // .story--static), so the script draws the map once and never drives anything by scroll.
@@ -76,6 +118,9 @@ let hl = -1; // §7.8 rule 5: the stop whose pin or card is hovered or focused
 let clearTop = 0, railX = 0, tipW = [];
 
 /* ---------- Map: MapLibre when it loads, the canvas chart until then (and as the fallback) ---------- */
+// lon/lat → stage pixels and back, through whichever renderer is drawing. Everything
+// placed over the map (pins, dots, routes, labels) goes through these two, so the
+// overlay lines up with both base maps.
 const project = (lon, lat) => {
  if (useML) { const q = ml.project([lon, lat]); return [q.x, q.y]; }
  const [x, y] = proj(lon, lat), s = W / cam[2]; return [(x - cam[0]) * s + W / 2, (y - cam[1]) * s + H / 2];
@@ -84,6 +129,9 @@ const unproject = (sx, sy) => {
  if (useML) { const q = ml.unproject([sx, sy]); return [q.lng, q.lat]; }
  const s = W / cam[2]; return unproj((sx - W / 2) / s + cam[0], (sy - H / 2) / s + cam[1]);
 };
+// Start MapLibre in #map once its script has loaded. Until its `load` event the canvas
+// keeps drawing; after it, useML switches projection and drawing over. Any error while
+// creating it leaves the canvas in charge for good.
 function initML() {
  if (!window.maplibregl || ml) return;
  try {
@@ -98,11 +146,16 @@ function initML() {
   ml.on("error", e => { console.warn("Map:", e && e.error ? e.error.message : e); });
  } catch (e) { ml = null; useML = false; }
 }
+// The tour drives the camera from the scroll, so MapLibre's own pan, zoom and keyboard
+// handlers stay off (a drag on the map scrolls the page as normal).
 function interact(on) {
  if (!ml) return;
  [ml.dragPan, ml.scrollZoom, ml.doubleClickZoom, ml.touchZoomRotate, ml.keyboard, ml.boxZoom].forEach(h => on ? h.enable() : h.disable());
  if (on) ml.touchZoomRotate.disableRotation();
 }
+// The dashed route from stop a to stop b: a quadratic curve bowed to one side (the
+// control point is the midpoint pushed out by 18 % of the distance), drawn up to
+// fraction t of its length, with a dot at the moving end while it is still drawing.
 function route(a, b, t, alpha) {
  const A = pins[a], B = pins[b], dx = B.x - A.x, dy = B.y - A.y, cx = (A.x + B.x) / 2 - dy * .18, cy = (A.y + B.y) / 2 + dx * .18;
  const pt = u => project(...unproj((1 - u) * (1 - u) * A.x + 2 * (1 - u) * u * cx + u * u * B.x, (1 - u) * (1 - u) * A.y + 2 * (1 - u) * u * cy + u * u * B.y));
@@ -112,6 +165,9 @@ function route(a, b, t, alpha) {
  if (t < 1) { const q = pt(t); octx.beginPath(); octx.arc(q[0], q[1], 3.5, 0, 7); octx.fillStyle = `rgb(${rgb})`; octx.fill(); }
 }
 // Graticule, routes, labels and pin positions, drawn over whichever base map is showing.
+// Called from apply() for the canvas and from MapLibre's `render` event, so the overlay
+// redraws whenever either base map does. Routes already flown stay faint (.42); the one
+// being flown is drawn bright up to routeT.
 function drawOverlay(st) {
  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
  if (useML) octx.clearRect(0, 0, W, H);
@@ -177,6 +233,10 @@ function placeTip(el, i, x) {
 }
 
 /* ---------- Apply a scroll state to the page ---------- */
+// apply(st) is the one place that writes to the page each frame: the base map, the
+// cards' shutter (clip-path, opacity, transform), the hero's fade, the cue, veil,
+// outro, rail, the scale bar and position readout, and the live region. It only writes
+// styles; reading layout is kept to the few values it needs, so frames stay cheap.
 const w1 = $("w1"), w2 = $("w2"), heroEl = $("hero"), his = [...heroEl.querySelectorAll(".hi")], cue = $("cue"), veil = $("veil"), outro = $("outro"), rail = $("rail"), live = $("live");
 let lastActive = -2, lastKm = "";
 // Port (§16 "no large downloads"): a card's photo is fetched as its stop comes near, one
@@ -192,9 +252,14 @@ function loadNear(st) {
 }
 function apply(st) {
  lastSt = st; cam = st.cam;
+ // MapLibre redraws on its own frame and calls drawOverlay from its `render` event; the
+ // canvas is drawn here, base first and overlay on top.
  if (useML) { ml.jumpTo(toML(cam)); ml.triggerRepaint(); } else { drawCanvasBase(octx, W, H, dpr, cam); drawOverlay(st); }
  loadNear(st);
  cards.forEach((c, i) => {
+  // a is how open card i is (0 closed, 1 open). A closed card is hidden, inert and
+  // aria-hidden, so its links and buttons are out of the tab order and the reading
+  // order; those three are written only when the state flips, not every frame.
   const a = st.card[i] || 0, show = a > .001;
   if (show !== c.vis) { c.vis = show; c.el.style.visibility = show ? "visible" : "hidden"; c.el.inert = !show; c.el.setAttribute("aria-hidden", String(!show)); }
   if (!show) return;
@@ -232,6 +297,8 @@ function apply(st) {
  const rv = !N ? 0 : st.seg.type === "intro" ? clamp((it - .75) / .25) : st.seg.type === "outro" ? 1 - st.outro : 1;
  rail.style.opacity = rv; rail.style.visibility = rv > .01 ? "visible" : "hidden";
  railBtns.forEach((b, i) => b.classList.toggle("on", i === st.active));
+ // The HUD's scale bar: the largest "nice" distance that fits in 120 px at this zoom,
+ // and the camera centre as degrees south and east.
  const s = W / cam[2], kmPx = KM / s, nice = [1, 2, 5, 10, 20, 50, 100, 200, 500].filter(n => n / kmPx <= 120).pop() || 1;
  const kmTxt = nice + " km"; if (kmTxt !== lastKm) { lastKm = kmTxt; $("km").textContent = kmTxt; }
  $("kmbar").style.width = (nice / kmPx).toFixed(1) + "px";
@@ -244,10 +311,14 @@ function apply(st) {
 }
 
 /* ---------- Rebuild everything that depends on the data ---------- */
+// Called whenever the pin list changes (first data, a poll with a real change): keeps
+// the public pins (isPublic) in tour order, rebuilds the cards, pins and rail as HTML
+// (every data value through esc()), recomputes the timeline and the track height, and,
+// if the visitor was holding on a stop that still exists, puts them back on it.
 function rebuild() {
  const keep = lastSt && lastSt.seg.type === "hold" && pins[lastSt.seg.a] ? pins[lastSt.seg.a].id : null;
  setPins((all || []).filter(isPublic).sort(byOrder).map(r => { const [x, y] = proj(r.lon, r.lat); return Object.assign({}, r, {x, y}); }));
- const badge = p => exampleBadge(p, S["global.example_badge"]);
+ const badge = p => LABEL_EXAMPLES ? exampleBadge(p, S["global.example_badge"]) : "";
  // Port (porting map "Card body", §7.8): stop numbers on the card, the pin and the
  // footer; CMS words for the buttons and labels; data-i ties a card to its pin for the
  // two-way highlight. The previous/next arrows are back (user request, 2026-12-01,
@@ -272,7 +343,7 @@ function rebuild() {
  if (!staticMode) {
   setText($("lede"), all === null ? "home.hero.loading" : N ? (N === 1 ? "home.hero.lede_one" : "home.hero.lede") : "home.hero.lede_none", {how_many: word(N).toLowerCase()});
   setText($("outro-h"), N ? (N === 1 ? "home.outro.heading_one" : "home.outro.heading") : "home.outro.heading_none", {how_many: word(N)});
-  if (all !== null) showExamples(pins.some(p => p.isExample) ? (pins.every(p => p.isExample) ? "only" : "mixed") : "none");
+  if (all !== null) showExamples(LABEL_EXAMPLES && pins.some(p => p.isExample) ? (pins.every(p => p.isExample) ? "only" : "mixed") : "none");
  }
  buildTimeline(); setStoryHeight(); clearCache(); lastActive = -2; hl = -1;
  const j = keep ? pins.findIndex(p => p.id === keep) : -1;
@@ -286,6 +357,8 @@ function rebuild() {
 // kind (final polish D7, R39): "none", "only" (every stop is an example: the example
 // text) or "mixed" (example stops beside SRCA's own: the usual text and, under it, the
 // note tour-stage.ejs printed, "Projects marked Example are samples, not real SRCA work.").
+// With the labels off (LABEL_EXAMPLES false) rebuild always asks for "none", and the
+// page has no note to show.
 function showExamples(kind) {
  const on = kind !== "none";
  const kick = heroEl.querySelector(".kick"), chip = kick.querySelector(".chip");
@@ -297,6 +370,10 @@ function showExamples(kind) {
 }
 
 /* ---------- Sizing ---------- */
+// On every window resize: the stage's size, the canvas's backing store (capped at 2×
+// device pixels to save memory), and the track height. The track is sized from the
+// window height only when the width changes, so a phone's address bar sliding in and
+// out (a height-only resize) doesn't change the page length under the visitor's finger.
 function resize() {
  const nw = stage.clientWidth, nh = stage.clientHeight;
  if (nw !== W) vhForLen = 0;
@@ -307,6 +384,7 @@ function resize() {
  measure();
  dirty = true;
 }
+// Layout values drawOverlay needs, read once per resize or rebuild rather than per frame.
 function measure() {
  // The page's scroll-padding-top (site.css: the bar's height and a little more) is the
  // line a browser scrolls a focused element below, so it is the line to stay under.
@@ -354,6 +432,8 @@ let lenis = null, target = 0, prog = 0, dirty = true, lastY = scrollY, dir = 1, 
 // rather than with the page, and stops if the visitor turns on "Reduce motion".
 function startLenis() { if (lenis || reduce || !window.Lenis) return; try { lenis = new Lenis({lerp: .09, wheelMultiplier: .9}); } catch (e) { lenis = null; } }
 function stopLenis() { if (lenis) { lenis.destroy(); lenis = null; } }
+// The page-scroll range that maps to progress 0..1: from the top of #story to the point
+// where its bottom meets the bottom of the window. readProg is where the page is now.
 const range = () => { const top = story.getBoundingClientRect().top + scrollY; return [top, top + story.offsetHeight - innerHeight]; };
 const readProg = () => { const [a, b] = range(); return b > a ? clamp((scrollY - a) / (b - a)) : 0; };
 function scrollToY(y, dur) { if (lenis) lenis.scrollTo(y, {duration: dur, easing: eio}); else window.scrollTo({top: y, behavior: reduce ? "auto" : "smooth"}); }
@@ -368,12 +448,18 @@ function jumpToTop() {
  if (lenis) lenis.scrollTo(0, {immediate: true, force: true}); else window.scrollTo({top: 0, behavior: "instant"});
  target = prog = 0; dirty = true;
 }
+// Fly to stop i by scrolling the page to its hold point (or the start, or the outro),
+// over 0.9-2.6 s depending on the distance. Returns the duration, so focus can follow
+// once the flight lands.
 function go(i) {
  const [a, b] = range(), p = i < 0 ? 0 : i >= N ? OUTRO_P : HOLD[i], y = a + p * (b - a);
  const dur = clamp(Math.abs(y - scrollY) / 1500, .9, 2.6);
  scrollToY(y, dur);
  return dur;
 }
+// 160 ms after scrolling stops: glide to the nearest stop in the direction of travel
+// (core.js snapTarget, §7.4 "magnetic stops"). Never under reduced motion, and never
+// when the page is above or below the tour.
 function onScrollEnd() {
  if (reduce) return;
  const [a, b] = range(); if (scrollY < a - 2 || scrollY > b + 2) return;
@@ -382,6 +468,9 @@ function onScrollEnd() {
  scrollToY(y, clamp(Math.abs(y - scrollY) / 900, .6, 1.6));
 }
 
+// The animation loop, every display frame for as long as the page is open (browsers
+// pause it in background tabs). `prog` eases toward `target` (the scroll position), and
+// the page is redrawn only when it moved or something marked the state dirty.
 function frame(now) {
  const dt = Math.min(.05, (now - lastNow) / 1000); lastNow = now;
  if (lenis) lenis.raf(now);
@@ -397,6 +486,9 @@ function frame(now) {
 // list item (data-pin); -1 for anything else.
 const stopOf = el => { const h = el && el.closest ? el.closest(".pin, .card, .item") : null; return h ? +(h.classList.contains("pin") ? h.dataset.go : h.classList.contains("card") ? h.dataset.i : h.dataset.pin) : -1; };
 const mapInView = () => { const r = stage.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+// Light up stop i's pin and card (or nothing, -1). Driven by mouseover/focusin and
+// mouseout/focusout on the whole document, so a pin, its card and its list item all
+// light each other up without a listener per element.
 function setHL(i) {
  if (i === hl) return;
  hl = i;
@@ -463,13 +555,25 @@ const polls = !staticMode;
 let etag = null, lastBody = null, lastPoll = 0;
 // Port: a photo without its own description is read as the CMS's "Photo from
 // {project}" (project.photos.alt), as on the project pages; the API has no CMS words.
-function onData(list) { all = list.map(r => r.photo && !r.photoAlt ? Object.assign(r, {photoAlt: t("project.photos.alt", {project: r.title})}) : r); rebuild(); }
+// With the example labels off (LABEL_EXAMPLES false) a sample picture's description is
+// read without its opening "Example illustration:" (withoutExampleWords, art.js), as
+// the server does on the pages; the API's own copy stays as stored.
+function onData(list) {
+ all = list.map(r => {
+  const alt = LABEL_EXAMPLES ? r.photoAlt : withoutExampleWords(r.photoAlt);
+  return Object.assign(r, {photoAlt: r.photo && !alt ? t("project.photos.alt", {project: r.title}) : alt});
+ });
+ rebuild();
+}
 // Only a real change rebuilds: the first poll usually returns what the page embedded.
 function accept(fc) {
  const body = JSON.stringify((fc && fc.features) || []);
  if (body === lastBody) return;
  lastBody = body; onData(fromCollection(fc));
 }
+// One poll. 304 means nothing changed. Any failure (offline, a 5xx, bad JSON) is logged
+// and otherwise ignored: the map keeps what it has, and only a page that never got any
+// data says the projects couldn't be reached.
 async function poll() {
  lastPoll = Date.now();
  try {
@@ -484,6 +588,9 @@ async function poll() {
   etag = res.headers.get("ETag"); accept(fc);
  } catch (e) { if (all === null) setText($("lede"), "home.hero.unreachable"); console.warn("pins:", e && e.message); }
 }
+// First data: the page's own copy when it has one (the usual case), else a poll. Then
+// a poll every 30 s while the tab is visible, plus one as soon as a hidden tab comes
+// back if the last was 30 s ago or more. If nothing has arrived after 10 s, the hero says so.
 function initData() {
  const timer = setTimeout(() => { if (all === null) setText($("lede"), "home.hero.unreachable"); }, 10000);
  const fc = readJSON("pins-data");
@@ -502,7 +609,11 @@ function initData() {
 /* ---------- Self-hosted MapLibre and Lenis, after first paint (§7.12 rule 3, §16) ---------- */
 const LENIS_SRC = "/vendor/lenis/lenis.min.js", MAPLIBRE_SRC = "/vendor/maplibre-gl/maplibre-gl.js";
 const motionBtn = $("motion"), loadBtn = $("loadmap");
+// A classic <script src> added at run time: same-origin files under /vendor, which the
+// strict CSP's script-src allows. No inline code is ever injected.
 const loadScript = src => new Promise((resolve, reject) => { const s = document.createElement("script"); s.src = src; s.onload = resolve; s.onerror = reject; document.head.append(s); });
+// Can this browser draw WebGL? A throwaway context is made and released at once, so the
+// test doesn't hold one of the few contexts a phone allows.
 function hasWebGL() {
  try {
   const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
@@ -516,6 +627,8 @@ function slowConnection() {
  const c = navigator.connection;
  return Boolean(c && (c.saveData === true || /^(slow-2g|2g|3g)$/.test(c.effectiveType || "")));
 }
+// Load MapLibre (about 800 KB) and start it: at idle on a good connection, or when a
+// visitor on a slow one presses "Load detailed map".
 async function loadMap() {
  // The button goes once used; keyboard focus moves to its neighbour rather than falling
  // back to the top of the page (WCAG 2.4.3).
@@ -523,6 +636,8 @@ async function loadMap() {
  loadBtn.hidden = true; measure(); dirty = true; // the controls' row changed: refit the rail
  try { await loadScript(MAPLIBRE_SRC); initML(); } catch (e) { console.warn("Map: the detailed map didn't load."); }
 }
+// The second stage, after `load` and at idle: Lenis (smooth scrolling) unless motion is
+// reduced, then MapLibre if WebGL works, offered as a button instead on slow connections.
 async function loadExtras() {
  if (!reduce) { try { await loadScript(LENIS_SRC); startLenis(); } catch (e) { /* native scrolling is the fallback */ } }
  if (!hasWebGL()) return;
@@ -581,16 +696,22 @@ if (staticMode) {
  addEventListener("resize", drawStatic);
  if (document.fonts) document.fonts.ready.then(drawStatic);
 } else {
+ // The live tour: size the stage, load the data, draw the first frame at once (so the
+ // canvas map paints before Lenis and MapLibre arrive), then start the loop and listen.
  resize();
  initData();
  if (all === null) rebuild();
  apply(evalState(prog));
  requestAnimationFrame(frame);
 
+ // Scrolling only records the new target and the direction; the frame loop does the
+ // drawing. A passive listener, so it never delays the browser's own scrolling.
  addEventListener("scroll", () => {
   const y = scrollY; if (y !== lastY) { dir = y > lastY ? 1 : -1; lastY = y; }
   target = readProg(); clearTimeout(endTimer); endTimer = setTimeout(onScrollEnd, 160);
  }, {passive: true});
+ // One delegated click listener for every tour control (pins, rail, card arrows, the
+ // outro's buttons and the two in-page links), so rebuilt markup needs no rewiring.
  document.addEventListener("click", e => {
   // "Back to the start" jumps at once and hands focus to the headline it lands on.
   if (e.target.closest("[data-tour-top]")) {

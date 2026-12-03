@@ -3,6 +3,13 @@
 // addresses, a small business gets its business profile, status and date changes
 // touch upcoming check-ins only, someone who is not field staff can't join a field
 // team, the summary is published straight away, and who may do what.
+//
+// Set-up: one app and database for the file and ready sessions from signedInCookie
+// (the "editor" is an admin since R23). Projects are made by posting the real project
+// page form (pageForm below), so each test exercises the same validation, check-in
+// writing and audit as a person pressing Save. A few cases call the services
+// (createProject, updateProject, createProjectRule) directly. "today" is the staff
+// day from the database, so due dates match whatever the machine's clock zone.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,6 +35,9 @@ const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).set
 const daysFrom = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
 
 let nameSeq = 0;
+// The project page's form with sensible defaults: a School project started 75 days
+// ago, with an exact point and the "sent" markers each section of the form posts.
+// overrides changes any field.
 function pageForm(overrides = {}) {
   nameSeq += 1;
   const startDate = overrides.startDate ?? daysFrom(today, -75);
@@ -55,6 +65,7 @@ async function create(who, overrides) {
   return db('projects').where({ id }).first();
 }
 
+// Every check-in of a project, oldest first, with its rule's name.
 const checkinsOf = (projectId) =>
   db('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').where('r.project_id', projectId).orderBy(['c.due_date', 'c.id']).select('c.id', 'c.due_date', 'r.name');
 
@@ -72,6 +83,8 @@ before(async () => {
   };
 });
 
+// A new project gets one "Monthly update" rule and its past and upcoming check-ins
+// at once, so the field app and the To do list have something to show from day one.
 describe('creating a project', () => {
   test('writes one Monthly update rule and its check-ins back to the start (no plan template)', async () => {
     const project = await create(people.editor);
@@ -128,6 +141,9 @@ describe('creating a project', () => {
   });
 });
 
+// Changes only ever touch upcoming check-ins: past ones are history (kept, sent or
+// missed) and are never rewritten. Edits name the updated_at they started from, so a
+// stale form is refused.
 describe('changing a project', () => {
   test('pausing removes upcoming check-ins without an update; active again brings back future ones only', async () => {
     const project = await create(people.editor);
@@ -184,12 +200,14 @@ describe('changing a project', () => {
   });
 });
 
+// Only accounts with the field role may join a field team, because the field team
+// decides who sees the project in the field app.
 describe('field team', () => {
   test('only people who can use the field app can join; the page says so', async () => {
     const project = await create(people.editor);
     const res = await form(people.editor, '/admin/projects', pageForm({ team: [String(people.viewer.id)] }));
     assert.equal(res.status, 422);
-    assert.match(res.text, /Only people who can use the field app can join a field team/);
+    assert.match(res.text, /Only people who can use Rise OnTheGo can join a field team/);
     const fresh = await db('projects').where({ id: project.id }).first();
     const ok = await form(people.editor, `/admin/projects/${project.id}`, pageForm({ name: project.name, team: [String(people.field.id)], expectedUpdatedAt: fresh.updated_at.toISOString() }));
     assert.equal(ok.status, 303);
@@ -197,6 +215,8 @@ describe('field team', () => {
   });
 });
 
+// Old bookmarks keep working: every removed screen answers 301 with its new
+// address, for GET only, so a form posted to an old address is never forwarded.
 describe('old addresses (brief 2.13)', () => {
   test('every removed Projects screen answers 301 to its new place, for any admin role', async () => {
     const project = await create(people.editor);

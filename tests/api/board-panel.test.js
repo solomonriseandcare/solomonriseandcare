@@ -19,6 +19,11 @@
 //   Unarchive never gives a draft a public page past Publish's checks. D4 (R23): the
 //   board is admins' alone; a Website editor is refused every board page and post.
 
+// Set-up: one database (plain seed). Sessions come from signedInCookie(). Problems and
+// applications are inserted straight into the tables by the helpers below; scoring,
+// decisions and status changes go through services/board.js or the real forms. As in
+// board.test.js, `editor` is an admin since R23 and `websiteEditor` is the real editor
+// role, used to prove the refusals. Board emails are only logged (EMAIL_MODE=log).
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -90,6 +95,8 @@ async function application(problemId, over = {}) {
   return { id: a.id, team: a.team_name };
 }
 
+// Small readers of rendered HTML: the application (or problem) ids a page lists, in
+// order; a problem's current status; and one problem's table row in the list.
 const ids = (html, attr = 'data-application-id') => [...html.matchAll(new RegExp(`${attr}="(\\d+)"`, 'g'))].map((m) => Number(m[1]));
 const statusOf = async (id) => (await db('open_problems').where({ id }).first('status')).status;
 const rowOf = (html, id) => new RegExp(`<tr data-problem-id="${id}">[\\s\\S]*?</tr>`).exec(html)?.[0] ?? '';
@@ -103,6 +110,9 @@ before(async () => {
 
 // ---------------------------------------------------------------------------------
 
+// R28 removed the Applications list. Old links and bookmarks must still land somewhere
+// sensible (301, and never to an address built from bad input), every application must
+// still be reachable from its problem's page, and no page may link to the removed list.
 describe('R28: the Applications page is gone', () => {
   test('/admin/board answers 301: to Open problems, ?app=ID to the application, ?problem=ID to the problem', async () => {
     const p = await problem();
@@ -259,6 +269,11 @@ describe('R28: the Applications page is gone', () => {
 
 // ---------------------------------------------------------------------------------
 
+// R29's status flow: draft, open, closed, archived. Each row offers only the next
+// sensible step, bulk actions skip problems they do not fit (with the reason), and
+// every change is audited. The security test is the important one: Archive then
+// Unarchive must never turn a private draft into a public page without the checks
+// Publish makes (a criterion and application dates).
 describe('R29: Open problems', () => {
   test('a new problem offers Draft, Open and Closed, never Archived; the edit form keeps Archived', async () => {
     const fresh = await page(admin, '/admin/board/problems/new').expect(200);

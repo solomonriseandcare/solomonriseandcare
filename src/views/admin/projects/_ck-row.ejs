@@ -18,6 +18,15 @@
   the script's template), errors, choices ({types, every, names}), ro, active (the
   project is Active now), blank (the row offered without JavaScript, added only when it
   has a name).
+  Included three ways by _sec-checkins.ejs: once per row, once as the no-JS blank row,
+  and once inside the <template> with n = "__N__" (project-page.js swaps in the real
+  number in every id, name, for and aria-describedby).
+  Errors are keyed by field and row ("ckName-3"), the same id as the field, so the
+  page's error summary links straight to the right box.
+  "As now" in How often: a saved check-in whose schedule the list can't name (an older
+  plan) keeps it until the person picks another (every = "current").
+  Each row is a fieldset with a visually hidden legend naming the check-in, so a screen
+  reader hears which check-in a Type or Remove belongs to.
 %><%
   const err = (f) => errors[`${f}-${n}`];
   const invalid = (f) => (err(f) ? ' aria-invalid="true"' : '');
@@ -35,6 +44,7 @@
 <li class="proj-ck<%= r.remove ? ' is-removed' : '' %>" data-ck-row data-n="<%= n %>"<%- r.isNew ? ' data-ck-new' : '' %>>
   <fieldset class="proj-ck__set">
     <legend class="visually-hidden"><%= r.isNew ? 'New check-in' : `Check-in: ${r.name}` %></legend>
+<%# A saved row says which check-in it is (ckId); a new row says it is new (ckAdd). The blank no-JS row has neither until named: the server adds it only when it has a name. -%>
     <% if (r.id) { %><input type="hidden" name="ckId-<%= n %>" value="<%= r.id %>"><% } else if (!blank) { %><input type="hidden" name="ckAdd-<%= n %>" value="1"><% } %>
     <div class="proj-ck__grid">
       <div class="field proj-ck__name">
@@ -42,6 +52,7 @@
         <input class="control" id="ckName-<%= n %>" name="ckName-<%= n %>" type="text" maxlength="80" autocomplete="off" value="<%= r.name ?? '' %>"<%- blank ? ' placeholder="Monthly update"' : '' %> data-ck-name data-default-name="<%= blank ? '' : defaultName %>"<%- invalid('ckName') %><%- described('ckName', hasNote ? noteId : null) %>>
         <% if (err('ckName')) { %><p class="field__error" id="ckName-<%= n %>-error"><%= err('ckName') %></p><% } %>
       </div>
+<%# A finished one-time check-in: its type, frequency and day travel as hidden fields and show as words. -%>
       <% if (r.finished) { %>
       <div class="field proj-ck__done">
         <input type="hidden" name="ckDone-<%= n %>" value="1">
@@ -79,6 +90,7 @@
         <% if (err('ckStart')) { %><p class="field__error" id="ckStart-<%= n %>-error"><%= err('ckStart') %></p><% } %>
       </div>
       <% } %>
+<%# Remove: a checkbox, so it works without JavaScript; ticked = this check-in stops on Save (its past check-ins stay). -%>
       <% if (!ro && !blank) { %>
       <div class="proj-ck__remove">
         <input class="proj-ck__remove-box" type="checkbox" id="ckRemove-<%= n %>" name="ckRemove-<%= n %>" value="1"<%= r.remove ? ' checked' : '' %> data-ck-remove<%- invalid('ckRemove') %><%- described('ckRemove') %>>

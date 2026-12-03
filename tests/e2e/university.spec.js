@@ -5,8 +5,9 @@
 //      proposal. The application creates a university CRM record and contact, and the
 //      confirmation email with the private-page ("portal") link is logged; the link
 //      opens the application.
-//   2. An editor scores it on every criterion of the problem's scoring guide; the
-//      weighted score appears once that review is submitted.
+//   2. A reviewer (an admin account since R23) scores it on every criterion of the
+//      problem's scoring guide; the weighted score appears once that review is
+//      submitted.
 //   3. A second reviewer declares a conflict of interest: the page stops offering the
 //      scoring form, the server refuses a score sent anyway (§4 note 2), and the
 //      weighted score is unchanged.
@@ -32,6 +33,13 @@
 // form with its errors (as the page's script shows them, and as the server sends them
 // back), the private page with a report form, a report sent back, and the page for a
 // link that no longer works.
+//
+// Set-up: the phone project (Pixel 7) for the applicant, who never signs in (the
+// private-page link is their only key); desktop staff contexts for two reviewer
+// accounts made here (reviewer1, reviewer2) and the run's admin. Every staff browser is
+// pushed onto `sessions` and closed in `finally`. One long test in named steps, because
+// each step needs what the one before made (the application, its scores, its
+// milestones, its report).
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -52,6 +60,8 @@ const SUBMIT_TIMEOUT_MS = 20_000;
 const HUMAN_FILL_MS = 3_500;
 // A phone camera's original: a JPEG carrying GPS coordinates in its EXIF block.
 const EXIF_GPS_PHOTO = readFileSync(new URL('../fixtures/photo-exif-gps.jpg', import.meta.url));
+// The EXIF header's signature, searched for in the stored photo's bytes to prove the
+// location data was stripped.
 const EXIF_MARK = Buffer.from('Exif\0\0', 'latin1');
 
 /**

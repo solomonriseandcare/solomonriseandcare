@@ -6,6 +6,12 @@
   No style attributes (CSP): geometry is SVG attributes, colours are classes. The
   summary sentence and the "Show the numbers" table say everything the picture does,
   for screen readers and keyboard users and anyone who can't tell the colours apart.
+
+  Included by Spending & traffic (views/admin/spending/index.ejs) and Data → Insights.
+  The model (ids, ticks, column paths, legend, table) is computed in src/admin/charts.js;
+  this file only writes it out, every value escaped. Gridlines and axis labels are
+  aria-hidden (the table holds the same numbers); each mark keeps a <title> so a mouse
+  user gets a tooltip.
 %><% const c = chart; %>
 <figure class="chart" aria-labelledby="<%= c.id %>-title">
   <figcaption id="<%= c.id %>-title" class="chart__title"><%= c.title %></figcaption>

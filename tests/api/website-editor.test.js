@@ -1,6 +1,14 @@
 // The one Website screen (brief §2.4; DECISIONS "Website editor"): its page list, the
 // page in edit mode with its parts marked, the redirects from every removed Website
 // screen (brief §2.13), and Projects on the website (switches, card text, tour order).
+//
+// How the editor works: the Website screen shows the real public page in an iframe
+// with ?edit=1, which makes the page mark each editable part (data-cms-part). Clicking
+// a part opens its fields in the side panel, saved through the versions service; Publish
+// makes the drafts live. ?preview=1 shows the drafts as visitors will see them.
+// Set-up: createTestApp with the demo seed (so there are projects and pins), the CMS
+// registry synced, and one ready session per role from signedInCookie. Some checks
+// call the editor's services (website-editor.js, project-website.js) directly.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,6 +33,9 @@ before(async () => {
   for (const role of ['admin', 'editor', 'viewer', 'field']) people[role] = await session([role]);
 });
 
+// The list on the left is built from the CMS registry and the site's real pages, and
+// the tests prove they agree both ways: every registry page is editable somewhere, and
+// every page the site serves is in the list.
 describe('the page list', () => {
   test('the brief’s order: Projects on the website, every public page, Header & footer, then other words', async () => {
     const views = await websiteViews();
@@ -32,7 +43,8 @@ describe('the page list', () => {
     assert.equal(labels[0], 'Projects on the website');
     const pages = views.filter((v) => v.group === 'pages').map((v) => v.label);
     const fixed = pages.filter((l) => !l.startsWith('Our work:'));
-    assert.deepEqual(fixed, ['Home', 'About', 'Our impact', 'Accountability', 'Reports and documents', 'Get involved', 'Donate', 'Contact', 'University board', 'Privacy', 'Accessibility']);
+    // No Reports and documents: its documents and words are Accountability's (DECISIONS §152).
+    assert.deepEqual(fixed, ['Home', 'About', 'Our impact', 'Accountability', 'Get involved', 'Donate', 'Contact', 'University board', 'Privacy', 'Accessibility']);
     assert.equal(pages.filter((l) => l.startsWith('Our work:')).length, await db('pillars').count({ n: '*' }).first().then((r) => Number(r.n)));
     assert.deepEqual(views.filter((v) => v.group === 'every-page').map((v) => v.label), ['Header & footer']);
     assert.deepEqual(views.filter((v) => v.group === 'other').map((v) => v.label), ['A project’s page', 'A business’s page', 'Error messages', 'Staff sign-in']);
@@ -143,6 +155,9 @@ describe('the screen', () => {
   });
 });
 
+// Edit and preview mode add data-cms-part markers so the editor knows what was
+// clicked; the public page must carry none (they would be noise for visitors and
+// search engines).
 describe('parts of a page (amendment I1)', () => {
   test('edit and preview mark each element with its part (one block or one list); the public page does not', async () => {
     const edit = (await people.editor.get('/about?edit=1').expect(200)).text;
@@ -181,6 +196,9 @@ describe('parts of a page (amendment I1)', () => {
   });
 });
 
+// Projects on the website: one form saves every row's switches and card text.
+// rowFields() builds one row's fields as the form posts them, including the
+// updatedAt it was drawn from, so a stale row is refused rather than overwriting.
 describe('Projects on the website', () => {
   const post = (who, body) => request.post('/admin/website/projects').set('Cookie', who.cookie).type('form').send({ _csrf: who.csrf, ...body });
   const rowFields = (p, over = {}) => {
@@ -213,6 +231,8 @@ describe('Projects on the website', () => {
     assert.equal(now.onMap, true);
   });
 
+  // All rows are saved together or not at all: one bad row (here a map pin without
+  // card text) refuses the whole form, so the table never ends up half saved.
   test('On the map needs card text; nothing is saved while any row has a problem', async () => {
     const [p, q] = (await listWebsiteProjects()).filter((x) => x.onMap);
     const res = await post(people.editor, { ...rowFields(p, { cardText: '' }), ...rowFields(q, { show: false, map: false }) }).expect(422);

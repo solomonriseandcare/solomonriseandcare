@@ -2,6 +2,11 @@
 // renderer drawing the precached coastline from coastline.js: no map library and no
 // tiles (§10.12), so it works in airplane mode and costs ~9 KB once.
 
+// Who calls it: satmap.js renderFallback, whenever the satellite tiles cannot show
+// (offline, no provider configured, tiles failing, Data Saver). coastline.js is the
+// public site's map data (precached by sw.js), so the island shapes are the same ones
+// the website's map draws. All colours are drawn on a canvas, so the CSP style rules do
+// not apply here, and the canvas is aria-hidden or named by its container (satmap.js).
 import { PATHS, proj, KM } from '/js/map/coastline.js';
 
 const [SB_D, NB_D] = PATHS.split('|');
@@ -29,6 +34,8 @@ export function distanceKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+// The view [centre x, centre y, width] in coastline units: the whole country with no
+// point, else a box around the project's star and the GPS dot.
 function camera(points, W, H) {
   if (!points.length) return [2090, 1155, 4180];
   const xs = points.map((p) => p[0]);
@@ -39,6 +46,7 @@ function camera(points, W, H) {
   return [(x0 + x1) / 2, (y0 + y1) / 2, w];
 }
 
+// A five-pointed star path (the project's spot), radius r in screen px.
 function star(ctx, x, y, r) {
   ctx.beginPath();
   for (let i = 0; i < 10; i += 1) {

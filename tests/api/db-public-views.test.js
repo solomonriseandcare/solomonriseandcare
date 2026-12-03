@@ -9,6 +9,18 @@
 //     checked only at the approval transition.
 // Page and pin assertions belong to the web and examples lanes (R56, R39).
 
+// Why test the views directly: the public pages, the map and the API all read numbers
+// from SQL views (v_public_results, v_project_results, v_project_progress,
+// v_media_public_usable...). If a view lets a draft, a deleted project or an example
+// row through, every page that reads it is wrong at once, so the rules live in the
+// views and are tested there.
+//
+// Set-up: useTestDb() alone (no app). One superuser connection (`su`) runs plain SQL,
+// closed through registerTeardown before the database is dropped. The before() hook
+// makes two real projects, one example project and several metrics, with entries
+// whose numbers make leaks obvious: the example project's values are far larger
+// (5000 against 100 and 20), so any leak changes a total visibly. Settings are written
+// straight into the settings table, as the views read them.
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -71,6 +83,8 @@ async function entry(projectId, values, { visitDate = '2026-06-01', isExample = 
   return id;
 }
 
+// Readers for the three views most tests check: the organisation-wide figure, one
+// project's figure, and a project's public progress (approved entries and last visit).
 const result = async (metricId) => one(`select value::float as value, as_of_date, source_report_count, is_example from v_public_results where metric_definition_id = $1`, [metricId]);
 const projectResult = async (projectId, metricId) =>
   one(`select value::float as value, is_example from v_project_results where project_id = $1 and metric_definition_id = $2`, [projectId, metricId]);
@@ -103,6 +117,8 @@ before(async () => {
   ).id;
 });
 
+// The setting must be a real JSON boolean; anything else reads as off, so a typo can
+// never switch example projects onto the live site.
 describe('srca_show_example_projects()', () => {
   test('false when the row is missing or not a boolean, else its value', async () => {
     await q(`delete from settings where key = 'show_example_projects'`);
@@ -121,6 +137,9 @@ describe('srca_show_example_projects()', () => {
   });
 });
 
+// With the switch on, an example project may show on its own page (with its badge);
+// organisation-wide totals stay real-only either way. Only show_example_data, the local
+// demo setting, lets example rows into the totals.
 describe('example projects (D7)', () => {
   test('switch off: no example row anywhere public', async () => {
     await setting('show_example_projects', false);
@@ -178,6 +197,9 @@ describe('example projects (D7)', () => {
   });
 });
 
+// A draft or a Recently deleted project contributes nothing to public figures, progress
+// or goals, while staff views still see its entries; Restore brings it all back. The
+// CHECK constraints stop such a project from ever being marked published.
 describe('the live-project rule (D8)', () => {
   test('a deleted project’s approved figures leave the public numbers and come back on Restore', async () => {
     assert.equal((await result(fx.sum)).value, 120);
@@ -222,6 +244,9 @@ describe('the live-project rule (D8)', () => {
   });
 });
 
+// The rule is a database trigger, so it holds whatever path writes the row (a screen,
+// the Data screen, a script). It fires only when an approval is newly made, so an old
+// self-approval stays editable after its admin loses the role.
 describe('self-approval: admins only (D10, R20)', () => {
   /** Run as the app's role in a transaction that is rolled back. */
   async function asApp(fn) {

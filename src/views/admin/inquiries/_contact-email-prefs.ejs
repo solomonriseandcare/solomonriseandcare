@@ -3,7 +3,8 @@
   above the history with the panel's locals (c, perms, fmt, csrfToken), and rendered
   as its own page by src/routes/admin/inquiries-email-prefs.js (standalone: true).
   Per person: "Gets news: Yes (ticked the box on {date}) / Yes (spoken yes recorded by
-  {staff} on {date}) / No / No (they asked to stop)", what they asked to stop, and for
+  {staff} on {date}) / No / No (they asked to stop)", what they asked to stop (each
+  kind, and "updates on {project}" for a stop of one project's updates), and for
   staff with crm.edit
   Record a spoken yes, Stop news and Record an unsubscribe request; then each
   "Follows {project} since {date}" with Stop.
@@ -13,6 +14,12 @@
   for news again", the only way to lift the stop.
   Locals: emailPrefs (contactEmailPrefs(), from the route; when the Contacts route does
   not pass it yet, the panel links to the page instead), standalone.
+  Every form posts to src/routes/admin/inquiries-email-prefs.js with a hidden `back`
+  (panel or page) so the answer returns where the person was. Forms that stop emails
+  carry data-confirm (the admin's confirm dialog asks first; without JavaScript they
+  submit at once). The heading is h2 on its own page and h3 inside the panel, so the
+  outline stays right in both places. Help texts are tied to their buttons with
+  aria-describedby, one id per person.
 -%>
 <%
   const standalone = locals.standalone === true;
@@ -32,11 +39,12 @@
 <% } else if (!prefs.people.length) { -%>
   <p class="muted">No people on this contact.</p>
 <% } else { -%>
-<% for (const p of prefs.people) { const stops = Object.entries(STOP_WORDS).filter(([k]) => p.stopped[k]); const newsStopped = p.stopped.news || p.stopped.all; -%>
+<% for (const p of prefs.people) { const stops = [...Object.entries(STOP_WORDS).filter(([k]) => p.stopped[k]).map(([, words]) => words), ...(p.stopped.projects ?? []).map((pr) => `updates on ${pr.name}`)]; const newsStopped = p.stopped.news || p.stopped.all; -%>
   <div class="inq-email-prefs__person">
 <% if (prefs.people.length > 1) { -%>
     <p class="inq-email-prefs__name"><strong><%= p.name %></strong><% if (p.email) { %> (<%= p.email %>)<% } %></p>
 <% } -%>
+<%# What is true now: news (a stop wins over the ticked box), stops, follows. -%>
     <dl class="details-list inq-kv">
       <div><dt>Gets news</dt><dd>
 <% if (newsStopped) { -%>
@@ -50,7 +58,7 @@
 <% } -%>
       </dd></div>
 <% if (stops.length) { -%>
-      <div><dt>Asked to stop</dt><dd><%= stops.map(([, words]) => words).join('; ') %><% if (p.stopped.sources.length) { %> (<%= p.stopped.sources.map((s) => SOURCE_WORDS[s] ?? s).join(', ') %>)<% } %></dd></div>
+      <div><dt>Asked to stop</dt><dd><%= stops.join('; ') %><% if (p.stopped.sources.length) { %> (<%= p.stopped.sources.map((s) => SOURCE_WORDS[s] ?? s).join(', ') %>)<% } %></dd></div>
 <% } -%>
       <div><dt>Project updates</dt><dd>
 <% if (!p.follows.length) { -%>
@@ -72,6 +80,8 @@
 <% } -%>
       </dd></div>
     </dl>
+<%# What staff with crm.edit can record: a spoken yes (only offered when news is off or
+    stopped), Stop news, and an unsubscribe request (stops all public mail). -%>
 <% if (perms.canEdit && p.email) { -%>
     <details class="inq-details"<% if (standalone) { %> open<% } %>>
       <summary>Record a choice about emails<span class="visually-hidden"> for <%= p.name %></span></summary>

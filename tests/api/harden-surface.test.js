@@ -4,6 +4,16 @@
 // database statement timeout, the backstop rate limit and the short public caches.
 // (The nginx body-size change, SB-7, is not shipped tonight: ORCHESTRATOR_AMENDMENTS §C
 // keeps .platform/nginx as it is until it can be checked with nginx -t; needs-julian.md.)
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data) and the real app; rate limits are reset before every test. Most checks are
+// plain requests as an anonymous visitor would send them. A few build a tiny Express app
+// around one piece (the error handler, the NUL-stripping middleware) to feed it inputs
+// the real routes never produce. Client addresses are set with X-Forwarded-For, as the
+// load balancer passes them on, so each rate-limit test acts as its own client.
+// Why it matters: a scanner learns from error pages, headers and timing which framework
+// and database run here, and which emails have accounts. Every answer here is made to
+// look the same whatever caused it.
 
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,10 +37,13 @@ const { signRenderTime } = await import('../../src/services/spam.js');
 const { STATEMENT_TIMEOUT_MS } = await import('../../src/db.js');
 
 const ROOT = new URL('../../', import.meta.url);
+// Read a repository file (robots.txt, the error page) relative to the project root.
 const read = (rel) => readFile(new URL(rel, ROOT), 'utf8');
 
 beforeEach(() => resetRateLimits());
 
+// SB-12: robots.txt keeps search engines off staff, field, sign-in and applicant pages;
+// security.txt tells researchers where to report a problem.
 describe('robots.txt and security.txt (SB-12)', () => {
   test('robots.txt opens the public site and closes staff, field, sign-in, applicant, API and media query addresses', async () => {
     const res = await request.get('/robots.txt').expect(200).expect('Content-Type', /^text\/plain/);
@@ -59,6 +72,7 @@ describe('robots.txt and security.txt (SB-12)', () => {
   });
 });
 
+// Headers every response carries, static files included.
 describe('headers on every response (SB-12)', () => {
   test('Permissions-Policy everywhere, static files included; camera and location only for this site', async () => {
     for (const path of ['/', '/robots.txt', '/field/', '/api/public/results', '/login', '/no-such-page']) {
@@ -84,6 +98,9 @@ describe('headers on every response (SB-12)', () => {
   });
 });
 
+// Errors look the same whatever caused them: no Express method list, no "Redirecting
+// to" text, no parser or database wording. The real cause goes to the log only, and
+// never with what the visitor typed (D1: logs must not hold personal data).
 describe('uniform errors (no framework hints)', () => {
   test('OPTIONS, TRACE and other methods: the ordinary error answer, never Express’s method list', async () => {
     for (const [method, path] of [['options', '/'], ['options', '/login'], ['trace', '/'], ['options', '/api/public/results']]) {
@@ -107,7 +124,7 @@ describe('uniform errors (no framework hints)', () => {
     assert.equal(field.text, '');
     // …and /field/ itself is the app, not another redirect (routing is not strict).
     const shell = await request.get('/field/').expect(200).expect('Content-Type', /html/);
-    assert.match(shell.text, /<title>SRCA Field<\/title>/);
+    assert.match(shell.text, /<title>Rise OnTheGo<\/title>/);
     await request.get('/field/?x=1').expect(200);
     assert.equal((await request.get('/x').expect(404)).headers['x-powered-by'], undefined);
   });
@@ -183,6 +200,8 @@ describe('uniform errors (no framework hints)', () => {
   });
 });
 
+// A NUL character in a form field used to make Postgres refuse the text and the app
+// answer 500. Input is cleaned before it reaches any route.
 describe('NUL characters never reach the database (D1)', () => {
   test('stripNulFrom cleans strings, arrays, nested values and keys', () => {
     assert.deepEqual(stripNulFrom({ a: 'x\u0000y', b: ['\u0000', 'ok'], c: { d: 'e\u0000' }, 'k\u0000ey': 'v', n: 3 }), { a: 'xy', b: ['', 'ok'], c: { d: 'e' }, key: 'v', n: 3 });
@@ -227,6 +246,8 @@ describe('NUL characters never reach the database (D1)', () => {
   });
 });
 
+// BB-13: bidi override and zero-width characters can make a name read differently from
+// what is stored (spoofing). They are removed; joiners that some scripts need stay.
 describe('invisible characters that can spoof text are removed too (BB-13)', () => {
   test('bidi overrides and isolates, zero-width space, word joiner and BOM go; ZWJ and ZWNJ stay', () => {
     const spoof = 'Fu\u202Ezz\u200B\uFEFF\u2060\u202A\u202B\u202C\u202D\u2066\u2067\u2068\u2069!';
@@ -273,6 +294,8 @@ describe('invisible characters that can spoof text are removed too (BB-13)', () 
   });
 });
 
+// A runaway query (or a transaction left open) is cut off by Postgres itself, so one bad
+// request can't hold a connection for ever.
 describe('the database cuts off runaway statements (SB-12)', () => {
   test('the app’s connections carry statement_timeout and idle_in_transaction_session_timeout', async () => {
     const { rows } = await db.raw("select current_setting('statement_timeout') as st, current_setting('idle_in_transaction_session_timeout') as it");
@@ -281,6 +304,9 @@ describe('the database cuts off runaway statements (SB-12)', () => {
   });
 });
 
+// SB-4: a backstop limit per client address on every page and public API, so one
+// script can't flood the instance. Signed-in staff are exempt, so a flood from a shared
+// office network doesn't lock SRCA out of their own site.
 describe('backstop rate limit (SB-4)', () => {
   const from = (ip) => (path) => request.get(path).set('X-Forwarded-For', `${ip}, 10.42.0.9`);
 
@@ -315,6 +341,8 @@ describe('backstop rate limit (SB-4)', () => {
   });
 });
 
+// SB-4, ACC-6: public results and the inquiry form's project list are cached in memory
+// for a short time, so a burst of visitors costs one query instead of hundreds.
 describe('short public caches (SB-4, ACC-6)', () => {
   test('shortCache: one load per TTL, shared by concurrent callers, cleared on demand, off at 0', async () => {
     let loads = 0;
@@ -364,6 +392,9 @@ describe('short public caches (SB-4, ACC-6)', () => {
   });
 });
 
+// Account enumeration: the sign-in page answers exactly the same (status, headers,
+// words, rate-limit counters) for an unknown email, a wrong password, a disabled and an
+// invited account, so nobody can probe which emails work at SRCA.
 describe('the sign-in page does not reveal which emails have accounts', () => {
   /** POST /login (staff or field: the field app sends people to /login?next=/field/). */
   async function attempt(email, password, { ip, next } = {}) {

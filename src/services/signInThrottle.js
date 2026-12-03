@@ -22,8 +22,13 @@
 // Counts live in memory, one store per app instance, like the rate limiters in
 // middleware/rateLimits.js: with the one or two instances SRCA runs, a client could get
 // at most double the budget. Unlock now (Team, final polish R27) clears this instance's
-// counts for an account (clearAccount); another instance's lapse on their own. Each try is claimed synchronously before the secret is
-// checked (claim), so parallel requests cannot all slip in under the limit.
+// counts for an account (clearAccount); another instance's lapse on their own. Each try
+// is claimed synchronously before the secret is checked (claim), so parallel requests
+// cannot all slip in under the limit. A restart forgets every count and lock.
+//
+// Who calls it: services/users.js only (authenticate and changePassword for passwords,
+// startRecheck/clearRecheck for re-checks, recordLogin to clear, lockState/unlockAccount
+// for Team). Nothing here touches the database.
 
 import { ipKeyGenerator } from 'express-rate-limit';
 
@@ -35,8 +40,17 @@ const MEMORY_MS = 24 * 60 * 60 * 1000;
 /** Oldest entries are dropped beyond this many (memory bound against address spraying). */
 const MAX_ENTRIES = 20_000;
 
+// The clock, replaceable by tests (setSignInThrottleClock).
 let now = () => Date.now();
-/** key → { failures, lockedUntil, lockedAt, lastLockEnd, level, touched } */
+/**
+ * key → { failures, lockedUntil, lockedAt, lastLockEnd, level, touched }
+ *   failures     wrong tries in the current run (claimed tries included)
+ *   lockedUntil  ms when the current lock ends, 0 when not locked
+ *   lockedAt     when the current lock was set (lets refund tell its own lock apart)
+ *   lastLockEnd  when the last lock ended or ends (the escalation is kept for a day after)
+ *   level        how many locks in a row: the next lasts 15 min × 2^level, at most 24 h
+ *   touched      the last try, for forgetting a short run after a quiet day
+ */
 const entries = new Map();
 
 /** The password counter's key: this account from this client address. */
@@ -49,10 +63,16 @@ export function recheckKey(req) {
   return `recheck:${req.sessionID}`;
 }
 
+/** How long a lock at this escalation level lasts: 15, 30, 60 minutes … capped at 24 hours. */
 function lockMs(level) {
   return Math.min(BASE_LOCK_MS * 2 ** level, MAX_LOCK_MS);
 }
 
+/**
+ * The entry for a key with time applied first: an expired lock is lifted, an old
+ * escalation or short run is forgotten, and an entry with nothing left is deleted (null).
+ * Every public function reads through this, so there is no timer to clean up.
+ */
 function read(key) {
   const e = entries.get(key);
   if (!e) return null;
@@ -76,6 +96,7 @@ function read(key) {
   return e;
 }
 
+/** Store an entry as the most recently used, dropping the oldest beyond MAX_ENTRIES. */
 function write(key, e) {
   // Re-inserting moves the key to the end, so the Map stays in least-recently-used order.
   entries.delete(key);

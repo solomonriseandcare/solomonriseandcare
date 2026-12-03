@@ -5,6 +5,13 @@
   database for every project. This is what the field app's Entry form asks for
   (project_indicators). Ticked indicators are saved in the order shown.
   Locals: page, values, errors, ro.
+  Included by show.ejs inside the project form. Each row posts ind=<metric id> when used
+  and req=<metric id> when Required; the hidden indicatorsSent=1 in show.ejs makes "none
+  ticked" mean none. page.can.newIndicator is metrics.edit. New indicators come in
+  numbered rows (newIndLabel-n, newIndUnit-n, newIndReq-n) read by
+  services/projects.js parseProjectPageForm, at most 10. Retired indicators are not
+  listed (§70); a project that used one keeps its past numbers.
+  The Required switch is disabled by project-page.js while its row is unticked.
 %><%
   const e = (k) => errors[k];
   const used = new Set(values.indicatorIds.map(String));
@@ -29,6 +36,7 @@
   </div>
   <% if (e('indicatorIds') || e('requiredIds')) { %><p class="field__error" id="proj-indicators-error"><%= e('indicatorIds') || e('requiredIds') %></p><% } %>
 
+<%# "+ Add a new indicator": open from the start when the refused Save had new rows or a message about them. -%>
   <% if (!ro && page.can.newIndicator) { %>
   <details class="proj-newind" id="proj-new-ind" data-new-indicators<%= values.newIndicators?.length || e('newIndicators') ? ' open' : '' %>>
     <summary class="button">+ Add a new indicator</summary>

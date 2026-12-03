@@ -10,6 +10,13 @@
 // in the database (nothing is deleted) and nothing reads them any more.
 //
 // Each function receives the sync's transaction and only reads.
+//
+// Called only by services/cms.js syncRegistry(), and only for a block or list that is
+// missing from the database, so on production these ran once, on the first boot of
+// the release that introduced them; on every later boot they are skipped.
+// Tables read: settings (online_giving_link), crm_records (show_as_partner,
+// public_name, public_website, public_logo_media_id, is_example) and
+// v_media_public_usable (a logo is copied only if it may be shown publicly).
 
 import { checkFormat, httpsHref } from '../services/cms.js';
 
@@ -22,6 +29,8 @@ export const IMPORT_NOTE_PARTNERS = 'Moved from the CRM partner listing';
  * @type {Record<string, (trx: import('knex').Knex.Transaction) => Promise<string|undefined>>}
  */
 export const FIRST_BLOCK_VALUES = {
+  // Only an https address is carried over (httpsHref); anything else leaves the block
+  // empty, which hides the Give online button.
   'donate.give_online.link': async (trx) => {
     const row = await trx('settings').where({ key: 'online_giving_link' }).first('value');
     return httpsHref(row?.value) ?? undefined;
@@ -42,6 +51,8 @@ export const FIRST_LIST_ITEMS = {
       .where('r.is_example', false)
       .orderByRaw('lower(r.public_name), r.id')
       .select('r.id', 'r.public_name', 'r.public_website', 'u.media_id as logo');
+    // At most 40 (the list's maxItems), names cut to the field's 120 characters, and a
+    // website kept only if it is a proper http(s) address within the 300-character field.
     return rows.slice(0, 40).map((r) => {
       const site = String(r.public_website ?? '');
       return {

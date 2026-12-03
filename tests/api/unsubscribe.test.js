@@ -5,6 +5,17 @@
 // the same way; bad links are throttled per IP while 200 good one-click POSTs from one
 // IP are all honoured; a staff link turns off exactly one alert and never touches
 // account mail; a news unsubscribe clears newsletter_opt_in; audit rows hold no address.
+//
+// How the links work: every automatic email carries a token (made by
+// src/services/email-links.js) holding a SHA-256 of the address, a category (news,
+// automatic, project_updates with a project, or a staff alert) and the day it was
+// made, sealed with AES-256-GCM so it can be neither read nor changed without the key.
+// The address itself is never stored by an unsubscribe: email_suppressions keeps the
+// same hash, and every later send checks it. Links work for 400 days.
+// Set-up: createTestApp with the demo seed, one demo project made real
+// (email-mail-fixtures.js), and people and follows made per test. Tokens are made with
+// the real makePublicToken / makeStaffToken. Both rate limiters are reset before each
+// test so one test's throttling never spills into the next.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,8 +29,11 @@ const email = await import('../../src/services/email.js');
 const { resetUnsubscribeLimits, FAILURE_LIMIT, TOKEN_LIMIT } = await import('../../src/routes/site/unsubscribe.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
+// What a mail program posts for RFC 8058 one-click unsubscribe; nothing else counts
+// as one-click.
 const ONE_CLICK = 'List-Unsubscribe=One-Click';
 const oneClick = (token) => request.post(`/unsubscribe/${token}`).type('form').send(ONE_CLICK);
+// The suppression rows for one address hash, in a compact shape for deepEqual.
 const suppressions = async (hash) =>
   (await db('email_suppressions').where({ email_hash: hash }).orderBy('id').select('category', 'project_id', 'source')).map((r) => ({
     category: r.category,
@@ -40,6 +54,8 @@ beforeEach(async () => {
 });
 
 /** A visitor opens the page and presses a button. */
+// A person on the page: open it (which sets the visitor's CSRF cookie and token),
+// then press a button, optionally without the token or from another site's Origin.
 async function pressButton(token, scope, { withToken = true, origin } = {}) {
   const a = agent();
   const page = await a.get(`/unsubscribe/${token}`).expect(200);
@@ -48,6 +64,8 @@ async function pressButton(token, scope, { withToken = true, origin } = {}) {
   return req.send(withToken ? { _csrf: csrfFrom(page.text), scope } : { scope });
 }
 
+// GET must change nothing: mail scanners and link previewers open links
+// automatically, and a stop must never happen without the person's click.
 describe('GET /unsubscribe/:token', () => {
   test('shows what the link stops and two buttons, changes nothing, and is never indexed or cached', async () => {
     const p = await makePerson(db, { optIn: true });
@@ -90,6 +108,8 @@ describe('GET /unsubscribe/:token', () => {
   });
 });
 
+// One-click comes from the mail program, not a browser, so it has no CSRF token.
+// It is accepted only with the exact RFC 8058 body, and repeating it is harmless.
 describe('one-click POST (RFC 8058)', () => {
   test('a good link stops its own scope without a CSRF token or Origin, and a repeat answers 200', async () => {
     const p = await makePerson(db);
@@ -139,6 +159,8 @@ describe('one-click POST (RFC 8058)', () => {
   });
 });
 
+// The page's own buttons are a normal form: they need the CSRF token and this
+// site's Origin, so another site cannot unsubscribe someone by posting the form.
 describe('the page’s buttons', () => {
   test('“Stop all” with the visitor token stops everything for the address; “Stop these” only its category', async () => {
     const p = await makePerson(db, { optIn: true });
@@ -165,6 +187,9 @@ describe('the page’s buttons', () => {
   });
 });
 
+// Every kind of bad link gets the same 410 page (so the answer reveals nothing about
+// why), while one-click always answers 200 OK. Bad links are rate limited per IP; good
+// ones are not, so a mail provider sending many real one-clicks is never refused.
 describe('bad links', () => {
   function badTokens(address) {
     const good = links.makePublicToken({ email: address, category: 'news' });
@@ -226,6 +251,8 @@ describe('bad links', () => {
   });
 });
 
+// A project removed for good takes its follows with it; its old links must still
+// answer cleanly and must not leave a suppression row pointing at a missing project.
 describe('a project deleted for good (purged from Recently deleted)', () => {
   /** A bare published project, followed by a new person, with their link; then purged. */
   async function purgedProjectLink() {
@@ -282,6 +309,8 @@ describe('the per-link limit never claims a stop that did not run', () => {
   });
 });
 
+// A staff alert link turns off that one alert in user_preferences. It never adds a
+// suppression, so sign-in alerts and other account mail keep reaching staff.
 describe('staff alert links', () => {
   test('turn off exactly one alert, and can never stop account mail', async () => {
     const admin = await createUser({ roles: ['admin'], mfa: false });

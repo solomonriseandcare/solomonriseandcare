@@ -24,6 +24,9 @@
 /** Every module tour.js imports, directly or through another (static imports only). */
 export const IMPORTS = ['./coastline.js', './core.js', './art.js', './canvas.js', './connector.js'];
 
+// Only Home has the tour's #stage; anywhere else this file does nothing. The preload
+// links are same-origin module files, which the strict CSP's script-src allows; the
+// dynamic import() is the same file the server would otherwise have listed.
 if (document.getElementById('stage')) {
   for (const path of IMPORTS) {
     const link = document.createElement('link');

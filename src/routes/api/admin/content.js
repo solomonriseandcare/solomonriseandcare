@@ -27,6 +27,15 @@
 //   POST   /content-lists/:key/items/:id/keep   keep an item marked for removal
 //   POST   /content-lists/:key/order/discard    put the live order back
 //   POST   /content-lists/:key/items/:id/restore
+//
+// Errors: zod parse failures answer 400 invalid_input with each field's message, and
+// HttpErrors from the services keep their status (404 not_found, 409 stale_update,
+// 422 cannot_publish with every problem in details), all as JSON through
+// middleware/errors.js. Express 5 passes a rejected async handler to that middleware,
+// so no handler here needs its own try/catch.
+//
+// Called by public/js/admin/editor.js (and its helpers) from the Website screen, with
+// fetch() and the X-CSRF-Token header.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -68,6 +77,8 @@ const canView = requireCan('website.view');
 const canEdit = requireCan('website.edit');
 const canPublish = requireCan('website.publish');
 
+// Input schemas. Strings are capped so a request can never make the server scan or
+// store something huge; the services check that a key or page actually exists.
 const pageQuery = z.object({
   page: z.string().trim().min(1).max(120).optional(),
   q: z.string().trim().max(200).optional(),
@@ -127,6 +138,9 @@ function permissions(user) {
   return { canEdit: can(user, 'website.edit'), canPublish: can(user, 'website.publish') };
 }
 
+// GET /content (website.view). Without page or q: the editor's start-up data (its page
+// list with counts, the link picker's pages, the token names, the person's buttons).
+// With ?page= (a registry page name) or ?q= (search): that page's blocks and lists.
 router.get('/content', canView, async (req, res) => {
   const { page, q } = pageQuery.parse(req.query);
   const perms = permissions(req.user);
@@ -139,6 +153,8 @@ router.get('/content', canView, async (req, res) => {
   return res.json({ page: page ?? null, path: info?.path ?? null, label: info?.label ?? page ?? null, ...content, ...perms });
 });
 
+// GET /content/section (website.view): one part of a page for the side panel, plus the
+// names of every view that shows the same registry page ("Also on Donate, Contact").
 router.get('/content/section', canView, async (req, res) => {
   const { page, section } = sectionQuery.parse(req.query);
   const views = await websiteViews();
@@ -150,6 +166,10 @@ router.get('/content/blocks/:key', canView, async (req, res) => {
   res.json({ block: await getBlock(blockKey.parse(req.params.key)) });
 });
 
+// PUT /content/blocks/:key (website.edit): save a draft (editor.js autosaves after a
+// pause in typing, 800 ms, inside §8.3's "within 2 s"). Body: blockInputSchema in
+// approvals-website.js, e.g. {textValue, expectedUpdatedAt}. Answers the block as
+// saved; nothing changes on the public site.
 router.put('/content/blocks/:key', canEdit, async (req, res) => {
   const key = blockKey.parse(req.params.key);
   guardEmailWords(req.user, { keys: [key] });
@@ -168,6 +188,8 @@ router.get('/content/blocks/:key/versions', canView, async (req, res) => {
   res.json(await blockVersions(blockKey.parse(req.params.key)));
 });
 
+// Restore copies an old version into a new draft; publishing it is a separate step,
+// so website.edit is enough here.
 router.post('/content/blocks/:key/restore/:versionId', canEdit, async (req, res) => {
   const key = blockKey.parse(req.params.key);
   guardEmailWords(req.user, { keys: [key] });
@@ -187,19 +209,25 @@ router.post('/content/publish', canPublish, async (req, res) => {
   return res.json(out);
 });
 
+// GET /content/sources/:type/:id (website.view): where words marked data-cms-source
+// are edited ("This comes from Projects → Rainwater tanks").
 router.get('/content/sources/:type/:id', canView, async (req, res) => {
   const type = z
     .string()
     .regex(/^[a-z_]{1,40}$/)
     .parse(req.params.type);
   const id = z.string().min(1).max(64).parse(req.params.id);
-  // The person asking decides what may be named (board records need board.view).
+  // The person asking decides what may be named (board records need board.view,
+  // records edited on the Projects screens projects.view).
   res.json({ source: await describeSource(type, id, { user: req.user }) });
 });
 
 // ---------------------------------------------------------------------------------
 // Lists
 
+// No list is on the Emails page (the registry declares lists only on About, Contact
+// and Donate), so the list routes need no guardEmailWords check. A list added to the
+// Emails page later would need one here.
 const listKey = z.string().min(3).max(120);
 const addBody = z.object({ values: z.record(z.string(), z.unknown()).optional() }).strict();
 const updateBody = z.object({ fields: z.record(z.string(), z.unknown()) }).strict();
@@ -211,6 +239,8 @@ router.get('/content-lists/:key', canView, async (req, res) => {
   res.json({ list, removed });
 });
 
+// Add an item: a draft at the end of the list, visible on the site once published.
+// 422 list_full when the list already holds maxItems.
 router.post('/content-lists/:key/items', canEdit, async (req, res) => {
   const { values } = addBody.parse(req.body ?? {});
   const out = await addItem(listKey.parse(req.params.key), values ?? {}, { req });
@@ -242,6 +272,7 @@ router.post('/content-lists/:key/order/discard', canEdit, async (req, res) => {
   res.json({ list: await discardListOrder(listKey.parse(req.params.key), { req }) });
 });
 
+// Put a removed item back, as a draft (it goes live again with the next Publish).
 router.post('/content-lists/:key/items/:id/restore', canEdit, async (req, res) => {
   res.json({ list: await restoreItem(listKey.parse(req.params.key), req.params.id, { req }) });
 });

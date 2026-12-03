@@ -1,6 +1,10 @@
 // Settings → Organization (brief §2.11; admins only): the team inbox, audited as
 // settings.update; empty means no team inbox; none of the settings removed from the
 // screen is offered; the notes point to Inquiries and Website.
+//
+// Set-up: one app and database for the file. Accounts come from signedInCookie (a
+// ready session row, no /login), because sign-in itself is tested elsewhere; this file
+// only cares what each role may do on the Organization screen.
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,15 +14,21 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const { getSetting, setSetting } = await import('../../src/services/settings.js');
 
+// A signed-in caller for these roles: get() for pages, form() for a form post with
+// the session's CSRF token, as the browser sends it.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
   return { id, get: (url) => request.get(url).set('Cookie', cookie), form: (url, body) => request.post(url).set('Cookie', cookie).set('X-CSRF-Token', res.body.csrfToken).type('form').send(body) };
 }
 
+// notification_email is a shared setting row, so the file puts it back to "none"
+// when it finishes, whatever the tests left.
 after(() => setSetting('notification_email', null, null).catch(() => {}));
 
 describe('Organization', () => {
+  // Editors and viewers get 403 on both the page and the save, so the team inbox
+  // cannot be changed by reading the form and posting it directly.
   test('admins only', async () => {
     for (const roles of [['editor'], ['viewer']]) {
       const who = await session(roles);
@@ -27,6 +37,10 @@ describe('Organization', () => {
     }
   });
 
+  // The full round trip: the page has a labelled field and points to where the moved
+  // settings now live; a good address is saved and leaves a settings.update row in
+  // audit_log with the actor and the new value; a bad address answers 422 with a
+  // plain-language message and keeps the old value; an empty field clears it.
   test('the team inbox is saved and audited; a bad address is refused; empty means none', async () => {
     const admin = await session(['admin']);
     const page = await admin.get('/admin/settings/organization').expect(200);

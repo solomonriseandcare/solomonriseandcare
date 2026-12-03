@@ -10,6 +10,19 @@
 //     "350 families" and "three hundred families" fail, an unknown token fails;
 //   - story text that tries to give instructions stays inside <facts>.
 
+// How the AI drafting works, for a newcomer: an admin asks for a quarterly donor update.
+// src/services/public-safe.js gathers only public-safe facts (published figures and
+// counts, project summaries, approved stories with names removed) and gives each
+// number a token such as [F1]. Claude writes the text using the tokens, never the
+// numbers; the app then checks that the text contains no number of its own and fills
+// the tokens with the exact values. A person reads and edits before anything is sent.
+//
+// Set-up: createTestApp() is called only so src/config.js loads in test mode (the
+// database is not used here). Every test injects a mock client from
+// src/services/ai-client.js (createMockAnthropicClient, which records each request in
+// `calls` and can play scenarios such as a refusal or a hang) or a hand-made stub. No
+// real client is ever built in NODE_ENV=test, and scripts/offline.mjs blocks the
+// network besides, so these tests never reach Anthropic.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -30,6 +43,8 @@ const PERIOD = { start: '2026-10-01', end: '2026-12-31' };
 const LABEL = 'Q4 2026 (October to December)';
 
 /** A small forAi shape (public-safe.js) with one story that tries to give orders. */
+// The story body tries to break out of the <facts> block with a closing tag and an
+// instruction: a prompt-injection attempt the prompt builder must keep inert.
 const FACTS = {
   period: PERIOD,
   figures: [
@@ -58,6 +73,7 @@ const FACTS = {
   ],
 };
 
+// A well-formed draft as the model would return it, using tokens instead of numbers.
 const GOOD = {
   subject: 'News from SRCA: Q4 2026',
   preview: 'What our projects did this quarter.',
@@ -75,6 +91,9 @@ function keysIn(value, out = new Set()) {
   return out;
 }
 
+// The request is pinned field by field because the API rejects some combinations
+// (for example a thinking budget, or length keywords in the output schema), and a
+// wrong field would only show up as a failed draft in production.
 describe('the request', () => {
   test('is exactly what R14 asks for', async () => {
     const client = createMockAnthropicClient({ output: GOOD });
@@ -131,6 +150,10 @@ describe('the request', () => {
   });
 });
 
+// Each outcome the service must handle without losing the admin's earlier draft: a good
+// draft (tokens filled, "Figures as of" dates added), a refusal, running out of tokens,
+// rate limits and other API errors told apart by class, a hung call ended by its
+// signal, output in the wrong shape, a mid-stream model fallback, and invented numbers.
 describe('what comes back', () => {
   test('a good draft has its tokens filled with the exact values and their dates', async () => {
     const out = await draft(createMockAnthropicClient({ output: GOOD }));
@@ -201,6 +224,10 @@ describe('what comes back', () => {
   });
 });
 
+// The rule that keeps the update honest: every number a donor reads must be one of
+// SRCA's published figures. Anything that looks like a quantity and is not a token
+// (digits, number words, other separators) fails; dates and the quarter inside the
+// report's period pass.
 describe('the number check', () => {
   const tokens = ai.tokenValues(FACTS);
   const check = (text) => ai.checkText(text, { rules: ai.periodRules(PERIOD), tokens });

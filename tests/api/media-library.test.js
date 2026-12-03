@@ -3,6 +3,18 @@
 // browser-made thumbnail), the library filters and search, field photos that staff can
 // see but the public can't until consent allows it, the soft delete that is refused
 // while a file is used, Replace, and publishing Accountability documents (audited).
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() syncs the CMS registry (so website blocks exist to put pictures
+// in) and signs in an admin, a Website editor, a viewer and a field worker with
+// signedInCookie(). Images are made in memory by tests/fixtures/make-fixtures.mjs
+// (makeJpeg, makePng, withExifGps), each with unique bytes so the duplicate check only
+// fires when a test means it to. Field photos and consents are inserted directly, in the
+// state the phone and the review would leave them. Rate limits are reset before each
+// test because the upload route is rate limited.
+// Why it matters: the library is where pictures become public. A photo that still
+// carries GPS, a photo of a person without consent, or a private board or help file
+// must never become something the public can fetch.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +27,7 @@ const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const cms = await import('../../src/services/cms.js');
 const versions = await import('../../src/services/versions.js');
+// sha256 of a buffer, as the media table stores it (the duplicate check).
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 let seed = 100;
@@ -27,6 +40,7 @@ const photo = (width = 640, height = 480) => {
     thumb: makeJpeg({ width: Math.round(width * scale), height: Math.round(height * scale), seed }),
   };
 };
+// A minimal file that starts with the PDF magic bytes, unique each call.
 const pdf = () => Buffer.concat([Buffer.from('%PDF-1.4\n'), randomBytes(200), Buffer.from('\n%%EOF\n')]);
 
 let admin;
@@ -34,12 +48,15 @@ let editor;
 let viewer;
 let field;
 
+// A signed-in staff member plus their CSRF token, read from the session API.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
   return { id, cookie, csrf: res.body.csrfToken, roles };
 }
 
+// Request shortcuts: get() is a read with the session cookie; api() and form() add the
+// CSRF token that every write needs.
 const get = (who, url) => request.get(url).set('Cookie', who.cookie);
 const api = (who, method, url) => request[method](url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf);
 const form = (who, url, body = {}) => api(who, 'post', url).type('form').send(body);
@@ -53,6 +70,7 @@ function upload(who, { data, thumb, filename = 'picture.jpg', contentType = 'ima
   return req;
 }
 
+// A published project to hang field photos on.
 async function makeProject() {
   const type = await db('project_types').orderBy('id').first('id', 'default_focus_area_id');
   const focus = type.default_focus_area_id ?? (await db('focus_areas').orderBy('id').first('id')).id;
@@ -68,6 +86,8 @@ async function makeProject() {
       status: 'active',
       start_date: '2026-01-01',
       is_example: true,
+      // On the website: a field photo is public only while its project is (media.js).
+      is_published: true,
     })
     .returning(['id', 'name']);
   return p;
@@ -108,6 +128,8 @@ async function fieldPhoto({ projectId, review = 'approved', people = 'yes', altT
   return m.id;
 }
 
+// A consent record for a photographed person, allowing photos unless told otherwise.
+// Linking it to a field photo is what makes a photo of people usable on the website.
 async function consent({ allowsPhoto = true } = {}) {
   const [c] = await db('consent_records')
     .insert({
@@ -133,6 +155,10 @@ beforeEach(() => resetRateLimits());
 
 // ---------------------------------------------------------------------------------
 
+// Uploads are checked on their bytes, never on the name or the declared type: the
+// magic number decides the type, EXIF (which can hold camera GPS) is refused in the
+// picture and its thumbnail, SVG (which can carry script) is never accepted, and sizes
+// are capped for the page-weight budget (§16).
 describe('upload validation (§8.4, §15)', () => {
   test('a resized JPEG with its thumbnail becomes an approved website image the public can see', async () => {
     const { data, thumb } = photo();
@@ -243,6 +269,10 @@ describe('upload validation (§8.4, §15)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// The library lists and filters, and the consent lock: staff see every field photo, but
+// the public may fetch a photo of people only once a consent that allows photos is
+// linked to it. Each list is read page by page (all()) so a filter is checked on
+// everything it returns, not only the first page.
 describe('filters, search and field photos: staff see them, the public only with consent', () => {
   let project;
   let lockedPhoto;
@@ -351,6 +381,8 @@ describe('filters, search and field photos: staff see them, the public only with
 
 // ---------------------------------------------------------------------------------
 
+// University board files (proposals, progress reports) are private to admins (§9.10)
+// and never appear in the library, even when searched for by name.
 describe('university board files stay private (§9.10)', () => {
   test('an application’s PDF is not in the library, even for its own search, and can’t be changed here', async () => {
     const pillar = await db('pillars').orderBy('id').first('id');
@@ -396,6 +428,9 @@ describe('university board files stay private (§9.10)', () => {
   });
 });
 
+// Pictures sent with Contact us from the field app belong to that message (SC-3): the
+// library refuses to show, rename, replace or delete them, and they can't be chosen as
+// website pictures.
 describe('field app help pictures stay with Team → Field app help (SC-3)', () => {
   test('the library API answers 404 to a viewer’s read and an editor’s rename, replace or delete; its use is named', async () => {
     const { data, thumb } = photo();
@@ -428,6 +463,8 @@ describe('field app help pictures stay with Team → Field app help (SC-3)', () 
 
 // ---------------------------------------------------------------------------------
 
+// Editing a picture's details: audited, refused for viewers, refused when it would
+// break a consent rule, and protected by the stale-form check (409).
 describe('changing details (§11.3 PATCH)', () => {
   test('description, caption and credit save, audited; viewers can’t change them', async () => {
     const { data, thumb } = photo();
@@ -485,6 +522,8 @@ describe('changing details (§11.3 PATCH)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// Deleting is a soft delete, and it is refused while the file is in use, with a
+// message that names where, so a live page never loses its picture.
 describe('soft delete, blocked while in use (§8.4)', () => {
   test('a picture used by a website block can’t be deleted; the message names the place', async () => {
     const { data, thumb } = photo();
@@ -528,6 +567,8 @@ describe('soft delete, blocked while in use (§8.4)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// Replace keeps the media id, so every page that uses the picture shows the new bytes
+// at once; the ETag changes so browsers fetch them.
 describe('Replace keeps the id and swaps the bytes', () => {
   test('a website image takes new bytes; every use follows; the ETag changes', async () => {
     const first = photo(640, 480);

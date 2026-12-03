@@ -4,6 +4,17 @@
   away, brief 2.3), Take off the website, Discard draft, and every earlier version (§8.5).
   Locals: project, backHref, story, consent, entry, values {title, body}, errors,
   versions, canEdit, canPublish, canSeeConsent, expectedUpdatedAt, titleMax, bodyMax, base.
+  Drawn by routes/admin/stories.js renderStory for GET /admin/projects/:id/stories/:storyId
+  (projects.view) and after a refused POST (422). canEdit is projects.edit, canPublish
+  website.publish, canSeeConsent consent.manage; a withdrawn story or a project in
+  Recently deleted turns editing and publishing off.
+  Save draft writes a new story_versions row (the website keeps the published one);
+  Publish saves first, then publishes (publishStory refuses when the consent no longer
+  allows the story). expectedUpdatedAt refuses a Save over someone else's newer one.
+  The body help warns when the consent does not allow the person's name: the server
+  can't read names in free text, so the person writing is the check.
+  in_review and approval notes come from the older approval queue; publishing is
+  straight away now (§77), so they show only on stories that were waiting then.
 %><%
   const err = (name) => errors[name];
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
@@ -13,6 +24,7 @@
 <%- include('../projects/_head', { head: { title: story.title || 'Untitled story', back: { href: backHref, label: project.name }, tabs: false } }) %>
 
 <% if (locals.projectDeleted) { %><p class="notice notice--warning" data-project-deleted>This project is in Recently deleted, so this page is read-only. Restore the project to change it.</p><% } %>
+<%# Where it stands: the status badge and, in words, what the website shows now. -%>
 <section class="admin-section" aria-labelledby="story-heading">
   <h2 id="story-heading">
     Where it stands
@@ -35,6 +47,7 @@
   <% } %>
 </section>
 
+<%# The consent behind the story: names only for consent.manage. -%>
 <%- include('_consent', { consent, canSeeConsent, problem: story.consentProblem }) %>
 
 <% if (entry) { %>
@@ -48,6 +61,7 @@
 </section>
 <% } %>
 
+<%# The text: a form for editors, plain text for everyone else. -%>
 <section class="admin-section" aria-labelledby="text-title">
   <h2 id="text-title">Story text</h2>
   <% if (canEdit) { %>
@@ -89,6 +103,7 @@
 </section>
 
 <%# Drawn only when one of its buttons is (FA-12: a never-published draft has none). %>
+<%# Other actions: Take off the website, Discard draft. Each asks first (data-confirm, the shell's dialog). -%>
 <% if ((canPublish && (story.status === 'published' || story.status === 'in_review')) || (canEdit && story.hasLive && story.hasUnpublishedChanges)) { %>
 <section class="admin-section" aria-labelledby="more-title">
   <h2 id="more-title">Other actions</h2>

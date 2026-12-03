@@ -26,6 +26,20 @@
 
   If adminShell is missing (an error raised before that middleware), the page is drawn
   with the brand and Sign out only: showing less is the safe failure.
+
+  Who uses it: res.renderPage(view, locals, { layout: 'admin' }) from every router in
+  src/routes/admin/, and the error handler (src/middleware/errors.js) for errors under
+  /admin when someone is signed in. Before this file runs, renderPage awaits
+  prepareAdminLayout (src/app.js), which counts the sidebar badges; it never rejects.
+
+  Security and caching: the page carries the CSRF token in <meta name="csrf-token">
+  for the admin scripts' fetch() calls (forms carry their own hidden _csrf field), and
+  renderPage sends it private, no-store because staff pages hold personal data. The
+  robots tag keeps the admin out of search results.
+
+  The stylesheet choice below reads the finished `body` (page.includes(...)): the
+  view has already rendered, so the layout can tell whether the screen drew a framing
+  control or a satellite map without the route having to say so.
 %><%
   const shell = locals.adminShell ?? null;
   const d = locals.adminDisplay ?? { textSize: 'normal', highContrast: false, reduceMotion: false };
@@ -59,8 +73,16 @@
   <% } %><% if (needsSatmapCss) { %><link rel="stylesheet" href="<%= asset('/field/satmap.css') %>">
   <% } %><link rel="stylesheet" href="<%= asset('/css/admin-components.css') %>">
   <link rel="stylesheet" href="<%= asset('/css/tokens.css') %>">
+  <%# Before shell.js: a repeated submit of a data-submit-once form is stopped before
+      the confirm question sees it (public/js/site/submit-once.js). -%>
+  <script type="module" src="<%= asset('/js/site/submit-once.js') %>"></script>
   <script type="module" src="<%= asset('/js/admin/shell.js') %>"></script>
 </head>
+<%# The page body, top to bottom: the skip link (the first Tab stop), the shared SVG icon
+    sprite, the phone bar ("Menu" on narrow screens), the sidebar and the page itself,
+    the scrim behind the open sidebar drawer, and the one confirmation dialog that
+    forms marked data-confirm reuse (public/js/admin/shell.js drives the drawer and the
+    dialog). The <noscript> note is there because a few admin buttons need JavaScript. -%>
 <body class="admin">
   <a class="skip-link" href="#main">Skip to main content</a>
   <%- include('../partials/admin/icons') %>

@@ -8,6 +8,12 @@
   the last 15 minutes on its own page. Select more does both for several (D1).
   Locals: rows (services/projects.js listDeleted; purgeOn is the purge job's first run
   after the 30 days, purgeDateFor), tabs, currentTab, bulk, staffTz.
+  Drawn by routes/admin/projects.js for GET /admin/projects/deleted (projects.delete:
+  admins). Restore posts straight to /admin/projects/deleted/bulk with one id (no fresh
+  code needed); a restored project goes back on the website only if it still passes
+  the publish checks and the person may publish, else the flash says why it stays
+  hidden (§104). Delete for good is a link to the confirmation page, which asks for a
+  sign-in code from the last 15 minutes before anything is deleted.
 %><%
   // In the staff time zone, as every admin screen shows dates (admin/format.js).
   const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric' });
@@ -15,7 +21,7 @@
   const purgeHref = (id) => `/admin/projects/deleted/bulk/confirm?action=purge&ids=${id}`;
 %><%- include('_head', { head: { title: 'Projects', tabs, currentTab } }) %>
 
-<p class="muted proj-tab-lede">Deleted projects stay here for 30 days, off the website, the map and the field app, then they are deleted for good. A project with approved field entries is kept for the record until an admin deletes it for good.</p>
+<p class="muted proj-tab-lede">Deleted projects stay here for 30 days, off the website, the map and Rise OnTheGo, then they are deleted for good. A project with approved field entries is kept for the record until an admin deletes it for good.</p>
 
 <% if (!rows.length) { %>
 <div class="empty-state">
@@ -45,6 +51,7 @@
       <td data-label="Project"><a class="proj-table__name" href="/admin/projects/<%= r.id %>"><%= r.name %></a><% if (r.isDraft) { %> <span class="badge badge--waiting">Draft</span><% } %></td>
       <td data-label="Deleted"><%= r.deletedBy %>, <span class="nowrap"><%= day(r.deletedAt) %></span></td>
       <td data-label="What happens next"><%= r.keptForRecord ? 'Kept for the record: it has approved field entries' : `Deleted for good on ${day(r.purgeOn)}` %></td>
+<%# Row actions: Restore (a one-id post to the bulk route) and Delete for good (a link to the fresh-code page). -%>
       <td class="proj-state-table__actions">
         <form method="post" action="/admin/projects/deleted/bulk" class="rev-inline-form">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">

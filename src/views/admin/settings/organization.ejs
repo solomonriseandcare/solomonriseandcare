@@ -7,11 +7,14 @@
   audited as settings.update. Every other setting is fixed (Solomon Islands time, Monday
   to Friday, example data off, no approval step, field app values); an admin can change
   one only in Data → Tables → Settings.
-  Locals: tabs, value, error, replies {autoReply, replyWithin}, switches [{key, label,
-  help, on}], form, errors.
+  Locals: tabs, value, error, replies {autoReply, replyWithin}, was {autoReply,
+  replyWithin}, switches [{key, label, help, on, was}], form, errors. The Replies and
+  Sending cards post the stored values they were drawn with as hidden was_<name> fields,
+  so saving writes only what this person changed (routes/admin/settings.js flipped).
 %>
 <%- include('_header', { tabs }) %>
 
+<%# Card 1, the team inbox (form=inbox). Only the routes check that the person is an admin; this page is simply never rendered for anyone else. -%>
 <section class="card set-card" aria-labelledby="set-org-title">
   <h2 id="set-org-title" class="card__title">Organization</h2>
   <p class="muted">Admins only.</p>
@@ -31,11 +34,14 @@
   <p class="field__help">Times in the admin are Solomon Islands time.</p>
 </section>
 
+<%# Card 2, replies to forms (form=replies). The #set-replies anchor in the form action brings the person back to this card after saving. -%>
 <section class="card set-card" id="set-replies" aria-labelledby="set-replies-title">
   <h2 id="set-replies-title" class="card__title">Replies to forms</h2>
   <form method="post" action="/admin/settings/organization#set-replies" novalidate>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="form" value="replies">
+    <input type="hidden" name="was_autoReply" value="<%= was.autoReply ? 'on' : '' %>">
+    <input type="hidden" name="was_replyWithin" value="<%= was.replyWithin %>">
     <div class="switch-row inq-switch-row">
       <input class="switch inq-switch" type="checkbox" role="switch" id="set-auto-reply" name="autoReply" value="on"<% if (replies.autoReply) { %> checked<% } %> aria-describedby="set-auto-reply-help">
       <label for="set-auto-reply"><strong>Send an automatic reply when someone fills in a form</strong></label>
@@ -51,6 +57,7 @@
   </form>
 </section>
 
+<%# Card 3, the go-live switches (form=sending): one form, so saving sends all three; an unticked switch sends nothing and reads as off. Only a switch the person flipped from its was_ value is saved. -%>
 <section class="card set-card" id="set-sending" aria-labelledby="set-sending-title">
   <h2 id="set-sending-title" class="card__title">Sending news, updates and AI drafting</h2>
   <p class="muted">These stay off until the checks below are done. Each change is recorded in Activity.</p>
@@ -58,6 +65,7 @@
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="form" value="sending">
     <% for (const sw of switches) { %>
+    <input type="hidden" name="was_<%= sw.key %>" value="<%= sw.was ? 'on' : '' %>">
     <div class="switch-row inq-switch-row">
       <input class="switch inq-switch" type="checkbox" role="switch" id="set-<%= sw.key %>" name="<%= sw.key %>" value="on"<% if (sw.on) { %> checked<% } %> aria-describedby="set-<%= sw.key %>-help">
       <label for="set-<%= sw.key %>"><strong><%= sw.label %></strong></label>

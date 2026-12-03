@@ -5,12 +5,22 @@
   was sent, the entry approved or sent back, the invite sent, a field app help reply.
   Nothing here for other kinds: the Before / After table says it.
   Locals: entry (getActivityEntry), canUndo, returnTo (optional).
+  Included by _entry-panel.ejs (the panel beside the list) and show.ejs (the entry's own
+  page). `day` writes an instant as a day in the staff time zone (entry.timeZone),
+  `moment` as a day and time there (an invite link's end, which comes to the second);
+  `isoDay` writes a stored calendar day (a visit date, 'YYYY-MM-DD') as it is, in UTC, so
+  no time zone can move it to the day before. Links to other screens (the contact, the
+  message) appear only for the 'all' scope; every value is printed with the escaping tag,
+  so stored text can't become markup. The thumbnail comes from /media/<id>?size=thumb,
+  whose route decides who may see it.
 %><%
   const d = entry.detail;
   const u = entry.undo;
   const day = (v) => (v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: entry.timeZone }) : '');
+  const moment = (v) => (v ? new Date(v).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: entry.timeZone }) : '');
   const isoDay = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
 %>
+<%# A website change: page · part, then Before and After boxes (text, picture with its description, framing, link). A missing side means there was nothing before. -%>
 <% if (d && d.kind === 'website') { %>
 <div class="act-detail act-detail--website" data-detail="website">
   <% if (d.page || d.part) { %><p class="muted"><%= [d.page, d.part].filter(Boolean).join(' · ') %></p><% } %>
@@ -30,12 +40,14 @@
   </div>
   <% } %>
 </div>
+<%# A CRM email reply: who it went to and the text that was sent. -%>
 <% } else if (d && d.kind === 'reply') { %>
 <div class="act-detail" data-detail="reply">
   <p>Reply sent to <%= d.name || 'the contact' %><% if (d.email) { %> (<%= d.email %>)<% } %>.</p>
   <% if (d.body) { %><div class="notice act-note"><p class="act-pre"><%= d.body %></p></div><% } %>
   <% if (d.contactHref && entry.scope === 'all') { %><p><a href="<%= d.contactHref %>">Open the contact</a></p><% } %>
 </div>
+<%# A field entry approved or sent back: day, project, worker, numbers, photos, note, and why it came back. -%>
 <% } else if (d && d.kind === 'entry' && !d.gone) { %>
 <div class="act-detail" data-detail="entry">
   <p>Entry for <%= isoDay(d.visitDate) %><% if (d.project) { %> on <%= d.project %><% } %><% if (d.worker) { %> by <%= d.worker %><% } %>.</p>
@@ -47,19 +59,22 @@
 </div>
 <% } else if (d && d.kind === 'entry') { %>
 <p class="muted">The entry no longer exists.</p>
+<%# An invite: address, role, how long the link worked, and whether it was used. -%>
 <% } else if (d && d.kind === 'invite') { %>
 <div class="act-detail" data-detail="invite">
-  <p>Invite sent to <%= d.email %> as <%= d.roleText %>.<% if (d.expiresAt) { %> Link works until <%= day(d.expiresAt) %>.<% } %></p>
+  <p>Invite sent to <%= d.email %> as <%= d.roleText %>.<% if (d.expiresAt) { %> Link works until <%= moment(d.expiresAt) %>.<% } %></p>
   <p><%= d.outcome === 'accepted' ? `Accepted ${day(d.acceptedAt)}.` : d.outcome === 'expired' ? 'Expired unused.' : 'Not used yet.' %></p>
 </div>
+<%# A reply to a field app help message. -%>
 <% } else if (d && d.kind === 'help_reply') { %>
 <div class="act-detail" data-detail="help_reply">
-  <p>Reply sent to <%= d.name || 'the field worker' %><% if (d.email) { %> (<%= d.email %>)<% } %> about their field app message.</p>
+  <p>Reply sent to <%= d.name || 'the field worker' %><% if (d.email) { %> (<%= d.email %>)<% } %> about their message from Rise OnTheGo.</p>
   <% if (d.body) { %><div class="notice act-note"><p class="act-pre"><%= d.body %></p></div><% } %>
   <% if (d.messageId && entry.scope === 'all') { %><p><a href="/admin/team/help?message=<%= d.messageId %>#message">Open the message</a></p><% } %>
 </div>
 <% } %>
 
+<%# Undo, for website changes only (u is null otherwise). The form posts with the CSRF token; data-confirm makes the shared confirm dialog ask first when JavaScript runs (without it the post goes straight through, and the route still checks everything). When Undo is not possible the reason is said instead. -%>
 <% if (u) { %>
 <% if (u.possible && canUndo) { %>
 <form method="post" action="/admin/activity/<%= entry.id %>/undo" class="act-undo" data-confirm="Undo this change? The earlier version goes live on the website straight away." data-confirm-title="Undo this change" data-confirm-label="Undo">

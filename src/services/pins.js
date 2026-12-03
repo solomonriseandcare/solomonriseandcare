@@ -1,7 +1,8 @@
 // Map pins: the featured projects and businesses of the home tour (§7, §9.5, §11.1,
 // §11.3). One module decides what "a public pin" is, so the tour's API, Home's
-// embedded #pins-data, Home's Featured projects list and the pin editor's warnings
-// can never disagree about which pins visitors see.
+// embedded #pins-data and the editor's warnings can never disagree about which pins
+// visitors see. (Home's Featured projects list under the tour, named here before, is
+// gone since the redesign.)
 //
 // What this file decides:
 // * A pin has no location of its own (§5.2, §9.5): its point is its project's public
@@ -32,6 +33,33 @@
 // * Versions (§5.1): the card fields go through services/versions.js (kind
 //   'map_pin'); the status, order and deletion columns are this module's, changed in
 //   the same transaction as the version write.
+//
+// Who calls what (since the redesign moved the map card onto each project's page,
+// brief 2.3.7, there is no separate pin editor screen any more):
+// * Public: routes/public.js homeData (listPublicPins for Home's #pins-data, and to
+//   leave featured projects out of the small project dots) and routes/api/public.js
+//   GET /api/public/map-pins
+//   (pinFeatureCollection, strongEtag, etagMatches), which the tour polls.
+// * Staff: services/project-website.js (the project page's "On the map" switch and
+//   card text, setProjectFeature; Website → Projects on the website's order,
+//   reorderPins); services/projects.js (featuredProjectIds and projectPin for the
+//   project lists and page, removeProjectPin / restoreProjectPin with a project's
+//   Delete and Restore); services/data.js (Data → Tables: createPin, updatePin,
+//   removePin).
+// * The rest of the editor API (listPins, getPin, featurableProjects, publishPin,
+//   pinVersions, restorePinVersion, editorPermissions) is kept for tests/api/pins.test.js
+//   and for the functions above that use it; no route calls it directly.
+//
+// Tables: map_pins (project_id, status, tour_order, is_example, draft_version_id,
+// published_version_id, approval_requested_*, published_*, deleted_at; one live pin
+// per project, ux_map_pins_project_live), map_pin_versions (card_title, card_text,
+// span, art_key, photo_media_id, photo_consent_confirmed) and projects.public_lat /
+// public_lon (the pin's point). Read only: v_project_progress, v_project_results,
+// v_media_public_usable, v_project_latest_photo, business_profiles and their versions,
+// focus_areas, media, users. Every change writes an audit row in its transaction.
+//
+// Privacy: a pin only ever carries the project's PUBLIC point, rounded to 2 decimals
+// (about 1 km). The exact spot (projects.exact_lat/exact_lon) is never selected here.
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -108,6 +136,8 @@ const PROBLEMS = Object.freeze({
 // real project never appears through "Show example projects on the website".
 // Both read the projects alias p.
 const PROJECT_VISIBLE_SQL = exampleProjectVisibleSql('p.is_example');
+// The column name is spliced into SQL text, so it is checked against a strict pattern
+// first: only constants from this file ever reach it, and anything else throws.
 const ownedVisibleSql = (column) => {
   if (!/^[a-z_]+\.is_example$/.test(column)) throw new Error(`Not an is_example column: ${column}`);
   return `(srca_show_example_data() or (not ${column} and not p.is_example) or (p.is_example and srca_show_example_projects()))`;
@@ -126,9 +156,18 @@ const PHOTO_URL = (id) => `/media/${id}?size=full`; // §11.4; the media route r
  * and waiting pins are included and every pin shows its working copy; every other
  * part of the gate still applies, so the preview never shows a pin that publishing
  * couldn't put on the map. Withdrawn and removed pins stay out.
+ *
+ * The gate, clause by clause below: not removed; published (or, in preview, any status
+ * but withdrawn); the project is_published (which a CHECK makes impossible for a
+ * draft or Recently deleted project); a public point; card text that isn't blank; at
+ * least one approved entry counted for the public; and the two example-data rules.
+ * Every value in the query is a constant or a bound parameter.
  * @param {{preview?: boolean}} [opts]
+ * @returns {Promise<object[]>} toPublicPin records, sorted by sortByTour
  */
 export async function listPublicPins({ preview = false } = {}) {
+  // Visitors see the published version; a preview shows the working copy (the draft
+  // when there is one). The expression is one of two constants, never input.
   const versionId = preview ? 'coalesce(mp.draft_version_id, mp.published_version_id)' : 'mp.published_version_id';
   const rows = await db('map_pins as mp')
     .join('map_pin_versions as v', 'v.id', db.raw(versionId))
@@ -139,6 +178,9 @@ export async function listPublicPins({ preview = false } = {}) {
       j.on('bp.project_id', 'p.id').andOnVal('bp.is_published', true);
     })
     .leftJoin('business_profile_versions as bv', 'bv.id', 'bp.published_version_id')
+    // The pin's own photo is joined THROUGH the public-usable view: a photo whose
+    // consent was withdrawn (or that was deleted) simply comes back as null here, and
+    // the card falls back to the latest usable field photo, then to the illustration.
     .leftJoin('v_media_public_usable as pu', 'pu.media_id', 'v.photo_media_id')
     .leftJoin('media as pm', 'pm.id', 'pu.media_id')
     .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
@@ -213,6 +255,8 @@ export async function listPublicPins({ preview = false } = {}) {
  * @returns {Promise<Map<number, object>>}
  */
 async function firstMetrics(projectIds) {
+  // DISTINCT ON keeps one row per project: the first by metric_definition_id, which is
+  // the order the project page lists its results in.
   const rows = await db('v_project_results as r')
     .distinctOn('r.project_id')
     .whereIn('r.project_id', [...new Set(projectIds)])
@@ -244,7 +288,16 @@ function focusOf(x, y) {
   return x == null || y == null ? null : [Number(x), Number(y)];
 }
 
+/**
+ * One listPublicPins row as the record the API, Home and the editor use. Coordinates
+ * are rounded again here (roundCoord): the column is numeric(5,2) already, so this only
+ * turns the string Postgres sends into a number, but it also means no code path can
+ * hand out more than 2 decimals.
+ */
 function toPublicPin(r, metric) {
+  // The pin's own photo counts only when the editor ticked "consent recorded" for it
+  // (photo_consent_confirmed) AND the view says it is usable (pin_photo_id is null
+  // otherwise, see the join above).
   const chosen = r.pin_photo_id && r.photo_consent_confirmed;
   const photo = chosen
     ? { id: r.pin_photo_id, width: r.pin_photo_width, height: r.pin_photo_height, alt: r.pin_photo_alt, isExample: Boolean(r.pin_photo_is_example), source: 'pin', focus: focusOf(r.pin_photo_fx, r.pin_photo_fy) }
@@ -276,6 +329,11 @@ function toPublicPin(r, metric) {
   };
 }
 
+/**
+ * Tour order (§7.10): tour_order, then title, then id so equal titles still sort the
+ * same way every time. Sorts in place. public/js/map/core.js byOrder is the browser's
+ * copy of the first two keys, so the tour numbers its stops in the order sent.
+ */
 function sortByTour(pins) {
   return pins.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title) || a.id - b.id);
 }
@@ -340,7 +398,11 @@ export function toFeatureCollection(pins) {
   return { type: 'FeatureCollection', features: pins.map(toFeature) };
 }
 
-/** @param {{preview?: boolean}} [opts] */
+/**
+ * The API's whole answer (GET /api/public/map-pins). With preview it includes drafts;
+ * the route asks for that only for signed-in staff and never caches it.
+ * @param {{preview?: boolean}} [opts]
+ */
 export async function pinFeatureCollection(opts = {}) {
   return toFeatureCollection(await listPublicPins(opts));
 }
@@ -373,6 +435,7 @@ export function etagMatches(header, etag) {
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
+/** A pin id from a URL or body, or 404 "removed elsewhere" (never a 400 or a 500). */
 function parsePinId(value) {
   const r = idSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', MESSAGES.gone);
@@ -405,6 +468,8 @@ const pinFields = {
   changeNote: z.preprocess(emptyToNull, z.string().trim().max(500).nullable()),
 };
 
+// .strict(): an unknown key is a 400, so a typo in Data → Tables or a test can't be
+// silently ignored and look like a saved change.
 const updateSchema = z
   .object({
     ...Object.fromEntries(Object.entries(pinFields).map(([k, s]) => [k, s.optional()])),
@@ -433,10 +498,15 @@ const reorderSchema = z.union([
   z.object({ id: idSchema, move: z.union([z.literal(-1), z.literal(1)]) }).strict(),
 ]);
 
+// The fields that live in map_pin_versions; everything else in a save is the pin row's
+// or the project's.
 const VERSION_KEYS = ['cardTitle', 'cardText', 'span', 'artKey', 'photoMediaId', 'photoConsentConfirmed'];
 
+// The person making the change: the explicit user, else the request's. null fails every
+// capability check below, so a missing user is refused rather than trusted.
 const actorOf = (opts) => opts.user ?? opts.req?.user ?? null;
 
+/** 403 forbidden with `message` unless the user holds the capability. */
 function requireCapability(user, capability, message) {
   if (!can(user, capability)) throw new HttpError(403, 'forbidden', message);
 }
@@ -478,6 +548,10 @@ function checkFrom(project, input, point) {
   if (roundCoord(input.fromLat) !== lat || roundCoord(input.fromLon) !== lon) throw new HttpError(409, 'stale_update', MESSAGES.stale);
 }
 
+/**
+ * Optimistic locking (§9.5 Conflicts): 409 stale_update when the form's updatedAt is not
+ * the pin's current one. Absent means "don't check" here; updatePin makes it required.
+ */
 function checkExpected(pin, input) {
   const expected = input.expectedUpdatedAt ?? input.updatedAt ?? null;
   if (expected == null) return;
@@ -485,12 +559,18 @@ function checkExpected(pin, input) {
   if (Number.isNaN(t) || t !== new Date(pin.updated_at).getTime()) throw new HttpError(409, 'stale_update', MESSAGES.stale);
 }
 
+/**
+ * Read and lock a pin row for the rest of the transaction (FOR UPDATE), so two saves of
+ * one pin run one after the other. 404 when it is missing or removed. Called again
+ * after a version write, to see the new draft_version_id.
+ */
 async function lockPin(trx, id) {
   const pin = await trx('map_pins').where({ id }).forUpdate().first();
   if (!pin || pin.deleted_at) throw new HttpError(404, 'not_found', MESSAGES.gone);
   return pin;
 }
 
+/** The version the form edits: the unpublished draft when there is one, else the live one (or null). */
 async function workingVersion(trx, pin) {
   const id = hasPendingDraft(pin) ? pin.draft_version_id : pin.published_version_id;
   return id == null ? null : trx('map_pin_versions').where({ id }).first();
@@ -522,6 +602,8 @@ async function checkPhoto(trx, mediaId) {
  * Write the project's new public location (the pin's point, §9.5), audited as a
  * project change because that is what it is: the project page, the board and the
  * field app's mini-map move with it. Returns true when it moved.
+ * Needs projects.edit, which only admins hold: a Website editor can change a pin's card
+ * but not where the project is.
  */
 async function moveProject(trx, project, point, opts) {
   requireCapability(actorOf(opts), 'projects.edit', 'You don’t have permission to move projects.');
@@ -579,6 +661,9 @@ function checkCard(fields, project, sent = {}) {
  * page's Featured switch skips the approved-entry rule (`skipEntryCheck`): the pin is
  * published at once and the public gate in listPublicPins keeps it off the map until
  * the project has an approved entry.
+ * Order of the 422s: card text, location, photo consent box, photo usable, photo
+ * description, approved entry. A working version is always there in practice (every
+ * create saves one); if not, the card-text check answers first.
  */
 async function checkPublishable(trx, pin, { skipEntryCheck = false } = {}) {
   const working = await workingVersion(trx, pin);
@@ -606,7 +691,12 @@ async function checkPublishable(trx, pin, { skipEntryCheck = false } = {}) {
   }
 }
 
-/** "Send for approval" (§4 note 1, §9.5 status). */
+/**
+ * "Send for approval" (§4 note 1, §9.5 status). Since the redesign nothing in the staff
+ * site sends pins for approval (Publish goes straight through); this runs only for an
+ * explicit in_review status (Data → Tables) or sendForApproval (tests). Idempotent: a
+ * pin already waiting, or live with nothing new, returns changed: false.
+ */
 async function requestApproval(trx, pin, opts) {
   const user = actorOf(opts);
   const live = pin.status === 'published' && pin.published_version_id != null;
@@ -624,7 +714,12 @@ async function requestApproval(trx, pin, opts) {
   return { published: false, sentForApproval: true, changed: true };
 }
 
-/** Put the working copy on the public map (§9.5 "Published: on the public map"). */
+/**
+ * Put the working copy on the public map (§9.5 "Published: on the public map").
+ * website.publish (admins and Website editors). Writes: the version pointer (through
+ * versions.publish), map_pins.status and the approval columns, and a pin.publish audit
+ * row. Visitors see it on their next poll (at most 30 s, plus the API's 10 s cache).
+ */
 async function goLive(trx, pin, opts) {
   const user = actorOf(opts);
   requireCapability(user, 'website.publish', 'You don’t have permission to publish pins.');
@@ -665,7 +760,11 @@ async function takeOff(trx, pin, target, opts) {
   if (pin.status === target && !pin.approval_requested_at) return { published: false, sentForApproval: false, changed: false };
   const wasLive = pin.status === 'published';
   if (wasLive) requireCapability(user, 'website.publish', 'You don’t have permission to take pins off the map.');
+  // The version pointers are left alone: a pin taken off keeps its published version, so
+  // publishing it again restores the same card (goLive's "re-publishing the same version").
   await trx('map_pins').where({ id: pin.id }).update({ status: target, approval_requested_by: null, approval_requested_at: null, approval_note: null });
+  // The audit action names what happened from the visitor's side: withdrawn, taken off
+  // the map, an approval request cancelled, or a draft that stays a draft.
   const action = target === 'withdrawn' ? 'pin.withdraw' : wasLive ? 'pin.unpublish' : pin.approval_requested_at ? 'pin.cancel_approval' : 'pin.set_draft';
   await audit(auditRequest(opts.req, user), { action, entityType: 'map_pin', entityId: pin.id, before: { status: pin.status }, after: { status: target } }, trx);
   return { published: false, sentForApproval: false, changed: true };
@@ -683,6 +782,7 @@ async function applyStatus(trx, id, target, opts) {
   return takeOff(trx, pin, target, opts);
 }
 
+/** The sentence a save answers with (§9.5's wording), from the pin as it now is. */
 function messageFor(pin, outcome) {
   if (outcome?.sentForApproval || pin.approvalRequestedAt) return MESSAGES.sentForApproval;
   if (pin.status === 'published') return pin.hasUnpublishedChanges ? MESSAGES.savedPending : MESSAGES.savedPublished;
@@ -693,6 +793,11 @@ function messageFor(pin, outcome) {
  * "Feature a project" (§9.5): one pin per project, created as a draft at the end of
  * the tour with the focus area's illustration and span 330, then given the status the
  * form chose.
+ * Who: website.edit to create; projects.edit when the form also moves the project;
+ * website.publish when the chosen status is published. Errors: 422 project_required,
+ * 409 already_featured (with the existing pinId), every checkCard and checkPublishable
+ * 422, and 409 stale_update when fromLat/fromLon no longer match the project.
+ * Called today by services/data.js (Data → Tables) and the tests.
  * @param {object} input projectId plus the form fields (see pinFields)
  * @param {{req?: object, user?: object}} [opts]
  * @returns {Promise<{pin: object, outcome: object, message: string}>}
@@ -726,7 +831,11 @@ export async function createPin(input, opts = {}) {
     await checkPhoto(trx, fields.photoMediaId);
     if (point) await moveProject(trx, project, point, opts);
 
+    // Last in the tour. Two pins created at the same moment for different projects can
+    // get the same number; sortByTour then orders them by title, and the next reorder
+    // renumbers 1..n.
     const [{ max }] = await trx('map_pins').whereNull('deleted_at').max({ max: 'tour_order' });
+    // An example project's pin is example data too (final polish D7).
     const [pin] = await trx('map_pins')
       .insert({ project_id: project.id, status: 'draft', tour_order: (max ?? 0) + 1, is_example: project.is_example })
       .returning('*');
@@ -761,6 +870,7 @@ export async function updatePin(pinId, input, opts = {}) {
     throw new HttpError(400, 'invalid_input', 'Reload the pin and try again.', { fields: [{ path: 'updatedAt', message: 'Required' }] });
   }
   const outcome = await db.transaction(async (trx) => {
+    // Locks in a fixed order, pin then project, so this can't deadlock with another save.
     const pin = await lockPin(trx, id);
     checkExpected(pin, data);
     const project = await trx('projects').where({ id: pin.project_id }).forUpdate().first();
@@ -790,8 +900,9 @@ export async function updatePin(pinId, input, opts = {}) {
 
 /**
  * Publish the working copy (§11.3 POST /:id/publish), or send it for approval when
- * asked to or when this person's Publish is "Send for approval" (§4 note 1). An
- * admin's Approve in Approvals is this call.
+ * asked to (sendForApproval). Kept from the pin editor (§9.5), which the redesign
+ * folded into the project page; tests call it, no route does. website.edit to call,
+ * website.publish to publish.
  */
 export async function publishPin(pinId, input, opts = {}) {
   const user = actorOf(opts);
@@ -884,6 +995,8 @@ export async function restoreProjectPin(trx, pinId) {
  */
 export async function reorderPins(input, opts = {}) {
   const user = actorOf(opts);
+  // website.edit here; services/project-website.js setTourOrder, the one staff caller,
+  // asks for website.publish first, because the order is live at once.
   requireCapability(user, 'website.edit', 'You don’t have permission to change pins.');
   const data = reorderSchema.parse(input ?? {});
   return db.transaction(async (trx) => {
@@ -928,7 +1041,10 @@ export async function reorderPins(input, opts = {}) {
   });
 }
 
-/** "See earlier versions" (§9.5 History): every saved card, newest first. */
+/**
+ * "See earlier versions" (§9.5 History): every saved card, newest first. No capability
+ * check of its own: callers are staff-only (tests today). 404 for a removed pin.
+ */
 export async function pinVersions(pinId) {
   const id = parsePinId(pinId);
   const pin = await db('map_pins').where({ id }).first('id', 'deleted_at');
@@ -959,6 +1075,7 @@ export async function restorePinVersion(pinId, versionId, input = {}, opts = {})
 // ---------------------------------------------------------------------------------
 // Reading pins for the editor
 
+/** One version's card fields from adminPinQuery's prefixed columns (wv_ or lv_), or null. */
 function versionFields(prefix, r) {
   if (r[`${prefix}_id`] == null) return null;
   return {
@@ -975,6 +1092,13 @@ function versionFields(prefix, r) {
 const versionColumns = (alias) =>
   ['id', 'card_title', 'card_text', 'span', 'art_key', 'photo_media_id', 'photo_consent_confirmed'].map((c) => `${alias}.${c} as ${alias}_${c}`);
 
+/**
+ * Every live pin with both its working version (wv: the draft when it differs from the
+ * live one, else the live one) and its live version (lv), the project, the published
+ * business name, the photo's state and the approved-entry count: everything the pin
+ * editor's list, its warnings and the old Approvals side-by-side needed, in one query
+ * (both screens are gone; getPin uses it to answer every pin change, and the tests).
+ */
 function adminPinQuery(conn) {
   return conn('map_pins as mp')
     .join('projects as p', 'p.id', 'mp.project_id')
@@ -1024,6 +1148,11 @@ function adminPinQuery(conn) {
     );
 }
 
+/**
+ * Why this pin is not on the public map, as PROBLEMS codes and sentences, in the order
+ * the editor lists them. It mirrors listPublicPins' gate clause by clause, so an empty
+ * list means "it would be on the map if published".
+ */
 function problemsOf(r, working) {
   const out = [];
   if (!String(working?.cardText ?? '').trim()) out.push('no_text');
@@ -1037,6 +1166,11 @@ function problemsOf(r, working) {
   return out.map((code) => ({ code, message: PROBLEMS[code] }));
 }
 
+/**
+ * One adminPinQuery row as the editor sees it. `publicIds` (the ids listPublicPins
+ * returns right now) decides isPublic, so "on the map" is the public gate's own answer,
+ * not a guess from the status.
+ */
 function toAdminPin(r, publicIds, metrics) {
   const working = versionFields('wv', r);
   const live = versionFields('lv', r);
@@ -1109,6 +1243,9 @@ export async function getPin(pinId) {
  * The "Feature a project" picker (§9.5): every project and business, marked when it
  * already has a pin, with what the form prefills from it (name, area, location, the
  * focus area's illustration) and whether it can go on the map yet.
+ * Staff-only and kept for the tests: it lists every project, drafts and Recently
+ * deleted ones included (no is_draft or deleted_at filter), which is harmless only
+ * because no screen shows it now.
  */
 export async function featurableProjects() {
   const rows = await db('projects as p')
@@ -1172,7 +1309,9 @@ export async function editorPermissions(user) {
 // The project page's Website section (brief 2.3.7): "Featured on the home page map"
 
 /**
- * Projects with a pin that is published (not removed): what "★ Featured" means.
+ * Projects with a pin that is published (not removed): what "★ Featured" means. Note
+ * this is the pin's status only: a featured project can still be off the public map
+ * until it has an approved entry (listPublicPins' gate).
  * @returns {Promise<Set<number>>}
  */
 export async function featuredProjectIds({ trx } = {}) {
@@ -1204,6 +1343,13 @@ const FEATURE_TEXT_MAX = 280;
 export async function setProjectFeature(trx, projectId, { featured, cardText }, opts = {}) {
   const user = actorOf(opts);
   const text = String(cardText ?? '').trim();
+  // The project row first, then the pin: createPin's and saveProjectPage's order. A pin's
+  // FOR UPDATE locks nothing when the project has no pin yet, so without the project lock
+  // two saves that both create the first pin at once (Projects on the website, a double
+  // Save, two tabs) would collide on ux_map_pins_project_live and the second would answer
+  // 500. With it the second waits, then finds the first one's pin and updates it. When
+  // the caller already holds the row (saveProjectPage's lockProject) this re-lock is free.
+  await trx('projects').where({ id: projectId }).forUpdate().first('id');
   let pin = await trx('map_pins').where({ project_id: projectId }).whereNull('deleted_at').forUpdate().first();
   if (!featured) {
     if (!pin) return { changed: false, pinId: null, live: false, waitingForEntry: false };
@@ -1222,6 +1368,7 @@ export async function setProjectFeature(trx, projectId, { featured, cardText }, 
     return { changed, pinId: pin.id, live: false, waitingForEntry: false };
   }
 
+  // Featuring publishes at once, so it needs website.publish even to create the pin.
   requireCapability(user, 'website.publish', 'You don’t have permission to feature projects on the map.');
   if (!text) throw new HttpError(422, 'text_required', 'Write one short sentence for the map card.', { field: 'cardText' });
   if (text.length > FEATURE_TEXT_MAX) throw new HttpError(422, 'invalid_input', `Use at most ${FEATURE_TEXT_MAX} characters for the map card.`, { field: 'cardText' });
@@ -1250,6 +1397,8 @@ export async function setProjectFeature(trx, projectId, { featured, cardText }, 
       changed = true;
     }
   }
+  // Re-read under lock: the version writes above moved draft_version_id, and goLive
+  // must see the pin as it now is.
   const locked = await lockPin(trx, pin.id);
   let out;
   try {

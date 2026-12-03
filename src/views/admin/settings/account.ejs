@@ -10,6 +10,7 @@
 %>
 <%- include('_header', { tabs }) %>
 
+<%# Your details: posts to /admin/settings/account. Each field's error is tied to it with aria-describedby and aria-invalid; the email has no name attribute, so it is never sent. -%>
 <section class="card set-card" aria-labelledby="set-details-title">
   <h2 id="set-details-title" class="card__title">Your details</h2>
   <p class="muted">You work as: <%= me.roleText %>. An admin changes this in Team.</p>
@@ -36,6 +37,7 @@
   </form>
 </section>
 
+<%# Signing in: links to the sub-pages (each has its own guard). Code app and recovery code rows are for accounts with an admin-site role and a code app; "Sign out everywhere" goes to a confirmation page, never straight to a POST. -%>
 <section class="card set-card" aria-labelledby="set-signin-title">
   <h2 id="set-signin-title" class="card__title">Signing in</h2>
   <ul class="item-list set-rows">

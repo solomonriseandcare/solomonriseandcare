@@ -7,6 +7,10 @@
     emailLabelKey  Contact only: the words before the person's email address
   An address is a mailto: link only once it looks like one, so a half-typed draft is
   never offered as something to click (the footer email follows the same rule).
+  Included by public/about.ejs (Board and leadership) and public/contact.ejs (Who to
+  contact). The address test is deliberately loose (something@something.something,
+  no spaces or angle brackets): it only decides whether to make a mailto: link; the
+  address itself is still escaped text.
 -%>
 <%
   const email = String(item.fields.email ?? '').trim();

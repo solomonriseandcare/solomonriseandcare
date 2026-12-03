@@ -1,6 +1,11 @@
 // Old Website sub-pages (brief §2.4, §2.13; MASTER_PLAN §3.2). Owner: website-editor.
 // Rows stay inactive while the old screen still answers (src/routes/admin/_redirects.js).
 // Navigation & footer and Brand are Inquiries' rows (MASTER_PLAN §3.2), next to Emails.
+//
+// Each row: `from` an old admin path (Express 5 path syntax: {/*rest} matches the path
+// and anything below it), `to` the new address (a function, so adminLinks is read at
+// request time), `keepQuery` the query parameters carried over, and `why` a sentence
+// kept for the team. The redirect is a 301 (permanent), so browsers remember it.
 import { adminLinks } from '../nav.js';
 
 export default [

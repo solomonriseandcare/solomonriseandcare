@@ -17,6 +17,20 @@
   with messages; public/js/site/apply.js checks answers and the file before sending.
   The upload is multipart, so the CSRF token rides in the action address
   (middleware/csrf.js): multer reads the body after the check runs.
+
+  Route: GET /get-involved/universities/apply/:slug (src/routes/site/universities.js).
+  Open and closed problems have a page (an old link must not 404); drafts and archived
+  ones get the 404 page. The POST runs CSRF, the problem-still-open check and the
+  per-IP rate limit before multer reads the file, so nobody can make the server buffer
+  an upload that was always going to be refused. On success it redirects (303) to the
+  board with a thank-you; on a problem it redirects back here with the answers and the
+  message names kept in the session once (the file cannot be given back).
+
+  Spam (§15): the hidden honeypot box and the signed time stamp. A form sent in under
+  3 seconds, with the honeypot filled or with spam-like text is stored flagged as
+  spam (spamCheck), and the sender sees the same thank-you, so a script learns
+  nothing. Answers sent back for fixing keep the original stamp, so fixing one field
+  and sending at once is not mistaken for a robot.
 -%>
 <%
   const p = problem;
@@ -24,7 +38,7 @@
 <section class="page-hero surface-dark">
   <div class="wrap">
     <%- cms.text('universities.apply.kicker', { tag: 'p', attrs: { class: 'page-hero__kicker' } }) %>
-<% if (p.isExample) { -%>
+<% if (locals.exampleLabels !== false && p.isExample) { -%>
     <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
     <h1 class="page-hero__title"<%- cms.source('open_problem', p.id) %>><%= p.title %></h1>
@@ -67,6 +81,10 @@
   </div>
 </section>
 
+<%# The form, only while the problem takes applications. The helpers below build the
+    error and help markup each field needs, so labels, help, errors and their ARIA ties
+    (aria-describedby, aria-invalid) are written once; the error list at the top links
+    each message to its field (targetOf). -%>
 <% if (p.accepting) {
   const f = form;
   const submission = p.kind === 'submission';
@@ -78,12 +96,17 @@
     errs[name]
       ? cms.text(`universities.apply.errors.${errs[name]}`, { tag: 'p', attrs: { class: 'field__error', id: `app-${name}-error`, 'data-error-for': name } })
       : `<p class="field__error" id="app-${name}-error" data-error-for="${name}"></p>`;
+  // A submission's "a link or a PDF" error ('work', printed as #app-work-error beside
+  // the PDF box) belongs to the Link to your work box, as in apply.js (idOf) and the
+  // error list (targetOf): that box is marked invalid and names the message too, so the
+  // send-back without JavaScript ties it as the browser check does.
+  const workOn = (name) => name === 'work_link' && Boolean(errs.work);
   const describedBy = (name, helpKey) => {
-    const ids = [helpKey ? `app-${name}-help` : null, errs[name] ? `app-${name}-error` : null].filter(Boolean);
+    const ids = [helpKey ? `app-${name}-help` : null, errs[name] ? `app-${name}-error` : null, workOn(name) ? 'app-work-error' : null].filter(Boolean);
     return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
   };
   const help = (name, key) => cms.text(key, { tag: 'p', attrs: { class: 'field__help', id: `app-${name}-help` } });
-  const invalid = (name) => (errs[name] ? ' aria-invalid="true"' : '');
+  const invalid = (name) => (errs[name] || workOn(name) ? ' aria-invalid="true"' : '');
   const required = () => cms.text('forms.inquiry.required_hint', { attrs: { class: 'field__optional' } });
   const optional = () => cms.text('universities.apply.optional_hint', { attrs: { class: 'field__optional' } });
   const targetOf = (name) => (name === 'closed' || name === 'changed' ? 'apply-form' : name === 'work' ? 'app-work_link' : `app-${name}`);
@@ -135,6 +158,9 @@
 <% if (cms.value(introKey) || editMode) { -%>
     <%- cms.text(introKey, { tag: 'p', attrs: { class: 'lede' } }) %>
 <% } -%>
+<%# The error summary is always in the page (hidden while empty) so apply.js can fill
+    it in the browser; role="alert" announces it and it takes focus after a refused
+    send. -%>
     <form id="apply-form" class="form" method="post" enctype="multipart/form-data" action="<%= f.action %>?_csrf=<%= csrfToken %>" data-apply-form>
       <div class="notice notice--error inquiry-form__errors" id="apply-errors" role="alert" tabindex="-1" data-error-summary<%- errorFields.length ? ' aria-labelledby="apply-errors-title"' : ' hidden' %>>
 <% if (errorFields.length) { -%>
@@ -174,6 +200,8 @@
           </select>
         </div>
 
+<%# The state list is asked only for the United States: apply.js hides it for any other
+    country; without JavaScript it shows, and its help says who it is for. -%>
         <div class="field" data-show-when-country="<%= f.usCode %>">
           <label class="field__label" for="app-state"><%- cms.text('universities.apply.state') %> <%- required() %></label>
           <%- help('state', 'universities.apply.state_help') %>
@@ -220,6 +248,7 @@
         <%- cms.text(submission ? 'universities.apply.submit_submission' : 'universities.apply.submit', { tag: 'button', attrs: { type: 'submit', class: 'button button--primary' } }) %>
       </div>
     </form>
+<%# The same limits and CMS messages, for apply.js's checks before sending. -%>
     <script type="application/json" id="apply-config"><%- jsonForScript(config) %></script>
   </div>
 </section>

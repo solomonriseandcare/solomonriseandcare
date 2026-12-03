@@ -24,6 +24,21 @@
 // text string is refused too, and so is any shape a viewer might read differently from
 // this file. Pages, fonts and images are never interpreted.
 //
+// A side effect of scanning the raw bytes: the binary data of a picture or a compressed
+// stream is scanned as if it were PDF syntax, so random bytes that happen to read
+// "/JS" followed by a space or delimiter refuse the file as pdf_active_content. The
+// chance is a few in a billion per byte, which adds up to a few percent for a 10 MB
+// photo-heavy report, and re-exporting the same pictures gives the same bytes.
+//
+// Callers: services/media.js (documentFile when a PDF is uploaded or chosen for a
+// document, replaceLibraryFile for a PDF, setPublished at publish). Pure and
+// synchronous: no database, no files, no network; it either returns or throws.
+//
+// Flow of checkPublicPdf: 1) scan every name in the raw bytes (Encrypt first, then the
+// active names, and the tag marks); 2) walk every stream a viewer could read
+// (streamsIn), refuse unclear dictionaries, decode Flate streams within the budget and
+// scan the decoded bytes for active names too; 3) return whether the PDF is tagged.
+//
 // How streams are found (review, 2026-12-02). Viewers reach an object stream through the
 // cross-reference data, not by its /Type and not by reading the file in order, so every
 // whole-word "stream" after a dictionary is looked at, also one inside another stream's
@@ -74,6 +89,8 @@ export const PDF_MESSAGES = Object.freeze({
 export const UNTAGGED_NOTE =
   'This PDF has no tags, so screen readers may read it poorly. If you can, export it again from Word or Google Docs with tags turned on (in Word: Save as PDF, Options, “Document structure tags for accessibility”) and replace the file.';
 
+// Every refusal is a 422 pointed at the form's file box; services/media.js re-points it
+// at the PDF picker when the PDF was chosen rather than uploaded.
 const refuse = (code) => new HttpError(422, code, PDF_MESSAGES[code], { field: 'file' });
 
 // Byte classes. White space: NUL, TAB, LF, FF, CR, SP. Delimiters: ( ) < > [ ] { } / %.
@@ -88,6 +105,7 @@ const isDigit = (c) => c >= 0x30 && c <= 0x39;
 const isEol = (c) => c === 0x0a || c === 0x0d;
 const isHex = (c) => isDigit(c) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66);
 
+/** A PDF name's text with its #xx escapes undone (/J#61vaScript reads as JavaScript). */
 function decodeName(raw) {
   if (!raw.includes('#')) return raw;
   return raw.replace(/#([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
@@ -97,6 +115,8 @@ function decodeName(raw) {
 const FIRST = new Uint8Array(256);
 for (const n of [...ACTIVE_NAMES, 'Encrypt', 'StructTreeRoot', 'MarkInfo']) FIRST[n.charCodeAt(0)] = 1;
 FIRST[0x23] = 1;
+// "/MarkInfo << … /Marked true … >>" within the next 256 characters: the second way a
+// PDF says it is tagged. Bounded, so it can't be made to search far.
 const MARKED_TRUE = /^[\0\t\n\f\r ]*<<[^>]{0,256}?\/Marked[\0\t\n\f\r ]+true(?![^\0\t\n\f\r ()<>[\]{}/%])/;
 
 /**
@@ -107,12 +127,17 @@ const MARKED_TRUE = /^[\0\t\n\f\r ]*<<[^>]{0,256}?\/Marked[\0\t\n\f\r ]+true(?![
  */
 function scanNames(buf, found) {
   const len = buf.length;
+  // Jump from "/" to "/" with indexOf (fast native search); a name runs from the
+  // slash to the next white-space or delimiter byte.
   let i = buf.indexOf(0x2f);
   while (i !== -1) {
     let j = i + 1;
     while (j < len && CLASS[buf[j]] === REGULAR) j += 1;
     if (++found.names > MAX_NAMES) throw refuse('pdf_unreadable');
     const n = j - i - 1;
+    // Only names that could be one we look for are decoded: the right length and a
+    // first byte that starts one of them (or "#", an escape). Everything else is
+    // skipped without making a string, which keeps a large file fast.
     if (n >= 2 && n <= MAX_INTERESTING_NAME && FIRST[buf[i + 1]]) {
       const name = decodeName(buf.toString('latin1', i + 1, j));
       if (ACTIVE.has(name)) found.active = true;
@@ -131,6 +156,9 @@ function scanNames(buf, found) {
 // A strict reader for one stream dictionary. Anything a viewer might read another way
 // (a comment, a stray keyword, a lone ">", a bad hex string, too deep) is "unsure".
 
+// Thrown inside parseStreamDict when the dictionary can't be read for certain; streamsIn
+// turns it into pdf_unreadable. A class of its own so a real bug (a TypeError) is never
+// mistaken for "unsure" and swallowed.
 class Unsure extends Error {}
 
 /**
@@ -249,6 +277,9 @@ function headerBefore(buf, before) {
   const lo = Math.max(0, before - HEADER_WINDOW);
   const area = buf.subarray(lo, before);
   let k = area.length;
+  // Search backwards for "obj", then read backwards from it: white space, a generation
+  // number, white space, an object number, then only spaces or tabs back to a line
+  // break (or the start of the file). Any other shape is not a header; keep looking.
   while (k > 0) {
     const o = area.lastIndexOf('obj', k - 1, 'latin1');
     if (o < 0) return -1;
@@ -280,6 +311,8 @@ function headerBefore(buf, before) {
  * @throws {HttpError} pdf_unreadable when a stream's dictionary can't be read for certain
  */
 function* streamsIn(buf) {
+  // A generator, so checkPublicPdf handles (and can refuse) each stream as it is found,
+  // without first building a list of up to MAX_STREAMS entries.
   // The last "%" and line break before a position, followed forwards once (linear).
   let cursor = 0;
   let lastPct = -1;
@@ -346,6 +379,9 @@ function streamData(buf, start, length) {
  * holds and the checksum is not required; a bad header or bad data throws.
  */
 function inflate(data, left) {
+  // The two-byte zlib header by hand: method 8 (deflate), the check bits (the pair is a
+  // multiple of 31), and no preset dictionary (FDICT), which no PDF writer uses. Then
+  // the raw deflate data is inflated without the Adler-32 check, as viewers do.
   if (data.length < 2 || (data[0] & 0x0f) !== 8 || ((data[0] << 8) | data[1]) % 31 !== 0 || data[1] & 0x20) throw new Error('not zlib');
   try {
     return zlib.inflateRawSync(data.subarray(2), { finishFlush: zlib.constants.Z_SYNC_FLUSH, maxOutputLength: Math.max(1, left) });
@@ -355,6 +391,7 @@ function inflate(data, left) {
   }
 }
 
+// The PNG Paeth predictor: whichever of left, up and up-left is closest to left + up − up-left.
 const paeth = (a, b, c) => {
   const p = a + b - c;
   const pa = Math.abs(p - a);
@@ -441,10 +478,13 @@ export function checkPublicPdf(buf, { budget = INFLATE_BUDGET } = {}) {
   if (found.encrypt) throw refuse('pdf_encrypted');
   if (found.active) throw refuse('pdf_active_content');
 
+  // `left` is the decode budget shared by every stream of the file, not per stream.
   let left = budget;
   let streams = 0;
   for (const { entries, start } of streamsIn(buf)) {
     if (++streams > MAX_STREAMS) throw refuse('pdf_unreadable');
+    // A key repeated in one dictionary is ambiguous (viewers disagree on which copy
+    // wins), so for the keys that decide how data is read, a repeat is refused.
     const all = (key) => entries.filter(([k]) => k === key).map(([, v]) => v);
     for (const key of SINGLE_KEYS) if (all(key).length > 1) throw refuse('pdf_unreadable');
     // /F and /DP are pdf.js's short forms of /Filter and /DecodeParms (and /F wins there).

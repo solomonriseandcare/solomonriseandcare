@@ -2,19 +2,27 @@
   Confirmation page for every Team and Your account action that changes someone's
   access (§9.1 "every destructive action asks for confirmation"). It works without
   scripts and is where the MFA re-check returns to. The form carries no data-confirm:
-  this page already is the confirmation, so the shared dialog must not ask twice.
+  this page already is the confirmation, so the shared dialog must not ask twice. It
+  carries data-submit-once (public/js/site/submit-once.js): a double-click on Send new
+  invite would email two links. Every use answers with a new page, so the guard never
+  stays on (Data's downloads, which leave the person on the page, have their own,
+  admin/data/download-confirm.ejs).
   Locals: heading, lines[], action (POST address), button, danger, cancelHref,
   fields (optional {name: value} hidden inputs), cancelLabel (optional, default
-  "Cancel"). The CRM export uses this page too; a download leaves the person on it,
-  so there the way back is named for where it goes rather than "Cancel". backLabel
-  (optional): the header's back link, default the area's name (F-11).
+  "Cancel"), backLabel (optional): the header's back link, default the area's name
+  (F-11).
+  Rendered by routes/admin/team.js for each ACTIONS entry (GET /admin/team/:id/<action>)
+  and by routes/admin/settings.js (Make new recovery codes, Sign out everywhere):
+  the heading and lines come from that entry's confirm() (or the settings route), the
+  button is red for a destructive change. The heading is the page's h1 (titleId
+  confirm-heading labels the section).
 %>
 <section class="confirm-page" aria-labelledby="confirm-heading">
   <%- include('../../partials/admin/page-header', { title: heading, titleId: 'confirm-heading', tabs: false, back: { href: cancelHref, label: locals.backLabel ?? locals.adminShell?.area?.label ?? 'Back' } }) %>
   <% for (const line of lines) { %>
   <p><%= line %></p>
   <% } %>
-  <form method="post" action="<%= action %>">
+  <form method="post" action="<%= action %>" data-submit-once>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% for (const [name, value] of Object.entries(locals.fields ?? {})) { %>
     <input type="hidden" name="<%= name %>" value="<%= value %>">

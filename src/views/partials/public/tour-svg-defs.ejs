@@ -4,6 +4,8 @@
   url(#gDay) and <use href="#palm">. The prototype's lines unchanged, except that its
   style="position:absolute;width:0;height:0;overflow:hidden" became the .svg-defs class
   (tour.css): the CSP refuses style attributes (§15, porting map).
+  Included by public/home.ejs before the stage. The ids (gDay, gSea, palm, ...) must be
+  unique on the page and must match art.js; nothing else on Home may reuse them.
 -%>
 <svg class="svg-defs" aria-hidden="true" focusable="false">
  <defs>

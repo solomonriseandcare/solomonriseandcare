@@ -7,6 +7,14 @@
 // old screen opens. Either way, the row's target opens for an admin today, so the day
 // an area removes its old screen, the redirect already leads somewhere real.
 
+// How the redirects work: src/admin/redirects.js (with one file per area under
+// src/admin/redirects/) lists old addresses, each with its new place, a reason, and
+// optional rules (a `when` test, query keys to keep). The redirect router is mounted
+// before the screens, and a row only redirects while no live screen answers its address
+// (activeRedirects), so an area can keep an old screen until its rebuild lands.
+//
+// Set-up: one database with seed-demo.sql (so ids in the sample addresses exist) and an
+// admin session. tests/helpers/routes.js inventory() lists what the app really mounts.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -34,6 +42,8 @@ before(async () => {
 const get = (url) => request.get(url).set('Cookie', admin.cookie);
 
 /** A real address for a row's pattern: ids of rows that exist, a real email template. */
+// Pick an id that exists for the kind of address (a project, a consent record, a metric
+// or a contact) so the redirect's target opens instead of answering 404.
 function sampleFor(row) {
   const id = row.from.startsWith('/admin/projects/numbers')
     ? ids.metric
@@ -49,6 +59,8 @@ function sampleFor(row) {
     .replace(/\{\/\*\w+\}/g, '');
 }
 /** The request a row's target is worked out from (params, query). */
+// The params and query a real request to this URL would carry, for working out the
+// target the same way the router does.
 function fakeReq(row, url) {
   const u = new URL(url, 'http://x');
   const m = compileLegacy(row.from).exec(u.pathname);
@@ -56,6 +68,9 @@ function fakeReq(row, url) {
   return { params: Object.fromEntries(names.map((n, i) => [n, m?.[i + 1]])), query: Object.fromEntries(u.searchParams) };
 }
 
+// The table on its own: well-formed rows, every address the brief removed has one, a few
+// kept addresses have none, and targets are built safely (only digits are accepted as
+// ids from the query string; anything else goes to the list).
 describe('the table', () => {
   test('every row is a GET string pattern under /admin, with a reason, from a sidebar area’s file', () => {
     assert.ok(LEGACY_REDIRECTS.length >= 35, `${LEGACY_REDIRECTS.length} rows`);
@@ -137,6 +152,9 @@ describe('the table', () => {
   });
 });
 
+// Against the mounted app: each active row answers 301 to a page that opens, each row
+// with a live screen steps aside, only GET is redirected (a POST to an old address is a
+// plain 404, never forwarded), and no screen still links to an address that redirects.
 describe('in the app', () => {
   test('a row whose old screen is gone redirects (301) to a page that opens; one still served steps aside', async () => {
     const active = activeRedirects(app);
@@ -230,6 +248,7 @@ describe('in the app', () => {
   });
 });
 
+// The document staff use to find moved screens must list every old address.
 describe('docs/ADMIN_NAVIGATION.md', () => {
   test('lists every old address', () => {
     const doc = readFileSync(`${ROOT_DIR}/docs/ADMIN_NAVIGATION.md`, 'utf8');

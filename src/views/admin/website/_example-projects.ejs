@@ -1,29 +1,50 @@
 <%#
-  "Show example projects on the website" (final polish R56, D7, Julian's call 20). Admins
-  (settings.manage) switch it here, audited settings.update; anyone else who can open the
-  Website sees it read-only. When on, example projects show on the public site with
-  their Example badge: Our impact, Our work, their pages and the map tour. They never
-  count in the totals, the three figures, Donate, project updates or the field app.
-  Locals: showExampleProjects (boolean), canManageSettings, csrfToken.
+  The Example projects card: "Show example projects on the website" (final polish R56,
+  D7, Julian's call 20) and "Mark example projects with an Example label" (Julian,
+  2026-12-03, DECISIONS §153). Admins (settings.manage) switch them here, audited
+  settings.update; anyone else who can open the Website sees them read-only.
+  When shown, example projects are on the public site's Our impact, Our work, their own
+  pages and the map tour, with their Example label unless the second switch is off (then
+  nothing on the public site marks them, in the Website editor's view of the pages too;
+  the admin's own lists keep their badges). Either way they
+  never count in the totals, the three figures, Donate, project updates or the field app.
+  Locals: showExampleProjects, labelExampleProjects (booleans), canManageSettings,
+  csrfToken.
+  Included by index.ejs under Projects on the website; posts to
+  POST /admin/website/example-projects (settings.manage). Each checkbox is a switch
+  (role="switch") with its explanation tied by aria-describedby. An unticked box sends
+  nothing, which the route reads as "off". The hidden was_show and was_label fields
+  carry the values the card was drawn with, so a save writes only the switches this
+  person changed (the lost-update guard of Settings → Organization; see the route).
 -%>
 <section class="web-examples" aria-labelledby="web-examples-title">
   <h2 id="web-examples-title" class="web-projects__title">Example projects</h2>
 <% if (canManageSettings) { -%>
   <form method="post" action="/admin/website/example-projects" class="web-examples__form">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="was_show" value="<%= showExampleProjects ? '1' : '' %>">
+    <input type="hidden" name="was_label" value="<%= labelExampleProjects ? '1' : '' %>">
     <ul class="item-list set-switches">
       <li class="item-list__item switch-row">
         <div class="item-list__main">
           <label class="item-list__title" for="show-example-projects">Show example projects on the website</label>
-          <span class="item-list__meta muted" id="show-example-projects-help">Each keeps its Example label. They never count in SRCA’s totals, the three impact figures, Donate or project updates.</span>
+          <span class="item-list__meta muted" id="show-example-projects-help">They show beside SRCA’s own projects. They never count in SRCA’s totals, the three impact figures, Donate or project updates.</span>
         </div>
         <input class="switch" type="checkbox" role="switch" id="show-example-projects" name="show" value="1" aria-describedby="show-example-projects-help"<% if (showExampleProjects) { %> checked<% } %>>
+      </li>
+      <li class="item-list__item switch-row">
+        <div class="item-list__main">
+          <label class="item-list__title" for="label-example-projects">Mark example projects with an Example label</label>
+          <span class="item-list__meta muted" id="label-example-projects-help">On: example projects, and any example figures, photos or stories, carry an Example label on the website. Off: nothing on the website marks them, in the Website editor’s view of the pages too: no label, no “Example illustration” in picture descriptions, and the home page map says nothing about examples. The admin’s own lists always show the label.</span>
+        </div>
+        <input class="switch" type="checkbox" role="switch" id="label-example-projects" name="label" value="1" aria-describedby="label-example-projects-help"<% if (labelExampleProjects) { %> checked<% } %>>
       </li>
     </ul>
     <p class="button-row"><button type="submit" class="button button--small">Save</button></p>
   </form>
 <% } else { -%>
   <p>Show example projects on the website: <strong><%= showExampleProjects ? 'On' : 'Off' %></strong>.</p>
+  <p>Mark example projects with an Example label: <strong><%= labelExampleProjects ? 'On' : 'Off' %></strong>.</p>
   <p class="field__help">An admin chooses this.</p>
 <% } -%>
 </section>

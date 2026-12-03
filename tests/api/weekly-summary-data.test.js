@@ -2,6 +2,13 @@
 // (dashboard.view, D4) get it, so a Website editor gets none even with it switched on
 // and things waiting; an archived message is not "waiting" or "late" (D2); overdue
 // check-ins of a project in Recently deleted or a draft are left out (D8).
+//
+// Set-up: createTestApp with the demo seed and example data off. Three staff accounts
+// (admin, editor, viewer) are created; the editor and viewer switch the summary on
+// themselves. before() then adds a 30-day-old unanswered inquiry, an archived one, and
+// three projects each with a check-in 30 days overdue: one live, one in Recently
+// deleted and one draft. The tests call notify.buildWeeklySummary() directly and read
+// what each recipient would be sent; no email is sent.
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +26,7 @@ let editor;
 let viewer;
 const ids = {};
 
+// A project with one check-in due 30 days ago and not done, so it is overdue.
 async function project(name, extra = {}) {
   const base = await db('projects').first('project_type_id', 'focus_area_id', 'province_id');
   const [p] = await db('projects')

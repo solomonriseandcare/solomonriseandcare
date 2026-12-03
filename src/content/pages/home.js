@@ -1,6 +1,12 @@
 // CMS registry declarations: the Home page (§6.3 row 1), including the scroll-map
 // tour's text (§7.1, default copy from §7.13). The tour's headline is two words that
 // fly apart as the visitor scrolls, so instead of one hero.title it has two.
+//
+// Home does not use pageBasics (_page.js): its top is the map tour, not a banner, so
+// its meta and hero blocks are declared by hand below. The stops themselves (which
+// projects, their card text and order) are data, edited in Website → Projects on the
+// website; only the words around them live here. Tokens such as {name}, {area}, {n}
+// and {total} are filled by the tour script and templates, never typed by editors.
 
 import { SEED } from './_page.js';
 

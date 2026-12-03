@@ -6,6 +6,10 @@
 // the order). The colour allow-list holds for every stylesheet since integration's brand
 // pass 2 replaced the old literals and removed the old :root palettes.
 
+// Set-up: none beyond reading files; no database or app. A failure here means a
+// stylesheet or script uses a colour or typeface outside the brand guide; fix it by
+// using a token from tokens.css (or, if the guide itself changed, change tokens.css and
+// the palette below together).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -27,10 +31,12 @@ const PALETTE = {
 };
 
 /** Colour literals (hex, rgb[a], hsl[a]) in CSS, comments removed. */
+// Every colour literal in a stylesheet, lower-cased and without spaces.
 function colourLiterals(css) {
   const body = css.replace(/\/\*[\s\S]*?\*\//g, '');
   return [...body.matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/gi)].map((m) => m[0].toLowerCase().replace(/\s+/g, ''));
 }
+// #abc becomes #aabbcc, so short and long forms of the same colour compare equal.
 const expand = (hex) => (hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex);
 
 test('tokens.css carries the brand guide’s palette exactly', () => {
@@ -60,6 +66,8 @@ test('Noto Sans is self-hosted at 400, 600 and 700, latin and latin-ext', () => 
   }
 });
 
+// Gold on white is about 1.7:1, far below WCAG's 4.5:1 for text, so the brand gold may
+// only fill shapes, never colour words (contrast.test.js measures the pairs).
 test('Sunrise Gold is never a text colour in the web lane’s stylesheets', () => {
   for (const file of ['public/css/site.css', 'public/css/tour.css', 'public/css/editor.css', 'public/css/tokens.css']) {
     const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -93,6 +101,9 @@ test('the public site’s scripts name no old face and draw no old-palette colou
 
 // D12: since integration's brand pass 2 every colour literal in public/css/** and the
 // field app's stylesheet is in tokens.css's allow-list.
+// The allow-list is every colour tokens.css itself contains. Only hex literals are
+// compared (the filter below keeps those starting with #); rgba() and hsl() literals in
+// the other stylesheets are not checked by this test.
 const ALLOWED = new Set(colourLiterals(tokens).map(expand));
 const STYLESHEETS = [
   ...readdirSync(path.join(ROOT, 'public/css')).filter((f) => f.endsWith('.css') && f !== 'tokens.css').map((f) => `public/css/${f}`),

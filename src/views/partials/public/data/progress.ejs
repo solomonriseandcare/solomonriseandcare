@@ -11,6 +11,14 @@
     progress        { kind, labelKey, vars, byKey, byVars, value, max }
     id              unique on the page; ties the bar to its words (aria-labelledby)
     lastUpdateText  optional; shown only under "Ongoing since {year}" (kind 'ongoing')
+  Included by project-card.ejs (Our work), public/impact.ejs (each project card) and
+  public/project.ejs (the Progress card).
+
+  progress.kind is one of: 'goal' (a bar and "{shown} of {target} {label}"), 'ongoing'
+  ("Ongoing since {year}"), 'finished' (Completed) or 'none' ("Progress not measured
+  yet"); publicProgress() picks it and the label key. Only 'goal' draws a bar. The
+  bar's value is the approved total only: an entry waiting for review never moves it
+  (§2.2).
 -%>
 <div class="progress">
   <span class="progress__label" id="<%= id %>-label"><%- cms.text(progress.labelKey, { vars: progress.vars ?? undefined }) %><% if (progress.byKey) { %> <%- cms.text(progress.byKey, { vars: progress.byVars }) %><% } %></span>

@@ -2,6 +2,13 @@
 // chosen, only the emails the role can get, the form and the JSON autosave, Display
 // saved without touching Notifications, and the display choices applied to every admin
 // page through the layout (res.locals.adminDisplay). Not audited.
+//
+// Set-up: one app and database; each test makes its own sessions with signedInCookie.
+// session() returns three ways to call the screen: get (a page), form (a normal form
+// post) and json (the autosave the switches use). switches() reads every notification
+// switch on the page and whether it is on.
+// Why per role: an email is only offered to someone who can act on it, so an editor
+// (Website only) is offered none, and a viewer only inquiries and the weekly summary.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,6 +64,8 @@ describe('Notifications', () => {
   });
 });
 
+// The admin layout writes the display choices onto <html> (text size and classes
+// for high contrast and reduced motion), so CSS can apply them on every admin page.
 describe('Display', () => {
   test('saved per person, applied to every admin page, without touching notifications', async () => {
     // An admin (R23: the Website editor no longer opens the board or gets inquiry alerts).
@@ -68,15 +77,13 @@ describe('Display', () => {
     const prefs = await getPreferences(editor.user);
     assert.deepEqual(prefs.display, { textSize: 'large', highContrast: true, reduceMotion: true });
     assert.equal(prefs.notify.inquiries.on, true, 'notifications kept');
-    // Any admin page: the shell's layout writes the choices on <html> (MASTER_PLAN §3.3).
-    // A tree without the new layout yet shows none of them, and that is all it checks.
+    // Any admin page: the shell's layout writes the choices on <html> (MASTER_PLAN §3.3),
+    // so a page that drops them fails here.
     for (const url of ['/admin/settings', '/admin/board/problems']) {
       const html = (await editor.get(url).expect(200)).text;
       const tag = /<html[^>]*>/.exec(html)[0];
-      if (/data-text-size=/.test(tag)) {
-        assert.match(tag, /data-text-size="large"/, `${url} ${tag}`);
-        assert.match(tag, /class="[^"]*\bhc\b[^"]*\breduce-motion\b|class="[^"]*\breduce-motion\b[^"]*\bhc\b/, `${url} ${tag}`);
-      }
+      assert.match(tag, /data-text-size="large"/, `${url} ${tag}`);
+      assert.match(tag, /class="[^"]*\bhc\b[^"]*\breduce-motion\b|class="[^"]*\breduce-motion\b[^"]*\bhc\b/, `${url} ${tag}`);
     }
     const { displayPrefsFor } = await import('../../src/services/preferences.js');
     assert.deepEqual(await displayPrefsFor(editor.id), { textSize: 'large', highContrast: true, reduceMotion: true });

@@ -1,14 +1,25 @@
 // Inquiries → Quarterly reports (final polish R14): the screen, the example report, the
 // words, and Draft with AI through the real routes with the SDK mocked and injected.
 //   - route guards: a viewer, an editor and a field account get 403 everywhere;
-//   - the example report: the first open of an empty table makes exactly one "Q4 2026
-//     (October to December)" template draft, audited as the system, even with two
-//     opens at once; it uses public-safe facts only and is not made again;
+//   - the example report: opening the empty list makes nothing; "Make the example
+//     report" makes exactly one "Q4 2026 (October to December)" template draft, audited
+//     as the admin who pressed it, even with two presses at once; it uses public-safe
+//     facts only and is not made again;
 //   - editing (a change after a test needs a new test; someone else's save wins);
 //   - Draft with AI: hidden while the switch is off, "isn't set up yet" with AI off,
 //     the earlier draft kept on a refusal, ten presses make one call, the daily and
 //     monthly limits, the stuck-call sweeper, no person's name or staff-only text in
 //     what Claude is sent, and HTML in the output shown as text.
+//
+// Set-up: createTestApp with the demo seed. before() turns one demo project into a
+// real one with Q4 2026 activity and plants markers: a worker note (SECRET_NOTE), a
+// named story subject and consenter, and a prompt-injection sentence in the story
+// text. Every other project stays example data. The tests then prove what reaches the
+// report and the AI prompt. No real AI call is ever made: ai.setAiForTests injects
+// the built-in mock client (createMockAnthropicClient, which records every call and
+// can act out a refusal, a hang or a chosen output) or turns AI off; the outbound
+// block would stop a real call anyway. settleBackgroundForTests waits for the draft
+// the POST starts in the background.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +33,8 @@ const { createMockAnthropicClient } = await import('../../src/services/ai-client
 const { clearSettingsCache } = await import('../../src/services/settings.js');
 const { default: config } = await import('../../src/config.js');
 
+// The demo project made real for this file, and the markers that must never reach
+// Claude or the report.
 const SLUG = 'solar-classroom-and-teacher-training';
 const SUBJECT = 'Merelyn Tobo';
 const SECRET_NOTE = 'SECRET-NOTE-4417';
@@ -81,12 +94,20 @@ describe('who may open it', () => {
   }
 });
 
+// While there is no report, the list offers "Make the example report", so staff can see
+// what a report looks like. Opening the list writes nothing (rollback rehearsal RB-7);
+// an advisory lock makes the button's draft exactly one even when two people press it
+// at once.
 describe('the example report', () => {
-  test('the first open of an empty table makes exactly one Q4 2026 template draft, even with two opens at once', async () => {
+  test('opening the empty list makes nothing; two presses of Make the example report at once make exactly one Q4 2026 template draft', async () => {
     assert.equal((await db('quarterly_reports').count({ n: '*' }))[0].n, 0);
     const [a, b] = await Promise.all([request.get('/admin/inquiries/reports').set('Cookie', admin.cookie), request.get('/admin/inquiries/reports').set('Cookie', admin.cookie)]);
     assert.equal(a.status, 200);
     assert.equal(b.status, 200);
+    assert.equal((await db('quarterly_reports').count({ n: '*' }))[0].n, 0, 'a page view makes no report');
+    assert.match(a.text, /Make the example report/);
+    const presses = await Promise.all([post('/admin/inquiries/reports/example', {}), post('/admin/inquiries/reports/example', {})]);
+    for (const res of presses) assert.equal(res.status, 303);
     const rows = await db('quarterly_reports').select('*');
     assert.equal(rows.length, 1);
     const [r] = rows;
@@ -95,12 +116,14 @@ describe('the example report', () => {
     assert.equal(String(r.period_end).slice(0, 10), '2026-12-31');
     assert.equal(r.source, 'template');
     assert.equal(r.status, 'draft');
-    assert.equal(r.created_by, null);
+    assert.equal(Number(r.created_by), Number(admin.id));
+    assert.deepEqual(presses.map((res) => res.headers.location).sort(), ['/admin/inquiries/reports', `/admin/inquiries/reports/${r.id}`]);
     const audits = await db('audit_log').where({ action: 'quarterly_report.create', entity_id: String(r.id) });
     assert.equal(audits.length, 1);
-    assert.equal(audits[0].actor_user_id, null);
-    assert.equal(audits[0].actor_label, 'system');
-    assert.match(a.text, /Q4 2026 \(October to December\)/);
+    assert.equal(Number(audits[0].actor_user_id), Number(admin.id));
+    const list = await request.get('/admin/inquiries/reports').set('Cookie', admin.cookie);
+    assert.match(list.text, /Q4 2026 \(October to December\)/);
+    assert.doesNotMatch(list.text, /Make the example report/);
   });
 
   test('it uses public-safe facts only: the real project, no example project, no note', async () => {
@@ -115,6 +138,9 @@ describe('the example report', () => {
   test('it is not made again once any report exists', async () => {
     assert.equal(await qr.ensureExampleReport(), null);
     await request.get('/admin/inquiries/reports').set('Cookie', admin.cookie).expect(200);
+    const res = await post('/admin/inquiries/reports/example', {});
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/admin/inquiries/reports');
     assert.equal((await db('quarterly_reports').count({ n: '*' }))[0].n, 1);
   });
 
@@ -131,6 +157,8 @@ describe('the example report', () => {
   });
 });
 
+// Editing uses a "seen" stamp from the page: a save based on a stale page answers
+// 409, so one person's save never silently overwrites another's.
 describe('new reports and editing', () => {
   let id;
 
@@ -195,6 +223,9 @@ describe('new reports and editing', () => {
   });
 });
 
+// Draft with AI. Every path must leave a usable report: a refusal, a made-up number,
+// a hang or a stuck call keeps the earlier draft. The limits are checked before any
+// call, and only one call runs per report however many times the button is pressed.
 describe('Draft with AI', () => {
   let id;
   let template;
@@ -233,6 +264,9 @@ describe('Draft with AI', () => {
     assert.deepEqual((await db('quarterly_reports').where({ id }).first('body')).body, template);
   });
 
+  // The privacy check on the prompt: the recorded call must not contain the story
+  // subject's name, the consenter's name, a worker note or any example project. The
+  // injected sentence travels as quoted data, not as instructions.
   test('a good draft replaces the words; Claude was sent no name, note or example project', async () => {
     await setSetting('ai_features_enabled', true);
     const client = createMockAnthropicClient();
@@ -282,6 +316,8 @@ describe('Draft with AI', () => {
     assert.match(page.text, /Claude declined to write this draft/);
   });
 
+  // The output is checked against the facts: a number that is not in the facts sent
+  // (here 350 families) fails the draft instead of reaching readers.
   test('a number Claude made up keeps the earlier draft', async () => {
     await setSetting('ai_features_enabled', true);
     const output = { subject: 'News', preview: 'Line', intro: 'We helped 350 families.', sections: [{ heading: 'A', body: 'B', project: null }], closing: 'Thanks' };

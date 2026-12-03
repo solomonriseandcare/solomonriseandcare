@@ -2,6 +2,11 @@
 // (src/services/website-undo.js, brief §2.8): publish a text twice, undo the second
 // from its Activity entry, and the first is live again.
 
+// The one end-to-end run of Undo with nothing replaced: activity-panel.test.js stubs the
+// undo service to test the screen's rules, while this file proves the real
+// website-undo.js puts the earlier version live again. It makes its own database inside
+// the test (createTestApp is called there rather than at the top of the file); the
+// editor session only proves the panel's 403 for a Website editor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';

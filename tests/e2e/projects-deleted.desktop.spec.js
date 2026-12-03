@@ -1,17 +1,27 @@
 // Final polish R17-R19 in a real browser: All projects' Select more with the keyboard
 // (two projects on the website: the fresh-code confirmation page; every Delete but a
-// draft's asks for it, so the bar has no dialog of its own), Recently deleted (Restore one, Delete one for good through its page), and a
-// draft saved from + New project, listed in Drafts and added. axe and the 24 px target
+// draft's asks for it, so the bar has no dialog of its own), Recently deleted (Restore
+// one, Delete one for good through its page), and a draft saved from + New project,
+// listed in Drafts and added. axe and the 24 px target
 // check on the lists with selection on, at phone and desktop width.
+//
+// Set-up: the admin test account in its own desktop context; the projects are made
+// through the real + New project page (helpers/admin.js createProject, flagged as
+// example data so they never reach public totals). A tag with the time keeps each run's
+// projects apart, and the list is searched by it (?q=) so only they are ticked.
 
 import { test, expect } from '@playwright/test';
 import { createProject, staffSession } from './helpers/admin.js';
 import { selectMoreAxe, selectMoreKeyboard } from './helpers/select-more.js';
-import { seriousViolations, smallTargets, lines } from './helpers/axe.js';
+import { seriousViolations, smallTargets } from './helpers/axe.js';
 import { query, closeDb } from './helpers/db.js';
 
 test.afterAll(closeDb);
 
+// Deleting a project is soft: it moves to Recently deleted, comes off the website and
+// remembers that it was published (deleted_was_published), so Restore puts it back
+// on the website as it was. "Delete for good" removes the row and needs its own
+// confirmation page.
 test('Select more → Delete, then Restore and Delete for good in Recently deleted', async ({ browser, baseURL }) => {
   test.slow();
   const admin = await staffSession(browser, 'admin', { baseURL });
@@ -54,7 +64,7 @@ test('Select more → Delete, then Restore and Delete for good in Recently delet
     expect(await selectMoreAxe(page, list)).toEqual([]);
     for (const path of ['/admin/projects/deleted', '/admin/projects/drafts']) {
       await page.goto(path);
-      expect(lines(await seriousViolations(page)), `${path}: axe`).toEqual([]);
+      expect(await seriousViolations(page), `${path}: axe`).toEqual([]);
       expect(await smallTargets(page, { within: 'main' }), `${path}: target size`).toEqual([]);
     }
   } finally {
@@ -62,6 +72,9 @@ test('Select more → Delete, then Restore and Delete for good in Recently delet
   }
 });
 
+// A draft can be saved before the form is complete; it cannot be published while it is
+// a draft (the Published switch is disabled), it is listed under Drafts, and Add
+// project turns it into a normal project that leaves the Drafts list.
 test('Save as draft, find it in Drafts, then Add project', async ({ browser, baseURL }) => {
   test.slow();
   const admin = await staffSession(browser, 'admin', { baseURL });

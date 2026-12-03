@@ -52,6 +52,21 @@
 //   --no-tls   local testing only; refused unless the host is localhost
 //
 // It needs Node 20+ and the pg package beside it (the bundle carries it), nothing else.
+//
+// Who runs it: always a person, never the app. In production it runs from the CloudShell
+// bundle (scripts/cloudshell-bundle.mjs writes dist/srca-db-init.zip). On a developer's
+// machine scripts/db-migrate.mjs runs its --migrate mode once per pending file (with
+// --no-tls against localhost), and the guard and migration tests in tests/api/ run it
+// against throwaway databases.
+//
+// What it touches: the cluster's roles (srca_owner, srca_app, srca_readonly, created by
+// db/roles.sql); every object in schema public (built by db/schema.sql, filled by
+// db/seed.sql and, when asked, db/seed-demo.sql); and schema_migrations (--migrate
+// only). It reads pg_roles, pg_class and pg_stat_ssl for its checks. The only app row it
+// looks at itself is projects.is_example, to count real projects before demo data.
+//
+// Exit codes: 0 done; 1 failed (the message says whether anything was committed);
+// 2 refused (the database was checked and nothing was changed).
 
 import { execFile } from 'node:child_process';
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
@@ -68,7 +83,12 @@ const SAFE_DB_NAME = /^srca(_[a-z0-9_]{1,50})?$/; // same rule as dbsetup.mjs
 // Local databases holding someone's real content (final polish house rule 6): every mode
 // that writes is refused on them unless --i-mean-it is given. --check only reads.
 const PROTECTED_DATABASES = new Set(['srca_redesign_dev']);
+// The only hosts --no-tls may be used with: a plain-text connection is acceptable on the
+// same machine, never across a network.
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
+// One advisory lock shared by every writing mode, taken inside its transaction
+// (withTransaction below), so two runs at once queue instead of both seeing an empty
+// database or both applying the same migration.
 const INIT_LOCK = lockKey('srca.db-init');
 const EXIT_REFUSED = 2;
 
@@ -97,6 +117,9 @@ Without a secret id, the passwords come from SRCA_MASTER_USER/SRCA_MASTER_PASSWO
 SRCA_APP_PASSWORD, or from a prompt that does not echo. See infra/DB_INIT.md.
 `;
 
+// A deliberate refusal: the run looked at the database, decided it must not change it,
+// and changed nothing. The bottom of the file turns it into exit code 2 and a
+// "Refused:" message, so a person (or a script) can tell it apart from a failure.
 class Refused extends Error {}
 
 // How far the run got, so a failure is reported truthfully: before connecting nothing
@@ -111,6 +134,17 @@ const step = (msg) => console.log(`  ${msg}`);
 // Settings
 // ---------------------------------------------------------------------------------------
 
+/**
+ * Turn the command line and environment into one settings object, refusing anything
+ * unsafe before a connection is opened: two modes at once, --phase without
+ * --seed-demo-only, a database name outside srca / srca_<name>, a protected local
+ * database without --i-mean-it, and --no-tls to anything but this machine.
+ * @param {string[]} argv the arguments after `node scripts/db-init.mjs`
+ * @returns {{help: true} | {mode: 'init'|'check'|'seed-demo-only'|'sync-app-password'|'migrate',
+ *   migration?: {name: string, path: string}, seedDemo: boolean, seedPhase?: number, host: string,
+ *   port: number, database: string, tls: boolean, masterSecretId?: string, appSecretId?: string}}
+ * @throws {Error} with a plain message for every bad combination (exit code 1)
+ */
 function readSettings(argv) {
   const { values } = parseArgs({
     args: argv,
@@ -135,10 +169,13 @@ function readSettings(argv) {
   });
   if (values.help) return { help: true };
 
+  // Empty counts as unset, the same rule as envValue in lib/dbsetup.mjs and src/config.js.
+  // No .env file is read here: in CloudShell the settings come from flags or `export`.
   const env = (name) => {
     const v = process.env[name];
     return v === undefined || v.trim() === '' ? undefined : v.trim();
   };
+  // --seed-demo is not a mode of its own: it adds seed-demo.sql to a full initialisation.
   const modes = ['check', 'seed-demo-only', 'sync-app-password', 'migrate'].filter((m) => values[m] !== undefined);
   if (modes.length > 1) throw new Error(`Choose one mode, not ${modes.map((m) => `--${m}`).join(' and ')}.`);
   if (values['seed-demo'] && modes.length) throw new Error('--seed-demo only goes with a full initialisation.');
@@ -182,6 +219,14 @@ function readSettings(argv) {
 const MIGRATIONS_DIR = path.join(ROOT_DIR, 'db', 'migrations');
 const MIGRATION_NAME = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.sql$/;
 
+/**
+ * Find the --migrate file: the path as given, else the same name in db/migrations/.
+ * The real directory must be db/migrations/ itself (realpathSync, so a symlink or a
+ * "../" path cannot smuggle in another file), and the name must follow the date-words
+ * pattern, because the name is the key schema_migrations records.
+ * @param {string|undefined} arg the --migrate value
+ * @returns {{name: string, path: string}}
+ */
 function resolveMigration(arg) {
   if (!arg) throw new Error('--migrate needs a file, e.g. --migrate db/migrations/2026-12-01-after-4af5c83.sql');
   let file = path.resolve(arg);
@@ -303,6 +348,7 @@ function promptHidden(question) {
   });
 }
 
+/** Read one line that may be shown (the master user's name, which is not a secret). */
 async function promptVisible(question) {
   const { createInterface } = await import('node:readline/promises');
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -320,6 +366,13 @@ function takeEnv(name) {
   return v === undefined || v === '' ? undefined : v;
 }
 
+/**
+ * The RDS master user's name and password, from the first source that is set: the
+ * Secrets Manager secret (--master-secret), then SRCA_MASTER_USER/SRCA_MASTER_PASSWORD
+ * (how db-migrate.mjs passes a local superuser), then a prompt. Both variables are
+ * removed from the environment either way, so no child process inherits them.
+ * @returns {Promise<{user: string, password: string}>}
+ */
 async function masterCredentials(s) {
   const envUser = takeEnv('SRCA_MASTER_USER');
   const envPassword = takeEnv('SRCA_MASTER_PASSWORD');
@@ -347,6 +400,13 @@ function checkAppPassword(password) {
   }
 }
 
+/**
+ * srca_app's password, which this run sets on the role (init, --sync-app-password) or
+ * signs in with (--check with --app-secret). It must be the one stored in
+ * srca/prod/db-app, because that secret is what Beanstalk hands the app as DB_PASSWORD:
+ * a typed password is asked for twice so a typo cannot lock the app out.
+ * @returns {Promise<{user: 'srca_app', password: string}>}
+ */
 async function appCredentials(s) {
   const envPassword = takeEnv('SRCA_APP_PASSWORD');
   let creds;
@@ -389,6 +449,7 @@ export function scramSha256Verifier(password, iterations = 4096) {
 // Database
 // ---------------------------------------------------------------------------------------
 
+/** pg's `ssl` option: off only for --no-tls (localhost), otherwise verified TLS. */
 function sslConfig(s) {
   if (!s.tls) return false;
   if (!existsSync(CA_FILE)) {
@@ -398,6 +459,11 @@ function sslConfig(s) {
   return { ca: readFileSync(CA_FILE, 'utf8'), rejectUnauthorized: true };
 }
 
+/**
+ * Wrap a connection failure with a hint for the usual CloudShell causes (wrong host,
+ * wrong network, wrong password, a certificate that does not match). The message names
+ * the user but never the password.
+ */
 function explainConnectError(err, s, who) {
   const m = err.message || String(err);
   let hint = '';
@@ -417,6 +483,7 @@ function explainConnectError(err, s, who) {
   return e;
 }
 
+/** One pg client for `creds` (the master user, or srca_app for the sign-in check). */
 async function connect(s, creds) {
   const client = new pg.Client({
     host: s.host,
@@ -438,6 +505,11 @@ async function connect(s, creds) {
   return client;
 }
 
+/**
+ * Who we are connected as and how: the user, the server version (16+ is required), whether
+ * the user is a superuser (an RDS master is not), and the TLS version, or null when the
+ * connection is not encrypted.
+ */
 async function describeSession(client) {
   const { rows } = await client.query(
     `select current_user as "user",
@@ -460,6 +532,7 @@ async function existingRelations(client) {
   return rows.map((r) => r.relname);
 }
 
+/** Whether a cluster-wide role exists (pg_roles is readable by every user, the master included). */
 async function roleExists(client, role) {
   const { rows } = await client.query('select 1 from pg_roles where rolname = $1', [role]);
   return rows.length > 0;
@@ -470,6 +543,12 @@ function prepareFiles(files) {
   return files.map((file) => ({ file, sql: withoutOwnTransaction(stripPsqlMeta(readSql(file), file), file).sql }));
 }
 
+/**
+ * Send one prepared file as a single multi-statement query, inside the caller's open
+ * transaction. With asRole it runs under SET ROLE, so every object it creates is owned
+ * by that role (srca_owner) rather than by the master user. A Postgres error is
+ * rewritten to name db/<file>:line:col (describeSqlError).
+ */
 async function runPrepared(client, { file, sql }, asRole) {
   step(`Running db/${file}${asRole ? ` as ${asRole}` : ''}`);
   if (asRole) await client.query(`set role ${client.escapeIdentifier(asRole)}`);
@@ -483,6 +562,11 @@ async function runPrepared(client, { file, sql }, asRole) {
   if (asRole) await client.query('reset role');
 }
 
+/**
+ * Give srca_app LOGIN and its password, sent as a SCRAM verifier so the plain text never
+ * reaches the server. Runs inside the caller's transaction: if a later file fails, the
+ * password change is rolled back with everything else.
+ */
 async function setAppPassword(client, password) {
   if (!(await roleExists(client, APP_ROLE))) throw new Error(`Role ${APP_ROLE} does not exist; was db/roles.sql run?`);
   step(`Setting ${APP_ROLE}'s password (sent as a SCRAM-SHA-256 verifier, never in plain text)`);
@@ -491,6 +575,14 @@ async function setAppPassword(client, password) {
   );
 }
 
+/**
+ * After the commit, sign in as srca_app on a new connection, exactly as the app will:
+ * proves the stored password matches the secret, that TLS works for it, that it can read
+ * a table (roles, from seed.sql), and that it cannot create objects in the database
+ * (§5.4: the app role only reads and writes data; schema changes go through srca_owner).
+ * @throws {Error} if any of that fails; main() then reports that the earlier changes
+ *   were committed
+ */
 async function verifyAppLogin(s, appCreds) {
   step(`Checking that ${APP_ROLE} can sign in with the password from its secret`);
   const app = await connect(s, appCreds);
@@ -513,6 +605,11 @@ async function verifyAppLogin(s, appCreds) {
 // Modes
 // ---------------------------------------------------------------------------------------
 
+/**
+ * Run fn inside BEGIN ... COMMIT holding INIT_LOCK. Any throw (a Refused included) rolls
+ * everything back, roles and passwords too, because in Postgres CREATE ROLE and ALTER
+ * ROLE are transactional. `stage` becomes 'committed' only after COMMIT succeeds.
+ */
 async function withTransaction(client, fn) {
   await client.query('begin');
   try {
@@ -529,6 +626,14 @@ async function withTransaction(client, fn) {
   }
 }
 
+/**
+ * The default mode: build an empty database. Order matters: roles.sql first (as the
+ * master user, because it creates the roles), then srca_app's password, then schema.sql,
+ * seed.sql and optionally seed-demo.sql under SET ROLE srca_owner, then an ownership
+ * check. Every file is read and its BEGIN/COMMIT blanked before the transaction starts,
+ * so a missing or malformed file fails before anything is sent.
+ * @throws {Refused} when public already holds any table, view or sequence
+ */
 async function runInit(client, s, appCreds) {
   const files = ['schema.sql', 'seed.sql', ...(s.seedDemo ? ['seed-demo.sql'] : [])];
   const roles = prepareFiles(['roles.sql'])[0];
@@ -550,6 +655,9 @@ async function runInit(client, s, appCreds) {
     await runPrepared(client, roles);
     await setAppPassword(client, appCreds.password);
 
+    // roles.sql grants the connecting user membership in srca_owner WITH SET. Checking it
+    // here turns a missing grant into one clear sentence instead of a "permission
+    // denied" half-way through schema.sql.
     const { rows } = await client.query(`select pg_has_role(current_user, $1, 'SET') as can_set`, [OWNER_ROLE]);
     if (!rows[0].can_set) throw new Error(`${s.masterUser} cannot SET ROLE ${OWNER_ROLE}; db/roles.sql should have granted it.`);
 
@@ -599,6 +707,13 @@ function seedDemoPhase(sql, phase) {
 // its own example rows (tests/api/example-projects.test.js compares every table).
 const SAFE_ON_REAL_DATA = new Set([10]);
 
+/**
+ * --seed-demo-only: add db/seed-demo.sql, or one phase of it (--phase N), to a database
+ * that is already initialised. The real-data guard is checked inside the transaction,
+ * under INIT_LOCK, so the count of real projects cannot change between check and load.
+ * @throws {Refused} when the database is not initialised, or holds a real project and
+ *   the request is the whole file or a phase not in SAFE_ON_REAL_DATA
+ */
 async function runSeedDemoOnly(client, s) {
   const file = 'seed-demo.sql';
   let demo;
@@ -641,6 +756,11 @@ async function runSeedDemoOnly(client, s) {
   });
 }
 
+/**
+ * --sync-app-password: after srca/prod/db-app is rotated in Secrets Manager, set the same
+ * password on the role. main() then signs in as srca_app to prove it, and the app
+ * servers must be restarted to read the new secret.
+ */
 async function runSyncAppPassword(client, appCreds) {
   await withTransaction(client, () => setAppPassword(client, appCreds.password));
 }
@@ -656,6 +776,15 @@ const MIGRATIONS_TABLE = `
     applied_by  text not null default session_user
   )`;
 
+/**
+ * --migrate: apply one db/migrations/ file to a built database, once. Steps, all in one
+ * transaction under INIT_LOCK: cap lock waits at 5 s; refuse an uninitialised database;
+ * create schema_migrations if needed (as srca_owner) and take srca_app's rights on it
+ * away; refuse a file whose name is already recorded; run the file as srca_owner,
+ * printing its notices; record name, SHA-256 and who ran it; check ownership. The hash is
+ * of the file as read, before its BEGIN/COMMIT are blanked, so it matches `sha256sum`.
+ * @throws {Refused} when the database is not initialised or the file was applied before
+ */
 async function runMigrate(client, s) {
   const { name, path: file } = s.migration;
   const raw = readFileSync(file, 'utf8');
@@ -677,6 +806,9 @@ async function runMigrate(client, s) {
     const { rows } = await client.query(`select pg_has_role(current_user, $1, 'SET') as can_set`, [OWNER_ROLE]);
     if (!rows[0].can_set) throw new Error(`${s.masterUser} cannot SET ROLE ${OWNER_ROLE}; db/roles.sql should have granted it.`);
 
+    // Created as srca_owner so it is owned like every other table (checkOwnership below
+    // would fail otherwise). The REVOKE runs every time, which also removes the rights
+    // srca_owner's default privileges hand srca_app when the table is first created.
     await client.query(`set role ${client.escapeIdentifier(OWNER_ROLE)}`);
     await client.query(MIGRATIONS_TABLE);
     await client.query(`revoke all on schema_migrations from ${client.escapeIdentifier(APP_ROLE)}`);
@@ -700,6 +832,7 @@ async function runMigrate(client, s) {
     try {
       await runPrepared(client, prepared, OWNER_ROLE);
     } catch (err) {
+      // 55P03 is lock_not_available: the 5 s lock_timeout above ran out.
       if (err.cause?.code === '55P03') {
         err.message +=
           '\n  Another session holds a lock on a table this file changes (pg_stat_activity: look for "idle in transaction"). Run it again when that session has ended.';
@@ -716,6 +849,12 @@ async function runMigrate(client, s) {
   });
 }
 
+/**
+ * --check: report the roles, whether the master user may SET ROLE srca_owner, whether
+ * the database is empty, initialised, or neither (objects but no users table), and the
+ * migrations recorded. Reads only; opens no transaction.
+ * @returns {Promise<boolean>} true when the database is initialised (has `users`)
+ */
 async function runCheck(client, s) {
   const existing = await existingRelations(client);
   const roles = {};
@@ -745,6 +884,12 @@ async function runCheck(client, s) {
 // Main
 // ---------------------------------------------------------------------------------------
 
+/**
+ * Read the settings, collect the credentials (before connecting, so a prompt never
+ * holds a connection open), connect as the master user, run the chosen mode, close the
+ * connection, then for init and --sync-app-password sign in as srca_app to prove the
+ * password. Returns the exit code for success; failures are thrown and handled below.
+ */
 async function main() {
   const s = readSettings(process.argv.slice(2));
   if (s.help) {
@@ -786,6 +931,9 @@ async function main() {
     await client.end().catch(() => {});
   }
 
+  // The sign-in check needs the committed password, so it runs on a new connection after
+  // the master's has closed. --check tries it only when a secret id was given, so a
+  // plain --check never prompts for srca_app's password.
   if (needsApp) await verifyAppLogin(s, appCreds);
   else if (s.mode === 'check' && initialised && s.appSecretId) await verifyAppLogin(s, await appCredentials(s));
 
@@ -803,6 +951,9 @@ async function main() {
   return 0;
 }
 
+// Top level: exit code 2 for a refusal, 1 for a failure, with a sentence saying whether
+// anything was committed (from `stage`). Only err.message is printed, never the error
+// object, because pg errors can carry the statement and its parameters.
 try {
   process.exitCode = await main();
 } catch (err) {

@@ -8,14 +8,26 @@
   Unarchive and, for admins, Delete (the Select more confirmation page, fresh code).
   Locals: m (getMessage), qs, starters, replyText, values, errors, statuses, perms, fmt,
   canReplyByEmail, moveTargets.
+
+  Included by messages.ejs. Each form posts to /admin/inquiries/messages/:id/<action>
+  with the list's filters (qs) in the address, so the person returns to the same list.
+  `values.form` names the form a refused post came from; err(f) gives that form's
+  errors only, so a problem on Move never marks the Reply box. The forms are drawn only
+  for crm.edit (perms.canEdit); the routes check the same capability again. Delete is a
+  link to the Select more confirmation page, drawn for data.manage only, and not for a
+  message marked spam (the service refuses it anyway). The message text and replies
+  keep their line breaks through CSS (white-space: pre-wrap), not through HTML.
 %><%
   const form = values.form;
   const err = (f) => (form === f ? errors : {});
   const replyErr = err('reply');
   const emails = m.contact.emails;
   const fromAddress = m.person.email;
-  const toChosen = String(values.to ?? m.defaultToEmailId ?? '');
+  // The Move form's field is also named "to" (new/replied/spam), so only a refused Reply
+  // may choose the address; any other redraw starts on the address the message came from.
+  const toChosen = String((form === 'reply' ? values.to : undefined) ?? m.defaultToEmailId ?? '');
 %>
+<%# Who and what: the contact (a link), the kind, the address it came from, the project and when. "All messages" shows only on narrow screens. -%>
 <section class="card inq-detail" id="inq-detail" aria-labelledby="inq-detail-title">
   <p class="inq-back"><a class="page-header__back" href="/admin/inquiries<%= qs %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>All messages</a></p>
   <div class="inq-detail__head">
@@ -30,11 +42,13 @@
     · <time datetime="<%= new Date(m.submittedAt).toISOString() %>"><%= fmt.dateTime(m.submittedAt) %></time>
   </p>
   <% if (m.person.name && m.person.name !== m.contact.name) { %><p class="inq-detail__meta">Sent by <%= m.person.name %></p><% } %>
+<%# The reply limit. replyBy is a calendar day (YYYY-MM-DD) already worked out in the staff time zone; drawing it at 12:00 UTC keeps the same date in any zone from UTC-12 to UTC+11. -%>
   <% if (m.isNew) { %><p class="inq-detail__due"><%= m.isLate ? 'Late: no reply after' : 'Reply within' %> <%= m.days %> working <%= m.days === 1 ? 'day' : 'days' %><% if (!m.isLate && m.replyBy) { %> (by <%= fmt.date(new Date(`${m.replyBy}T12:00:00Z`)) %>)<% } %>.</p><% } %>
   <% if (m.isSpam && m.spamReason) { %><p class="notice notice--warning">Looks like spam: <%= m.spamReason %></p><% } %>
 
   <div class="inq-note-box"><p class="inq-message"><%= m.message %></p></div>
 
+<%# The form's other answers, folded away in a details element (opens with the keyboard, no script). -%>
   <% if (m.details.length || m.sourcePage) { %>
   <details class="inq-details">
     <summary>Details from the form</summary>
@@ -46,6 +60,7 @@
   </details>
   <% } %>
 
+<%# Replies sent and calls logged for this message (email_out and call_or_meeting notes). -%>
   <% if (m.replies.length || m.answeredOtherWay.length) { %>
   <h3 class="inq-h3">Conversation</h3>
   <ol class="inq-thread">
@@ -58,23 +73,25 @@
   </ol>
   <% } %>
 
+<%# The Reply box: not for spam, not without an address, and only when the crm_reply template exists. One address is shown as text with a hidden input (its "To" is plain text, since a label must name a form control); several are a select, labelled "To", starting on the address the message came from. id="reply-to" is on both, so the error summary's link has a target. -%>
   <% if (perms.canEdit) { %>
     <% if (m.isSpam) { %>
     <p class="muted">This message is marked as spam, so it can't be answered. If it is real, move it to New below.</p>
     <% } else if (!emails.length) { %>
     <p class="notice">This contact has no email address. <a href="/admin/inquiries/contacts/<%= m.contact.id %>">Add one on the contact</a>, or note a call below.</p>
     <% } else if (canReplyByEmail) { %>
-    <form id="reply" class="inq-reply" method="post" action="/admin/inquiries/messages/<%= m.id %>/reply<%= qs %>" novalidate>
+    <form id="reply" class="inq-reply" method="post" action="/admin/inquiries/messages/<%= m.id %>/reply<%= qs %>" novalidate data-submit-once>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <h3 class="inq-h3">Reply</h3>
       <%- include('_errors', { errors: replyErr, fieldIds: { body: 'reply-body', to: 'reply-to', _form: 'reply-body' } }) %>
       <div class="field">
-        <label class="field__label" for="reply-to">To</label>
         <% if (emails.length > 1) { %>
+        <label class="field__label" for="reply-to">To</label>
         <select class="control field__input" id="reply-to" name="to">
           <% for (const e of emails) { %><option value="<%= e.id %>"<% if (String(e.id) === toChosen) { %> selected<% } %>><%= e.email %><%= e.isPrimary ? ' (main)' : '' %></option><% } %>
         </select>
         <% } else { %>
+        <p class="field__label">To</p>
         <input type="hidden" name="to" value="<%= emails[0].id %>"><p class="inq-to" id="reply-to"><%= emails[0].email %></p>
         <% } %>
         <% if (replyErr.to) { %><p class="field__error"><%= replyErr.to %></p><% } %>
@@ -94,6 +111,7 @@
     </form>
     <% } %>
 
+<%# The contact's status. The hidden "from" is the status shown now, so a change made meanwhile by someone else is refused (409) instead of overwritten. -%>
     <form id="status" class="inq-status" method="post" action="/admin/inquiries/messages/<%= m.id %>/status<%= qs %>">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <input type="hidden" name="from" value="<%= m.contact.status %>">
@@ -111,6 +129,7 @@
       <% if (m.isNew) { %><p class="field__help" id="contact-status-help">This is the contact’s status. It does not answer this message: if it was answered another way, use “Answered another way?” below.</p><% } %>
     </form>
 
+<%# "Answered another way?": a call or meeting that counts as the answer. Opens by itself when its own post was refused. -%>
     <% if (!m.isSpam) { %>
     <details class="inq-details" id="answered"<% if (form === 'answered') { %> open<% } %>>
       <summary>Answered another way?</summary>
@@ -129,6 +148,7 @@
     <% } %>
 
     <%# Move to (R6): New, Replied or Spam by hand; Archive; Delete (admins, fresh code). %>
+<%# The place it is in now is a disabled option ("here now"); the select starts on the likeliest move (New for spam, Spam otherwise). -%>
     <% const moveBad = err('move')._form || err('move').to; const here = m.isSpam ? 'spam' : m.isReplied ? 'replied' : 'new'; %>
     <form id="move" class="inq-move" method="post" action="/admin/inquiries/messages/<%= m.id %>/move<%= qs %>">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -153,6 +173,7 @@
       <% } %>
     </div>
     <% if (m.isArchived) { %><p class="muted">Archived <%= fmt.date(m.archivedAt) %>. It is left out of New, Late and the counts until it is unarchived or the person writes again.</p><% } %>
+<%# Viewers (crm.view only) read the status as text: no forms at all. -%>
   <% } else { %>
     <p class="inq-detail__meta">Contact status: <strong><%= m.contact.statusLabel %></strong></p>
   <% } %>

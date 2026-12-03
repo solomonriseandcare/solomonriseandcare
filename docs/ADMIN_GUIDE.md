@@ -1,10 +1,10 @@
 # Admin guide
 
-This guide is for the people who run the SRCA website, the admin and the field app. It explains everyday tasks in plain steps, with no technical knowledge needed. You can read it inside the admin: **Admin guide** at the bottom of the menu on the left opens the whole guide, and **Help with this screen** at the top of each screen opens the part about that screen.
+This guide is for the people who run the SRCA website, the admin and the field app, **Rise OnTheGo**. It explains everyday tasks in plain steps, with no technical knowledge needed. You can read it inside the admin: **Admin guide** at the bottom of the menu on the left opens the whole guide, and **Help with this screen** at the top of each screen opens the part about that screen.
 
 ## Getting around
 
-The menu on the left has every part of the admin, in this order: **Dashboard**, **Inquiries**, **Projects**, **Website**, **University board**, **Team**, then, below a line, **Activity history**, **Data**, **Spending & traffic**, **Settings** and **Admin guide**. At the bottom are **View the website** and **Open the field app** (for people who use it), then your name (choose it to open your account) and **Sign out**. Always sign out when you finish on a shared computer.
+The menu on the left has every part of the admin, in this order: **Dashboard**, **Inquiries**, **Projects**, **Website**, **University board**, **Team**, then, below a line, **Activity history**, **Data**, **Spending & traffic**, **Settings** and **Admin guide**. At the bottom are **View the website** and **Open Rise OnTheGo** (the field app, for people who use it), then your name (choose it to open your account) and **Sign out**. Always sign out when you finish on a shared computer.
 
 - **What you see depends on your role.** Parts your role can't open are shown greyed with a lock and can't be chosen. If you follow an old link to one, a page says who can open it, with a link back to your start.
 - **A number beside a part of the menu** means something there needs you: new or late inquiries (Inquiries), field entries to review and field stories waiting for consent (Projects) and unanswered field app help (Team). It goes away when the work is done. People who can only view see no numbers.
@@ -15,7 +15,7 @@ The menu on the left has every part of the admin, in this order: **Dashboard**, 
 - Before anything is deleted or taken off the website, the admin asks you to confirm. Choose **Cancel** if you are not sure. Deleting several things at once, or anything that can't be undone, asks for a fresh code from your sign-in code app first.
 - After you save, a short line at the top of the page says what happened. A problem stays there, in red, until you close it.
 - Old bookmarks to screens that were removed open the screen that replaced them.
-- **Roles.** **Admin** can do everything. **Website editor** edits and publishes the website (Website, including Reports & documents), their own Settings and this guide; every other part is locked. **Field staff** use only the field app. Older accounts may still have **View only**, which can look but change nothing; it is no longer offered for new people.
+- **Roles.** **Admin** can do everything. **Website editor** edits and publishes the website (Website, including Reports & documents), their own Settings and this guide; every other part is locked. **Field staff** use only Rise OnTheGo, the field app. Older accounts may still have **View only**, which can look but change nothing; it is no longer offered for new people.
 
 ### Signing in
 
@@ -48,7 +48,7 @@ A grid of cards, each linking to its part of the admin:
 - **Check-ins overdue** (admins): how many check-ins are late across projects, and the oldest few, each linking to its project.
 - **This month's hosting cost**, with the month-end estimate.
 - **Website visits, last 7 days**, with a small chart.
-- **Team**: messages from field staff in the field app's Contact us, not answered yet (admins).
+- **Team**: messages field staff sent from Contact us in Rise OnTheGo, not answered yet (admins).
 - **Latest website changes**.
 
 ## Inquiries
@@ -108,7 +108,7 @@ Every email is sent from contact@solomonriseandcare.org, and replies come back t
 
 Where to find it: **Inquiries → Quarterly reports** (admins only). A short email about SRCA's work over three months, sent to the people who asked for SRCA's news.
 
-1. The first time you open it, an example report for **Q4 2026 (October to December)** is already there as a draft, written from the figures on the website that day. Open it, or choose **New report** and a quarter.
+1. The first time you open it there are no reports yet. Choose **Make the example report** to get a draft for **Q4 2026 (October to December)**, written from the figures on the website that day, or choose **New report** and a quarter. Opening the screen never makes a report by itself.
 2. The report has a **Subject**, a **Preview line** (what inboxes show after the subject), an **Introduction**, **Sections** (a heading and text each, usually one per project) and a **Closing**. Change any of them. **Preview** shows the email as people will see it.
 3. **Draft with AI** (when an admin has switched AI drafting on in **Settings → Organization**) replaces the words with a new draft (it asks first, since your changes go too) from what the website already shows: each project's summary, its public figures, its approved updates and its published stories, without anyone's name and without photos. It takes a minute; the page says when it is ready. Every number in an AI draft comes from SRCA's figures, never from the AI. Read every word and change what isn't right: the draft is only a start. You can make 3 AI drafts a day and 30 a month. If AI drafting isn't set up, or the draft can't be made, the report is drafted from the figures without AI instead, and the page says why.
 4. **Send a test to me** emails the report to you, with "[Test]" in the subject. Check it in your inbox.
@@ -151,14 +151,14 @@ Not ready yet? Choose **Save as draft** instead. A draft needs only the name, ki
 
 ### Drafts
 
-**Projects → Drafts** lists projects saved as drafts, with who saved each last and when. A draft is never on the website, the map, the totals, emails or the field app.
+**Projects → Drafts** lists projects saved as drafts, with who saved each last and when. A draft is never on the website, the map, the totals, emails or Rise OnTheGo.
 
 - **Continue** opens it. Fill in what is missing and choose **Add project**: it becomes a normal project, and its check-ins start.
 - **Delete** (admins) moves a draft you don't need to **Recently deleted**.
 
 ### Deleting a project and Recently deleted
 
-**Delete** on a project, or several with **Select more**, takes it off the website, the map, the field app and the totals at once, and moves it to **Projects → Recently deleted**. Deleting more than one project, or a project that is on the website, asks for a fresh code first.
+**Delete** on a project, or several with **Select more**, takes it off the website, the map, Rise OnTheGo and the totals at once, and moves it to **Projects → Recently deleted**. Deleting more than one project, or a project that is on the website, asks for a fresh code first.
 
 **Recently deleted** lists each deleted project with who deleted it and when, and what happens next:
 
@@ -173,13 +173,13 @@ Not ready yet? Choose **Save as draft** instead. A draft needs only the name, ki
 
 In **Location**, click the satellite map where the project is: the pin moves there. You can also zoom with **−** and **+**, move the pin with the arrow keys, or type the latitude and longitude (or paste both, like −9.431234, 159.955678, into one box). Type the **Address** in words, the way someone would find it.
 
-- Field workers on the project see this exact spot and the address in the field app, with directions. **The website shows only a rough point** (about 1 km), worked out from the exact spot, and never the address.
+- Field workers on the project see this exact spot and the address in Rise OnTheGo, with directions. **The website shows only a rough point** (about 1 km), worked out from the exact spot, and never the address.
 - **Province** and **Area shown on the website** are the words visitors see.
 - Without an internet connection, or when the satellite map is not set up, a simple map of the islands shows instead, and you can still type the numbers.
 
 ### Choosing the field team
 
-In **Field team**, the people on the project are listed with **Remove**. **+ Add team member** lists field staff not on it yet: choose **Add** beside a name. Then **Save**. These are the people who see the project in the field app and can send entries for it. Entries someone already sent stay when they are removed.
+In **Field team**, the people on the project are listed with **Remove**. **+ Add team member** lists field staff not on it yet: choose **Add** beside a name. Then **Save**. These are the people who see the project in Rise OnTheGo and can send entries for it. Entries someone already sent stay when they are removed.
 
 ### What workers report
 
@@ -248,7 +248,7 @@ View only accounts can follow the review but see only how many people gave conse
 
 **Stories.** Where to find them: **Projects → Stories**, or a project's **Stories** section.
 
-- A field worker can send a story from the field app (Add entry → Story), with an optional first name and photo. It arrives here as **To confirm**: nothing reaches the website until staff confirm the consent of the person it is about.
+- A field worker can send a story from Rise OnTheGo (Add entry → Story), with an optional first name and photo. It arrives here as **To confirm**: nothing reaches the website until staff confirm the consent of the person it is about.
 - **Confirm consent**: choose the consent that covers the story under **Whose consent covers this story?** (it must allow their story to be shared), or **+ Record new consent**. Check the **Title** and **The story** (names appear on the website only if the person agreed to be named), decide the **Photo**, tick **Put it on the website now** if it is ready, then **Confirm consent**. Or **Send it back instead**, with a reason.
 - **On website** switches a story on or off the website; it can only be switched on once consent is on file. A story whose consent was withdrawn can't go back on.
 - **+ Add a story** lets you write one yourself: choose the project, then write it and choose (or record) the consent that covers it.
@@ -271,7 +271,7 @@ Where to find it: **Projects → Tags & indicators**. Two lists, with how many p
 
 - **Indicators** are what field workers count. Admins add, change and remove them; View only accounts see **View** instead of **Rename**. **+ New indicator** adds one (name and what it is counted in). **Rename** opens its page: its name, what it is counted in, **What it means** (in SRCA's own words, shown on the website beside the number) and how entries add up. **On website** shows it among SRCA's public results; it needs "What it means" first. Changing how it is counted takes it off the website until it is switched on again.
 - **Tags** group projects on the website (for example Job creation). **Rename**, **+ New tag**, **Remove**.
-- **Remove**: an item no project uses is deleted. One still in use is retired instead: it is no longer offered on projects or asked for in the field app, it leaves the website, and past entries keep their numbers. Retired items are listed under **Removed**, with **Bring back**.
+- **Remove**: an item no project uses is deleted. One still in use is retired instead: it is no longer offered on projects or asked for in Rise OnTheGo, it leaves the website, and past entries keep their numbers. Retired items are listed under **Removed**, with **Bring back**.
 
 ## Website
 
@@ -302,7 +302,11 @@ In the panel, choose **Upload a picture**, or **choose one already uploaded** (a
 
 **Website → Projects on the website** lists every project with its **Show on website** and **On the map** switches and its map card text: the same switches as each project's Website section. **Framing** under a project's picture (its cover, or its newest approved photo) opens it with previews of its card and banner (and its map card, when it is the newest approved photo): choose what stays in view and **Done**. The order of the home page's map tour is beside it: drag the stops, or use **Move up** and **Move down**. Choose **Save**: these changes go on the website at once.
 
-**Show example projects on the website** (admins, on this screen) shows SRCA's example projects on the website beside the real ones: on Our impact and Our work, on their own pages and as stops on the home page's map. Each one is marked **Example**, and they never count in SRCA's totals or the three impact numbers, are never offered on Donate or the forms, and can't be followed. A Website editor sees the switch but can't change it.
+**Our impact** lists the projects on the website 12 to a page: the map tour's stops first, in tour order, then the rest by name. Under them are **Previous**, the page numbers and **Next**; a tag filter pages through its own projects and always starts at page 1. The words around them (the "Showing 13 to 24 of 30 projects" line and the buttons' names) are under **Our impact** in **Pages**.
+
+**Show example projects on the website** (admins, on this screen) shows SRCA's example projects on the website beside the real ones: on Our impact and Our work, on their own pages and as stops on the home page's map. They never count in SRCA's totals or the three impact numbers, are never offered on Donate or the forms, and can't be followed. A Website editor sees the switch but can't change it.
+
+**Mark example projects with an Example label** (admins, in the same card; on unless an admin turns it off) decides whether those example projects are marked **Example** on the website. On: each one carries the label, and the home page's map says that example projects are shown ("Example data" at the top, and a line about them at the end). Off: nothing on the website marks them: no label on cards, pages, photos or figures, nothing on the map. The example pictures' descriptions, which begin "Example illustration:", are read out without those words (the descriptions themselves are not changed, so turning the labels back on brings the words back). The Website editor shows the pages as visitors see them. Either way they still never count in the totals, and the admin's own screens (Projects, entries, stories and the rest) keep their **Example** labels so staff always know which ones they are. Words that are part of a record's own name or text stay as written: change them where the record is edited. Change both switches and press **Save**: only the switches you changed are saved, so if another admin saved this card while you had it open, their change stays. Each change is recorded in **Activity history**.
 
 ### The three impact numbers
 
@@ -321,12 +325,12 @@ Be honest with visitors about what each app allows: Facebook and LinkedIn add th
 
 ### Reports & documents
 
-Where to find it: **Website → Reports & documents**. The PDFs on the website's **Reports and documents** page (in the About menu and the footer), such as annual reports, financial statements and registration papers.
+Where to find it: **Website → Reports & documents**. The PDFs listed in the **Reports and documents** section of the website's **Accountability** page, such as annual reports, financial statements and registration papers. There is no separate Reports page: an old link to `/about/reports` goes straight to that section.
 
 **Add a document**: choose the PDF (up to 10 MB), or one already uploaded, then:
 
 - **Title**.
-- **Section**: **Annual and impact reports**, **Financial statements and audits** (statements the board approved, and audited accounts once SRCA is audited), **Where the money goes** (budgets and spending summaries), **Donor and quarterly reports**, **Registration and legal filings** (registration or incorporation, annual returns, tax letters), **Governance** (constitution or trust deed, board members, minutes approved for publication) or **Policies** (safeguarding, privacy, complaints, fraud, procurement).
+- **Section**: **Annual and impact reports**, **Financial statements and audits** (statements the board approved, and audited accounts once SRCA is audited), **Where the money goes** (budgets and spending summaries), **Donor and quarterly reports**, **Registration and legal filings** (registration or incorporation, annual returns, tax letters), **Governance** (constitution or trust deed, board members, minutes approved for publication) or **Policies** (safeguarding, privacy, complaints, fraud, procurement). On the Accountability page, which has its own "Where the money goes" and "Governance" sections, those two are headed **Budgets and spending summaries** and **Governance documents**; change a heading there like any other part.
 - **Year**: the year it belongs to (needed for the first four sections; a report for July 2025 to June 2026 goes under 2026).
 - **Period** (for example "Q4 2026"), **Date on the document** and a **one-line description** (for example who audited it), all optional.
 
@@ -337,7 +341,7 @@ Before you put a PDF on the website, check it holds no home addresses, phone num
 ### Partners, documents and Give online
 
 - **About's partners**: open **About**, choose the partners list, and add a partner with its name, logo and website (an address starting with https). Publish. Add a partner only with their permission. The section is hidden from visitors while the list is empty.
-- **Accountability's documents**: the Accountability page shows the latest report and **See all reports and documents**. Add and publish documents in **Website → Reports & documents**.
+- **Accountability's documents**: the Accountability page's **Reports and documents** section lists every document on the website, by section, with the latest annual report first. Its words (the headings, "Last updated", "Asking for a document") are edited on **Accountability** like any other part; click a document there to see the summary. Add and publish the documents themselves in **Website → Reports & documents**.
 - **Donate's Give online button**: open **Donate** and choose the Give online part. Type the address of SRCA's giving page (starting with https), or leave it empty for no button. Publish.
 
 ### Header and footer
@@ -352,7 +356,7 @@ Also check these before the website goes public:
 
 - **Team size.** About says "About 110 people work with SRCA." once SRCA's content is loaded. Change it if the number changes.
 - **Board and leadership** and **Current partners** (About) start empty, and visitors don't see either until it has someone in it.
-- **Reports and documents** start empty and show a sentence about SRCA's reports to donors until one is added.
+- **Reports and documents** (on Accountability) start empty and show a sentence about SRCA's reports to donors until one is put on the website.
 - **Privacy** and **Accessibility** are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
 
 SRCA's Company Profile, the Founders Bio and its photos (sent on 1 December 2026) were loaded by the team with a command, exactly as if typed in and published; in **Activity history** these changes show as "Command line (client content)". Change any of it like any other part. If someone shown in one of those photos asks for it to come down, choose another picture for every part that uses it and publish, and tell an admin.
@@ -401,7 +405,7 @@ Where to find it: **Team** (admins only). Tabs: **People** and **Field app help*
 ### Adding a team member
 
 1. Open **Team → People**. In **Invite someone**, type their email address.
-2. Choose what they will be: **Field staff** (the field app only), **Admin** (everything) or **Website editor** (edits and publishes the website; can't open the other parts of the admin). You may be asked for a code from your sign-in code app.
+2. Choose what they will be: **Field staff** (Rise OnTheGo only), **Admin** (everything) or **Website editor** (edits and publishes the website; can't open the other parts of the admin). You may be asked for a code from your sign-in code app.
 3. Choose **Send invite**. They get an email with a link that works for 7 days, where they choose their password and set up their sign-in code app (field staff need no code app).
 4. Until they accept, they show as **Invited**. **Withdraw invite** if it went to the wrong address.
 5. **Change role** changes what someone can do later. Accounts that still have **View only** keep it until you change it.
@@ -425,7 +429,7 @@ To turn an account off completely, for example when someone leaves, choose **Dea
 
 ### Answering field app help
 
-When field staff use **Contact us** in the field app, their message arrives in **Team → Field app help**, and Team shows a number in the menu. The team inbox gets an email too. Pinned messages come first, then new ones, then the newest. **Unread** messages are in bold.
+When field staff use **Contact us** in Rise OnTheGo, their message arrives in **Team → Field app help**, and Team shows a number in the menu. The team inbox gets an email too. Pinned messages come first, then new ones, then the newest. **Unread** messages are in bold.
 
 1. Choose anywhere on the message's row. It opens over the whole screen: who sent it, their phone, when, the message and any picture.
 2. **Reply by email**: type your answer and **Send reply**. It is signed with your name and the message becomes **Answered**. If you stop before sending, your words are kept as a draft (only you see it; the row shows **Draft**) and are there when you open the message again.
@@ -476,7 +480,7 @@ The other screens come first: they are the everyday way to work. **Tables** list
 3. **Change** opens a form with plain names for each box. A box you can't change says where it is changed.
 
 - Contacts and their emails and phones are changed in **Inquiries → Contacts**, not here. Deleting a contact here deletes it the same way as there.
-- **Settings** that are not on the Settings screen (example data, working days, the time zone, the field app's photo size and sign-in codes) can be changed only here. Leave them as they are unless the team asks.
+- **Settings** that are not on the Settings screen (example data, working days, the time zone, the photo size and sign-in codes in Rise OnTheGo) can be changed only here. Leave them as they are unless the team asks.
 - Where history matters, delete only hides or withdraws a row. A row other records still use can't be deleted: the page names them.
 - Some tables can't be changed here and say why: the activity history, sign-in sessions, stored picture files, passwords or sign-in codes (never shown), unsubscribes, project followers, quarterly reports, AI drafts and share counts (change them on their own screens). Reply drafts in Field app help are not listed.
 
@@ -521,11 +525,13 @@ Admins only.
 
 ## How field staff use the field app
 
-Admins can open the field app too (**Open the field app** at the bottom of the admin menu). An admin sees **every project** there, not only the ones whose field team they are on, and can add entries and stories to any of them. An admin's **To do** lists the updates due on the projects whose field team they are on, plus any of their own entries sent back to fix. An admin's entry on another team's project never counts as that team's update.
+The field app is called **Rise OnTheGo**; on a phone's home screen its icon says **Rise**.
 
-Share these steps with field staff. The field app works on an Android phone with Chrome, even with no signal. It is in English and in Pijin (the Pijin words are a first draft for SRCA's team to check).
+Admins can open it too (**Open Rise OnTheGo** at the bottom of the admin menu). An admin sees **every project** there, not only the ones whose field team they are on, and can add entries and stories to any of them. An admin's **To do** lists the updates due on the projects whose field team they are on, plus any of their own entries sent back to fix. An admin's entry on another team's project never counts as that team's update.
 
-- **Sign in.** On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (no sign-in code app needed). When the phone offers it, choose **Install the app** in Settings so it opens like any other app.
+Share these steps with field staff. Rise OnTheGo works on an Android phone with Chrome, even with no signal. It is in English and in Pijin (the Pijin words are a first draft for SRCA's team to check).
+
+- **Sign in.** On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (no sign-in code app needed). When the phone offers it, choose **Install the app** in Settings so it opens like any other app (its icon is called **Rise**).
 - **Projects** (the first screen) lists your projects. Type in **Search** to find one by name or place. **Due 5 Dec**, **Due today** or **Late** means an entry is due; a red **!** means an entry was sent back to fix.
 - **A project** shows its photos, its **Location** (a satellite map with the exact spot; tap it for a bigger map), the address with **Copy** and **Directions** (opens the phone's own maps app), and its **Entries** (above them, **Next:** lists the project's late and coming check-ins; tap one to fill it in). Tap an entry to see it in full. Without internet a simple map, the address and the coordinates show instead. "Location not set yet" means the office has not set it.
 - **Add entry** (the big button at the bottom) first lists the project's check-ins that are late or due soon, under **Due now** (or **Coming up**), each with its name and type: tap one to fill in that check-in's own form. Below them are two choices: **Entry** and **Story**. **Entry**: the date (today, or an earlier day), a box for each number the office asks for (use − and +; required ones are marked), **Notes** and **Photos**, then **Send**. An entry needs at least a number, a note or a photo: photos alone are fine. **Story**: the date, **Who is it about?** (a first name, or leave it empty), the story and a photo if you have one; the office checks the person's consent before anything goes on the website.

@@ -2,6 +2,10 @@
   "Record a consent" as a page: the review card's "+ Record new consent" without
   JavaScript. Posts to /admin/projects/consents, then back to the card.
   Locals: values, errors, reportId, back, today.
+  Drawn by routes/admin/projects-review.js for GET /admin/projects/consents/new
+  (consent.manage) and after a refused POST (422, with the input and messages). back is
+  checked by safeBack (only this admin's own addresses), so the page can't be used to
+  send someone to another site after saving.
 %>
 <%- include('../_head', { head: { title: 'Record a consent', back: { href: back, label: 'Back' }, tabs: false } }) %>
 <% if (errors._form) { %><p class="notice notice--error" role="alert"><%= errors._form %></p><% } %>

@@ -2,6 +2,13 @@
   The bar above the page on tablets and phones (below 64rem, admin.css): "Menu" opens
   the sidebar as a drawer (shell.js; without JavaScript the link shows it with :target),
   with a dot when some area has a count badge. Hidden on desktops. Not sticky.
+
+  Included by layouts/admin.ejs with { shell } (src/admin/nav.js adminShellFor plus
+  badges). Drawn only for someone with sidebar items (an admin-site account). The
+  link has role="button" and aria-expanded because, with JavaScript, it opens and
+  closes the drawer in place; shell.js keeps aria-expanded in step and makes Space work
+  as on a real button. The dot is aria-hidden; its words follow for screen readers.
+  The logo is decoration (alt="") because "SRCA admin" beside it says the same.
 %><% if (shell?.items?.length) { %>
 <div class="admin-bar">
   <a class="admin-bar__menu" href="#admin-sidebar" role="button" aria-controls="admin-sidebar" aria-expanded="false" data-sidebar-open><svg class="admin-bar__icon" aria-hidden="true" focusable="false"><use href="#i-menu"></use></svg>Menu<% if (shell.attention) { %><span class="admin-bar__dot" aria-hidden="true"></span><span class="visually-hidden">: something needs your attention</span><% } %></a>

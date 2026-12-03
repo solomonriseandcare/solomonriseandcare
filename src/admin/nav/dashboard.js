@@ -3,7 +3,13 @@
 // editor's /admin goes to the Website instead (src/routes/admin/dashboard.js).
 // Area module contract: MASTER_PLAN §3.1 (src/admin/nav.js reads `item` and `links`).
 
-/** @type {import('../nav.js').NavItem} */
+/**
+ * The sidebar entry. `capabilities` decides who sees the link (src/admin/nav.js shows
+ * an item to anyone holding one of them); `exact` keeps it from looking "current" on
+ * every /admin/... page, since every admin address starts with /admin; `guide` is the
+ * Admin guide section the page's help link opens.
+ * @type {import('../nav.js').NavItem}
+ */
 export const item = {
   key: 'dashboard',
   label: 'Dashboard',
@@ -15,6 +21,8 @@ export const item = {
   guide: 'dashboard',
 };
 
+// Link builders (adminLinks.dashboard.home()): other screens link here through these,
+// so an address change is made in one place.
 export const links = {
   home: () => '/admin',
 };

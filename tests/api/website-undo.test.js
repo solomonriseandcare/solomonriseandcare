@@ -1,5 +1,14 @@
 // Undo a website change from Activity history (brief §2.4; src/services/website-undo.js).
 // The Activity screen (team lane) shows the button; these test the service it calls.
+//
+// How undo works: every website publish writes an audit_log row holding the version
+// before and after. Undo reads that row and puts the "before" back live, as a new
+// publish, and records a content.undo pointing at the row it undid. It refuses when
+// the record has changed since (someone else's later work would be lost), when there
+// is an unpublished draft, or when the change was already undone.
+// Set-up: one database through createTestApp, with the CMS registry synced and one user
+// id per role (signedInCookie is used only to create the accounts). The tests call the
+// Website and document services directly to make changes, then undo them.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +24,7 @@ const { undoChange, undoInfo, undoWebsiteChange, UNDOABLE_ACTIONS } = await impo
 const users = {};
 const KEY = 'accessibility.hero.title';
 
+// The newest audit row for an action (and optionally one record).
 async function lastAudit(action, entityId) {
   const q = db('audit_log').where({ action });
   if (entityId != null) q.where({ entity_id: String(entityId) });
@@ -81,6 +91,8 @@ describe('undo a published text', () => {
   });
 });
 
+// Undo also covers list items (publish, remove, a new order) and documents (put on
+// or taken off the website).
 describe('undo list and document changes', () => {
   test('a published item comes off; a removed item comes back; an order goes back', async () => {
     const a = await website.addItem('donate.ways.items', { title: 'Way A' }, { user: users.editor });

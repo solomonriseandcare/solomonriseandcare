@@ -5,6 +5,23 @@
 // secrets never leave the database, publishable text is saved as new versions, every
 // write is audited, and sign-in tables want a recent sign-in code.
 
+// What the Data screen is: an admin-only, generic editor over every table, driven by
+// the descriptors in src/admin/tables.js (one per table: its columns, which actions are
+// offered, and a written reason for each one that is not). Writes do not go straight to
+// SQL: src/services/data.js hands each one to the service the main screens use (users,
+// projects, consent, CRM...), so their rules, side effects and audit entries still run.
+//
+// Set-up: one database for the file, with seed-demo.sql. Four sessions (admin, editor,
+// viewer, field) come from signedInCookie(), so no sign-in pages are walked here; the
+// CSRF token is read from /api/auth/session. The before() hook below builds one row in
+// nearly every table (fx holds their ids) so each table has something to view, change
+// and delete. The network is blocked by scripts/offline.mjs.
+//
+// Main groups: tables.js matches the real schema; only admins get in, with a recent
+// MFA code; every table's list/view/create/update/delete works or refuses with its
+// reason; writes keep the main screens' rules (in-use rows, last admin, drafts not
+// overwritten, spam kept, optimistic locking); privacy (no personal values, addresses
+// or exact GPS in audit_log); the no-JavaScript forms; and the partial-save warning.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
@@ -17,12 +34,16 @@ await cms.syncRegistry();
 const { TABLES, TABLES_BY_NAME } = await import('../../src/admin/tables.js');
 const users = await import('../../src/services/users.js');
 
+// A ready signed-in session for these roles, with its CSRF token for API writes.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
   return { id, cookie, csrf: res.body.csrfToken, roles };
 }
 
+// Request helpers: get() reads as a person, api() adds the CSRF header for JSON writes,
+// form() posts a urlencoded form as a no-JavaScript browser would. decode() undoes the
+// HTML escaping EJS applies so messages can be matched as plain text.
 const get = (who, url) => request.get(url).set('Cookie', who.cookie);
 const api = (who, method, url) => request[method](url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf);
 const form = (who, url, body = {}) => api(who, 'post', url).type('form').send(body);
@@ -36,6 +57,9 @@ let field;
 const fx = {};
 
 const sha = () => createHash('sha256').update(randomBytes(16)).digest('hex');
+// Fixture builders. They insert straight into the tables (not through the services)
+// because these rows are only the background the Data screen acts on. Projects and
+// reports are marked is_example so they never count toward public totals.
 async function insertMedia(row) {
   const [m] = await db('media')
     .insert({ byte_size: 1000, sha256: sha(), review_status: 'approved', uploaded_by: admin.id, ...row })
@@ -83,6 +107,8 @@ async function insertConsent(extra = {}) {
   return c.id;
 }
 
+// One row in nearly every table, built once for the file. The CASES below refer to
+// these ids, so the per-table tests can run in any order among themselves.
 before(async () => {
   [admin, editor, viewer, field] = await Promise.all([session(['admin']), session(['editor']), session(['viewer']), session(['field'])]);
   fx.roles = Object.fromEntries((await db('roles').select('key', 'id')).map((r) => [r.key, r.id]));
@@ -346,12 +372,16 @@ const CASES = {
   share_click_counts: () => ({}),
 };
 
+// Every Data screen write must leave a data.* row in the activity history, by this
+// admin. A missing row means a write went around the audit (§9.14).
 async function audited(action, table, key) {
   const row = await db('audit_log').where({ action, entity_type: table, entity_id: key }).orderBy('id', 'desc').first('id', 'actor_user_id');
   assert.ok(row, `${action} is in the activity history for ${table} ${key}`);
   assert.equal(row.actor_user_id, admin.id);
 }
 
+// A documented refusal: 405 not_offered with a sentence a person can act on (more than
+// 20 characters), never a bare error.
 const refused = (res, what) => {
   assert.equal(res.status, 405, `${what}: ${res.status} ${JSON.stringify(res.body)}`);
   assert.equal(res.body.error.code, 'not_offered');
@@ -360,6 +390,9 @@ const refused = (res, what) => {
 
 // ---------------------------------------------------------------------------------
 
+// The descriptors are hand-written, so these tests keep them honest against the live
+// schema (information_schema and pg_constraint): a new migration that adds a table or
+// column, or a CHECK list that changes, fails here until tables.js is updated.
 describe('tables.js describes the whole database (§9.14)', () => {
   test('every table and every column, and nothing that is not there', async () => {
     const rows = await db('information_schema.columns')
@@ -457,6 +490,9 @@ describe('tables.js describes the whole database (§9.14)', () => {
   });
 });
 
+// Access: the table editor is for admins only, every request needs CSRF and a
+// same-site Origin, and every table (reading included) needs a sign-in code from the
+// last 15 minutes, because the Data screen can read and change anything.
 describe('who may use it (§4)', () => {
   test('editors, viewers and field staff get 403 everywhere', async () => {
     for (const who of [editor, viewer, field]) {
@@ -545,6 +581,10 @@ describe('who may use it (§4)', () => {
   });
 });
 
+// One generated test per table. For each action the descriptor offers, the API call
+// must succeed and be audited; for each it does not, both the API and the screen must
+// refuse with the written reason. `soft` cases check that Delete keeps the row (a
+// withdrawal, a disabled account) instead of removing it.
 describe('every table: list, view, create, update, delete or its documented reason (§21.1 #12)', () => {
   for (const t of TABLES) {
     test(t.name, async () => {
@@ -636,6 +676,9 @@ describe('every table: list, view, create, update, delete or its documented reas
   }
 });
 
+// These two tests read what the per-table tests above left behind, so they rely on
+// node:test running describe blocks in file order. They prove each write went through
+// its service: the service's own audit action is present, and its side effects ran.
 describe('writes go through the main screens’ services (§9.14)', () => {
   test('their own audit entries sit beside data.*, so their rules and side effects ran', async () => {
     const actions = new Set(await db('audit_log').where({ actor_user_id: admin.id }).distinct().pluck('action'));
@@ -689,6 +732,10 @@ describe('writes go through the main screens’ services (§9.14)', () => {
   });
 });
 
+// The rules a raw table editor would break: deleting rows others depend on, values the
+// column cannot hold, the last-admin guard, overwriting published text, deleting spam,
+// lost updates (expectedUpdatedAt), and withdrawals without a reason. Search input is
+// also checked against SQL injection.
 describe('the write rules', () => {
   test('deleting a row others still use is refused, naming them', async () => {
     const [pillar] = await db('pillars').insert({ key: 'used_pillar', name: 'Used pillar', page_slug: 'used-pillar' }).returning('id');
@@ -843,6 +890,12 @@ describe('the write rules', () => {
   });
 });
 
+// Things the review found the Data screen must not do, because a main screen owns
+// them: making field entries in someone's name, editing reply-time stamps, deleting
+// the system's timeline notes, reopening sign-up links. Then the privacy rules: a
+// privacy delete removes everything a person sent, and audit_log names which personal
+// fields changed but never stores their values, an address or an exact GPS point
+// (the log is append-only, so anything written there outlives a deletion).
 describe('what the Data screen leaves to the main screens (review findings)', () => {
   test('entries and the check-ins they cover come only from the field app (§21.1 #4, #5)', async () => {
     // Project B's one-time check-in wants 3 photos and a note; an entry on project A has neither.
@@ -855,7 +908,7 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     // An entry in a field worker's name, which its maker could then approve.
     const made = await api(admin, 'post', '/api/admin/data/field_reports').send({ project_id: fx.projA, entry_type: 'visit', submitted_by: fx.field1, device_created_at: '2026-11-02T01:00:00Z', visit_date: '2026-11-02', gps_status: 'skipped', client_app_version: 'made-up' });
     refused(made, 'entry made on the Data screen');
-    assert.match(made.body.error.message, /come from the field app/);
+    assert.match(made.body.error.message, /come from Rise OnTheGo/);
     assert.equal(await db('field_reports').where({ client_app_version: 'made-up' }).first('id'), undefined);
   });
 
@@ -1237,6 +1290,8 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
   });
 });
 
+// The server-rendered forms work on their own (progressive enhancement, §16): add,
+// change and delete by plain form posts, with errors shown beside the field.
 describe('the screens, without JavaScript', () => {
   test('index lists every table with its row count', async () => {
     const page = await get(admin, '/admin/data/tables').expect(200);
@@ -1328,6 +1383,8 @@ describe('the screens, without JavaScript', () => {
   });
 });
 
+// The rare late refusal. A temporary trigger, created with the superuser connection
+// and dropped in finally, makes the database refuse the text after the record exists.
 describe('a record a service made, whose text is then refused', () => {
   test('is kept, returns 201 with a warning, and the audit row says the text was not saved', async () => {
     // Every refusal a pre-check can see is caught before the record is made, so this

@@ -4,6 +4,17 @@
 //
 // The route list below is written out by hand from §6.3 rather than imported from
 // src/routes/public.js, so a page dropped from the router fails here.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() publishes one example project and one business profile so the
+// two record pages have something real to render. Pages are fetched as an anonymous
+// visitor and parsed with node-html-parser; the layout tests render the EJS layout
+// directly with stand-in CMS helpers for cases no route reaches yet. The staff-link
+// tests use signedInCookie() sessions.
+// Why it matters: every public page must work with the strict CSP (no inline style or
+// script, or the browser silently drops it), carry the same skip link, top bar and
+// footer for keyboard and screen-reader users (WCAG 2.2 AA), and show only CMS words or
+// record data, so SRCA can change every word without a developer.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,6 +83,7 @@ before(async () => {
   Object.assign(record, { project, business });
 });
 
+// Parse a response's HTML (comments dropped).
 const html = (res) => parse(res.text, { comment: false });
 
 /** Every rendered public page has the skip link, top bar, main and footer. */
@@ -120,6 +132,7 @@ function unmarkedText(doc) {
   return found;
 }
 
+// Every route of §6.3 answers 200 with the chrome, its own heading and tab title.
 describe('every public page renders (§6.3)', () => {
   test('each route answers 200 with the top bar, a heading and the footer', async () => {
     for (const path of STATIC_ROUTES) {
@@ -173,6 +186,9 @@ describe('every public page renders (§6.3)', () => {
   });
 });
 
+// Addresses that name a record (a pillar, project or business) are looked up: unknown,
+// unpublished, malformed or hidden example records get the editable 404 page, never a
+// 500 or a page for a draft.
 describe('addresses that name a record are checked (§6.3)', () => {
   test('an unknown pillar is the editable 404 page, with the usual chrome', async () => {
     for (const path of ['/our-work/nope', '/our-work/Education', '/our-work/education-', `/our-work/${'a'.repeat(81)}`]) {
@@ -209,6 +225,8 @@ describe('addresses that name a record are checked (§6.3)', () => {
   });
 });
 
+// The CSP check on every page: anything inline would be blocked in the browser and the
+// page would break silently, so it is caught here instead.
 describe('nothing the content security policy would block (§15)', () => {
   test('no style attributes, inline scripts or inline handlers on any page', async () => {
     const paths = [...STATIC_ROUTES, `/projects/${record.project.slug}`, `/our-businesses/${record.business.slug}`, '/our-work/nope'];
@@ -236,6 +254,8 @@ describe('nothing the content security policy would block (§15)', () => {
   });
 });
 
+// The top bar's menus: structure and ARIA wiring for keyboard and screen-reader users,
+// labels from the CMS, and the staff link that depends on who is signed in (R37).
 describe('top bar (§6.1)', () => {
   test('menus have the required structure and wiring', async () => {
     const doc = html(await request.get('/about/impact').expect(200));
@@ -248,8 +268,8 @@ describe('top bar (§6.1)', () => {
         '/about',
         '/about',
         '/about/impact',
+        // Reports and documents is a section of Accountability, not a menu item (DECISIONS §152).
         '/about/accountability',
-        '/about/reports', // final polish R-DOCS
         '/contact',
         // Get involved's menu starts with Get involved itself; Donate left the menu.
         '/get-involved',
@@ -329,6 +349,8 @@ describe('top bar (§6.1)', () => {
   });
 });
 
+// The footer: call-to-action band, small links, the contact email as a mailto link,
+// copyright and the map credit the tile licence requires.
 describe('footer (§6.2)', () => {
   test('call-to-action band, small links, email, copyright and map credit', async () => {
     const doc = html(await request.get('/contact').expect(200));
@@ -343,8 +365,7 @@ describe('footer (§6.2)', () => {
       [
         '/about',
         '/about/impact',
-        '/about/accountability',
-        '/about/reports', // final polish R-DOCS
+        '/about/accountability', // with every report and document (DECISIONS §152)
         '/privacy',
         '/accessibility',
         '/login', // final polish R37: staff sign in is the footer's last link
@@ -367,6 +388,7 @@ describe('footer (§6.2)', () => {
   });
 });
 
+// The shared layout, rendered directly with chosen locals.
 describe('layout template', () => {
   // Rendered directly so the cases the router cannot reach yet (a real address in the
   // email block, the Home map hook, extra assets, a flash) are still checked.

@@ -47,6 +47,8 @@ export async function addCheckin(projectId, { name, form, schedule = 'once', eve
  */
 export async function removeCheckins(ruleIds) {
   if (!ruleIds.length) return;
+  // The links go first: field_report_checkins has no cascade on its check-in, while the
+  // check-ins themselves go with their rule (on delete cascade).
   await query('delete from field_report_checkins where checkin_id in (select id from checkins where rule_id = any($1::bigint[]))', [ruleIds]);
   await query('delete from project_checkin_rules where id = any($1::bigint[])', [ruleIds]);
 }

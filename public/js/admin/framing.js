@@ -28,6 +28,20 @@
 //
 // Positions and shapes are set through the CSSOM (style.left, object-position,
 // aspect-ratio), which the CSP allows; no inline style attributes are written in markup.
+//
+// Who uses it: editor.js (BlockEditor.framingControls, saved as a draft on the
+// content version), editor-projects.js (the Framing dialog on Projects on the website,
+// saved with the form's Save) and project-page.js (wireFraming on a project's Website
+// section, and auto-wired below for any [data-media-framing] fieldset). This file
+// never talks to the server: each caller saves x/y its own way (DECISIONS §62, §100).
+// x and y are whole percentages 0 to 100 (clamped and rounded here; the database
+// checks the same range), both set or both null.
+//
+// How a point turns into a crop: the website shows each picture with CSS
+// object-fit: cover and object-position: x% y%, so x% across means the part x% from
+// the left edge stays in view when the sides are cut off. The previews here use the
+// same two properties at each shape's aspect ratio, so they show exactly what the
+// website will cut away.
 
 const clamp = (v) => Math.min(100, Math.max(0, Math.round(Number(v))));
 // A finger that moves further than this (CSS px) is a swipe, not a tap.
@@ -95,6 +109,7 @@ export function framingWords(x, y) {
   return `${[across, down].filter(Boolean).join(', ') || 'on the centre'}: ${x}% across, ${y}% down`;
 }
 
+// Make an element with a class and properties (not attributes: htmlFor, textContent).
 const el = (tag, cls, props = {}) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, props);
 
 /** A polite status line that speaks once a move settles, not at every step of a drag. */
@@ -114,6 +129,9 @@ function settledStatus() {
 
 /**
  * The picture with its point, and the crops; pointer and keyboard on the picture.
+ * Returns {pad, crops, set, get, setSource, setUsual}: the caller places pad and crops.
+ * onChange(x, y) runs for every move made on the picture (pointer or keys), never for
+ * set() from outside, so a caller can set the point without saving it again.
  * @param {{src: string, x?: number|null, y?: number|null, usual?: {x: number, y: number}|null,
  *   shapes?: ReadonlyArray<{label: string, ratio: number, round?: boolean}>|null, editable?: boolean,
  *   label?: string, describedBy?: string, onChange?: (x: number, y: number) => void}} opts
@@ -140,6 +158,8 @@ export function framingPad({ src, x = null, y = null, usual = null, shapes = SHA
     fig.append(box, el('figcaption', '', { textContent: s.label }));
     crops.append(fig);
   }
+  // x/y null means "the usual framing": the ring is then drawn (dashed) at `usual`, or
+  // at the centre when the usual point is not known.
   const state = { x, y, usual };
   const draw = () => {
     const px = state.x ?? state.usual?.x ?? 50;
@@ -167,6 +187,8 @@ export function framingPad({ src, x = null, y = null, usual = null, shapes = SHA
     pad.setAttribute('aria-roledescription', 'framing');
     pad.setAttribute('aria-label', label);
     if (describedBy) pad.setAttribute('aria-describedby', describedBy);
+    // The pointer's place on the picture as a percentage of its width and height (the
+    // pad is exactly the picture's size: editor.css).
     const fromPointer = (e) => {
       const r = pad.getBoundingClientRect();
       if (!r.width || !r.height) return;
@@ -176,6 +198,8 @@ export function framingPad({ src, x = null, y = null, usual = null, shapes = SHA
     // scrolls the page (touch-action in editor.css), so it never reframes the picture
     // or saves a draft. Two fingers (a pinch) are not a tap either. A mouse or a pen
     // sets it where it presses and drags it.
+    // tap.id is the finger that may still become a tap (null once it moved too far,
+    // or a second finger came down); fingers counts the fingers on the picture.
     const tap = { id: null, x: 0, y: 0, fingers: 0 };
     const far = (e) => Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP;
     const lift = (e) => {
@@ -192,6 +216,8 @@ export function framingPad({ src, x = null, y = null, usual = null, shapes = SHA
         Object.assign(tap, tap.fingers === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : { id: null });
         return;
       }
+      // Mouse or pen: take focus (so the arrow keys work next) and capture the
+      // pointer, so a drag that leaves the picture keeps moving the point (clamped).
       e.preventDefault();
       pad.focus({ preventScroll: true });
       pad.setPointerCapture?.(e.pointerId);
@@ -212,6 +238,8 @@ export function framingPad({ src, x = null, y = null, usual = null, shapes = SHA
     pad.addEventListener('pointercancel', (e) => {
       if (e.pointerType === 'touch') lift(e);
     });
+    // Keys on the focused picture: arrows move 1% (Shift: 10%) from where the ring is
+    // now (the usual point when there is no framing yet); Home centres it.
     pad.addEventListener('keydown', (e) => {
       const step = e.shiftKey ? 10 : 1;
       const cx = state.x ?? state.usual?.x ?? 50;
@@ -276,6 +304,11 @@ export function framingControl({ src, x = null, y = null, usual = null, shapes =
   let usualPoint = usual;
   let view = null;
 
+  // Bring the picture, the sliders (with aria-valuetext in words), the words line and
+  // the buttons in line with fx/fy. `announce` also says the new place in the status
+  // line once moves settle (not on the first draw or a set() from outside).
+  // Centre hides when the point is already centred, "Use the usual framing" when it is
+  // already the usual; both only for editors.
   const draw = (announce) => {
     const px = fx ?? usualPoint?.x ?? 50;
     const py = fy ?? usualPoint?.y ?? 50;
@@ -289,6 +322,8 @@ export function framingControl({ src, x = null, y = null, usual = null, shapes =
     centre.hidden = !editable || (fx === 50 && fy === 50);
     if (announce) status.say(words.textContent);
   };
+  // Every move from the person (picture, sliders, Centre, usual): draw, announce and
+  // report it to the caller, which saves it (editor.js queues a draft save).
   const change = (nx, ny) => {
     fx = nx == null ? null : clamp(nx);
     fy = nx == null ? null : clamp(ny ?? 50);
@@ -297,6 +332,8 @@ export function framingControl({ src, x = null, y = null, usual = null, shapes =
   };
   view = framingPad({ src, x: fx, y: fy, usual, shapes, editable, describedBy: `${helpId} ${wordsId}`, onChange: (nx, ny) => change(nx, ny) });
   if (editable) {
+    // Moving one slider from the usual framing fixes the other axis where the usual
+    // point has it, so nothing jumps.
     across.input.addEventListener('input', () => change(Number(across.input.value), fy ?? usualPoint?.y ?? 50));
     down.input.addEventListener('input', () => change(fx ?? usualPoint?.x ?? 50, Number(down.input.value)));
     // Centre hides itself once the point is centred (as "Use the usual framing" does
@@ -310,6 +347,9 @@ export function framingControl({ src, x = null, y = null, usual = null, shapes =
       view.pad.focus();
     });
   }
+  // A fieldset with a legend groups the picture, the sliders and the buttons under
+  // one name ("What stays in view") for screen readers. A viewer gets the picture, the
+  // words and disabled sliders, without the buttons.
   const fieldset = el('fieldset', 'editor-framing');
   const sliders = el('div', 'editor-framing__sliders');
   sliders.append(across.label, across.input, down.label, down.input);
@@ -343,7 +383,15 @@ export function framingControl({ src, x = null, y = null, usual = null, shapes =
   };
 }
 
-/** The form version (see the header). */
+/**
+ * The form version (see the header). Progressive enhancement of a fieldset the server
+ * drew (a project's Website section: src/views/admin/projects/_sec-website.ejs): its
+ * two number boxes stay the real form fields that are posted; this adds the picture,
+ * the words and Centre in front of them and keeps both in step. Every change fires a
+ * bubbling 'input' event on the fieldset, so the page's "unsaved changes" logic sees
+ * it. Runs once per fieldset (data-framing-wired). A [data-focal-usual] checkbox, when
+ * there is one, means "the usual framing": ticking it empties both numbers.
+ */
 export function wireFraming(fieldset) {
   const x = fieldset.querySelector('[data-focal="x"]');
   const y = fieldset.querySelector('[data-focal="y"]');
@@ -357,6 +405,8 @@ export function wireFraming(fieldset) {
   const centre = el('button', 'button button--small', { type: 'button', textContent: 'Centre' });
   const changed = () => fieldset.dispatchEvent(new Event('input', { bubbles: true }));
   let view = null;
+  // Read the boxes and draw. One number typed and the other empty counts as framed,
+  // with 50 for the empty one (as the server reads it).
   const draw = (announce = false) => {
     const fx = usual?.checked ? null : num(x);
     const fy = usual?.checked ? null : num(y);
@@ -420,10 +470,13 @@ export function wireFraming(fieldset) {
   };
 }
 
+// Wire every server-drawn framing fieldset on the page once the DOM is ready.
 function init() {
   for (const set of document.querySelectorAll('[data-media-framing]')) wireFraming(set);
 }
 
+// The typeof check lets Node tests import SHAPES, shapesForKey and framingWords
+// without a DOM.
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();

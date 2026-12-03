@@ -10,12 +10,38 @@
 // * "Businesses are job-creation projects" (§5.2). A project type whose default focus
 //   area is job creation (the seeded "Small business") makes a business: its
 //   business_profiles row is created with the project (or when it changes to such a
-//   type), with a first draft named after the project, so phase 3's profile editor
-//   always has a row to open. Keying on the focus rather than the type's name keeps
-//   it working if the owner renames the type.
+//   type), with a first draft named after the project, so the business profile editor
+//   (routes/admin/businesses.js) always has a row to open. Keying on the focus rather
+//   than the type's name keeps it working if the owner renames the type.
 // * Turning "Show on the website" on is publishing (§4 row "Publish website
-//   changes…"): it needs website.publish, and while "Require approval before
-//   publishing" is on only an admin may do it (§4 note 1).
+//   changes…"): it needs website.publish. There is no approval queue any more (brief
+//   2.3 "publish straight away"), so the "Require approval before publishing" setting
+//   is not read here (checkPublishFlag).
+//
+// The file has four parts:
+//   1. The original project services (createProject, updateProject, the field team,
+//      the public text): used today by the Data screen's table edits
+//      (services/data.js), the Project board (services/board.js) and the loader script
+//      scripts/load-srca-projects.mjs.
+//   2. The project page (brief 2.3): All projects, + New project and one project's page,
+//      read by getProjectPage and saved by saveProjectPage in ONE transaction.
+//   3. Picture framing and the Website editor's "Show on website" switch, shared with
+//      services/project-website.js.
+//   4. Drafts, Delete, Recently deleted, Restore and Delete for good (final polish
+//      R17-R19), with the nightly purge job (src/jobs/deleted.js).
+//
+// Tables written: projects, project_tag_links, project_indicators, project_assignments,
+// project_versions (through versions.js), business_profiles, map_pins (through
+// pins.js), media (framing, purge), audit_log; and through checkins.js the check-in
+// rules and check-ins. Read besides: project_types, focus_areas, provinces, users,
+// user_roles, invites, field_reports, consent_records, v_project_progress.
+//
+// Privacy: exact_lat / exact_lon and address are staff and field data (a safe-house
+// address must never be public). The public point (public_lat / public_lon, 2
+// decimals, about 1 km) is derived from the exact one by a database trigger, and audit
+// rows never hold the exact values (see "The project page" below). Clearing the exact
+// spot keeps the last public point on purpose (DECISIONS "The public point is derived
+// in the database"), so emptying two boxes never drops a featured project off the map.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -93,7 +119,11 @@ const coordinate = (min, max) =>
       .nullable(),
   );
 
-/** The project form (§9.6), camelCase. */
+/**
+ * The older project form (§9.6), camelCase: used by createProject / updateProject (the
+ * Data screen, the Project board, the loader script). The project page has its own,
+ * projectPageSchema, below. Here the public point is typed directly and rounded.
+ */
 export const projectSchema = z
   .object({
     name: z.string({ error: 'Give the project a name.' }).trim().min(1, 'Give the project a name.').max(120, 'Use at most 120 characters for the name.'),
@@ -140,6 +170,7 @@ const textSchema = z.object({
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
+/** A project id from an address or a form, or a 404. */
 function parseProjectId(value) {
   const r = idSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', 'That project was not found.');
@@ -162,6 +193,11 @@ export function slugify(name) {
   return base || 'project';
 }
 
+/**
+ * A slug not yet used in `table`: the base, else base-2, base-3 … The slug is the
+ * public address (/projects/<slug>) and is set once, on insert. Two Saves at the same
+ * instant could pick the same one; the table's unique index then refuses the second.
+ */
 async function uniqueSlug(trx, table, base) {
   // Slugs are [a-z0-9-] only, so the LIKE pattern has no wildcards of its own.
   const taken = new Set(await trx(table).where('slug', base).orWhere('slug', 'like', `${base}-%`).pluck('slug'));
@@ -169,6 +205,7 @@ async function uniqueSlug(trx, table, base) {
   for (let i = 2; ; i += 1) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
+/** A projects row → the camelCase project the screens use (no exact spot or address: those are added by getProjectPage only). */
 function toProject(row) {
   return {
     id: row.id,
@@ -218,6 +255,11 @@ export async function assertProjectOpen(projectId, { user, write = false, trx } 
   return { deleted: true };
 }
 
+/**
+ * The project row's optimistic lock: the page posts the updated_at it was drawn with;
+ * any other value means someone saved in between (409 stale_update). No token skips
+ * the check (scripts and the Data screen).
+ */
 function checkExpected(row, expectedUpdatedAt) {
   if (expectedUpdatedAt == null || expectedUpdatedAt === '') return;
   const expected = new Date(expectedUpdatedAt).getTime();
@@ -226,6 +268,7 @@ function checkExpected(row, expectedUpdatedAt) {
   }
 }
 
+/** The project type with its default focus area, and whether it makes a business (focus 'jobs'). 422 for an unknown type. */
 async function typeInfo(trx, typeId) {
   const row = await trx('project_types as t')
     .leftJoin('focus_areas as f', 'f.id', 't.default_focus_area_id')
@@ -235,6 +278,10 @@ async function typeInfo(trx, typeId) {
   return { ...row, isBusiness: row.focus_key === 'jobs' };
 }
 
+/**
+ * The focus area (the form's, else the type's default) and the province must exist.
+ * Returns the focus area id to store. 422 on the field that is wrong.
+ */
 async function checkReferences(trx, data, type) {
   const focusAreaId = data.focusAreaId ?? type.default_focus_area_id;
   if (!focusAreaId) throw new HttpError(422, 'invalid_input', 'Choose the focus area.', { field: 'focusAreaId' });
@@ -259,7 +306,8 @@ async function checkPublishFlag(before, data, user) {
 
 /**
  * The business profile of a job-creation project (see the header). The profile editor
- * itself arrives with the review tools (phase 3); this only makes sure the row exists.
+ * (routes/admin/businesses.js) fills it in; this only makes sure the row exists, as a
+ * draft named after the project, at stage 'training', example if the project is.
  * @returns {Promise<number|null>} the new profile's id, or null when one existed
  */
 async function ensureBusinessProfile(trx, project, user) {
@@ -290,7 +338,7 @@ function sentTagIds(input) {
 // ---------------------------------------------------------------------------------
 // Reading
 
-/** The lists the project form and filters offer. */
+/** The lists the project form and filters offer (project types, focus areas, provinces, statuses, live tags). */
 export async function referenceLists() {
   const [types, focusAreas, provinces, tags] = await Promise.all([
     db('project_types as t')
@@ -324,6 +372,7 @@ const LIST_COLUMNS = [
   'g.overdue_count',
 ];
 
+/** projects with its type, focus area, province, business profile and v_project_progress joined (getProject). */
 function baseQuery(q) {
   return q('projects as p')
     .join('project_types as t', 't.id', 'p.project_type_id')
@@ -333,6 +382,7 @@ function baseQuery(q) {
     .leftJoin('v_project_progress as g', 'g.project_id', 'p.id');
 }
 
+/** A baseQuery row → the project with its names, status words and progress. */
 function withNames(row) {
   return {
     ...toProject(row),
@@ -352,7 +402,11 @@ function withNames(row) {
   };
 }
 
-/** One project with its names, progress and business profile, or a 404. */
+/**
+ * One project with its names, progress and business profile, or a 404. Any project,
+ * drafts and deleted ones included: callers (the story and business pages, via
+ * assertProjectOpen) decide what a deleted project may show.
+ */
 export async function getProject(projectId, { trx } = {}) {
   const id = parseProjectId(projectId);
   const row = await baseQuery(trx ?? db).where('p.id', id).first(LIST_COLUMNS);
@@ -371,9 +425,18 @@ export async function getProject(projectId, { trx } = {}) {
 /**
  * Create a project: one check-in (a Monthly update Entry from the start, unless the
  * caller says how often), the business profile for a business, and its check-ins
- * (back to the start date: the plan is new).
+ * (back to the start date: the plan is new). Callers: the Data screen, the Project
+ * board's "make a project from an application" (board.js) and the loader script; the
+ * project page uses saveProjectPage. Publishing at creation needs website.publish.
+ * One transaction; audited project.create.
  * @param {object} input projectSchema fields
- * @param {{req?: object, user?: object}} opts
+ * @param {{req?: object, user?: object, trx?: import('knex').Knex.Transaction, slug?: string}} opts
+ *   trx: run inside the caller's transaction (as a savepoint), so the project and
+ *   what the caller does with it commit together (board.createProjectForApplication).
+ *   slug: the address to use instead of one made from the name
+ *   (scripts/load-srca-projects.mjs gives each programme its fixed address in the same
+ *   transaction as the insert); it is passed through slugify and made unique like a
+ *   name-based one
  * @returns {Promise<{project: object, scheduleRuleId: number, generatedCheckins: number, businessProfileId: number|null}>}
  */
 export async function createProject(input, opts = {}) {
@@ -381,10 +444,10 @@ export async function createProject(input, opts = {}) {
   const tagIds = sentTagIds(input);
   const user = actor(opts);
   await checkPublishFlag(null, data, user);
-  return db.transaction(async (trx) => {
+  return (opts.trx ?? db).transaction(async (trx) => {
     const type = await typeInfo(trx, data.projectTypeId);
     const focusAreaId = await checkReferences(trx, data, type);
-    const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
+    const slug = await uniqueSlug(trx, 'projects', slugify(opts.slug ?? data.name));
     const [row] = await trx('projects')
       .insert({
         slug,
@@ -432,6 +495,7 @@ export async function createProject(input, opts = {}) {
   });
 }
 
+// The columns whose before/after values go into updateProject's audit row.
 const TRACKED = ['name', 'project_type_id', 'focus_area_id', 'province_id', 'area_label', 'public_lat', 'public_lon', 'status', 'start_date', 'end_date', 'is_published', 'is_example'];
 
 /**
@@ -439,8 +503,9 @@ const TRACKED = ['name', 'project_type_id', 'focus_area_id', 'province_id', 'are
  * and one-time check-ins nobody has sent follow their new date (services/checkins.js
  * header); other past check-ins stay as they were. planned → active sets the plan up,
  * so past dates are written then, unless the project already has some. A change of
- * type keeps the current plan: the plan tab offers to start again from the new type's
- * template.
+ * type keeps the current plan (plan templates are no longer offered, brief 2.3.6).
+ * Callers: the Data screen's table edits (services/data.js); the project page uses
+ * saveProjectPage instead. Refused (409) for a project in Recently deleted.
  * @returns {Promise<{project: object, plan: {removed: number, added: number, moved: number}|null, businessProfileId: number|null}>}
  */
 export async function updateProject(projectId, input, opts = {}) {
@@ -591,7 +656,7 @@ export async function assignFieldStaff(projectId, userId, opts = {}) {
   const candidates = await fieldTeamCandidates();
   const person = candidates.find((c) => c.id === uid.data);
   if (!person) {
-    throw new HttpError(422, 'invalid_input', 'Only people who can use the field app can join a field team. Give them the Field staff role in Team first.', { field: 'userId' });
+    throw new HttpError(422, 'invalid_input', 'Only people who can use Rise OnTheGo can join a field team. Give them the Field staff role in Team first.', { field: 'userId' });
   }
   return db.transaction(async (trx) => {
     refuseDeleted(await lockProject(trx, id));
@@ -641,6 +706,10 @@ export async function coverImageOptions() {
   }));
 }
 
+// The summary and cover are a "publishable record" (services/versions.js): each Save
+// adds a project_versions row; publishing moves published_version_id to it. The public
+// project page reads the published version only.
+
 /** The text the editor works on: the pending draft, else the live version. */
 export async function getProjectText(projectId) {
   const id = parseProjectId(projectId);
@@ -649,7 +718,7 @@ export async function getProjectText(projectId) {
   return { live, draft, working, versions };
 }
 
-/** Save the editor's text as a new draft version ("Save draft"). */
+/** Save the editor's text as a new draft version ("Save draft"). Data screen and loader script; 409 for a deleted project. */
 export async function saveProjectText(projectId, input, opts = {}) {
   const id = parseProjectId(projectId);
   const fields = textSchema.parse(input ?? {});
@@ -692,6 +761,8 @@ export const ADDRESS_MAX = 300;
 const NEW_TAGS_MAX = 10;
 const NEW_INDICATORS_MAX = 10;
 
+// Form helpers. A checkbox group posts nothing, one string, or an array: `list` makes
+// it an array. `flag` reads a checkbox or hidden "1" as a boolean.
 const list = (v) => (v == null || v === '' ? [] : [v].flat().filter((x) => x !== '' && x != null));
 const trimmed = (v) => (typeof v === 'string' ? v.trim() : v);
 const idList = (max, message) => z.array(z.coerce.number({ error: message }).int(message).positive(message).max(Number.MAX_SAFE_INTEGER, message)).max(max, message);
@@ -752,7 +823,14 @@ const checkinRowSchema = z.object({
   legacyPhotos: z.boolean().default(false),
 });
 
-/** The project page's fields after parseProjectPageForm, camelCase. */
+/**
+ * The project page's fields after parseProjectPageForm, camelCase.
+ * The "…Sent" flags (teamSent, indicatorsSent, checkinsSent, websiteSent,
+ * coverFramingSent) are hidden inputs those sections post. A section whose flag is
+ * missing (an older page) is left exactly as saved, so a checkbox group that posts
+ * nothing is never mistaken for "untick everything". Tags have no flag: they sit in
+ * Basics, which every page posts, so no tag ticked means no tags.
+ */
 export const projectPageSchema = z
   .object({
     name: z.string({ error: 'Give the project a name.' }).trim().min(1, 'Give the project a name.').max(120, 'Use at most 120 characters for the name.'),
@@ -960,7 +1038,7 @@ function checkinRows(b) {
   return rows;
 }
 
-/** Two letters for an avatar: "John Kiko" → "JK", "mary@x.org" → "MA". */
+/** Two letters for an avatar: "John Kiko" → "JK", "mary@x.org" → "MA". "?" when there is nothing to use. */
 export function initialsOf(name) {
   const words = String(name ?? '')
     .replace(/@.*$/, '')
@@ -973,6 +1051,7 @@ export function initialsOf(name) {
 
 const ROLE_WORDS = { field: 'Field staff', admin: 'Admin', editor: 'Website editor', viewer: 'View only' };
 
+/** Each user's role keys, in one query, for the team list's role words. */
 async function rolesByUser(conn, userIds) {
   if (!userIds.length) return new Map();
   const rows = await conn('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').whereIn('ur.user_id', userIds).select('ur.user_id', 'r.key');
@@ -981,6 +1060,7 @@ async function rolesByUser(conn, userIds) {
   return out;
 }
 
+/** The word shown beside a person on the team: their most relevant role, field staff first. */
 function roleLabelOf(roles = [], invited = false) {
   if (invited) return 'Invited (field staff)';
   for (const k of ['field', 'admin', 'editor', 'viewer']) if (roles.includes(k)) return ROLE_WORDS[k];
@@ -990,6 +1070,7 @@ function roleLabelOf(roles = [], invited = false) {
 // ---------------------------------------------------------------------------------
 // Tags and indicators the page offers (not retired)
 
+/** Tags the page offers: not retired, in list order. */
 async function liveTags(conn) {
   return conn('project_tags').whereNull('retired_at').orderBy([{ column: 'sort_order' }, { column: 'name' }]).select('id', 'name');
 }
@@ -1063,7 +1144,12 @@ export async function setProjectIndicators(trx, projectId, rows) {
 // transaction, so a name that exists (any case) gives that one back, a removed one is
 // brought back, and both screens write the same audit rows.
 
-/** Replace the project's live tags (removed tags keep their links: past choices). */
+/**
+ * Replace the project's live tags (removed tags keep their links: past choices).
+ * The project page's own copy of projectTags.setProjectTags (same rules), used inside
+ * saveProjectPage's transaction. Returns the tag ids before and after, sorted, for the
+ * audit row.
+ */
 async function writeProjectTags(trx, projectId, tagIds) {
   const wanted = [...new Set(tagIds)];
   if (wanted.length) {
@@ -1145,6 +1231,11 @@ export async function projectCoverChoices(projectId, { currentId = null, extraId
   return out;
 }
 
+/**
+ * The project's own photos that may be a cover: field photos of its approved entries
+ * that the public may see (v_media_public_usable: approved for the website, consent in
+ * force, not deleted), newest taken first, at most 24.
+ */
 async function projectPhotoChoices(conn, projectId, currentId) {
   const rows = await conn('media as m')
     .join('v_media_public_usable as u', 'u.media_id', 'm.id')
@@ -1192,6 +1283,7 @@ export async function waitingByProject(projectIds = null, { trx } = {}) {
   return new Map(rows.map((r) => [Number(r.project_id), { entries: r.entries, stories: r.stories, approved: r.approved, sentBack: r.sent_back }]));
 }
 
+// A search term inside LIKE: "%", "_" and "\" are matched as typed, not as wildcards.
 const escapeLike = (s) => s.replace(/[\\%_]/g, '\\$&');
 
 /** Today in the staff time zone, 'YYYY-MM-DD' (srca_today()). */
@@ -1205,7 +1297,11 @@ export const WEBSITE_FILTERS = Object.freeze({ all: 'All', on: 'On the website',
 
 /**
  * The All projects table: live projects only (D8; drafts have their own tab, deleted
- * ones are in Recently deleted).
+ * ones are in Recently deleted). Example projects are listed with their Example badge
+ * (isExample) whatever the example switches say: staff manage them here. At most 500
+ * rows, by name. The photo is the cover of the newest text version, else the newest
+ * approved photo (v_project_latest_photo). Tags, team, goal progress, Featured and
+ * the waiting counts are each read in one batched query for all the rows.
  * @param {{q?: string|null, website?: 'all'|'on'|'hidden'}} [filters]
  */
 export async function listProjectsTable({ q = null, website = 'all' } = {}) {
@@ -1333,6 +1429,7 @@ export async function newProjectDefaults({ user } = {}) {
   };
 }
 
+/** What this person may do on the page: the view hides controls they can't use (the routes and services check again). */
 function canFlags(user) {
   return {
     edit: can(user, 'projects.edit'),
@@ -1347,7 +1444,12 @@ const num = (v) => (v == null ? null : Number(v));
 
 /**
  * Everything one project's page shows (sections 1-7; Entries and Stories bring their
- * own lists). Viewers get it too (read-only page).
+ * own lists). Viewers get it too (read-only page). The exact spot and address are
+ * included: this page is staff-only (projects.view), never a public view. About 14
+ * reads run at once; none writes anything.
+ * @returns {Promise<object>} { isNew, project, refs, tags, team, candidates,
+ *   indicators, progress, checkins, website, waiting, businessProfileId, mapTiles,
+ *   can, followers, isDraft, deleted }
  */
 export async function getProjectPage(projectId, { user } = {}) {
   const id = parseProjectId(projectId);
@@ -1446,8 +1548,15 @@ export async function getProjectPage(projectId, { user } = {}) {
 // ---------------------------------------------------------------------------------
 // Saving the page
 
+// The project row's columns whose change is listed in the Save's audit row and in
+// `changed` (exact_lat/exact_lon and address are handled apart: never their values).
 const PAGE_TRACKED = ['name', 'project_type_id', 'focus_area_id', 'province_id', 'area_label', 'status', 'start_date', 'end_date', 'is_published', 'progress_mode', 'goal_metric_id', 'goal_target', 'goal_date'];
 
+/**
+ * Whether a column kept its value, comparing like with like: dates as instants, numbers
+ * as numbers (so numeric "150.00" from the database equals 150 from the form), anything
+ * else as text. Used to tell a real change from a re-save of the same values.
+ */
 function sameValue(a, b) {
   if (a == null && b == null) return true;
   if (a == null || b == null) return false;
@@ -1460,6 +1569,19 @@ function sameValue(a, b) {
 
 /**
  * Save the whole project page: one transaction (see this part's header).
+ *
+ * Order inside the transaction: type and references checked; the project row locked
+ * (FOR NO KEY UPDATE), refused if deleted (409) or stale (409); new tags and indicators
+ * typed on the page created; the projects row inserted or updated (a moved start date
+ * first moves the check-in rules, followProjectStart); tags; indicators; field team;
+ * check-in rows (saveProjectCheckins); check-ins generated or rescheduled; summary and
+ * cover saved as a new version and published at once when the person may publish;
+ * the cover's framing; the Featured map pin; the business profile; then one audit row
+ * for the Save (project.create / save_draft / add_draft / update). The CMS cache is
+ * cleared after commit when the framing changed.
+ *
+ * Callers: routes/admin/projects.js only (POST /projects and POST /projects/:id), with
+ * projects.edit already checked; publishing parts check website.publish here.
  * @param {number|string|null} projectId null for + New project
  * @param {object} input projectPageSchema input (parseProjectPageForm(req.body))
  * @param {{req?: object, user?: object, expectedUpdatedAt?: string|null}} opts
@@ -1487,7 +1609,9 @@ export async function saveProjectPage(projectId, input, opts = {}) {
   if (data.newIndicators.length && !can(user, 'metrics.edit')) {
     throw new HttpError(403, 'forbidden', 'Only an admin can add a new indicator. Tick one from the list, or ask an admin to add it.', { field: 'newIndicators' });
   }
+  // Read before the transaction (users and invites, not locked): who may join a team.
   const candidates = data.teamSent ? await fieldTeamCandidates() : [];
+  // Sentences the route adds to the flash ("“X” was removed; its past check-ins are kept.").
   const notes = [];
 
   const result = await db.transaction(async (trx) => {
@@ -1500,6 +1624,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       refuseDeleted(before);
       checkExpected(before, opts.expectedUpdatedAt);
     }
+    // Paused is no longer offered (brief 2.3.1: Planned / Active / Finished); a project
+    // already paused may keep it, but nothing new is set to it.
     if (data.status === 'paused' && before?.status !== 'paused') {
       throw new HttpError(422, 'invalid_input', 'Choose Planned, Active or Finished.', { field: 'status' });
     }
@@ -1566,7 +1692,16 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     let daysBefore = null;
     if (isNew) {
       const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
-      [after] = await trx('projects').insert({ slug, ...columns, is_example: false }).returning('*');
+      try {
+        [after] = await trx('projects').insert({ slug, ...columns, is_example: false }).returning('*');
+      } catch (err) {
+        // Two new projects with the same name saved at the same instant both find the
+        // slug free (uniqueSlug cannot see the other's uncommitted row); the second
+        // insert is refused by projects.slug's unique key. A message, not a 500: saving
+        // again picks the next free slug.
+        if (err?.code === '23505') throw new HttpError(409, 'name_taken', 'Another project with this name was just added. Save again.', { field: 'name' });
+        throw err;
+      }
       id = after.id;
     } else {
       if (data.startDate !== before.start_date) {
@@ -1609,6 +1744,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
         if (before) changed.push(col);
       }
     }
+    // Privacy: the audit row records only that the exact spot was set, moved or cleared
+    // and that the address changed, never the values (audit_log is kept for ever).
     const pointBefore = before && before.exact_lat != null;
     const pointAfter = after.exact_lat != null;
     let exactPoint = null;
@@ -1649,6 +1786,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
         if (before) changed.push('indicators');
       }
     }
+    // A goal must count one of the project's own indicators (not retired), read back
+    // from the rows just written. A draft whose goal indicator is not ticked yet waits.
     if (progressMode === 'goal' && !(isDraft && !data.indicatorIds.includes(data.goalMetricId))) {
       const usable = await trx('project_indicators as pi')
         .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
@@ -1658,7 +1797,10 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       if (!usable) throw new HttpError(422, 'invalid_input', 'Choose one of the indicators ticked in What workers report.', { field: 'goalMetricId' });
     }
 
-    // Field team.
+    // Field team. Only people who can use the field app (field or admin role, or an
+    // open invite with the field role) may be added; each add and removal is its own
+    // audit row (project.assign / project.unassign). Being on the team is what lets a
+    // field worker's phone download this project (services/sync.js).
     if (data.teamSent) {
       const wanted = new Set(data.teamUserIds);
       const current = new Set((await trx('project_assignments').where({ project_id: id }).pluck('user_id')).map(Number));
@@ -1668,7 +1810,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
         if (current.has(uid)) continue;
         const person = byId.get(uid);
         if (!person) {
-          throw new HttpError(422, 'invalid_input', 'Only people who can use the field app can join a field team. Give them the Field staff role in Team first.', { field: 'teamUserIds' });
+          throw new HttpError(422, 'invalid_input', 'Only people who can use Rise OnTheGo can join a field team. Give them the Field staff role in Team first.', { field: 'teamUserIds' });
         }
         teamChanged = (await assignFieldStaffIn(trx, id, person, opts)) || teamChanged;
       }
@@ -1683,6 +1825,15 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     // them for starts with one Monthly update from its start.
     let checkinsOut = null;
     let checkinsGenerated = 0;
+    // Add project (a new project or a draft added) says how many check-ins it wrote. The
+    // rows' own saves (createProjectRule / updateProjectRule) already write the upcoming
+    // days of a live Active project, and the backfill below only the past ones, so the
+    // number is the project's check-ins after minus before, not the backfill's rowCount.
+    const countCheckins = async () =>
+      Number(
+        (await trx('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').where('r.project_id', id).count({ n: '*' }).first())?.n ?? 0,
+      );
+    const checkinsBefore = isNew || addingDraft ? await countCheckins() : 0;
     if (data.checkinsSent || isNew) {
       const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
       // A new project, or a planned one starting now, writes its plan's past days below
@@ -1702,7 +1853,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     if (isNew || addingDraft) {
       // Drafts get no check-ins (generateForProject skips them); Add project writes the
       // plan's past and upcoming days (R19).
-      checkinsGenerated = await generateForProject(id, { trx, backfill: true });
+      await generateForProject(id, { trx, backfill: true });
+      checkinsGenerated = (await countCheckins()) - checkinsBefore;
     } else if (after.start_date !== before.start_date || after.end_date !== before.end_date || after.status !== before.status) {
       await rescheduleProject(trx, id, { backfill: before.status === 'planned' && after.status === 'active' });
     }
@@ -1748,6 +1900,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     }
 
     // Featured on the home page map (never for a draft: its Website switches wait).
+    // setProjectFeature (pins.js) needs website.publish itself; a pin goes live at once
+    // but the public map hides it until the project has an approved entry.
     if (data.websiteSent && !isDraft) {
       const pins = await pinsModule();
       const hasPin = await trx('map_pins').where({ project_id: id }).whereNull('deleted_at').first('id');
@@ -1762,6 +1916,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     const businessProfileId = type.isBusiness ? await ensureBusinessProfile(trx, after, user) : null;
 
     // Child rows changed but not the row itself: the lock must still move.
+    // (Postgres's trigger only stamps updated_at when the projects row changes; a Save
+    // that only moved tags or team must still make an open copy of the page stale.)
     if (!isNew && changed.length && sameValue(before.updated_at, after.updated_at)) {
       await trx('projects').where({ id }).update({ updated_at: trx.raw('clock_timestamp()') });
     }
@@ -1851,14 +2007,19 @@ export async function setPictureFraming(trx, mediaId, focalX, focalY, { req, use
 
 /**
  * The Website editor's "Show on website" switch (Projects on the website): the same
- * column as the project page's switch, with the same permission and audit.
+ * column as the project page's switch, with the same permission and audit. With
+ * `opts.trx` it runs in the caller's transaction (project-website.js saves a project's
+ * framing, this switch and its map pin as one change), else in its own.
+ * @param {number|string} projectId
+ * @param {boolean} on
+ * @param {{req?: object, user?: object, trx?: import('knex').Knex.Transaction}} [opts]
  * @returns {Promise<{changed: boolean}>}
  */
 export async function setProjectShown(projectId, on, opts = {}) {
   const id = parseProjectId(projectId);
   const user = actor(opts);
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what the website shows.');
-  return db.transaction(async (trx) => {
+  const run = async (trx) => {
     const before = await lockProject(trx, id);
     if (Boolean(before.is_published) === Boolean(on)) return { changed: false };
     // A draft or a project in Recently deleted is never on the website (R18, R19; the
@@ -1868,7 +2029,8 @@ export async function setProjectShown(projectId, on, opts = {}) {
     await trx('projects').where({ id }).update({ is_published: Boolean(on) });
     await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: { is_published: before.is_published }, after: { is_published: Boolean(on) } }, trx);
     return { changed: true };
-  });
+  };
+  return opts.trx ? run(opts.trx) : db.transaction(run);
 }
 
 
@@ -1886,8 +2048,12 @@ export async function setProjectShown(projectId, on, opts = {}) {
 /** Days a deleted project stays in Recently deleted before the purge job (R18). */
 export const DELETED_KEEP_DAYS = 30;
 
+// A project with approved entries is "kept for the record": the purge job never deletes
+// it by itself (its figures are part of what SRCA reported); only an admin's Delete for
+// good does. On `projects as p`.
 const APPROVED_ENTRIES_SQL = `exists (select 1 from field_reports fr where fr.project_id = p.id and fr.status = 'approved')`;
 
+// A person's display name, else their email, from a row with <prefix>_name and <prefix>_email.
 const personName = (r, prefix) => r[`${prefix}_name`] ?? r[`${prefix}_email`] ?? null;
 
 /** How many drafts and deleted projects there are (the Projects tabs' counts). */
@@ -1983,7 +2149,12 @@ export async function projectNames(ids) {
   return nums.map((n) => by.get(n)).filter(Boolean);
 }
 
-/** Whether any of these projects is on the website (bulk Delete's fresh-code rule, R17). */
+/**
+ * Whether any of these projects is on the website (bulk Delete's fresh-code rule, R17).
+ * No caller in the app today: All projects now asks for a fresh code on every Delete
+ * that is not drafts only (allDrafts, routes/admin/projects.js), so the policy's
+ * "more than one, or any published" rule in src/admin/bulk.js is fed `needed` directly.
+ */
 export async function anyPublished(ids) {
   const nums = ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
   if (!nums.length) return false;
@@ -2002,6 +2173,7 @@ export async function allDrafts(ids) {
   return Number(n) === nums.length;
 }
 
+/** 403 unless the person holds projects.delete (admins). Checked in each service, not only at the route. */
 function requireDeleter(user) {
   if (!can(user, 'projects.delete')) throw new HttpError(403, 'forbidden', 'Only an admin can delete, restore or delete projects for good.');
 }
@@ -2009,6 +2181,10 @@ function requireDeleter(user) {
 /**
  * Delete a project (R18): to Recently deleted. Records what Restore puts back, takes
  * it off the website and the map. A refusal names its reason (bulk: "already deleted").
+ * Nothing else is removed: entries, stories, check-ins and the team stay, and every
+ * reader that applies the live rule (D8) stops seeing the project at once (field app,
+ * badges, Data, emails, public totals). The CMS snapshot is cleared afterwards, since
+ * public pages may have shown the project. Audited project.delete.
  * @returns {Promise<{wasPublished: boolean, pinId: number|null}>}
  */
 export async function deleteProject(projectId, opts = {}) {
@@ -2040,8 +2216,11 @@ export async function deleteProject(projectId, opts = {}) {
 /**
  * Restore a deleted project (R18): it comes back as it was. Republished when it was on
  * the website and the person may publish (otherwise it stays hidden and `hiddenWhy`
- * says why), its map pin put back when it had one and has no other, and the check-ins
- * missed meanwhile written again (generateForProject).
+ * says why), its map pin put back when it had one and has no other, and its upcoming
+ * check-ins written again (generateForProject without backfill: the nightly job skipped
+ * the project while it was deleted, so its 60-day window may be short; dates that fell
+ * while it was deleted are not added). A draft stays a draft and gets no check-ins.
+ * Audited project.restore.
  * @returns {Promise<{republished: boolean, hiddenWhy: string|null, pinRestored: boolean, checkinsAdded: number, name: string}>}
  */
 export async function restoreProject(projectId, opts = {}) {
@@ -2089,6 +2268,10 @@ export async function restoreProject(projectId, opts = {}) {
  */
 async function purgeIn(trx, project, { req, user, system = false } = {}) {
   const id = Number(project.id);
+  // Order matters for the foreign keys: unlink consents and photos from the entries,
+  // delete stories (they point at entries and consents), then the entries, the pin
+  // reference and pins, the business profile, unlink inquiries and applications, and
+  // finally the project row, whose remaining children cascade.
   const reportIds = await trx('field_reports').where({ project_id: id }).pluck('id');
   const photoIds = reportIds.length ? await trx('media').whereIn('report_id', reportIds).pluck('id') : [];
   let consentsKept = 0;
@@ -2107,9 +2290,11 @@ async function purgeIn(trx, project, { req, user, system = false } = {}) {
   // The entries' photos: deleted (as Photos & files deletes) unless something else uses them.
   let photosDeleted = 0;
   for (const mid of photoIds) {
+    // Used somewhere else (a website page, another project's cover): kept, now
+    // unlinked from any entry. Its GPS is kept with it (staff-only, never public).
     if ((await mediaUses(trx, mid)).length) continue;
     // The exact spot a field photo was taken (staff-only, house rule 9) goes with it:
-    // a project deleted for good keeps no GPS of its entries.
+    // a photo deleted here keeps no GPS.
     photosDeleted += await trx('media').where({ id: mid }).whereNull('deleted_at').update({ deleted_at: trx.fn.now() });
     await trx('media').where({ id: mid }).update({ gps_lat: null, gps_lon: null });
   }

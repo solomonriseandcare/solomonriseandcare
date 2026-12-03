@@ -9,6 +9,9 @@
 // Outboxes and drafts stay: nothing the worker made is lost, and the next sync brings
 // the places back. Pure: no DOM, no IndexedDB, so `node --test` imports it with an
 // injected clock.
+//
+// Who calls it: state.js wipeStalePlaces at app start (app.js), which writes the
+// results to IndexedDB; tested in tests/api/field-client.test.js.
 
 /** How long a phone keeps exact places without a sync. */
 export const PLACES_KEEP_DAYS = 30;

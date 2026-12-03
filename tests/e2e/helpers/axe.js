@@ -55,6 +55,7 @@ export async function settle(page) {
     .catch(() => {});
 }
 
+// §16 and §22 fail a page only on these two impact levels.
 const isSerious = (f) => f.impact === 'serious' || f.impact === 'critical';
 
 /** One line per element, so `expect(...).toEqual([])` names the rule and the element that failed. */
@@ -435,6 +436,7 @@ async function unreachedControls(page) {
 // Addresses whose many instances are the same screen with different data: one of each
 // is enough for these checks (ids become ":id"). The Data screen's rows are kept for
 // three tables, since the tables' columns and their delete rules differ.
+// A numeric id or a UUID as one path segment.
 const ID_SEGMENT = /\/(\d+|[0-9a-f]{8}-[0-9a-f-]{27,})(?=\/|$)/gi;
 const DATA_ROW = /^\/admin\/data\/([^/]+)\/[^/]+(\/edit|\/delete)?$/;
 const DATA_ROW_TABLES = 3;
@@ -455,7 +457,8 @@ export function screenKind(pathname) {
  * Every admin screen a signed-in person can reach by following links from /admin
  * (top bar, contextual menu, user menu, lists, tabs, "Change", "Delete" and the like), one of each kind
  * (screenKind), breadth first. `visit` runs on each screen once it has loaded. Links
- * are only followed, never forms sent, so the walk changes nothing: every GET in the
+ * are only followed, never forms sent, so the walk changes no record (opening a field
+ * app help message does mark it read, as it would for a person): every GET in the
  * admin is a page, and every action behind one ("Delete", "Disable account") is a
  * confirmation page whose button posts.
  * @param {import('@playwright/test').Page} page signed in

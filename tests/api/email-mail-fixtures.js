@@ -2,10 +2,16 @@
 // (non-example) published project from the demo seed, people who wrote in, follows,
 // and approved entries at chosen moments. Not a test file itself (no .test.js).
 
+// Used by project-updates.test.js, unsubscribe.test.js and news-consent.test.js. Each
+// helper takes the caller's `db`, so it works on whatever database that test file
+// created; nothing here creates a database or an app.
 import { randomUUID } from 'node:crypto';
 
 export const REAL_SLUG = 'solar-classroom-and-teacher-training';
 
+// Writes a setting straight to the table and clears the app's settings cache so the
+// change is seen at once (the settings service would also audit it, which these
+// fixtures do not need).
 async function setSetting(db, key, value) {
   const { clearSettingsCache } = await import('../../src/services/settings.js');
   await db.raw(`insert into settings (key, value) values (?, ?::jsonb) on conflict (key) do update set value = excluded.value`, [key, JSON.stringify(value)]);
@@ -36,6 +42,8 @@ export async function makeRealProject(db) {
  * A new approved entry on the project, approved at `at`, with one public figure, and
  * staff-only details (a note, GPS, a review comment) that must never reach an email.
  */
+// The STAFF-ONLY markers and the exact GPS are planted on purpose: email tests search
+// every rendered email for them, and any match is a privacy leak.
 export async function approveEntry(db, project, at, { value = 12, note = 'STAFF-ONLY-NOTE-5521', type = 'people_served' } = {}) {
   const id = randomUUID();
   await db('field_reports').insert({
@@ -85,6 +93,8 @@ export async function makePerson(db, { email, name = 'Ana Follower', optIn = fal
 }
 
 /** Follow a project, with the watermark set to `since`. */
+// last_sent_through is the follower's watermark: only entries approved after it are
+// news to them, so a test sets it to decide which entries an update includes.
 export async function follow(db, { projectId, contactId, since }) {
   const [row] = await db('project_followers').insert({ project_id: projectId, contact_id: contactId, last_sent_through: since, created_at: since }).returning('id');
   return Number(row.id);

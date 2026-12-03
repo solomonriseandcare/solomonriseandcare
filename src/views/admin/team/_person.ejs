@@ -5,6 +5,12 @@
   below. Your own account shows no buttons. Rendered inside People and alone by
   GET /admin/team/:id/panel (the centred detail dialog, final polish R25).
   Locals: panel (routes/admin/team.js personPanel).
+  Every action is a link (to Change role, Edit details or a confirmation page), never a
+  button that changes something straight away, so a mis-tap costs nothing and the
+  recent sign-in code check has a page to come back to. The heading's id="person-title"
+  labels the panel and the dialog. The avatar is aria-hidden (the name is beside it).
+  Projects: "All projects" for anyone who works in the admin, with any field app
+  assignments listed under it; a field-only account lists its assignments.
 %><%
   const p = panel;
 %>
@@ -15,6 +21,7 @@
     <p class="muted"><%= p.roleText %> · joined <%= p.joinedText %><% if (p.status === 'invited') { %> · <span class="badge badge--waiting">Invited</span><% } else if (p.status === 'disabled') { %> · <span class="badge badge--off">Deactivated</span><% } %></p>
   </div>
 </div>
+<%# Your own account: no buttons, a pointer to Settings instead. Anyone else: Change role and the main actions. -%>
 <% if (p.isSelf) { %>
 <p class="notice">This is you. Change your details in <a href="/admin/settings">Settings → Your account</a>.</p>
 <% } else { %>
@@ -23,17 +30,19 @@
   <% for (const a of p.mainActions) { %><a class="button<%= a.danger ? ' button--danger' : '' %>" href="<%= a.href %>"><%= a.label %></a><% } %>
 </p>
 <% } %>
+<%# The facts, in words already chosen by the route. -%>
 <dl class="details-list team-person__facts">
   <dt>Email</dt><dd><a href="mailto:<%= p.email %>"><%= p.email %></a></dd>
   <dt>Phone</dt><dd><% if (p.phone) { %><a href="tel:<%= p.phone.replace(/[^0-9+]/g, '') %>"><%= p.phone %></a><% } else { %><span class="muted">Not given</span><% } %></dd>
   <dt>Role</dt><dd><%= p.roleText %></dd>
   <dt>Projects</dt>
-  <dd><% if (!p.fieldOnly) { %>All projects (works in the admin)<% if (p.projects.length) { %><br><span class="muted">Field app: <% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %></span><% } %><% } else if (p.projects.length) { %><% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %><% } else { %>None<% } %></dd>
+  <dd><% if (!p.fieldOnly) { %>All projects (works in the admin)<% if (p.projects.length) { %><br><span class="muted">Rise OnTheGo: <% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %></span><% } %><% } else if (p.projects.length) { %><% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %><% } else { %>None<% } %></dd>
   <dt>Last active</dt><dd><%= p.lastActiveText %></dd>
   <dt>Sign-in set-up</dt><dd><%= p.signInText %><% if (p.lockedText) { %><br><span class="muted"><%= p.lockedText %></span><% } %></dd>
   <dt>Entries sent</dt><dd><%= p.entriesText %></dd>
   <% if (p.inviteText) { %><dt>Invite</dt><dd><%= p.inviteText %></dd><% } %>
 </dl>
+<%# Other actions: Edit details (not while invited: the address is the invite's) and the quieter actions (sign out, reset codes, withdraw invite). -%>
 <% const editHere = p.canEditDetails && p.status !== 'invited'; %>
 <% if (!p.isSelf && (editHere || p.otherActions.length)) { %>
 <h3 class="team-person__more">Other actions</h3>

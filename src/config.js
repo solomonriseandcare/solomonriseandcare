@@ -5,6 +5,16 @@
 // Production gets its values from Elastic Beanstalk environment properties, with the
 // secrets injected from AWS Secrets Manager (§17.6). Locally, `.env` supplies the same
 // names; Node's built-in loader is used so there is no dotenv dependency.
+//
+// What happens at import: read .env (if any) → validate every variable with zod → in
+// production, require the four secrets and PUBLIC_BASE_URL → check the optional map
+// tiles, email mode and Claude API settings → freeze the result. Any problem prints a
+// plain message (never a secret's value) and exits with code 1, so a bad deploy fails
+// its health check instead of serving broken pages.
+//
+// Safety switches that keep local work from reaching the outside world: EMAIL_MODE=ses
+// is refused outside production, AI_MODE=live needs production (or AI_LIVE=on outside
+// tests), and Cost Explorer and the holidays fetch default to production only.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';

@@ -1,6 +1,15 @@
 // The shared publishable-record service (§5.1, §8.5): save → publish → restore on more
 // than one kind of record, version numbers under concurrent saves, discard, the
 // publish guardrails (§8.7), optimistic locking (§9.5) and the audit trail (§15).
+//
+// How versions work: every publishable record (a website block, a project's public
+// text, a map pin, a story, a business profile, a metric's wording) has a table of
+// numbered versions and two pointers on the record, draft_version_id and
+// published_version_id. Saving adds a version and moves the draft pointer; publishing
+// moves the published pointer; nothing is ever rewritten, so history is complete.
+// Set-up: one database through createTestApp, but the app's routes are not called:
+// the tests call src/services/versions.js directly with two users from createUser
+// (an editor and an admin), after syncRegistry() has created the seeded blocks.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,6 +30,7 @@ before(async () => {
   admin = await createUser({ roles: ['admin'] });
 });
 
+// Small readers: a seeded block's id by key, a record row, and its audit rows.
 const blockId = async (key) => (await db('content_blocks').where({ key }).first('id')).id;
 const record = (table, id) => db(table).where({ id }).first();
 const audits = (action, entityId) => db('audit_log').where({ action, entity_id: String(entityId) }).orderBy('id');
@@ -58,6 +68,9 @@ async function makeMedia({ kind = 'site_image', peopleInPhoto = 'none', reviewSt
   return m.id;
 }
 
+// The full life of a record, on three kinds so the shared service is proven
+// generic: save a draft (public unchanged), publish (pointers meet, audited with
+// before and after), restore (copies an old version into a NEW draft) and publish.
 describe('save → publish → restore', () => {
   test('a website block (content_blocks)', async () => {
     const id = await blockId('about.hero.title');
@@ -153,6 +166,8 @@ describe('save → publish → restore', () => {
   });
 });
 
+// Version numbers come from a per-record lock, so parallel saves (two editors, or
+// autosave and a click) never get the same number.
 describe('version numbers', () => {
   test('ten concurrent saves on one record get ten different, consecutive numbers', async () => {
     const id = await blockId('accessibility.hero.intro');
@@ -182,6 +197,8 @@ describe('version numbers', () => {
   });
 });
 
+// Drafts that add nothing are not saved, and a discarded draft stays in history so
+// it can still be restored.
 describe('drafts', () => {
   test('saving what is already saved creates no new version', async () => {
     const id = await blockId('donate.hero.intro');
@@ -230,6 +247,9 @@ describe('drafts', () => {
   });
 });
 
+// The publish guardrails: an empty required block, over-long text, unsafe HTML or
+// links, an image without a description, or a photo the public may not see are
+// refused before anything goes live.
 describe('guardrails (§8.7)', () => {
   test('a required block cannot be published empty', async () => {
     const id = await blockId('contact.hero.title');
@@ -316,6 +336,8 @@ describe('guardrails (§8.7)', () => {
   });
 });
 
+// Optimistic locking: a save names the updated_at it started from; if someone
+// saved since, the save answers 409 instead of overwriting their work.
 describe('records and locking', () => {
   test('a save on top of someone else’s change is refused (optimistic lock)', async () => {
     const projectId = await makeProject();

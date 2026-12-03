@@ -13,7 +13,13 @@
   lists are empty and only consentCount is set), card (services/review.js
   cardForEntry), cardBack, isOwn, consentDetails, canReview, canApprove, canDecide,
   canWithdraw, canEdit, canDecidePhotos, mapData, projectDeleted (R18: its project is in
-  Recently deleted, so the page is read-only).
+  Recently deleted, so the page is read-only), ownAllowed, today.
+  Rendered by GET /admin/entries/:id (routes/admin/entries.js renderShow; entries.view).
+  The can* locals only hide controls; every POST is checked again by its service.
+  Accessibility and CSP: each section is labelled by its heading; badges always carry
+  words; the map is a canvas with role="img" and a text alternative under it; the map's
+  data is a JSON block (jsonForScript), never inline script, and both scripts are
+  external modules. The note is printed escaped, paragraph by paragraph.
 %><%
   const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
   const contested = entry.checkins.filter((c) => c.others.length);
@@ -31,6 +37,7 @@
   ].filter(Boolean),
 } }) %>
 
+<%# Notices: a deleted project, whose entry it is, and what the last review said. -%>
 <% if (locals.projectDeleted) { %>
 <p class="notice notice--warning" data-project-deleted>This entry’s project is in Recently deleted. Restore the project to review or change its entries.</p>
 <% } %>
@@ -61,6 +68,8 @@
 <% } %>
 <% } %>
 
+<%# One panel per phone version waiting for "Keep this version" (§9.7): the two
+    versions side by side, and the two choices for reviewers. -%>
 <% for (const conflict of entry.conflicts) { %>
 <section class="admin-section panel" aria-labelledby="conflict-<%= conflict.revisionId %>-title">
   <h2 id="conflict-<%= conflict.revisionId %>-title">Two versions of this entry</h2>
@@ -100,6 +109,7 @@
 </section>
 <% } %>
 
+<%# What was sent: project, type, sender, dates, app version and the note. -%>
 <section class="admin-section panel" aria-labelledby="entry-sent-title">
   <h2 id="entry-sent-title">What was sent</h2>
   <dl class="details-list">
@@ -119,6 +129,9 @@
   <% } %>
 </section>
 
+<%# Check-ins it covers. When another entry covers the same check-in, the approver
+    picks which one completes it; the radios sit here but belong to the review card's
+    form (approve-<id>) through their form attribute. -%>
 <section class="admin-section panel" aria-labelledby="entry-checkins-title">
   <h2 id="entry-checkins-title">Check-ins it covers</h2>
   <%- include('_checkins', { entry, linkOthers: true }) %>
@@ -145,6 +158,7 @@
   <% } %>
 </section>
 
+<%# The numbers the entry gives, with their units. -%>
 <section class="admin-section panel" aria-labelledby="entry-numbers-title">
   <h2 id="entry-numbers-title">Numbers</h2>
   <% if (entry.metrics.length) { %>
@@ -163,6 +177,10 @@
   <% } %>
 </section>
 
+<%# Every photo, with who is in it, its review state, whether the website may use it
+    and, for consent.manage only, each person's consent (viewers see a count). Since
+    DECISIONS §113 only admins hold consent.manage, so the sentence for viewers names
+    admins alone. -%>
 <section class="admin-section panel" id="photos" aria-labelledby="entry-photos-title">
   <h2 id="entry-photos-title">Photos (<%= entry.photos.length %>)</h2>
   <% if (!entry.photos.length) { %>
@@ -185,12 +203,14 @@
       <% } %>
     </ul>
     <% } else if (ph.consentsHidden && ph.consentCount) { %>
-    <p><%= ph.consentCount === 1 ? 'Consent is recorded for 1 person in it.' : `Consent is recorded for ${ph.consentCount} people in it.` %> Only admins and editors see consent records.</p>
+    <p><%= ph.consentCount === 1 ? 'Consent is recorded for 1 person in it.' : `Consent is recorded for ${ph.consentCount} people in it.` %> Only admins see consent records.</p>
     <% } %>
   </article>
   <% }) %>
 </section>
 
+<%# Exact location: staff only (§2.7). The mini-map is drawn by /js/admin/entries.js
+    from the JSON block; the text lines are the accessible version. -%>
 <section class="admin-section panel" aria-labelledby="entry-location-title">
   <h2 id="entry-location-title">Location</h2>
   <p class="field__help">The exact location is for staff only. The public website only ever shows the project’s area.</p>
@@ -204,6 +224,8 @@
   <% } %>
 </section>
 
+<%# All consent records of the entry (its own and its photos' people); names only for
+    consent.manage. -%>
 <section class="admin-section panel" aria-labelledby="entry-consents-title">
   <h2 id="entry-consents-title">Consent records</h2>
   <% if (entry.consents.length) { %>
@@ -211,12 +233,13 @@
     <% for (const c of entry.consents) { %><li><%- include('_consent', { c }) %></li><% } %>
   </ul>
   <% } else if (entry.consentsHidden && entry.consentCount) { %>
-  <p><%= entry.consentCount === 1 ? '1 consent record is' : `${entry.consentCount} consent records are` %> linked to this entry. Only admins and editors can see who gave consent and what they agreed to.</p>
+  <p><%= entry.consentCount === 1 ? '1 consent record is' : `${entry.consentCount} consent records are` %> linked to this entry. Only admins can see who gave consent and what they agreed to.</p>
   <% } else { %>
   <p>No consent was recorded with this entry.</p>
   <% } %>
 </section>
 
+<%# A story made from this entry, if any, with a link to edit it in Stories. -%>
 <% if (entry.story) { %>
 <section class="admin-section panel" id="story" aria-labelledby="entry-story-title">
   <h2 id="entry-story-title">Story made from this entry</h2>
@@ -225,6 +248,9 @@
 </section>
 <% } %>
 
+<%# "Your decision": the review card (Approve, Send back, each photo's Website and
+    People shown, consent pickers) plus links to Reject, Correct and Withdraw. The
+    consent dialog and /js/admin/review.js come only with the card. -%>
 <% if (canReview || card.photos.length) { %>
 <section class="admin-section panel" id="decide" aria-labelledby="entry-decide-title">
   <h2 id="entry-decide-title"><%= canReview ? 'Your decision' : 'Review' %></h2>
@@ -243,6 +269,9 @@
 </section>
 <% } %>
 
+<%# Every version: the original, Fixes from the phone, staff corrections and phone
+    versions kept or not used. Rows that were the entry at some point get an id
+    (version-N) for the "Compare with version N" link above. -%>
 <section class="admin-section" aria-labelledby="entry-history-title">
   <h2 id="entry-history-title">History of this entry</h2>
   <% if (entry.revisions.length) { %>

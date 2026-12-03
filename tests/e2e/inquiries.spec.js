@@ -14,6 +14,9 @@ import { query, closeDb } from './helpers/db.js';
 
 test.afterAll(closeDb);
 
+// Problems are collected for every screen first and asserted once at the end, so one
+// failing run lists every screen that has a problem instead of stopping at the first.
+// Moderate and minor axe findings are attached to the report (scanLog), not failed on.
 test('every Inquiries screen on a phone: axe, target size, no sideways scrolling', async ({ page }, testInfo) => {
   test.setTimeout(3 * 60_000);
   const log = scanLog(testInfo);
@@ -54,6 +57,8 @@ test('every Inquiries screen on a phone: axe, target size, no sideways scrolling
     if (wide > 1) problems.push(`${label}: the page scrolls sideways by ${wide} px`);
   }
 
+  // On a phone the list and the open item cannot sit side by side, so an item's own
+  // address shows only that item and a link back to the list.
   // One item at a time on a phone, with the way back.
   await page.goto(`/admin/inquiries/messages/${message.id}`);
   await expect(page.locator('#inq-detail')).toBeVisible();

@@ -1,10 +1,17 @@
 // Markup for the scroll-map tour (§7.7, §7.9): the focus-area icons, the six
 // illustrations and the card body, ported from the Appendix C prototype.
 //
-// Kept apart from the maths (core.js) because three surfaces draw the same card: the
+// Kept apart from the maths (core.js) because three surfaces drew the same card: the
 // tour, the Featured list under it, and the admin pin editor's live preview, which
-// §9.5 requires to be "the real card component". Everything here builds HTML strings
-// and touches no DOM, so Node tests and the server can import it too.
+// §9.5 requires to be "the real card component". Since the redesign only the tour
+// draws it in the browser (the list and the editor are gone; the server-side twins of
+// the icons are src/views/partials/public/tour-icon.ejs). Everything here builds HTML
+// strings and touches no DOM, so Node tests (tests/api/image-framing.test.js) import it.
+//
+// Security: the strings this file returns go into innerHTML in tour.js, so every value
+// from data is escaped with esc() (& < > " '), URLs are only ever built from values
+// that clean() (core.js) has already matched against strict patterns, and nothing here
+// writes a style attribute or an event handler (the CSP forbids both).
 //
 // The icon set, palm(), scene() and ART are the prototype's lines unchanged (§7.9:
 // original flat scenes, no faces, no cultural motifs). The scenes reference the shared
@@ -14,6 +21,7 @@
 // Every value that comes from data passes through esc() before it reaches markup
 // (§7.7: "Set text with textContent, or escape & < > \" '").
 
+// HTML-escape text for element content and quoted attribute values.
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 
 /**
@@ -27,6 +35,8 @@ export const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": 
 export const fill = (text, vars = {}) => String(text ?? "").replace(/\{([a-z_]+)\}/g, (m, k) => (Object.hasOwn(vars, k) ? String(vars[k]) : m));
 
 /* ---------- Icons (prototype) ---------- */
+// I wraps path data in a 24 px stroke icon, aria-hidden because the text beside it
+// says the same thing. PILLARS keys are the focus areas' keys (focus_areas.key).
 export const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const PILLARS = {
  edu:{name:"Education", icon:I('<path d="M4 5.5c2.6-1 5.2-.8 8 1v12c-2.8-1.8-5.4-2-8-1zM20 5.5c-2.6-1-5.2-.8-8 1v12c2.8-1.8 5.4-2 8-1z"/>')},
@@ -39,6 +49,9 @@ export const ARROW = d => I(d ? '<path d="M5 12h14M13 6l6 6-6 6"/>' : '<path d="
 export const UPDOWN = d => I(d ? '<path d="M12 5v14M6 13l6 6 6-6"/>' : '<path d="M12 19V5M6 11l6-6 6 6"/>');
 
 /* ---------- Illustrations (placeholders until consented photos are approved) ---------- */
+// palm places the shared #palm symbol (x, y, scale, flip, rotation). scene wraps a
+// drawing as a role="img" SVG with a spoken description; the keys of ART are the six
+// map_pin_versions.art_key values the database allows.
 export const palm = (x, y, s = 1, f = 1, r = 0) => `<use href="#palm" transform="translate(${x} ${y}) rotate(${r}) scale(${s * f} ${s})"/>`;
 export const scene = (label, body) => `<svg viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustration: ${label}">${body}</svg>`;
 export const ART = {
@@ -170,9 +183,27 @@ export const artHTML = (r, size = "full", defer = false) => {
  */
 export const exampleBadge = (p, label) => p.isExample && label ? `<span class="badge badge--example fig-badge" data-cms-key="global.example_badge">${esc(label)}</span>` : "";
 
+// The opening words of every sample picture's description in db/seed-demo.sql.
+const EXAMPLE_WORDS = /^\s*example illustration\s*:\s*/i;
+/**
+ * A picture description without the opening "Example illustration:" that the sample
+ * pictures' descriptions carry (db/seed-demo.sql), its first letter then capitalised;
+ * null when nothing else is left. tour.js uses it on the cards' pictures while an admin
+ * has the example labels off (DECISIONS §153). Any other value comes back unchanged.
+ * The server's twin for the pages is withoutExampleWords in src/middleware/cmsLocals.js
+ * (tests/api/example-labels.test.js checks they agree).
+ * @param {string|null|undefined} alt
+ */
+export const withoutExampleWords = alt => {
+ if (typeof alt !== "string" || !EXAMPLE_WORDS.test(alt)) return alt;
+ const rest = alt.replace(EXAMPLE_WORDS, "");
+ return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : null;
+};
+
 /**
  * The card body shared by tour cards (tag h2), Featured list items (h3) and the pin
- * editor's preview: the prototype's cardBody plus the porting map's three additions,
+ * editor's preview (only the tour remains): the prototype's cardBody plus the porting
+ * map's three additions,
  * the stop number in the pill (§7.8: the same number as the pin, decorative for screen
  * readers, which hear "Stop n of N" from the live region instead), the metric line and
  * "See project". Each .st child is one step of the shutter's staggered reveal, in the
@@ -183,6 +214,11 @@ export const exampleBadge = (p, label) => p.isExample && label ? `<span class="b
  * @param {number} [n] stop number from 1; 0 leaves it out
  * @param {{seeProject?: string, metricLine?: string}} [words] CMS texts
  */
+// The two links: "See project" (the project or business page; p.url passed clean()'s
+// same-site pattern) and "Help with this project" (/get-involved?project=slug), which
+// the server leaves out (slug null) for an example project shown only by the switch.
+// Both point at the card's heading with aria-describedby, so a screen reader hears
+// which project each link is for.
 export const cardBody = (p, tag, idp, n = 0, words = {}) => `<p class="pill st">${n ? `<span class="num" aria-hidden="true">${n}</span>` : ""}${PILLARS[p.pillar].icon}${esc(p.focusName || PILLARS[p.pillar].name)}</p>
   <${tag} class="st" id="${idp}-${esc(p.id)}">${esc(p.title || "Untitled pin")}</${tag}><p class="where st">${PINI}${esc(p.area || "Area not set")}</p><p class="desc st">${esc(p.desc)}</p>${p.metric && words.metricLine ? `
   <p class="metric st" data-cms-key="home.tour.metric_line">${esc(metricText(p.metric, words.metricLine))}</p>` : ""}${(p.url && words.seeProject) || (p.slug && words.help) ? `

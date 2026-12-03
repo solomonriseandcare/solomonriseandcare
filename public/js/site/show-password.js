@@ -3,6 +3,11 @@
 // form as plain text, unticking hides them again. Before the form is sent the boxes go
 // back to passwords, so a browser never offers to remember the page with the password
 // showing.
+//
+// Where it runs: the sign-in page, the invite (new account) page and the admin's
+// Settings → Password page; each loads it as a module. Each [data-show-password] box
+// holds one checkbox and governs every password box in its own form. Nothing is sent
+// anywhere. Without JavaScript the checkbox stays hidden and the boxes stay masked.
 
 for (const box of document.querySelectorAll("[data-show-password]")) {
   const form = box.closest("form");

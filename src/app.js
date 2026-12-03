@@ -3,7 +3,22 @@
 //
 //   const app = await createApp();
 //
-// createApp is async because area routers are discovered on disk (see mountDir).
+// createApp is async because area routers are discovered on disk (see loadRouterDir).
+//
+// The request pipeline, in order (each numbered step in createApp explains itself):
+//   request id + renderPage + body-less redirects → request log (URLs scrubbed)
+//   → trust proxy (2 hops) → HTTPS fallback → helmet (CSP, HSTS, Referrer-Policy)
+//   → Permissions-Policy / X-Robots-Tag / 405 for odd methods → gzip
+//   → static files (brotli for css/js) → body parsers (req.body at least {})
+//   → strip NUL and invisible chars
+//   → /api/health and /.well-known (no session) → session (Postgres) → loadUser
+//   → backstop rate limit → CSRF → CMS helpers → routes (auth, media, APIs, /admin
+//   behind a role guard, public site) → 404 → error handler.
+// Anything answered early (static files, the health probe) never touches the database.
+//
+// Also defined here: the view helpers every template can call (asset() for cache-busted
+// URLs, jsonForScript() for CSP-safe data blocks), res.renderPage (the one way pages are
+// rendered, with the cache policy), and the session cookie's carry-over from its old name.
 
 import { SITE_NAV } from './content/siteNav.js';
 import { randomUUID, createHash } from 'node:crypto';
@@ -47,6 +62,7 @@ import adminApiRouter from './routes/api/admin.js';
 import publicRouter from './routes/public.js';
 import { adminShellLocals, prepareAdminLayout } from './admin/shell.js';
 
+// src/ (views and the router folders) and public/ (static files, served as they are).
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 
@@ -57,6 +73,7 @@ export { STAFF_SESSION_MS, FIELD_SESSION_MS };
 /** Proxies between the visitor and Node in production: the ALB, then nginx (§17.6). */
 export const TRUST_PROXY_HOPS = 2;
 
+// A year, never revalidated: only for URLs that change whenever their file does.
 const YEAR = 'public, max-age=31536000, immutable';
 
 /**
@@ -105,6 +122,8 @@ async function brotliStatic(req, res, next) {
   } catch {
     return next();
   }
+  // Two guards against reading outside public/: no path segment may start with a dot
+  // (so no "..", no dotfiles), and the joined path must still be inside PUBLIC_DIR.
   if (!BROTLI_STATIC.test(rel) || /(^|\/)\./.test(rel) || !req.acceptsEncodings('br')) return next();
   const file = path.join(PUBLIC_DIR, rel);
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return next();
@@ -120,6 +139,8 @@ async function brotliStatic(req, res, next) {
   const key = `${info.size}-${info.mtimeMs}`;
   let entry = brotliCache.get(rel);
   if (!entry || entry.key !== key) {
+    // The promise itself is cached, so requests arriving while a file is still being
+    // compressed wait for that one compression instead of starting their own.
     const body = readFile(file).then((buf) =>
       brotli(buf, {
         params: {
@@ -196,6 +217,14 @@ export function jsonForScript(value) {
 // Rendering contract
 
 /**
+ * The current year in the staff time zone (STAFF_TZ, Honiara in production), for the
+ * public footer's copyright line. The server's own clock is UTC on Beanstalk, which
+ * would show last year for the first 11 hours of 1 January in Solomon Islands.
+ * config.js has already checked that STAFF_TZ is a valid IANA zone.
+ */
+const yearInStaffTz = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: config.staffTz });
+
+/**
  * Adds res.renderPage(view, locals, { layout }) to every response.
  * Renders src/views/<view>.ejs, then src/views/layouts/<layout>.ejs with `body` (the
  * rendered view) and all the same locals. layout: 'public' | 'admin' | 'bare' | null
@@ -242,6 +271,7 @@ function renderPageMiddleware(req, res, next) {
     });
   res.locals.currentPath = req.path;
   res.locals.requestId = req.id;
+  res.locals.thisYear = yearInStaffTz.format(new Date());
   // Defaults for the documented locals, so a layout never hits a ReferenceError when
   // an error page is rendered before loadUser/csrf/cmsLocals have run.
   res.locals.user = null;
@@ -490,6 +520,15 @@ export async function createApp() {
   //    extended:false: repeated fields still become arrays, but no nested-object syntax.
   app.use(express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 }));
   app.use(express.json({ limit: '256kb' }));
+  // Express 5 leaves req.body undefined when no parser matched (no body, text/plain, or
+  // multipart on a route without multer), and a handler reading req.body.name would
+  // answer 500. An empty object instead, with no prototype like the form parser's, so
+  // such a request meets the handler's own checks (4xx). multer still replaces it on
+  // upload routes.
+  app.use((req, _res, next) => {
+    req.body ??= Object.create(null);
+    next();
+  });
   // No NUL characters past this point (middleware/input.js, harden note D1).
   app.use(stripNul);
 
@@ -499,8 +538,38 @@ export async function createApp() {
   //    form token lives in a cookie rather than the session (csrf.js), so anonymous
   //    visitors create no rows until a POST has something to keep. The cookie is
   //    __Host-srca.sid in production (middleware/auth.js SESSION_COOKIE).
+  //
+  //    A session read from the table is only ever updated, never inserted again.
+  //    Ending sessions (Sign out everywhere, Team → sign out devices or reset sign-in
+  //    codes, a password change, accepting an invite: users.js deleteSessions) deletes
+  //    their rows, but a request on one of them that was already running still saves
+  //    the session when it ends (touchLastSeen and flash messages change it), and the
+  //    store's own save is an insert-or-update, so the row came back signed in. Here
+  //    an update that finds no row writes nothing and the next request is signed out.
+  //    Sessions made in this request (sign-in's regenerate, a visitor's first save) are
+  //    new objects and are inserted as before. createSession is called only for a
+  //    session loaded from the table (each request, and reload()).
   const PgStore = connectPgSimple(session);
-  const sessionStore = new PgStore({
+  const loadedSessions = new WeakSet();
+  class SessionStore extends PgStore {
+    createSession(req, sess) {
+      const loaded = super.createSession(req, sess);
+      loadedSessions.add(loaded);
+      return loaded;
+    }
+
+    set(sid, sess, fn) {
+      if (!loadedSessions.has(sess)) return super.set(sid, sess, fn);
+      // The same expiry rule as connect-pg-simple's own set (a day when there is no date).
+      const expires = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 86_400_000;
+      return this.query(
+        `UPDATE ${this.quotedTable()} SET sess = $1, expire = to_timestamp($2) WHERE sid = $3`,
+        [sess, Math.ceil(expires / 1000), sid],
+        (err) => fn?.(err),
+      );
+    }
+  }
+  const sessionStore = new SessionStore({
     pool: pgPoolAdapter,
     tableName: 'session',
     createTableIfMissing: false,

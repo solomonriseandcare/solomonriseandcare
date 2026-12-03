@@ -1,9 +1,25 @@
 // Reports and documents (final polish R-DOCS, Julian's item 34): the admin screen
 // Website → Reports & documents (no JavaScript needed), the JSON API's new fields and
-// Move, the PDF checks on upload and at publish, how the PDFs are served, the public
-// page /about/reports and Accountability's short part. Accept items 2-9 of
-// NOTES/R-DOCS.md §2 (item 1, the migration, is final-polish-migration.test.js; item 10
-// is tests/e2e/reports-documents.spec.js). PDFs are built by tests/helpers/pdf-fixtures.js.
+// Move, the PDF checks on upload and at publish, how the PDFs are served, and the public
+// list, which since DECISIONS §152 (Julian, 2026-12-03) is Accountability's Reports and
+// documents section (#reports-and-documents; /about/reports answers 301 there). Accept
+// items 2-9 of NOTES/R-DOCS.md §2 (item 1, the migration, is
+// final-polish-migration.test.js; item 10 is tests/e2e/reports-documents.spec.js), with
+// items 7 and 8 moved to Accountability; accountability-documents.test.js pins the move
+// itself (the redirect, the menus, headings and ids, the editor). PDFs are built by
+// tests/helpers/pdf-fixtures.js.
+//
+// Set-up: one app and database for the file; the CMS registry is synced first so the
+// page keys exist. Four ready sessions (admin, editor, viewer, field) come from
+// signedInCookie. Documents are added three ways, as in real life: the JSON API
+// (multipart, CSRF in the header), the no-script screen form (multipart, CSRF in the
+// action address) and rows written straight to the tables (to stand for older rows or
+// a script that skipped the checks). Every PDF is built in memory by pdf-fixtures.js.
+// The groups follow the acceptance items: refused uploads leave nothing behind;
+// field rules; role guards and CSRF; how a PDF is served; Move up and down; the public
+// list on Accountability; every other way a PDF can reach a published document; the
+// featured annual report and the old page's address; old addresses, Activity and the
+// editor panel.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +35,7 @@ const media = await import('../../src/services/media.js');
 const { clearSettingsCache } = await import('../../src/services/settings.js');
 const { LEGACY_REDIRECTS } = await import('../../src/admin/redirects.js');
 
+// A ready staff session with its CSRF token.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -31,11 +48,15 @@ const form = (who, url) => request.post(`${url}?_csrf=${encodeURIComponent(who.c
 const post = (who, url, fields = {}) => request.post(url).set('Cookie', who.cookie).type('form').send({ _csrf: who.csrf, ...fields });
 const html = (res) => parse(res.text);
 
+// Rows in the two tables an upload writes. A refused upload must leave both counts
+// exactly as they were: no orphan PDF in media and no half-made document.
 const counts = async () => ({
   documents: Number((await db('public_documents').count({ n: '*' }))[0].n),
   pdfs: Number((await db('media').where({ kind: 'document' }).count({ n: '*' }))[0].n),
 });
 
+// Flips the example-data switch and clears both caches, because the settings and
+// CMS caches would otherwise keep the old value for the rest of the file.
 async function setShowExamples(on) {
   await db('settings').where({ key: 'show_example_data' }).update({ value: JSON.stringify(on) });
   clearSettingsCache();
@@ -67,7 +88,10 @@ async function clearDocuments() {
   cms.clearCache();
 }
 
-const publicPage = async (path = '/about/reports', cookie) => {
+// Fetches a public page (anonymously unless a cookie is given) after clearing the
+// CMS cache, so the page reflects the rows the test just wrote. `main` is the page's
+// <main>; on Accountability the documents are in its #reports-and-documents section.
+const publicPage = async (path = '/about/accountability', cookie) => {
   cms.clearCache();
   let r = request.get(path);
   if (cookie) r = r.set('Cookie', cookie);
@@ -106,6 +130,9 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
     ['an /Encrypt trailer', encryptedPdf, 422, 'pdf_encrypted'],
     ['a stream that inflates past the budget', () => inflatingPdf(64 * 1024 * 1024), 422, 'pdf_unreadable'],
   ];
+  // One test per hostile shape, each proving the same three things: the refusal code,
+  // the field it names (so the form can show the error beside the file input), and
+  // that nothing was stored.
   for (const [name, make, status, code] of refusals) {
     test(`API: ${name} → ${status} ${code}`, async () => {
       const before = await counts();
@@ -117,6 +144,7 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
     });
   }
 
+  // The upload limit is 10 MB exactly; one byte more is refused before any check runs.
   test('API: 10 MB + 1 byte → 413, nothing stored', async () => {
     const before = await counts();
     const big = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(10 * 1024 * 1024 + 1 - 9, 0x20)]);
@@ -155,7 +183,9 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
 
 // ---------------------------------------------------------------------------------
 describe('Accept 3: fields', () => {
-  const next = new Date().getUTCFullYear() + 1;
+  // The newest year the upload check allows, taken from the same function: the staff
+  // clock's year + 1, which differs from the UTC year for some hours around New Year.
+  const next = media.documentYearMax();
   test('the year is required for a yearly section and not for a standing one', async () => {
     const res = await api(people.admin, 'post', '/api/admin/documents').field('title', 'No year').field('category', 'annual_report').attach('file', cleanPdf(), { filename: 'a.pdf', contentType: 'application/pdf' }).expect(400);
     assert.deepEqual(res.body.error.details.fields.map((f) => f.path), ['periodYear']);
@@ -218,6 +248,9 @@ describe('Accept 3: fields', () => {
 });
 
 // ---------------------------------------------------------------------------------
+// Who may do what on Reports & documents: the Website editor does everything on the
+// screen, View only sees read-only forms, a field account and a visitor are kept out,
+// CSRF is required, and changing what is live needs website.publish.
 describe('Accept 4: guards', () => {
   test('the Website editor can list, add, edit, move, publish and delete on the screen', async () => {
     const who = people.editor;
@@ -301,6 +334,11 @@ describe('Accept 4: guards', () => {
 
 // ---------------------------------------------------------------------------------
 describe('Accept 5: serving', () => {
+  // How /media/:id serves a document PDF. Unpublished: hidden from visitors (404) and
+  // private, no-store for staff. Published: a download (attachment) with nosniff and a
+  // sandboxing CSP, so a PDF can never run as a page on the site's origin, cached for 5
+  // minutes and without a cookie so a shared cache may keep it. Unpublishing hides it
+  // at once.
   test('unpublished: 404 to visitors, private to staff; published: an attachment, sandboxed, cached 5 min, no cookie; taken off: 404 at once', async () => {
     const doc = await add({ title: 'Served', category: 'policy' });
     await request.get(`/media/${doc.mediaId}`).expect(404);
@@ -319,6 +357,8 @@ describe('Accept 5: serving', () => {
     await request.get(`/media/${doc.mediaId}`).expect(404);
   });
 
+  // The download name is built from the title, so it is the place a header injection
+  // would happen: the CR LF and quotes in the title must not reach the header.
   test('a published report downloads as srca-<title>-<year>.pdf: ASCII only, quoted, no header injection; still an attachment with nosniff (final review)', async () => {
     const doc = await add({ title: 'Annual Report — Ŝolomon "Islands"\r\nX-Evil: 1', category: 'annual_report', periodYear: '2025' });
     await publish(doc);
@@ -337,6 +377,8 @@ describe('Accept 5: serving', () => {
     assert.equal(staff.headers['content-disposition'], 'attachment; filename="srca-draft-budget.pdf"');
   });
 
+  // The check runs again at publish on the stored bytes, so a row that skipped the
+  // upload check (a script, an older import) still cannot go live.
   test('publish checks the stored bytes again: a row written straight to the database with a script cannot be published', async () => {
     const mediaId = await storedPdf(activePdfs.launch());
     const [row] = await db('public_documents').insert({ title: 'Inserted with a script', category: 'policy', media_id: mediaId }).returning('id');
@@ -356,6 +398,8 @@ describe('Accept 5: serving', () => {
 });
 
 // ---------------------------------------------------------------------------------
+// Sort order is per group (one section and one year). Moving renumbers only that
+// group 1..n and never moves a document into another year or section.
 describe('Accept 6: Move up and Move down', () => {
   beforeEach(clearDocuments);
 
@@ -413,7 +457,10 @@ describe('Accept 6: Move up and Move down', () => {
 });
 
 // ---------------------------------------------------------------------------------
-describe('Accept 7: the public page /about/reports', () => {
+// The public list reads only published rows. Each test starts with no documents and
+// example data shown. Since DECISIONS §152 the list is Accountability's section, so the
+// kinds are h3 (ids documents-<kind>) and the years h4.
+describe('Accept 7: the public list, in Accountability’s Reports and documents section', () => {
   beforeEach(async () => {
     await clearDocuments();
     await setShowExamples(true);
@@ -435,29 +482,30 @@ describe('Accept 7: the public page /about/reports', () => {
 
     const { main, doc } = await publicPage();
     const sectionIds = main.querySelectorAll('.reports-section').map((s) => s.id);
-    assert.deepEqual(sectionIds, ['section-annual-report', 'section-financial-statement', 'section-legal', 'section-policy']);
+    assert.deepEqual(sectionIds, ['documents-annual-report', 'documents-financial-statement', 'documents-legal', 'documents-policy']);
+    assert.ok(main.querySelector('#reports-and-documents #documents-annual-report'), 'inside Accountability’s section');
     assert.deepEqual(main.querySelectorAll('.reports-jump a').map((a) => a.getAttribute('href')), sectionIds.map((id) => `#${id}`));
     assert.deepEqual(
-      main.querySelectorAll('.reports-section h2').map((h) => h.getAttribute('data-cms-key')),
+      main.querySelectorAll('.reports-section h3').map((h) => h.getAttribute('data-cms-key')),
       ['annual_report', 'financial_statement', 'legal', 'policy'].map((k) => `accountability.documents.category_${k}`),
     );
-    const fs = main.querySelector('#section-financial-statement');
-    assert.deepEqual(fs.querySelectorAll('h3').map((h) => h.text.trim()), ['2025', '2024']);
-    assert.ok(fs.querySelectorAll('h3').every((h) => h.hasAttribute('data-cms-data')));
+    const fs = main.querySelector('#documents-financial-statement');
+    assert.deepEqual(fs.querySelectorAll('h4').map((h) => h.text.trim()), ['2025', '2024']);
+    assert.ok(fs.querySelectorAll('h4').every((h) => h.hasAttribute('data-cms-data')));
     const titles = (el) => el.querySelectorAll('.doc-item__title').map((t) => t.text);
     assert.deepEqual(titles(fs), ['Audit report 2025', 'Statements 2025', 'Statements 2024'], 'newest date first inside 2025');
     await api(people.admin, 'post', `/api/admin/documents/${docs.fs25a.id}/move`).send({ direction: 'up' }).expect(200);
-    assert.deepEqual(titles((await publicPage()).main.querySelector('#section-financial-statement')), ['Statements 2025', 'Audit report 2025', 'Statements 2024'], 'sort_order wins over the date');
+    assert.deepEqual(titles((await publicPage()).main.querySelector('#documents-financial-statement')), ['Statements 2025', 'Audit report 2025', 'Statements 2024'], 'sort_order wins over the date');
     // Standing sections: one list, no year headings.
-    const legal = main.querySelector('#section-legal');
-    assert.equal(legal.querySelectorAll('h3').length, 0);
+    const legal = main.querySelector('#documents-legal');
+    assert.equal(legal.querySelectorAll('h4').length, 0);
     assert.equal(legal.querySelectorAll('ul').length, 1);
     // Never the unpublished one, and no script anywhere.
     assert.ok(!main.text.includes('Never published'));
     // No script of its own: only the site-wide scripts every public page loads (the menu,
     // and the footer's share buttons since web's R41).
     assert.deepEqual(doc.querySelectorAll('script[src]').map((s) => s.getAttribute('src').split('?')[0]).sort(), ['/js/site/nav.js', '/js/site/share.js'], 'no JavaScript of its own');
-    assert.ok(doc.querySelector('link[rel="stylesheet"][href^="/css/reports.css"]'), 'its own stylesheet');
+    assert.ok(doc.querySelector('link[rel="stylesheet"][href^="/css/reports.css"]'), 'the documents’ stylesheet');
     assert.ok(hidden);
   });
 
@@ -486,8 +534,9 @@ describe('Accept 7: the public page /about/reports', () => {
 
   test('"Last updated" is the newest publish day; the latest annual report is featured; the empty note and the request note', async () => {
     let { main } = await publicPage();
-    assert.ok(main.querySelector('[data-cms-key="reports.empty_note"]'), 'empty note with nothing published');
-    assert.ok(main.querySelector('[data-cms-key="reports.request.body"]'), 'the request note always shows');
+    // Nothing published: Accountability's own sentence (the screenshot's), nothing else.
+    assert.ok(main.querySelector('[data-cms-key="accountability.documents.empty_note"]'), 'empty note with nothing published');
+    assert.equal(main.querySelector('[data-cms-key="reports.request.body"]'), null, 'the empty sentence already says how to ask');
     assert.equal(main.querySelector('[data-cms-key="reports.updated"]'), null);
     assert.equal(main.querySelector('.reports-jump'), null);
 
@@ -507,8 +556,8 @@ describe('Accept 7: the public page /about/reports', () => {
     const latest = main.querySelector('.reports-latest');
     assert.ok(latest.querySelector('[data-cms-key="reports.latest.heading"]'));
     assert.ok(latest.querySelector(`[data-cms-source="document:${recent.id}"]`), 'the newest annual report is featured');
-    assert.equal(main.querySelector('[data-cms-key="reports.empty_note"]'), null);
-    assert.ok(main.querySelector('[data-cms-key="reports.request.body"]'));
+    assert.equal(main.querySelector('[data-cms-key="accountability.documents.empty_note"]'), null);
+    assert.ok(main.querySelector('[data-cms-key="reports.request.body"]'), 'the request note shows once a document is on the website');
     // No annual report: no featured part.
     await api(people.admin, 'post', `/api/admin/documents/${recent.id}/unpublish`).send({}).expect(200);
     await api(people.admin, 'post', `/api/admin/documents/${old.id}/unpublish`).send({}).expect(200);
@@ -518,12 +567,12 @@ describe('Accept 7: the public page /about/reports', () => {
 
   test('unpublished rows never appear, also for a visitor with ?edit=1; the editor sees them marked', async () => {
     const draft = await add({ title: 'Draft only', category: 'policy' });
-    const { main } = await publicPage('/about/reports?edit=1');
+    const { main } = await publicPage('/about/accountability?edit=1');
     assert.ok(!main.text.includes('Draft only'));
-    const staff = await publicPage('/about/reports?edit=1', people.editor.cookie);
+    const staff = await publicPage('/about/accountability?edit=1', people.editor.cookie);
     const row = staff.main.querySelector(`[data-cms-source="document:${draft.id}"]`);
     assert.match(row.text, /Not on the website/);
-    const preview = await publicPage('/about/reports?preview=1', people.editor.cookie);
+    const preview = await publicPage('/about/accountability?preview=1', people.editor.cookie);
     assert.ok(!preview.main.text.includes('Draft only'));
   });
 
@@ -548,30 +597,27 @@ describe('Accept 7: the public page /about/reports', () => {
     }
   });
 
-  test('Open Graph tags, no cookie, its own Cache-Control, every block declared', async () => {
+  test('Accountability keeps its own title and description; no cookie, its Cache-Control, no script of its own; the section’s blocks declared, the separate page’s retired', async () => {
+    await publish(await add({ title: 'A policy', category: 'policy' }));
     const { res, doc } = await publicPage();
     assert.equal(res.headers['set-cookie'], undefined, 'no cookie for a visitor');
     assert.ok(res.headers['cache-control']);
-    const title = doc.querySelector('title').text;
-    assert.match(title, /Reports and documents/);
-    assert.equal(doc.querySelector('meta[name="description"]').getAttribute('content'), cms.declarationFor('reports.meta.description').default);
-    // R41's meta-social partial (web) draws og:* from the page's own title and
-    // description (web-docs request 24, now that both lanes are merged).
-    const ogTitle = doc.querySelector('meta[property="og:title"]');
-    const ogDescription = doc.querySelector('meta[property="og:description"]');
-    assert.ok(ogTitle, 'og:title');
-    assert.ok(ogDescription, 'og:description');
-    assert.match(ogTitle.getAttribute('content'), /Reports and documents/);
-    assert.equal(ogDescription.getAttribute('content'), cms.declarationFor('reports.meta.description').default);
+    assert.match(doc.querySelector('title').text, /Accountability/);
+    assert.equal(doc.querySelector('meta[name="description"]').getAttribute('content'), cms.declarationFor('accountability.meta.description').default);
     // No script of its own: none in the page body, and only the layout's shared ones in
-    // the head (the same as a page with none, Accountability).
+    // the head (the same as About, which has none either).
     assert.equal(doc.querySelectorAll('main script').length, 0);
     const scriptsOf = (d) => d.querySelectorAll('script[src]').map((x) => x.getAttribute('src').split('?')[0]).sort();
-    const { doc: plainPage } = await publicPage('/about/accountability');
+    const { doc: plainPage } = await publicPage('/about');
     assert.deepEqual(scriptsOf(doc), scriptsOf(plainPage));
     assert.equal(doc.querySelectorAll('script:not([src])').filter((x) => x.getAttribute('type') !== 'application/json').length, 0, 'no inline script');
-    for (const key of ['reports.updated', 'reports.glance.heading', 'reports.latest.heading', 'reports.jump.heading', 'reports.item.file', 'reports.item.date', 'reports.empty_note', 'reports.request.heading', 'reports.request.body']) {
+    for (const key of ['reports.updated', 'reports.latest.heading', 'reports.jump.heading', 'reports.item.file', 'reports.item.date', 'reports.request.heading', 'reports.request.body']) {
       assert.ok(cms.isDeclared(key), key);
+      assert.equal(cms.declarationFor(key).page, 'Accountability', key);
+    }
+    // The separate page's own blocks are retired (their rows are kept, as for any retired key).
+    for (const key of ['reports.meta.title', 'reports.meta.description', 'reports.hero.title', 'reports.hero.intro', 'reports.hero.image', 'reports.glance.heading', 'reports.empty_note', 'accountability.documents.all_link']) {
+      assert.equal(cms.isDeclared(key), false, key);
     }
   });
 });
@@ -647,13 +693,13 @@ describe('Review: library picks, replacements and older rows', () => {
 });
 
 // ---------------------------------------------------------------------------------
-describe('Accept 8: Accountability’s short part', () => {
+describe('Accept 8: the latest annual report on Accountability, and the old page’s address', () => {
   beforeEach(clearDocuments);
 
-  test('the latest annual report, else the newest document; the link to all; the empty note with nothing published', async () => {
+  test('the latest annual report is featured (never another kind); every published document is listed; no link to a separate page', async () => {
     let m = (await publicPage('/about/accountability')).main;
     assert.ok(m.querySelector('[data-cms-key="accountability.documents.empty_note"]'));
-    assert.equal(m.querySelector('a[href="/about/reports"]'), null);
+    assert.equal(m.querySelector('a[href^="/about/reports"]'), null);
 
     const older = await add({ title: 'Older policy', category: 'policy' });
     const newer = await add({ title: 'Newer governance paper', category: 'governance' });
@@ -661,29 +707,33 @@ describe('Accept 8: Accountability’s short part', () => {
     await publish(newer);
     await db('public_documents').where({ id: older.id }).update({ published_at: '2025-01-01T00:00:00Z' });
     m = (await publicPage('/about/accountability')).main;
-    assert.ok(m.querySelector(`[data-cms-source="document:${newer.id}"]`), 'the newest document');
-    assert.equal(m.querySelector(`[data-cms-source="document:${older.id}"]`), null, 'only one');
-    const all = m.querySelector('a[href="/about/reports"]');
-    assert.equal(all.getAttribute('data-cms-key'), 'accountability.documents.all_link');
-    assert.equal(all.text, 'See all reports and documents');
+    assert.ok(m.querySelector(`[data-cms-source="document:${newer.id}"]`), 'the newer document');
+    assert.ok(m.querySelector(`[data-cms-source="document:${older.id}"]`), 'and the older one: the full list');
+    assert.equal(m.querySelector('.reports-latest'), null, 'no annual report: nothing featured');
+    assert.equal(m.querySelector('a[href^="/about/reports"]'), null, 'no “See all” link');
     assert.equal(m.querySelector('[data-cms-key="accountability.documents.empty_note"]'), null);
 
     const annual = await add({ title: 'Annual report 2025', category: 'annual_report', periodYear: '2025' });
     await publish(annual);
     await db('public_documents').where({ id: annual.id }).update({ published_at: '2024-01-01T00:00:00Z' });
     m = (await publicPage('/about/accountability')).main;
-    assert.ok(m.querySelector(`[data-cms-source="document:${annual.id}"]`), 'an annual report wins even when older');
-    assert.equal(m.querySelectorAll('[data-cms-source^="document:"]').length, 1);
+    assert.ok(m.querySelector(`.reports-latest [data-cms-source="document:${annual.id}"]`), 'an annual report is featured even when older');
+    assert.equal(m.querySelectorAll('.reports-latest [data-cms-source^="document:"]').length, 1);
+    assert.equal(m.querySelectorAll('.reports-section [data-cms-source^="document:"]').length, 3, 'all three in their kinds');
   });
 
-  test('the About menu and the footer list the new page', async () => {
+  test('the About menu and the footer have no Reports tab, and the old address answers 301 to the section', async () => {
     const { doc } = await publicPage('/');
-    const links = doc.querySelectorAll('header a[href="/about/reports"], footer a[href="/about/reports"]');
-    assert.ok(links.length >= 2, 'menu and footer');
+    assert.equal(doc.querySelectorAll('header a[href^="/about/reports"], footer a[href^="/about/reports"]').length, 0);
+    assert.ok(doc.querySelector('header a[href="/about/accountability"]') && doc.querySelector('footer a[href="/about/accountability"]'));
+    const res = await request.get('/about/reports').expect(301);
+    assert.equal(res.headers.location, '/about/accountability#reports-and-documents');
   });
 });
 
 // ---------------------------------------------------------------------------------
+// Old admin addresses keep working, and the document joins Activity history and the
+// editor's summary.
 describe('Accept 9: old addresses, Activity and the editor panel', () => {
   test('/admin/website/documents/new opens the form; /admin/website/documents/12 answers 303 to the list anchor; no legacy row is left', async () => {
     const form = await request.get('/admin/website/documents/new').set('Cookie', people.admin.cookie).expect(200);
@@ -706,6 +756,9 @@ describe('Accept 9: old addresses, Activity and the editor panel', () => {
     }
   });
 
+  // The "file this quarterly report" shortcut: only a sent report fills the form, and
+  // only for someone allowed to manage news, so a draft's title never leaks into the
+  // form.
   test('a sent quarterly report fills the form for someone who manages news; otherwise the parameter is ignored', async () => {
     const [sent] = await db('quarterly_reports')
       .insert({ period_start: '2026-10-01', period_end: '2026-12-31', title: 'Our fourth quarter', preview: 'What we did from October to December.', status: 'sent', finished_at: '2027-01-05T02:00:00Z' })

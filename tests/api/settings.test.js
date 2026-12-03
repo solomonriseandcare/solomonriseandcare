@@ -1,6 +1,14 @@
 // Admin settings (§9.13): typed values with the §9.13 defaults as fallbacks, a short
 // per-instance cache, validation, and a settings.update audit entry for every change
 // (§15).
+//
+// How settings work: each setting is one row in the settings table (key, value as
+// jsonb, updated_by). src/services/settings.js knows every key, its type (a Zod
+// schema) and its code default; a missing or broken row reads as the default, so the
+// app never fails on a bad setting. Reads are cached for a short time per server.
+// Set-up: one database through createTestApp, the service called directly with one
+// admin from createUser. The cache is cleared before each test so each read sees the
+// table as the test left it.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,6 +28,7 @@ before(async () => {
 });
 beforeEach(() => settings.clearSettingsCache());
 
+// The raw stored value, and the settings.update audit rows for one key.
 const stored = async (key) => (await db('settings').where({ key }).first())?.value;
 const auditsFor = (key) => db('audit_log').where({ action: 'settings.update', entity_id: key }).orderBy('id');
 
@@ -49,6 +58,8 @@ describe('defaults', () => {
         { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees', pillar: null },
       ],
       show_example_projects: false,
+      // Julian, 2026-12-03 (DECISIONS §153): on unless an admin turns it off, no row needed.
+      label_example_projects: true,
       share_kit: {
         text: null,
         hashtags: [],
@@ -121,6 +132,8 @@ describe('changing settings', () => {
     assert.equal(await settings.getSetting('online_giving_link'), null);
   });
 
+  // Every bad value is refused with a Zod error before anything is written; a form
+  // that changes several settings is all or nothing.
   test('values are validated, and a bad value writes nothing', async () => {
     const bad = [
       ['online_giving_link', 'http://insecure.example.org'],
@@ -172,6 +185,9 @@ describe('changing settings', () => {
     assert.equal(await settings.getSetting('email_signature'), SIGNATURE);
   });
 
+  // The cache trade-off: a change made through the service is seen at once on this
+  // server; a change written by another server (here, straight to the table) is seen
+  // when the short cache expires.
   test('reads are cached briefly; a change made through the service is seen at once', async () => {
     assert.equal(await settings.getSetting('notification_email'), null);
     await db('settings').where({ key: 'notification_email' }).update({ value: db.raw(`'"elsewhere@example.org"'::jsonb`) });

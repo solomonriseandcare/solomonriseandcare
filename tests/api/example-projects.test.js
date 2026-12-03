@@ -20,8 +20,22 @@
 //     SRCA's own stop), their figures, goals and pictures are public, and the totals,
 //     Donate, the inquiry form, follows and the field app stay real-only.
 // The public pages themselves (Our impact, project pages) are web's (R56,
-// tests/api/web-example-projects.test.js); the checks of them here run once
-// src/routes/public.js applies exampleProjectVisible (at integration).
+// tests/api/web-example-projects.test.js); the checks of them here run because
+// src/routes/public.js applies exampleProjectVisible (merged at integration).
+//
+// How it sets up: createTestApp() builds this file's own database from schema and seed.
+// The file then opens a second, superuser connection (su) to that same database to run
+// SQL the way production's tools do: asOwner() runs a script as srca_owner, and dbInit()
+// runs scripts/db-init.mjs in a child process with the superuser standing in for the
+// RDS master user. The db-init tests need DB_ADMIN_URL on this machine (db-init allows
+// --no-tls only for localhost) and skip otherwise. The describes run in order and build
+// on each other: the first loads phase 10, the later ones read what it loaded and flip
+// the two switches, so they skip with it (needsPhase10) rather than fail on rows that
+// were never loaded. snapshot() checksums every table so "changes nothing" is proven row
+// for row, not by spot checks.
+// Why it matters: seed-demo.sql's phase 10 runs against the live database. One wrong
+// row would change SRCA's real projects, totals or indicator wording, and an example
+// figure reaching the real totals or the field app would misreport SRCA's work.
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,6 +46,7 @@ import pg from 'pg';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser } from '../helpers/auth.js';
+import { impactPages } from '../helpers/impact.js';
 import { registerTeardown } from '../helpers/testDb.js';
 import { DB_DIR, ROOT_DIR } from '../../scripts/lib/dbsetup.mjs';
 import { BOUNDS, KM, PATHS, proj, rings } from '../../public/js/map/coastline.js';
@@ -71,10 +86,15 @@ assert.ok(BEFORE_PHASE_10.length < SEED.length && !/BEGIN phase 10/.test(BEFORE_
 // A superuser connection to the same database, for running SQL files as srca_owner.
 const adminUrl = new URL(process.env.DB_ADMIN_URL);
 const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(adminUrl.hostname);
+// The describes after the first read the rows phase 10 loads there. Without loopback that
+// load is skipped, so they skip too, saying why, instead of failing on missing projects.
+const needsPhase10 = { skip: !loopback && 'needs phase 10, loaded through db-init on localhost' };
 adminUrl.pathname = `/${dbName}`;
 const su = new pg.Client({ connectionString: adminUrl.toString(), application_name: 'srca-test-example-projects' });
 await su.connect();
 registerTeardown(() => su.end());
+// q() reads through the superuser connection; asOwner() runs a script as srca_owner,
+// the role production's migrations and seeds run as, and always resets the role after.
 const q = async (sql, params) => (await su.query(sql, params)).rows;
 async function asOwner(sql) {
   await su.query('set role srca_owner');
@@ -171,6 +191,8 @@ async function productionRows() {
 // ---------------------------------------------------------------------------------
 // Loading phase 10
 
+// Loading phase 10 the production way: through db-init with --seed-demo-only --phase 10,
+// on a database that already has production's own rows (productionRows()).
 describe('phase 10 of db/seed-demo.sql, loaded the production way', () => {
   test('stops with a clear message, changing nothing, while phase 2’s example account is missing', async (t) => {
     if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine; db-init allows --no-tls only for localhost');
@@ -319,7 +341,9 @@ describe('phase 10 of db/seed-demo.sql, loaded the production way', () => {
 // ---------------------------------------------------------------------------------
 // What phase 10 holds
 
-describe('the ten example projects', () => {
+// What phase 10 holds: ten example projects placed and filled the way the plan says,
+// with area-level points only (no exact spot or address, §2.7).
+describe('the ten example projects', needsPhase10, () => {
   const rows = () =>
     q(
       `select p.slug, p.name, p.public_lat::float as lat, p.public_lon::float as lon, p.exact_lat, p.address, p.is_example,
@@ -478,6 +502,8 @@ const WEB_GATES = readFileSync(path.join(ROOT_DIR, 'src', 'routes', 'public.js')
 let namesRead;
 const names = async () => (namesRead ??= await q(`select slug, name from projects where slug = any($1::text[])`, [SLUGS]));
 
+// Set both example switches at once: show_example_data (all example rows) and
+// show_example_projects (only the ten projects, D7).
 async function switches({ data = false, projects }) {
   await setSetting('show_example_data', data, null);
   await setSetting('show_example_projects', projects, null);
@@ -499,10 +525,14 @@ async function home() {
   };
 }
 
+// How many example entries sit in the staff waiting lists, and the public totals view,
+// for proving neither moves when the switches change.
 const waitingExampleEntries = async () => (await q(`select count(*)::int as n from field_reports fr where ${ENTRIES_WAITING_WHERE} and fr.is_example`))[0].n;
 const publicTotals = () => q(`select metric_definition_id, value::text, source_report_count, is_example from v_public_results order by metric_definition_id`);
 
-describe('with both switches off (production today)', () => {
+// Production today: both switches off, so no example row may reach any public page,
+// staff waiting list, form or the field app.
+describe('with both switches off (production today)', needsPhase10, () => {
   test('nothing example reaches the website, the waiting lists, the inquiry form or the field app', async () => {
     await switches({ projects: false });
     assert.deepEqual((await listPublicPins()).map((p) => p.project.slug), ['real-wash-stations']);
@@ -528,13 +558,16 @@ describe('with both switches off (production today)', () => {
   });
 
   test('the public pages show no example project', { skip: !WEB_GATES && 'web (R56) gates the pages; checked once src/routes/public.js uses exampleProjectVisible' }, async () => {
-    const impact = await request.get('/about/impact').expect(200);
+    // Every page of the list (12 cards a page, DECISIONS §154).
+    const impact = { text: (await impactPages(request)).map((d) => d.raw).join('\n') };
     for (const { name } of await names()) assert.ok(!impact.text.includes(name), `${name} is not on Our impact`);
     await request.get(`/projects/${SLUGS[0]}`).expect(404);
   });
 });
 
-describe('with “Show example projects on the website” on (example data still off)', () => {
+// D7: "Show example projects on the website" shows the ten on the map tour and their
+// own pages, badged, while every total and form stays real-only.
+describe('with “Show example projects on the website” on (example data still off)', needsPhase10, () => {
   test('the tour shows every example stop with its Example badge beside SRCA’s own, and says what the badge means', async () => {
     await switches({ projects: false });
     const offTotals = await publicTotals();
@@ -603,7 +636,8 @@ describe('with “Show example projects on the website” on (example data still
 
   test('the public pages show the example projects, badged', { skip: !WEB_GATES && 'web (R56) gates the pages; checked once src/routes/public.js uses exampleProjectVisible' }, async () => {
     await switches({ projects: true });
-    const impact = await request.get('/about/impact').expect(200);
+    // Every page of the list (12 cards a page, DECISIONS §154).
+    const impact = { text: (await impactPages(request)).map((d) => d.raw).join('\n') };
     for (const { name } of await names()) assert.ok(impact.text.includes(name.replace(/'/g, '&#39;')) || impact.text.includes(name), `${name} is on Our impact`);
     const page = await request.get(`/projects/${SLUGS[0]}`).expect(200);
     assert.match(page.text, /data-cms-key="global\.example_badge"/);

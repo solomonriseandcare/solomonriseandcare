@@ -3,5 +3,9 @@
   count, Contacts, Automatic emails), drawn by the shared page-header partial (MASTER_PLAN
   §3.3). The area's styles (admin-inquiries.css) are linked once by the admin layout.
   Locals: tabs [{key, label, href, count, countText, current}], currentTab.
+  Included at the top of messages.ejs, contacts.ejs, contact-new.ejs and
+  contact-delete.ejs (and the email lane's pages). The tabs come from
+  inquiries-screen.js screenLocals: the Messages count only for crm.edit, Quarterly
+  reports only for news.manage. The Help link opens the Admin guide at guideAnchor.
 %>
 <%- include('../../partials/admin/page-header', { title: 'Inquiries', tabs, currentTab: locals.currentTab, help: locals.guideAnchor ?? 'answering-an-inquiry' }) %>

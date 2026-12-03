@@ -12,6 +12,18 @@
 // public/js/admin/data.js only adds a search to reference boxes for big tables.
 // Every table's rows (reading too) ask for a recent sign-in code first (§15), like the
 // CSV downloads; the list of tables does not.
+//
+// Routes (all under /admin; app.js mounts every file in src/routes/admin/ in name order):
+//   GET  /data/tables                 every table, grouped, with row counts
+//   GET  /data/:table                 one table's rows (?q search, page, sort, dir, filters)
+//   GET  /data/:table/new             the Add form;      POST /data/:table adds the row
+//   GET  /data/:table/:key            one row
+//   GET  /data/:table/:key/edit       the Change form;   POST /data/:table/:key saves it
+//   GET  /data/:table/:key/delete     the Delete page;   POST …/delete deletes
+// Every POST carries the CSRF token (the forms' hidden _csrf, checked app-wide). A
+// refused form is drawn again with status 422 and what was typed; a success redirects
+// with 303 (post/redirect/get), so Back or Reload never sends the form twice.
+// All the rules live in services/data.js; this file only maps HTTP to it.
 
 import { Router } from 'express';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
@@ -41,11 +53,13 @@ const recentMfa = requireRecentMfa();
 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// Render a view from src/views/admin/data/ inside the admin layout.
 function render(res, view, locals, status = 200) {
   res.status(status);
   return res.renderPage(`admin/data/${view}`, locals, { layout: 'admin' });
 }
 
+// A one-time message for the next page (the shell shows and clears session.flash).
 function flash(req, type, message) {
   req.session.flash = { type, message };
 }
@@ -69,7 +83,7 @@ function notOffered(req, res, t, action, row = null) {
   );
 }
 
-/** "the list" link back, keeping the search the person came from. */
+/** The table's list, unfiltered (the "Show all" and Cancel links). */
 function listHref(t) {
   return `/admin/data/${t.name}`;
 }
@@ -79,8 +93,12 @@ function listHref(t) {
 // this router loads first (data-tables.js sorts before data.js), so every /data/:table
 // route below starts with knownTable, which hands any other name (download/…) on.
 
+// next('route') skips the rest of this route's handlers, so Express moves on to the
+// next router (routes/admin/data.js): /admin/data/download/… is not a table.
 const knownTable = (req, res, next) => (TABLES_BY_NAME.has(req.params.table) ? next() : next('route'));
 
+// GET /admin/data/tables: names, descriptions and row counts only, so no recent sign-in
+// code is asked for here; opening a table does ask.
 router.get('/data/tables', canData, async (req, res) =>
   render(res, 'tables', { title: 'Tables', groups: await listTables() }),
 );
@@ -88,10 +106,14 @@ router.get('/data/tables', canData, async (req, res) =>
 // ---------------------------------------------------------------------------------
 // One table's rows
 
+// GET /admin/data/:table: one page of rows. A table the screen never lists (sign-in
+// sessions, file contents) gets the not-offered page with its reason.
 router.get('/data/:table', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'list')) return notOffered(req, res, t, 'list');
   const list = await listRows(t.name, req.query);
+  // Links that keep the search, filters and sort, changing only what `over` names
+  // (null removes a parameter): used for paging and the column headings.
   const params = (over) => {
     const p = new URLSearchParams();
     if (list.q) p.set('q', list.q);
@@ -123,6 +145,9 @@ router.get('/data/:table', knownTable, canData, recentMfa, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Adding a row
 
+// Draw the Add or Change form. With errors it answers 422 and shows what was typed
+// (submitted) with a message under each box; formModel reads the row again, so a 404
+// here means the row went away meanwhile.
 async function renderForm(req, res, t, mode, { keyParam, submitted = null, errors = {} } = {}) {
   const form = await formModel(t.name, { mode, keyParam, submitted, errors });
   const status = Object.keys(errors).length ? 422 : 200;
@@ -148,12 +173,15 @@ function errorsOrThrow(err) {
   return errors;
 }
 
+// GET /admin/data/:table/new: the Add form, or the reason this table isn't added to here.
 router.get('/data/:table/new', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'create')) return notOffered(req, res, t, 'create');
   return renderForm(req, res, t, 'create');
 });
 
+// POST /admin/data/:table: add a row (createRow). A refusal redraws the form; a 404 or
+// a server fault goes to the error page (errorsOrThrow).
 router.post('/data/:table', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'create')) return notOffered(req, res, t, 'create');
@@ -171,6 +199,7 @@ router.post('/data/:table', knownTable, canData, recentMfa, async (req, res) => 
 // ---------------------------------------------------------------------------------
 // One row
 
+// GET /admin/data/:table/:key: one row, its public text and what uses it (getRow).
 router.get('/data/:table/:key', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'view')) return notOffered(req, res, t, 'view');
@@ -189,12 +218,16 @@ router.get('/data/:table/:key', knownTable, canData, recentMfa, async (req, res)
 // ---------------------------------------------------------------------------------
 // Changing a row
 
+// GET /admin/data/:table/:key/edit: the Change form.
 router.get('/data/:table/:key/edit', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'update')) return notOffered(req, res, t, 'update');
   return renderForm(req, res, t, 'update', { keyParam: req.params.key });
 });
 
+// POST /admin/data/:table/:key: save a change (updateRow). The form's expectedUpdatedAt
+// makes a save on top of someone else's change fail with 409 instead of overwriting it.
+// A change to public text becomes a new draft, published from the main screen.
 router.post('/data/:table/:key', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'update')) return notOffered(req, res, t, 'update');
@@ -210,6 +243,8 @@ router.post('/data/:table/:key', knownTable, canData, recentMfa, async (req, res
 // ---------------------------------------------------------------------------------
 // Deleting a row: a page that says what will happen, then the change
 
+// Draw the Delete page: what Delete does for this table, and what still uses the row
+// (deletePreview). Also used to show a refused delete with its message.
 async function renderDelete(req, res, t, { reason = '', errors = {}, status } = {}) {
   const preview = await deletePreview(t.name, req.params.key);
   return render(
@@ -220,12 +255,16 @@ async function renderDelete(req, res, t, { reason = '', errors = {}, status } = 
   );
 }
 
+// GET /admin/data/:table/:key/delete: the confirmation page. Nothing changes on a GET.
 router.get('/data/:table/:key/delete', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'delete')) return notOffered(req, res, t, 'delete');
   return renderDelete(req, res, t);
 });
 
+// POST /admin/data/:table/:key/delete: delete (deleteRow). A soft delete returns to the
+// row, which still exists; a delete for good returns to the list. A refusal (still in
+// use, a reason missing) redraws the page with the service's status code.
 router.post('/data/:table/:key/delete', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'delete')) return notOffered(req, res, t, 'delete');

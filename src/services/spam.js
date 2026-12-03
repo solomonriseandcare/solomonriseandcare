@@ -23,10 +23,21 @@
 // The timestamp is signed with an HMAC rather than kept in the session: it costs no
 // session row, works on every instance behind the load balancer (they share
 // SESSION_SECRET), and a script cannot backdate it without the key.
+//
+// Who calls this file: src/routes/site/inquiries.js (signRenderTime for the form's
+// hidden field, spamCheck on POST, checkRenderTime when a send-back keeps the stamp),
+// src/routes/site/universities.js (the University application, same rules),
+// services/crm.js (SPAM_RULES.duplicateWindowMinutes, spamReasonText) and
+// services/crm-model.js (SPAM_REASONS, to show staff the sentence only). Pure
+// functions: no database, no I/O.
+//
+// Rotating SESSION_SECRET makes every form opened before the rotation arrive with a
+// 'bad_timestamp' stamp, so those few messages land in Spam (still kept, still found).
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import config from '../config.js';
 
+/** The rules' fixed values: field names the form uses, and the limits. */
 export const SPAM_RULES = Object.freeze({
   honeypotField: 'website',
   timestampField: 'form_ts',
@@ -55,6 +66,7 @@ export const SPAM_REASONS = Object.freeze({
 // prefixed to make a form stamp useless as anything else (and the reverse).
 const MAC_CONTEXT = 'srca:form-render-time:v1';
 
+/** HMAC-SHA256 of the render time, base64url (43 characters). */
 function mac(ms) {
   return createHmac('sha256', config.sessionSecret).update(MAC_CONTEXT).update('\0').update(String(ms)).digest('base64url');
 }
@@ -77,11 +89,14 @@ export function signRenderTime(now = Date.now()) {
  */
 export function checkRenderTime(value, now = Date.now()) {
   if (typeof value !== 'string' || value === '') return 'missing_timestamp';
+  // The exact shape signRenderTime makes; anything else was not made by this server.
   const m = /^(\d{1,15})\.([A-Za-z0-9_-]{43})$/.exec(value);
   if (!m) return 'bad_timestamp';
   const ms = Number(m[1]);
   const given = Buffer.from(m[2]);
   const expected = Buffer.from(mac(ms));
+  // timingSafeEqual compares in constant time, so response timing does not reveal how
+  // much of a forged signature was right. It needs equal lengths, checked first.
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return 'bad_timestamp';
   const age = now - ms;
   // A stamp from the future can only come from clock skew between instances; treat a
@@ -94,8 +109,8 @@ export function checkRenderTime(value, now = Date.now()) {
 // What a spammer's link looks like in plain text: a scheme, a "www." host, or the
 // HTML/BBCode markup link-spam tools paste into every text box. Bare "example.org"
 // mentions are not counted: people name websites in passing, and a bare domain is not
-// clickable in the CRM or in an email.
-const LINK = /\bhttps?:\/\/|\bwww\.[a-z0-9-]|<a\s[^>]*href|\[url[=\]]/gi;
+// clickable in the CRM or in an email. The g flag makes match() return every hit.
+const LINK =/\bhttps?:\/\/|\bwww\.[a-z0-9-]|<a\s[^>]*href|\[url[=\]]/gi;
 
 /**
  * How many links a text contains.
@@ -115,6 +130,8 @@ export function countLinks(text) {
  * @returns {null | keyof typeof SPAM_REASONS} the reason key, or null when none applies
  */
 export function spamCheck({ honeypot, timestamp, text, name }, now = Date.now()) {
+  // The honeypot: any non-blank text, or any non-string value (a repeated field arrives
+  // as an array), counts as filled. A missing field (undefined) is fine.
   if (typeof honeypot === 'string' ? honeypot.trim() !== '' : honeypot != null) return 'honeypot';
   const stamp = checkRenderTime(timestamp, now);
   if (stamp) return stamp;
@@ -125,7 +142,7 @@ export function spamCheck({ honeypot, timestamp, text, name }, now = Date.now())
 
 /**
  * The stored spam_reason for a reason key: the key first, so the CRM can filter on it,
- * then the plain sentence staff read.
+ * then the plain sentence staff read. Cut to 200 characters, the column's limit.
  * @param {keyof typeof SPAM_REASONS} key
  */
 export function spamReasonText(key) {

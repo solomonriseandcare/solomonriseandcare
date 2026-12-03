@@ -1,5 +1,6 @@
 // Project tags (Our impact's project list and its filter). Staff manage the list in
-// Admin → Projects → Tags and tick a project's tags on its Details form. The seeded
+// Admin → Projects → Tags & indicators and tick a project's tags in the Basics section
+// of its page ("+ New tag" there adds one). The seeded
 // tags are one per pillar (db/seed.sql); project_tags.pillar_id marks the tag a new
 // project in that pillar starts with when the form sends none.
 //
@@ -10,6 +11,15 @@
 // deleted, so it is retired (project_tags.retired_at): no longer offered on projects
 // or shown on the website, its links kept for the record, and "Bring back" undoes it.
 // An unused tag is deleted.
+//
+// Callers: routes/admin/projects-tags.js (the Tags list: create, rename, remove,
+// restore), services/projects.js (createTag with reuse inside the page's Save,
+// setProjectTags and defaultTagIds for createProject, listTags for the form). The
+// public pages read project_tags with their own queries. Tables: project_tags (id
+// smallint, name unique in any case, slug, sort_order,
+// pillar_id, retired_at), project_tag_links (project_id, tag_id), audit_log
+// (project_tag.create / update / retire / restore / delete). Roles: projects.edit,
+// checked at the route.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -32,6 +42,7 @@ export const tagIdsSchema = z.preprocess(
   z.array(idSchema, { error: 'Choose tags from the list.' }).max(50),
 );
 
+/** A tag id (a smallint) from an address, or a 404. */
 function parseTagId(value) {
   const r = idSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', 'That tag was not found.');
@@ -63,6 +74,7 @@ export async function listTags({ trx, includeRetired = false } = {}) {
   return rows.map(toTag);
 }
 
+/** One tag (retired ones included), or a 404. No caller in the app today. */
 export async function getTag(tagId) {
   const id = parseTagId(tagId);
   const tags = await listTags({ includeRetired: true });
@@ -71,6 +83,12 @@ export async function getTag(tagId) {
   return tag;
 }
 
+/**
+ * 422 when another tag already has this name in any case. The unique index on
+ * lower(name) is the final guard: two people adding the same new name at the same
+ * instant both pass this check, and the second insert is refused by the database
+ * (createTag turns that refusal into a message, or reuses the tag on the project page).
+ */
 async function checkNameFree(trx, name, exceptId = null) {
   const clash = await trx('project_tags')
     .whereRaw('lower(name) = lower(?)', [name])
@@ -81,6 +99,7 @@ async function checkNameFree(trx, name, exceptId = null) {
   if (clash) throw new HttpError(422, 'invalid_input', `There is already a tag called “${name}”.`, { field: 'name' });
 }
 
+/** A slug no tag uses yet: base, else base-2, base-3 … (slugs are [a-z0-9-], so LIKE has no wildcards). */
 async function uniqueTagSlug(trx, base) {
   const taken = new Set(await trx('project_tags').where('slug', base).orWhere('slug', 'like', `${base}-%`).pluck('slug'));
   if (!taken.has(base)) return base;
@@ -99,6 +118,7 @@ export async function createTag(input, opts = {}) {
   const name = nameSchema.parse(input?.name);
   const user = opts.user ?? opts.req?.user ?? null;
   const run = async (trx) => {
+    // FOR UPDATE locks a namesake that exists; it can't lock a name nobody has yet.
     const same = await trx('project_tags').whereRaw('lower(name) = lower(?)', [name]).forUpdate().first();
     if (same?.retired_at) {
       const [row] = await trx('project_tags').where({ id: same.id }).update({ retired_at: null }).returning('*');
@@ -109,9 +129,21 @@ export async function createTag(input, opts = {}) {
     await checkNameFree(trx, name);
     const slug = await uniqueTagSlug(trx, slugify(name).slice(0, 50).replace(/-+$/g, '') || 'tag');
     const last = await trx('project_tags').max('sort_order as n').first();
-    const [row] = await trx('project_tags')
-      .insert({ name, slug, sort_order: (last?.n ?? 0) + 1 })
-      .returning('*');
+    let row;
+    try {
+      // A savepoint, so a refused insert leaves the caller's transaction (the project
+      // page's Save) usable.
+      [row] = await trx.transaction((sp) => sp('project_tags').insert({ name, slug, sort_order: (last?.n ?? 0) + 1 }).returning('*'));
+    } catch (err) {
+      if (err?.code !== '23505') throw err;
+      // Someone added the same name (or a name with the same slug) at the same instant:
+      // both passed the checks above, and theirs was committed first. Its row is
+      // visible now; the project page ticks it, the Tags page says the name is taken.
+      const now = await trx('project_tags').whereRaw('lower(name) = lower(?)', [name]).forUpdate().first();
+      if (now && opts.reuse && !now.retired_at) return { ...toTag(now), reused: true };
+      if (now) throw new HttpError(422, 'invalid_input', `There is already a tag called “${name}”.`, { field: opts.reuse ? 'newTags' : 'name' });
+      throw new HttpError(409, 'name_taken', `Someone added a tag like “${name}” at the same moment. Save again.`, { field: opts.reuse ? 'newTags' : 'name' });
+    }
     await audit(auditRequest(opts.req, user), { action: 'project_tag.create', entityType: 'project_tag', entityId: row.id, after: { name, slug } }, trx);
     return toTag(row);
   };
@@ -135,20 +167,32 @@ export async function renameTag(tagId, input, opts = {}) {
   });
 }
 
-/** Remove a tag from every project and from the list. */
+/**
+ * Delete a tag row already locked FOR UPDATE in `trx` (its links cascade) and audit it
+ * with how many projects carried it. removeTag calls it under the same lock that found
+ * the tag unused.
+ */
+async function deleteTagIn(trx, before, projects, opts) {
+  const user = opts.user ?? opts.req?.user ?? null;
+  await trx('project_tags').where({ id: before.id }).del();
+  await audit(
+    auditRequest(opts.req, user),
+    { action: 'project_tag.delete', entityType: 'project_tag', entityId: before.id, before: { name: before.name, slug: before.slug, projects } },
+    trx,
+  );
+}
+
+/**
+ * Remove a tag from every project and from the list (its links cascade). No caller in
+ * the app: Remove (removeTag) deletes only a tag nobody uses, in its own transaction.
+ */
 export async function deleteTag(tagId, opts = {}) {
   const id = parseTagId(tagId);
-  const user = opts.user ?? opts.req?.user ?? null;
   return db.transaction(async (trx) => {
     const before = await trx('project_tags').where({ id }).forUpdate().first();
     if (!before) throw new HttpError(404, 'not_found', 'That tag was not found.');
     const projects = await trx('project_tag_links').where({ tag_id: id }).count('* as n').first();
-    await trx('project_tags').where({ id }).del();
-    await audit(
-      auditRequest(opts.req, user),
-      { action: 'project_tag.delete', entityType: 'project_tag', entityId: id, before: { name: before.name, slug: before.slug, projects: Number(projects.n) } },
-      trx,
-    );
+    await deleteTagIn(trx, before, Number(projects.n), opts);
     return { name: before.name, projects: Number(projects.n) };
   });
 }
@@ -161,12 +205,19 @@ export async function deleteTag(tagId, opts = {}) {
 export async function removeTag(tagId, opts = {}) {
   const id = parseTagId(tagId);
   const user = opts.user ?? opts.req?.user ?? null;
-  const out = await db.transaction(async (trx) => {
+  // The decision (retire or delete) and the delete are made under the tag's row lock, in
+  // one transaction: a project Save ticking the tag at that moment (setProjectTags
+  // share-locks the tags it links) either commits first, so its link is counted and
+  // the tag retired, or waits and then finds the tag gone (its 422, nothing lost).
+  return db.transaction(async (trx) => {
     const before = await trx('project_tags').where({ id }).forUpdate().first();
     if (!before) throw new HttpError(404, 'not_found', 'That tag was not found.');
     const { n } = await trx('project_tag_links').where({ tag_id: id }).count({ n: '*' }).first();
     const projects = Number(n);
-    if (!projects) return { name: before.name, retired: false, deleted: true, projects: 0, deleteNow: true };
+    if (!projects) {
+      await deleteTagIn(trx, before, 0, opts);
+      return { name: before.name, retired: false, deleted: true, projects: 0 };
+    }
     if (before.retired_at) return { name: before.name, retired: true, deleted: false, projects };
     await trx('project_tags').where({ id }).update({ retired_at: trx.fn.now() });
     await audit(
@@ -176,11 +227,6 @@ export async function removeTag(tagId, opts = {}) {
     );
     return { name: before.name, retired: true, deleted: false, projects };
   });
-  if (out.deleteNow) {
-    await deleteTag(id, opts);
-    return { name: out.name, retired: false, deleted: true, projects: 0 };
-  }
-  return out;
 }
 
 /** "Bring back" a retired tag: offered on projects and shown on the website again. */
@@ -197,7 +243,7 @@ export async function restoreTag(tagId, opts = {}) {
   });
 }
 
-/** A project's tag ids, in list order. */
+/** A project's tag ids, in list order (retired ones included). No caller in the app today. */
 export async function projectTagIds(projectId, { trx } = {}) {
   return (trx ?? db)('project_tag_links as l')
     .join('project_tags as t', 't.id', 'l.tag_id')
@@ -208,13 +254,17 @@ export async function projectTagIds(projectId, { trx } = {}) {
 
 /**
  * Replace a project's tags inside the caller's transaction. Ids that are no longer
- * tags are refused (someone removed one while the form was open).
+ * tags are refused (someone removed one while the form was open). The tags are
+ * share-locked (FOR KEY SHARE, as the links' foreign key would) while they are checked,
+ * so a Remove deciding on one of them at the same moment either waits for this Save or
+ * is waited for, and then the check sees the tag gone: the 422, never a raw foreign-key
+ * error or a link deleted with the tag after this Save.
  * @returns {Promise<{before: number[], after: number[]}>}
  */
 export async function setProjectTags(trx, projectId, tagIds) {
   const wanted = [...new Set(tagIds)];
   if (wanted.length) {
-    const found = await trx('project_tags').whereIn('id', wanted).whereNull('retired_at').pluck('id');
+    const found = await trx('project_tags').whereIn('id', wanted).whereNull('retired_at').forKeyShare().pluck('id');
     if (found.length !== wanted.length) {
       throw new HttpError(422, 'invalid_input', 'One of the tags was removed while you were working. Check the tags and save again.', { field: 'tagIds' });
     }
@@ -237,7 +287,7 @@ export async function setProjectTags(trx, projectId, tagIds) {
   return { before: before.sort((a, b) => a - b), after: after.sort((a, b) => a - b) };
 }
 
-/** The tag a new project in this focus area's pillar starts with, if there is one. */
+/** The tag a new project in this focus area's pillar starts with, if there is one (not retired). Inside the caller's transaction. */
 export async function defaultTagIds(trx, focusAreaId) {
   return trx('project_tags as t').join('focus_areas as f', 'f.pillar_id', 't.pillar_id').where('f.id', focusAreaId).whereNull('t.retired_at').pluck('t.id');
 }

@@ -3,4 +3,5 @@
   Locals: tabs (routes/admin/settings.js tabsFor), lede (optional), back (optional
   {href, label}: a page under a tab draws its way back here, not inside its card).
 %>
+<%# help: the Admin guide topic the header's help link opens (Your account has its own). -%>
 <%- include('../_header', { title: 'Settings', tabs, lede: locals.lede ?? null, back: locals.back ?? null, help: (locals.tabs ?? []).find((t) => t.current)?.key === 'account' ? 'your-account' : 'settings' }) %>

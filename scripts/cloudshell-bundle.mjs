@@ -26,6 +26,11 @@
 // node_modules) and db-init is loaded from there as a smoke test.
 //
 // Uses the system `zip`/`unzip` commands, like scripts/zip.mjs.
+//
+// Secrets: none go in. The bundle holds code, SQL, the public RDS certificate bundle and
+// the runbook; the passwords are read at run time from Secrets Manager or a prompt
+// (scripts/db-init.mjs). The printed SHA-256 lets the person in CloudShell check that
+// the file they copied through S3 is the one built here.
 
 import { spawnSync } from 'node:child_process';
 import { X509Certificate, createHash } from 'node:crypto';
@@ -50,11 +55,22 @@ const SQL_FILES = ['roles.sql', 'schema.sql', 'seed.sql', 'seed-demo.sql'];
 const MIGRATIONS_DIR = path.join(root, 'db', 'migrations');
 const MIGRATIONS = existsSync(MIGRATIONS_DIR) ? readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort() : [];
 
+/** The temporary folders made in step 3, removed by fail() as well as by the `finally`. */
+const temps = [];
+
+/**
+ * Print why the bundle cannot be built and exit 1. process.exit does not run `finally`
+ * blocks, so the staging and check folders (once step 3 has made them) are removed here
+ * first; otherwise every failed attempt would leave two srca-db-init-* folders in the
+ * system temp directory.
+ */
 function fail(msg) {
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
   console.error(`bundle:db failed: ${msg}`);
   process.exit(1);
 }
 
+/** spawnSync with text output and a large buffer; a missing command stops the build. */
 function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts });
   if (res.error?.code === 'ENOENT') fail(`the "${cmd}" command is not installed.`);
@@ -70,6 +86,9 @@ for (const f of [...FILES, ...SQL_FILES.map((f) => `db/${f}`)]) {
     fail(`${f} is missing.${hint}`);
   }
 }
+// A sanity check on the certificate bundle: production's RDS is in ap-southeast-2
+// (Sydney), so the bundle must hold that region's root CA, or db-init's verified TLS
+// would fail in CloudShell with a confusing certificate error.
 const pem = readFileSync(path.join(root, 'certs/rds-global-bundle.pem'), 'utf8');
 const certs = pem.split(/(?=-----BEGIN CERTIFICATE-----)/).filter((c) => c.includes('BEGIN CERTIFICATE'));
 const sydney = certs.map((c) => new X509Certificate(c)).filter((x) => /Amazon RDS ap-southeast-2 Root CA/.test(x.subject));
@@ -86,6 +105,8 @@ try {
 const pgNode = tree.dependencies?.pg;
 if (!pgNode?.path) fail('pg is not installed in node_modules; run npm ci first.');
 
+// node_modules may be a symlink (worktrees share one), so real paths are compared:
+// every package copied must live inside the real node_modules.
 const modulesDir = realpathSync(path.join(root, 'node_modules'));
 const packages = new Map(); // real path -> "name@version"
 (function walk(node, name) {
@@ -104,6 +125,7 @@ for (const p of packages.keys()) {
 // --- 3. Stage ---------------------------------------------------------------------------
 const stage = mkdtempSync(path.join(os.tmpdir(), 'srca-db-init-'));
 const check = mkdtempSync(path.join(os.tmpdir(), 'srca-db-init-check-'));
+temps.push(stage, check);
 try {
   for (const f of FILES) cpSync(path.join(root, f), path.join(stage, f));
   for (const f of SQL_FILES) cpSync(path.join(root, 'db', f), path.join(stage, 'db', f));
@@ -139,6 +161,8 @@ try {
   // --- 5. Smoke test: unpack outside the repo and load db-init with only its own modules.
   const unzip = run('unzip', ['-q', out, '-d', check]);
   if (unzip.status !== 0) fail(`unzip failed: ${unzip.stderr}`);
+  // A bare environment (PATH only) so nothing local, such as NODE_PATH, helps the
+  // unpacked copy find modules it does not carry.
   const help = run(process.execPath, ['scripts/db-init.mjs', '--help'], { cwd: check, env: { PATH: process.env.PATH } });
   if (help.status !== 0) fail(`the unpacked bundle does not start:\n${help.stderr}`);
   const pgLoad = run(process.execPath, ['--input-type=module', '-e', "import pg from 'pg'; new pg.Client(); console.log(typeof pg.Client)"], {

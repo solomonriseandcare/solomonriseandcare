@@ -2,7 +2,11 @@
   One open problem (§9.10): what teams read about it (title, summary, details, area of
   work, skills wanted, funding available, the days applications open and close, status)
   and its scoring guide (rubric criteria: name, description, weight, maximum score, in
-  order). Admins edit both; editors read them (they score against this guide).
+  order). Admins edit both. The read-only branch (canManage false) was for editors,
+  who scored against this guide; since final polish D4 only admins open the board, so
+  it is drawn for nobody today and stays for a future scorer role.
+  Rendered by routes/admin/board.js renderProblemForm, for GET /admin/board/problems/new,
+  GET /admin/board/problems/:id, and a refused POST to either form or a rubric form.
   New problems use the same page without the guide: a problem is saved as a draft
   first, then gets its criteria, then opens (services/board.js assertCanOpen).
   Final polish R28 (call 14): an existing problem lists its applications first (team,
@@ -37,6 +41,11 @@
 }) %>
 
 <% if (problem) { %>
+<%#
+  Applications to this problem (an existing problem only): waiting ones first.
+  "Waiting for you" follows the board's one waiting rule; the score is the weighted
+  score worked out on every read.
+-%>
 <section class="admin-section" aria-labelledby="applications-title" id="applications">
   <h2 id="applications-title">Applications (<%= applications.length %>)</h2>
   <% if (applications.length) { %>
@@ -83,6 +92,12 @@
 <% } %>
 
 <% if (canManage) { %>
+<%#
+  The problem form (admins). Posts to /admin/board/problems (new) or
+  /admin/board/problems/:id (save). The form-field partial ties each label, help text
+  and error to its box. Days are typed in the office's time zone; the service stores
+  them as the first and last second of those days.
+-%>
 <section class="admin-section panel" aria-labelledby="problem-form-title" id="details">
   <h2 id="problem-form-title"><%= problem ? 'What teams read' : 'The problem' %></h2>
   <%- include('../../partials/admin/form-errors', { errors, id: 'problem-errors' }) %>
@@ -107,6 +122,7 @@
       <%- include('../../partials/admin/form-field', { id: 'problem-opens', name: 'opensOn', label: 'Applications open', type: 'date', value: values.opensOn, error: errors.opensOn }) %>
       <%- include('../../partials/admin/form-field', { id: 'problem-closes', name: 'closesOn', label: 'Applications close', type: 'date', value: values.closesOn, error: errors.closesOn }) %>
     </fieldset>
+<%# Status as radios in a fieldset: the legend names the group for screen readers. -%>
     <fieldset class="fieldset"<% if (errors.status) { %> aria-describedby="problem-status-error"<% } %>>
       <legend class="fieldset__legend">Status</legend>
       <ul class="check-list">
@@ -121,6 +137,7 @@
       <a class="button" href="/admin/board/problems">Cancel</a></p>
   </form>
 </section>
+<%# Read-only details, for someone who may view but not manage (nobody since D4). -%>
 <% } else if (problem) { %>
 <section class="admin-section panel" aria-labelledby="problem-read-title" id="details">
   <h2 id="problem-read-title">What teams read</h2>
@@ -139,6 +156,12 @@
 <% } %>
 
 <% if (problem) { %>
+<%#
+  The scoring guide. Move up and Move down are buttons, not drag and drop, so the
+  order can be changed by keyboard (WCAG 2.5.7); each button carries the criterion's
+  name for screen readers. Remove is a link to its confirmation page, offered only
+  while nobody has scored the criterion.
+-%>
 <section class="admin-section" aria-labelledby="rubric-title" id="rubric">
   <h2 id="rubric-title">How applications are scored (<%= problem.criteria.length %> <%= problem.criteria.length === 1 ? 'criterion' : 'criteria' %>)</h2>
   <p>Reviewers give each criterion a whole number from 0 to its maximum. An application’s weighted score is each criterion’s share of its maximum, weighted, averaged over the submitted reviews. A criterion with weight 2 counts twice as much as one with weight 1.</p>
@@ -174,6 +197,10 @@
     </table>
   </div>
   <% if (canManage) { %>
+<%#
+  One "Change …" panel per criterion. A refused change opens its own panel again with
+  its messages (cp.form names the form that was refused).
+-%>
   <% for (const c of problem.criteria) { const name = `criterion-${c.id}`; const v = critValues(name, c); const e = critErrors(name); %>
   <details class="panel"<% if (cp.form === name) { %> open<% } %>>
     <summary>Change “<%= c.name %>”</summary>
@@ -195,6 +222,10 @@
         emptyText: canManage ? 'Add at least one below. A problem can open for applications once it has one.' : 'An admin adds them before the problem opens.' }) %>
   <% } %>
 
+<%#
+  Add a criterion. Open by default while the problem has none, since it can't open
+  without one.
+-%>
   <% if (canManage) { const v = critValues('new', null); const e = critErrors('new'); %>
   <details class="panel" id="criterion-new"<% if (cp.form === 'new' || !problem.criteria.length) { %> open<% } %>>
     <summary>Add a criterion</summary>

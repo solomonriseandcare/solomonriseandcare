@@ -1,5 +1,28 @@
 // Sign-in, lockout, rate limit, MFA, recovery codes, invites, sessions and the audit
 // trail (§4, §9.11, §10.10, §15).
+//
+// This is the main test file for staff and field authentication. It covers:
+//   - the sign-in pages (/login, /mfa, /mfa/recovery, /invite) and the session API
+//     (/api/auth/session) that the admin and the field app read to know who is signed in;
+//   - src/services/users.js (passwords, TOTP, recovery codes, invites, roles, status);
+//   - src/services/signInThrottle.js and src/middleware/rateLimits.js (lockout and limits);
+//   - requireRecentMfa in src/middleware/auth.js and safeNext in src/routes/auth.js;
+//   - the audit service and scripts/create-admin.mjs.
+//
+// Set-up: createTestApp() gives this file its own throw-away Postgres database (built
+// from db/roles.sql, schema.sql and seed.sql) and an app bound to it. The src/ modules
+// are imported dynamically only after that, because src/config.js reads DB_NAME once.
+// Accounts come from createUser() in tests/helpers/auth.js; signIn() walks the real
+// pages (GET /login, POST /login, /mfa), so every signed-in test also exercises CSRF,
+// session regeneration and MFA. The network is blocked for the whole run by
+// scripts/offline.mjs (npm test), so nothing here can send mail or call out.
+//
+// The main groups prove that: the password alone grants nothing; failures look the
+// same whether or not the account exists; lockout counts per account and address and
+// cannot be raced; each TOTP code works once; invites are single-use, expire, and die
+// when the account's roles or status change; field sessions last 30 days and staff
+// sessions 12 hours; sign-out (and sign-out everywhere) really ends sessions; and the
+// audit log is append-only with credentials masked.
 
 import { test, describe, beforeEach } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -26,7 +49,9 @@ beforeEach(() => {
   return resetRateLimits();
 });
 
+// The session id a response set, if any (undefined when it set no session cookie).
 const sidOf = (res) => (res.headers['set-cookie'] ?? []).map((c) => /^srca\.sid=([^;]+)/.exec(c)?.[1]).find(Boolean);
+// Audit rows for one action, optionally for one entity, oldest first.
 const auditRows = (action, entityId) =>
   db('audit_log').where({ action, ...(entityId ? { entity_id: String(entityId) } : {}) }).orderBy('id');
 
@@ -39,11 +64,17 @@ async function sessionSecondsLeft(userId) {
   return row.secs;
 }
 
+// Only the password step: fetch the form for a CSRF token, then post it. Tests that need
+// a fully signed-in agent use signIn() instead; this one stops before the code step.
 async function postLogin(a, email, password, extra = {}) {
   const page = await a.get('/login').expect(200);
   return a.post('/login').type('form').send({ _csrf: csrfFrom(page.text), email, password, ...extra });
 }
 
+// The basic password + code flow (§15). These pin down the things an attacker would
+// probe first: a half-finished sign-in grants nothing, the session id is replaced at
+// each step (no session fixation), failure messages never reveal whether an email
+// exists, and next= can only send a person to a page on this site.
 describe('sign-in', () => {
   test('admin signs in with password + code and lands on /admin', async () => {
     const admin = await createUser({ roles: ['admin'] });
@@ -121,6 +152,8 @@ describe('sign-in', () => {
     assert.equal(res.headers.location, '/mfa');
   });
 
+  // Only the disabled case is exercised here; an invited account has no password set
+  // until it accepts (see the invites group below).
   test('disabled and invited accounts cannot sign in', async () => {
     const disabled = await createUser({ roles: ['editor'], status: 'disabled' });
     assert.equal((await postLogin(agent(), disabled.email, disabled.password)).status, 401);
@@ -149,6 +182,8 @@ describe('sign-in', () => {
     const page = await agent().get('/login').expect(200);
     assert.match(page.text, /<title>Staff sign-in · [^<]+<\/title>/);
     assert.match(page.text, /<link rel="stylesheet" href="\/brand\.css\?v=[0-9a-f]+">/);
+    // Field staff sign in here too: the page names their app (DECISIONS §151).
+    assert.match(page.text, /Sign in to the SRCA admin or Rise OnTheGo\./);
   });
 
   test('signing in again while signed in just redirects', async () => {
@@ -164,6 +199,8 @@ describe('sign-in', () => {
   });
 });
 
+// A staff account that follows a link to /field/ must not land on a field app it cannot
+// use. It goes to its own admin start page with a one-time notice instead.
 describe('an account without the field app that signs in from it (final sweep R-1)', () => {
   test('goes to the admin, which says why; a field account still goes to the field app', async () => {
     const editor = await createUser({ roles: ['editor'] });
@@ -172,21 +209,25 @@ describe('an account without the field app that signs in from it (final sweep R-
     assert.equal(location, '/admin/website', 'a Website editor’s admin starts on the Website (R23)');
     const home = await a.get('/admin').redirects(3).expect(200);
     assert.match(home.text, /data-flash/);
-    assert.match(home.text, /This account can(?:'|&#39;)t use the field app/);
+    assert.match(home.text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
     // Shown once.
-    assert.doesNotMatch((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+    assert.doesNotMatch((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
     // Already signed in: /login?next=/field/ says it too.
     await a.get('/login?next=%2Ffield%2F').expect(303).expect('Location', '/admin/website');
-    assert.match((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+    assert.match((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
 
     const both = await createUser({ roles: ['editor', 'field'] });
     assert.equal((await signIn(agent(), both, { next: '/field/' })).location, '/field/');
     const plain = agent();
     assert.equal((await signIn(plain, editor)).location, '/admin/website');
-    assert.doesNotMatch((await plain.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+    assert.doesNotMatch((await plain.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use Rise OnTheGo/);
   });
 });
 
+// Field workers sign in on a phone that may be offline for weeks, so a field-only
+// session rolls for 30 days; anyone with an admin-site role gets the 12-hour staff limit
+// (§15). The require_mfa_for_field setting may let field-only accounts skip the code,
+// but such a password-only session must end the moment it no longer fits the rule.
 describe('field accounts', () => {
   test('field-only users land on /field/ with a 30-day rolling session', async () => {
     const field = await createUser({ roles: ['field'] });
@@ -230,6 +271,8 @@ describe('field accounts', () => {
   });
 
   describe('a password-only field session that no longer meets the MFA rule ends', () => {
+    // A field account signed in with only its password (require_mfa_for_field turned off
+    // for this test and restored afterwards by t.after). Returns the phone's agent.
     async function passwordOnlyFieldSession(t) {
       const before = await getSetting('require_mfa_for_field');
       const admin = { id: (await createUser({ roles: ['admin'] })).id, roles: ['admin'] };
@@ -275,6 +318,14 @@ describe('field accounts', () => {
   });
 });
 
+// Brute-force defences. There are three layers, and each test isolates one:
+//   - the per-account lock (five wrong passwords or codes, 15 minutes), which lives in
+//     signInThrottle.js for passwords (per account AND address) and in the users table
+//     for codes (account-wide, since only a password holder can guess codes);
+//   - the per-IP-and-email limit (10 failures per 15 minutes) and the per-IP limit
+//     (30 failures), both in rateLimits.js;
+//   - the rule that only failures count, so a busy office is never locked out.
+// X-Forwarded-For stands in for different client addresses (the app trusts the proxy).
 describe('lockout and rate limit', () => {
   // §15's five-failure, 15-minute lock now holds per account AND address (sweep AUTH-2 /
   // SB-1): the guesser is locked out, the owner on another connection is not.
@@ -327,6 +378,8 @@ describe('lockout and rate limit', () => {
     assert.equal(await users.isLocked(editor.id), true);
   });
 
+  // A race test: twenty guesses fired at once. If the lock were checked and counted in
+  // separate steps, several requests could pass the check before any was counted.
   test('parallel guesses cannot get past the lockout: at most 5 passwords or codes are checked', async () => {
     const victim = await createUser({ roles: ['admin'] });
     const a = agent();
@@ -421,6 +474,11 @@ describe('lockout and rate limit', () => {
   });
 });
 
+// TOTP (the code app) and recovery codes (§15). Every staff account must have MFA. The
+// secret is stored only encrypted and bound to its account id, recovery codes only as
+// hashes, and each code (TOTP step or recovery code) is spent once it is used, so a code
+// read over someone's shoulder cannot be replayed. requireRecentMfa asks again before
+// sensitive actions such as exports when the last check is older than 15 minutes.
 describe('MFA', () => {
   test('staff without MFA must enrol at first sign-in: QR, key, 10 hashed recovery codes', async () => {
     const viewer = await createUser({ roles: ['viewer'], mfa: false });
@@ -571,6 +629,8 @@ describe('MFA', () => {
     assert.ok(Date.now() - sess.sess.mfaAt < 60 * 1000, 'mfaAt refreshed');
   });
 
+  // The guard on its own, in a tiny Express app with a fake signed-in user, so the test
+  // controls mfaAt exactly through a header instead of waiting 15 minutes.
   test('requireRecentMfa: fresh check passes; stale check redirects pages and 403s APIs', async () => {
     const mini = express();
     mini.use(session({ secret: 'test-secret-test-secret-test-secret', resave: false, saveUninitialized: false }));
@@ -593,6 +653,11 @@ describe('MFA', () => {
   });
 });
 
+// Sign-up is by invite only (§9.11). An invite is a one-time link valid for 7 days; only
+// a hash of its token is stored. Accepting sets the name and password and grants the
+// roles, then MFA set-up is forced before the account can do anything. An open link is
+// withdrawn when the account is disabled or its roles change, so an old link can never
+// hand back access that an admin has since removed.
 describe('invites', () => {
   async function invite(email, roles, invitedBy) {
     return users.createInvite({ email, roles, invitedBy }, null);
@@ -685,6 +750,8 @@ describe('invites', () => {
     assert.equal((await old.get('/api/auth/session')).body.user, null, 'old sessions ended');
   });
 
+  // Posts the accept form for a token, using a CSRF token from the generic /invite page
+  // (the token-specific page would already answer 410 for a dead link).
   async function acceptForm(a, token, password = 'a brand new and long passphrase') {
     const page = await a.get('/invite').expect(200);
     return a.post(`/invite/${token}`).type('form').send({ _csrf: csrfFrom(page.text), displayName: 'Came Back', password, passwordConfirm: password });
@@ -767,6 +834,9 @@ describe('invites', () => {
   });
 });
 
+// Password rules (§15): at least 12 characters, a length cap (bcrypt reads only the
+// first 72 bytes), and a bundled list of common passwords, including simple patterns and
+// the person's own email name. Tests run bcrypt at cost 4 for speed; production uses 12.
 describe('passwords', () => {
   test('common, short and padded passwords are rejected', () => {
     const cases = {
@@ -821,6 +891,10 @@ describe('passwords', () => {
   });
 });
 
+// Ending sessions: ordinary sign-out, "sign out everywhere" (what an admin uses for a
+// lost phone), disabling an account and resetting MFA. Each must delete the stored
+// session rows, not just the cookie, and must leave other people's sessions alone. The
+// last-active-admin guard stops the organisation locking itself out of its own admin.
 describe('signing out', () => {
   test('sign out ends the session and is audited', async () => {
     const admin = await createUser({ roles: ['admin'] });
@@ -920,6 +994,9 @@ describe('signing out', () => {
   });
 });
 
+// The audit log is the record of who did what. The app's database role may only insert
+// into it (db/roles.sql), so even a compromised app cannot rewrite history, and any key
+// that looks like a credential is masked before it is stored.
 describe('audit service', () => {
   test('rows are append-only for the app role, and credential keys are masked', async () => {
     const { audit } = await import('../../src/services/audit.js');
@@ -933,6 +1010,9 @@ describe('audit service', () => {
   });
 });
 
+// The bootstrap path: on a new deployment there is no admin to send invites, so the
+// command-line script makes the first one. The test runs the real script as a child
+// process against this file's database (DB_NAME passed in its environment).
 describe('scripts/create-admin.mjs', () => {
   test('prints a one-time invite link that makes an admin', async () => {
     const { execFile } = await import('node:child_process');
@@ -973,6 +1053,9 @@ describe('scripts/create-admin.mjs', () => {
   });
 });
 
+// /api/auth/session is what the admin pages and the field app poll. A visitor must not
+// cause a session row to be written (that would let anyone fill the session table), and
+// the answer must never be cached by a browser or proxy.
 describe('session API', () => {
   test('signed-out callers get no CSRF token and no session row', async () => {
     const res = await request.get('/api/auth/session').expect(200);

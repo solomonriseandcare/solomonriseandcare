@@ -18,6 +18,24 @@
 // Dates are 'YYYY-MM-DD' calendar days (the form `date` columns arrive in, see
 // src/db.js); a Date is first read as its day on the staff clock. Day arithmetic runs
 // on whole-day numbers in UTC, where a calendar day has no daylight-saving gaps.
+//
+// Who calls it:
+//   * src/jobs/holidays.js: refreshHolidays() once a day at 03:00 UTC, and at start-up
+//     when no Solomon Islands holiday is stored yet (holidaysMissing()). Gated by
+//     HOLIDAYS_FETCH, on in production only, so tests never reach the internet.
+//   * src/services/crm.js (getBusinessCalendar: Inquiries' "Late" flag, due dates and
+//     reply times) and crm-model.js and dashboard.js (responseOverdueCutoff: the late
+//     count in SQL).
+//   * src/services/activity.js, board.js, insights.js, due-state.js and pageViews.js:
+//     the plain time-zone helpers dayIn() and startOfDayIn().
+//
+// Table: holidays (date, country_code, name; primary key (date, country_code)). Written
+// only by storeYear() here and by an admin adding a day on the Data screen; never
+// deleted by the refresh.
+//
+// Outside service: Nager.Date's free public holidays API (nagerholidays.com v4, with the
+// older date.nager.at v3 as a fallback). No key, no personal data sent: the request is
+// only the country code and the year.
 
 import config from '../config.js';
 import db from '../db.js';
@@ -73,6 +91,11 @@ const isoWeekdayOf = (n) => ((((n + 3) % 7) + 7) % 7) + 1;
 // Building a formatter costs far more than using one, and the CRM reads the staff day
 // of every row it lists, so one is kept per zone.
 const formatters = new Map();
+/**
+ * The wall-clock reading of an instant in a time zone, as numbers:
+ * { y, mo, d, h, mi, s }. Uses Intl (the zone database built into Node), so it follows
+ * the zone's real offset on that date. hourCycle 'h23' makes midnight 0, not 24.
+ */
 function wallClock(tz, instant) {
   let f = formatters.get(tz);
   if (!f) {
@@ -106,6 +129,10 @@ export function dayIn(tz, instant) {
 export function startOfDayIn(tz, iso) {
   const n = dayNumberOf(iso);
   if (n === null) throw new TypeError(`Not a calendar day: "${iso}"`);
+  // Solve "which instant reads as 00:00 on this day in tz?" by correction: start from
+  // UTC midnight, see what the zone's clock says then, move by the difference, repeat.
+  // One step is enough for a fixed offset (Pacific/Guadalcanal is always UTC+11); the
+  // extra rounds settle a daylight-saving change.
   const target = n * DAY_MS;
   let guess = target;
   for (let i = 0; i < 4; i++) {
@@ -152,6 +179,9 @@ export function makeCalendar({ tz = config.staffTz, businessDays = [1, 2, 3, 4, 
     if (n !== null) off.add(n);
   }
 
+  // Any input to a whole-day number: a Date is first read on the staff clock (an inquiry
+  // sent at 23:30 Honiara time is that Honiara day, not the next UTC one); a string must
+  // already be a real 'YYYY-MM-DD'.
   const toDay = (value) => {
     if (value instanceof Date) {
       if (Number.isNaN(value.getTime())) throw new TypeError('Invalid date');
@@ -161,6 +191,7 @@ export function makeCalendar({ tz = config.staffTz, businessDays = [1, 2, 3, 4, 
     if (n === null) throw new TypeError(`Expected a 'YYYY-MM-DD' day or a Date, got "${value}"`);
     return n;
   };
+  // A business day: one of the chosen weekdays and not a stored public holiday.
   const open = (n) => weekdays.has(isoWeekdayOf(n)) && !off.has(n);
 
   /** The n-th business day after (n > 0) or before (n < 0) day `start`; n = 0 is `start`. */
@@ -208,6 +239,13 @@ export function makeCalendar({ tz = config.staffTz, businessDays = [1, 2, 3, 4, 
     // `submitted_at < ?` on its index instead of testing each row in JS. Due dates only
     // grow as the arrival day grows, so the overdue arrival days are exactly the days
     // up to the last one whose due date is before today.
+    //
+    // Worked example (limit 5, Monday to Friday, no holidays), today Wednesday 10th:
+    // an inquiry from Tuesday 2nd is due Tuesday 9th, which is before today, so it is
+    // overdue; one from Wednesday 3rd is due Wednesday 10th (today), so it is not yet.
+    // The walk starts at yesterday and steps back until it finds the latest arrival day
+    // whose due day is before today (here the 2nd); everything submitted before the
+    // start of the next day (the 3rd, 00:00 staff time) is overdue.
     responseOverdueCutoff: (days, now = new Date()) => {
       const today = toDay(dayIn(tz, now));
       let day = today - 1;
@@ -220,6 +258,8 @@ export function makeCalendar({ tz = config.staffTz, businessDays = [1, 2, 3, 4, 
   });
 }
 
+// This instance's copy of the stored holidays, for at most a minute (see
+// HOLIDAY_CACHE_MS). Only holiday dates are cached; settings are read fresh each time.
 let holidayCache = null; // { dates: string[], ok: boolean, expiresAt }
 
 /** Forget this instance's copy of the holidays table (after a refresh, and in tests). */
@@ -227,6 +267,11 @@ export function clearHolidayCache() {
   holidayCache = null;
 }
 
+/**
+ * The Solomon Islands holiday dates from the table (cached). Never throws: a failed read
+ * gives an empty list marked ok: false, so the calendar counts weekends only and says so
+ * (basis 'weekends_only'), and the read is tried again after 30 seconds.
+ */
 async function storedHolidayDates() {
   if (holidayCache && holidayCache.expiresAt > Date.now()) return holidayCache;
   try {
@@ -353,6 +398,11 @@ export function parseHolidays(body, year) {
   return [...byDate].map(([date, name]) => ({ date, name })).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * GET a JSON answer with a hard timeout (AbortSignal.timeout) and a size cap. A non-2xx
+ * status, a timeout, an oversized body or bad JSON all throw; fetchYear records why.
+ * The URL is built from constants and a year, never from user input.
+ */
 async function fetchJson(url, timeoutMs) {
   const res = await fetch(url, { headers: { accept: 'application/json' }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -424,6 +474,8 @@ export async function refreshHolidays({ now = new Date(), years, timeoutMs = FET
       const stored = await storeYear(holidays);
       results.push({ year, ok: true, source, count: holidays.length, ...stored });
     } catch (err) {
+      // Report how many holidays of that year are still stored (they keep counting), or
+      // null if even that read failed.
       const kept = await db('holidays')
         .where({ country_code: HOLIDAY_COUNTRY })
         .whereBetween('date', [`${year}-01-01`, `${year}-12-31`])
@@ -436,6 +488,7 @@ export async function refreshHolidays({ now = new Date(), years, timeoutMs = FET
       results.push({ year, ok: false, error, kept });
     }
   }
+  // This instance sees the new days at once; other instances within HOLIDAY_CACHE_MS.
   clearHolidayCache();
   const ok = results.every((r) => r.ok);
   if (ok) log.info({ years: results.map(({ year, count, inserted, renamed }) => ({ year, count, inserted, renamed })) }, 'holidays refreshed');

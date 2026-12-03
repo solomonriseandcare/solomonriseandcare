@@ -6,6 +6,7 @@
 %>
 <%- include('../../partials/admin/page-header', { title: 'Your new recovery codes', tabs: false, help: 'your-account', back: { href: '/admin/settings', label: 'Your account' } }) %>
 
+<%# role="status" so a screen reader announces the warning when the page opens. The codes are in an ordered list of <code> elements: easy to read aloud and to copy one by one. -%>
 <div class="notice notice--warning" role="status">
   <p>Save these now. You will not see them again, and your old codes no longer work.</p>
 </div>

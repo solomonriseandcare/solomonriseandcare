@@ -1,6 +1,21 @@
 // Entry point (Procfile: `web: node server.js`). Builds the app, makes sure every CMS
 // registry key exists in the database, starts the background jobs, then listens.
 // Beanstalk's nginx proxies to PORT (8080 by default).
+//
+// Boot order, and why:
+//   1. createApp() (src/app.js): the middleware stack and every router. Importing
+//      config.js first has already validated the environment and stopped the process on
+//      a bad or missing value.
+//   2. Schema check: refuse to start (exit 1) if a migration this version needs has not
+//      been applied (information_schema.columns and pg_trigger are read). A half-working
+//      site on real data is worse than a deploy that fails its health check.
+//   3. syncRegistry(): insert any new CMS key into content_blocks before a page can ask.
+//   4. syncLegacyContactDetails(): a one-off catch-up for contact addresses (never fails).
+//   5. startJobs() (src/jobs.js: emails, check-ins, invites, costs…) and the page-view
+//      flusher (counts kept in memory, written to page_view_counts every so often).
+//   6. listen, then wait for SIGTERM (a rolling deploy) to shut down gracefully.
+// The API tests call createApp() directly (supertest); the browser (e2e) tests start this
+// file itself, exactly as production does (tests/e2e/helpers/server.js).
 
 import { createApp } from './src/app.js';
 import config from './src/config.js';
@@ -55,6 +70,11 @@ const server = app.listen(config.port, (err) => {
 // connections, let in-flight requests (e.g. a phone's photo upload) finish, then close
 // the pool. The timeout bounds a hung request so the deploy is not blocked.
 let closing = false;
+/**
+ * Graceful stop: jobs stop first (no new email run starts), the server stops accepting
+ * connections, and once in-flight requests finish the page-view counts are written and
+ * the pool closed. A second signal is ignored; after 10 s the process exits anyway (1).
+ */
 function shutdown(signal) {
   if (closing) return;
   closing = true;

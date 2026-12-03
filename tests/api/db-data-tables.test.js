@@ -8,6 +8,18 @@
 // (tests/api/data-screen.test.js walks every table once its CASES list has these six:
 // NOTES/lanes/foundation-db-requests.md item 1.)
 
+// (That request is done: data-screen.test.js's CASES now lists all six tables, so they
+// are also walked there.)
+//
+// Why these tables are closed: an unsent reply is private to the person writing it; a
+// follow, a suppression (someone asked to stop emails) and a report record a person's
+// choice or a history the Data screen must not quietly rewrite; the AI request log and
+// share counts are records only. Each refusal is a 405 with a sentence saying where the
+// thing is changed instead.
+//
+// Set-up: one database (plain seed) and an admin session from signedInCookie(). The
+// before() hook writes one row in each new table, including a private draft reply whose
+// words the test then looks for in the rendered page.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -20,6 +32,7 @@ let admin;
 const fx = {};
 const get = (url) => request.get(url).set('Cookie', admin.cookie);
 const api = (method, url) => request[method](url).set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf);
+// A documented refusal: 405 not_offered with a reason long enough to help someone.
 const refused = (res, what) => {
   assert.equal(res.status, 405, `${what}: ${res.status} ${JSON.stringify(res.body)}`);
   assert.equal(res.body.error.code, 'not_offered', what);
@@ -48,6 +61,9 @@ before(async () => {
   await db('field_help_reply_drafts').insert({ message_id: message.id, author_id: admin.id, body: 'A private unsent reply' });
 });
 
+// One test per table (the read-only ones are generated from the list below), then the
+// descriptor checks: new columns are described, private text is never copied into the
+// audit log by value, and the email fingerprint (email_hash) is a secret column.
 describe('the new tables in Data → Tables (D10)', () => {
   test('unsent field app help replies are hidden: not listed, not opened, not changed', async () => {
     const t = TABLES_BY_NAME.get('field_help_reply_drafts');

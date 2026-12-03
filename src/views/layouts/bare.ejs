@@ -1,6 +1,18 @@
-<%# Bare layout: a complete document with no site chrome, for sign-in screens, the
-    applicant portal and printable pages. It still loads site.css so these pages share
-    the public site's fonts, controls and focus rings instead of browser defaults. %>
+<%# Bare layout: a complete document with no site chrome (no top bar, no footer). It
+    still loads site.css so these pages share the public site's fonts, controls and
+    focus rings instead of browser defaults.
+
+    Who uses it (res.renderPage(view, locals, { layout: 'bare' })):
+      - src/routes/auth.js render(): /login, /mfa, /mfa/recovery, the recovery codes,
+        /invite and /invite/:token (views under public/auth/);
+      - src/routes/site/unsubscribe.js: the email unsubscribe pages.
+    The applicant portal and the University application form use the public layout.
+
+    Why no chrome: these screens are a single task, often on a field worker's phone.
+    The robots tag keeps them out of search results. The sign-in look (the deep
+    background, the white card and the logo above it) is switched on by CSS only when
+    the page holds a .auth card (site.css, body.bare:has(.auth)), so other bare pages
+    stay plain. There is no meta-social partial here: nobody shares a sign-in link. %>
 <!doctype html>
 <html lang="en">
 <head>
@@ -17,11 +29,17 @@
   <link rel="stylesheet" href="<%= asset('/css/tokens.css') %>">
   <%# Sign-in and portal buttons follow the brand's accent too (§6.4). %>
   <link rel="stylesheet" href="<%= cms.brandCssHref() %>">
+  <%# A second click on a sign-in, code or new-account button is ignored while the first
+      is on its way (forms marked data-submit-once; public/js/site/submit-once.js). -%>
+  <script type="module" src="<%= asset('/js/site/submit-once.js') %>"></script>
 </head>
 <body class="bare">
   <%# The same first Tab stop as every other page (docs/ACCESSIBILITY.md checklist item 1),
       so the statement's "every page starts with a Skip to main content link" holds. %>
   <%- cms.text('global.skip_link', { tag: 'a', attrs: { class: 'skip-link', href: '#main' } }) %>
+<%# The one-time message a route left in the session before redirecting here (for
+    example auth.js's notice after a recovery-code sign-in), taken out of the session by
+    renderPage so it shows once. -%>
   <% if (flash) { %><div class="flash flash--<%= flash.type %>" role="status"<% if (flash.key) { %> data-cms-key="<%= flash.key %>"<% } %>><%= flash.message %></div><% } %>
 <%# The brand's own logo and names (Website → Brand), as in the top bar: site.css shows
     them above the card on the sign-in screens only (body.bare:has(.auth)). -%>

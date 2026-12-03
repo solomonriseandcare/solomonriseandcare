@@ -1,6 +1,9 @@
 <%# Accessibility statement (§6.3, §16): editable formatted text seeded from the
     "Statement text" section of docs/ACCESSIBILITY.md, with the "Draft for SRCA review"
-    notice above it until the owner clears that block. -%>
+    notice above it until the owner clears that block.
+    Route: GET /accessibility (src/routes/public.js PAGES). The same pattern as
+    privacy.ejs: formatted CMS text under the shared banner, with the notice shown
+    while its block holds any text (always in the editor). -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section">

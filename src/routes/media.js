@@ -7,14 +7,22 @@
 //     unpublished document answers 404 from the moment its transaction commits (§9.9).
 //     The public copy may then live on in a browser for at most the 5 minutes
 //     max-age allows (§9.9 "cached for at most 5 minutes").
-//   * Admin-site staff (admin, editor, viewer) see any item: reviewing photos, consent
-//     and drafts needs the ones the public can't see. Those answers are private and
-//     never stored, so a hidden photo doesn't linger in a shared or disk cache. The
-//     one exception is the University board's files (application proposals, progress
-//     report files): §4 gives the board to admins and editors only (board.view), so a
-//     viewer gets the same 404 as anyone else for them. Which files those are is
-//     services/media.js BOARD_FILE_SQL, a mark that stays when the application or report
-//     is deleted or its files replaced, so this rule never fails open for them.
+//     A field photo also needs its project on the website: once the project is in
+//     Recently deleted, a draft or hidden from the website, its photos are not public
+//     (DECISIONS §104 "takes it off the website"), unless a live website record still
+//     shows one (shownElsewhere below). The view itself does not check this yet.
+//   * Admin-site staff (admin, editor, viewer) see any item, deleted ones included:
+//     reviewing photos, consent and drafts needs the ones the public can't see. Those
+//     answers are private and never stored, so a hidden photo doesn't linger in a
+//     shared or disk cache. Two exceptions:
+//       - the University board's files (application proposals, progress report files):
+//         the board is board.view, admins only today (middleware/roles.js), so editors
+//         and viewers get the same 404 as anyone else for them. Which files those are is
+//         services/media.js BOARD_FILE_SQL, a mark that stays when the application or
+//         report is deleted or its files replaced, so this rule never fails open for them;
+//       - a field photo not yet approved (pending or rejected) is review material:
+//         entries.view only (admins and viewers), so a Website editor gets 403 for it
+//         (reviewOnlyFor below; final polish D4, R23).
 //   * A field app help picture (kind help_picture, a Contact us attachment) is for the
 //     people who answer help messages: team.manage (admins), and the field worker who
 //     sent it. Other staff (editors, viewers) get the same 404 as anyone else.
@@ -22,7 +30,13 @@
 //     its own uploads and the photos and covers of projects it is assigned to (§4
 //     "Field accounts see and post only to their assigned projects"). That is all the
 //     field app ever shows.
-//   Anything else is 404, never 403, so ids can't be probed for existence.
+//   Anything else is 404, never 403, so ids can't be probed for existence. (The one 403,
+//   above, goes only to signed-in admin-site staff, who can list ids anyway.)
+//
+// Who links here: every <img> and PDF link on the public site, the CMS, the tour
+// (public/js/map/art.js), the admin screens, and the field app (which caches what it
+// fetched for offline use). Mounted in src/app.js with the media rate limit; no CSRF
+// is involved because it only answers GET (and HEAD).
 //
 // Headers: a strong ETag (the stored SHA-256) with 304 for If-None-Match, the exact
 // stored Content-Type with nosniff, PDFs as attachments, and a CSP that sandboxes the
@@ -49,6 +63,7 @@ import { HttpError } from '../middleware/errors.js';
 import { createSemaphore } from '../middleware/concurrency.js';
 import { chargeMediaBytes, media as mediaLimit } from '../middleware/rateLimits.js';
 import { ADMIN_SITE_ROLES, can, hasRole } from '../middleware/roles.js';
+import { mediaUsage } from '../services/consent.js';
 import { detectType, isBoardFile } from '../services/media.js';
 
 const router = Router();
@@ -57,8 +72,12 @@ const router = Router();
 const idSchema = z.guid();
 const querySchema = z.object({ size: z.enum(['thumb', 'full']).default('full') });
 
+// Five minutes for public answers is the §9.9 promise: a withdrawn photo may live on in
+// a browser or shared cache at most that long after the 404 starts.
 const PUBLIC_CACHE = 'public, max-age=300';
 const PRIVATE_CACHE = 'private, no-store';
+// Nothing may load and nothing may run: an image or PDF opened at its own URL is
+// shown, never executed (sandbox also gives it a unique origin, away from the cookies).
 const RESPONSE_CSP = "default-src 'none'; sandbox";
 
 const notFound = () => new HttpError(404, 'not_found', 'We could not find that file.');
@@ -76,6 +95,9 @@ const PUBLIC_BLOB_MAX_ITEM = 8 * 1024 * 1024;
 const publicBlobs = new Map(); // key → Buffer, in use order
 let publicBlobBytes = 0;
 
+// A Map keeps insertion order, so "least recently used first" is just: on every hit,
+// delete the key and set it again (it moves to the end); evict from the front. The cache
+// is per process: each Beanstalk instance has its own, and a restart empties it.
 function cachedBlob(key) {
   const buf = publicBlobs.get(key);
   if (buf) {
@@ -85,6 +107,11 @@ function cachedBlob(key) {
   return buf ?? null;
 }
 
+/**
+ * Keep a public file's bytes, then evict the oldest until the total fits the budget.
+ * Files over 8 MB (large PDFs) are never kept: one of them would push out dozens of
+ * the tour's photos.
+ */
 function rememberBlob(key, buf) {
   if (buf.length > PUBLIC_BLOB_MAX_ITEM || publicBlobs.has(key)) return;
   publicBlobs.set(key, buf);
@@ -109,6 +136,10 @@ export function clearMediaCache() {
  * deleted (final sweep BB-7): the field app never lists those, and staff keep theirs.
  */
 async function fieldUserMaySee(userId, mediaId) {
+  // One EXISTS with three branches: uploaded it; it belongs to a field entry on a project
+  // the account is assigned to (any review status: a field worker sees colleagues'
+  // photos of the same project); or it is the cover of an assigned project's live
+  // version or draft. All values are bound parameters.
   const { rows } = await db.raw(
     `select exists (
        select 1 from media m
@@ -153,6 +184,28 @@ function reviewOnlyFor(user, meta) {
 }
 
 /**
+ * Does a live website record show this picture, other than through a project that is
+ * off the website? A website image (content block) always counts; a project cover, map
+ * pin or business photo counts only while its project is live (not deleted, not a
+ * draft, published). Asked only for a field photo whose own project is off the website,
+ * so the deleted project's own cover or pin never keeps its photo public.
+ * @param {string} mediaId
+ */
+async function shownElsewhere(mediaId) {
+  const uses = (await mediaUsage(db, [mediaId])).filter((u) => u.live);
+  if (uses.some((u) => u.kind === 'content_block')) return true;
+  const idsOf = (kind) => uses.filter((u) => u.kind === kind).map((u) => u.id);
+  const projectIds = [
+    ...idsOf('project'),
+    ...(await db('map_pins').whereIn('id', idsOf('map_pin')).pluck('project_id')),
+    ...(await db('business_profiles').whereIn('id', idsOf('business_profile')).pluck('project_id')),
+  ];
+  if (!projectIds.length) return false;
+  const live = await db('projects').whereIn('id', projectIds).whereNull('deleted_at').where({ is_draft: false, is_published: true }).first('id');
+  return Boolean(live);
+}
+
+/**
  * An ASCII-only slug of a document's title and year: lower case letters, digits and
  * hyphens, at most 80 characters, so the quoted filename needs no escaping.
  * @param {string} title
@@ -180,6 +233,14 @@ async function pdfFileName(mediaId, visibility) {
   return slug ? `srca-${slug}.pdf` : `srca-${mediaId}.pdf`;
 }
 
+/**
+ * GET /media/:id?size=thumb|full. Anyone may ask; what they get depends on who they are
+ * (the rules at the top of the file). Answers: 200 with the bytes, 304 when the browser's
+ * copy is current, 404 when not found or not theirs, 403 only for staff refused by the
+ * review rule, 429 past the per-IP byte budget, 400 for a size other than thumb or full,
+ * 503 when the file-read queue is full or too slow (concurrency.js).
+ * Side effects: none in the database; the public byte cache and the per-IP byte count.
+ */
 router.get('/media/:id', mediaLimit, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) throw notFound();
@@ -200,6 +261,11 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       'm.uploaded_by',
       'm.deleted_at',
       db.raw('(u.media_id is not null) as is_public'),
+      // A field photo whose project is in Recently deleted, a draft or hidden.
+      db.raw(
+        `(m.kind = 'field_photo' and exists (select 1 from field_reports r join projects p on p.id = r.project_id
+           where r.id = m.report_id and (p.deleted_at is not null or p.is_draft or not p.is_published))) as own_project_hidden`,
+      ),
       db.raw('(b.media_id is not null) as has_data'),
       db.raw('(b.thumb is not null) as has_thumb'),
       // Sizes from the values' headers, without reading them (TOAST keeps the length).
@@ -207,7 +273,14 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       db.raw('octet_length(b.thumb) as thumb_bytes'),
     );
   if (!meta?.has_data) throw notFound();
+  // A photo of a project taken off the website stops being public with it (see the
+  // top of the file); staff and the project's field team still get it privately below.
+  if (meta.is_public && meta.own_project_hidden && !(await shownElsewhere(meta.id))) meta.is_public = false;
 
+  // Decide who this answer is for: 'public' (anyone, cacheable), 'private' (this
+  // signed-in person only, never stored) or null (404). The branches are tried in
+  // order and the first that applies decides; being public always wins, so staff
+  // looking at a public picture get the same cacheable answer as visitors.
   let visibility = null;
   if (meta.is_public) visibility = 'public';
   else if (meta.kind === 'help_picture') {
@@ -215,8 +288,12 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
     // while it is not deleted.
     if (req.user && (can(req.user, 'team.manage') || (meta.uploaded_by != null && meta.uploaded_by === req.user.id && meta.deleted_at == null))) visibility = 'private';
   } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES) && !reviewOnlyFor(req.user, meta)) {
+    // Staff: anything but a board file without board.view. isBoardFile costs a query, so
+    // it runs only for people who lack board.view.
     if (can(req.user, 'board.view') || !(await isBoardFile(db, meta.id))) visibility = 'private';
   }
+  // Field accounts (and staff refused by the review rule who also do field work): only
+  // their own work. Any signed-in account with a role gets here, never a visitor.
   else if (req.user && req.user.roles.length && (await fieldUserMaySee(req.user.id, meta.id))) visibility = 'private';
   // Staff refused only by the review rule are told so (403), like any admin guard.
   if (!visibility && req.user && hasRole(req.user, ...ADMIN_SITE_ROLES) && reviewOnlyFor(req.user, meta)) throw new HttpError(403, 'forbidden');
@@ -254,6 +331,8 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
     throw err;
   }
 
+  // Private answers never touch the cache in either direction: a hidden picture's bytes
+  // are never kept in memory past this request.
   const cacheKey = `${meta.id}:${useThumb ? 'thumb' : 'full'}:${meta.sha256}`;
   let bytes = visibility === 'public' ? cachedBlob(cacheKey) : null;
   if (!bytes) {

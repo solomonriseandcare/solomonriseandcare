@@ -7,6 +7,22 @@
 // This file is pure data and lookups: no database. A stored name with no label (an
 // action from an older version, say) still shows, as "Other change" with the stored
 // name in small print, and never breaks the screen.
+//
+// Who calls it: services/activity.js (the list, the filters and the entry page),
+// routes/admin/activity.js (the chips' words), services/dashboard.js (the Dashboard's
+// recent activity) and the label tests. Its only import is src/admin/tables.js, for the
+// Data screen's own table and column names.
+//
+// Three groupings of actions, for three different uses (an action's "family" is its
+// first dotted part, "crm" in "crm.export_csv"):
+//   ACTIVITY_AREAS   "What happened" in More filters: every family in exactly one area,
+//                    named as the sidebar names it.
+//   FAMILY_LABELS    "Everything about …" choices inside an area with several families,
+//                    and the older ?action=crm.* addresses.
+//   ACTIVITY_GROUPS  the four chips after Everything (Website, Projects, Inquiries,
+//                    Team); families not in a chip show under Everything only.
+// Every list of actions handed to SQL is built from ACTION_LABELS' keys (exact names),
+// never a pattern, so each filter can use the action index.
 
 import { TABLES_BY_NAME } from '../admin/tables.js';
 
@@ -43,9 +59,15 @@ export const ACTIVITY_AREAS = Object.freeze(
   ].map((a) => Object.freeze({ ...a, prefixes: Object.freeze(a.prefixes) })),
 );
 
+// Family → its area, for areaOfAction's one lookup.
 const AREA_BY_PREFIX = new Map(ACTIVITY_AREAS.flatMap((a) => a.prefixes.map((p) => [p, a])));
 
-/** Every action the code writes, in past tense, as the owner would say it. */
+/**
+ * Every action the code writes, in past tense, as the owner would say it. The order is
+ * the order of the "What happened" list inside each area. Removing a key here also
+ * removes it from every filter that is built from this list (areas, families, chips), so
+ * keep labels for actions that only old rows hold (see HISTORIC_ACTIONS).
+ */
 export const ACTION_LABELS = Object.freeze({
   // Sign-in and accounts
   'auth.login_success': 'Signed in',
@@ -283,12 +305,17 @@ export function actionLabel(action) {
   return { label: label ?? UNKNOWN_ACTION_LABEL, known: Boolean(label), area: area ? { key: area.key, label: area.label } : null };
 }
 
-/** The labelled actions of an area, in the order above. */
+/**
+ * The labelled actions of an area, in the order above: what "Anything in <area>" asks
+ * the database for.
+ * @param {string} areaKey
+ * @returns {string[]}
+ */
 export function actionsInArea(areaKey) {
   return Object.keys(ACTION_LABELS).filter((a) => areaOfAction(a)?.key === areaKey);
 }
 
-/** An area by key, or null. */
+/** An area by key ('crm', 'accounts' …), or null for a key no area has. */
 export function areaByKey(key) {
   return ACTIVITY_AREAS.find((a) => a.key === key) ?? null;
 }
@@ -332,7 +359,12 @@ export const FAMILY_LABELS = Object.freeze({
   settings: 'Settings',
 });
 
-/** The labelled actions of one family ("crm" → every "crm.…" action), in the order above. */
+/**
+ * The labelled actions of one family ("crm" → every "crm.…" action), in the order
+ * above. An action only old rows hold keeps its label, so it stays findable.
+ * @param {string} family
+ * @returns {string[]}
+ */
 export function actionsInFamily(family) {
   return Object.keys(ACTION_LABELS).filter((a) => a.split('.')[0] === family);
 }
@@ -392,8 +424,11 @@ export const ENTITY_KINDS = Object.freeze({
   ai_request: { label: 'AI drafting request', table: 'ai_requests' },
 });
 
+// Data-screen table name → the main-screen kind stored for it ('crm_records' →
+// 'crm_record'), so a filter for either spelling finds both.
 const KIND_BY_TABLE = new Map(Object.entries(ENTITY_KINDS).filter(([, k]) => k.table).map(([kind, k]) => [k.table, kind]));
 
+// First letter in capitals, the rest as it is.
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /**
@@ -436,13 +471,22 @@ export function entityLabel(type) {
 // ---------------------------------------------------------------------------------
 // Who (audit_log.actor_label, for rows with no staff account)
 
+// The labels services/audit.js and its callers write for someone who is not a staff
+// account: 'system' (jobs and scripts), 'anonymous' (a web request with nobody signed
+// in), 'sign-in attempt' (services/users.js authenticate). An applicant's own actions
+// are 'applicant #<id>'; a command-line script writes its own words.
 const ACTOR_LABELS = Object.freeze({
   system: 'System',
   anonymous: 'Visitor (not signed in)',
   'sign-in attempt': 'Someone trying to sign in',
 });
 
-/** A stored actor label in plain words: "applicant #12" → "University applicant #12". */
+/**
+ * A stored actor label in plain words: "applicant #12" → "University applicant #12";
+ * a label with no rule is shown with a capital first letter.
+ * @param {string|null} label audit_log.actor_label
+ * @returns {string}
+ */
 export function actorText(label) {
   if (label == null) return '';
   if (Object.hasOwn(ACTOR_LABELS, label)) return ACTOR_LABELS[label];
@@ -454,7 +498,10 @@ export function actorText(label) {
 // ---------------------------------------------------------------------------------
 // Fields in the before and after snapshots
 
-/** Settings keys as Settings names them (src/routes/admin/settings.js). */
+/**
+ * Settings keys as Settings names them (src/routes/admin/settings.js). Used for a
+ * settings.update row's item ("Setting: Staff time zone") and its Before / After keys.
+ */
 const SETTING_LABELS = Object.freeze({
   show_example_data: 'Show example data on the website',
   require_publish_approval: 'Require approval before publishing',
@@ -471,6 +518,7 @@ const SETTING_LABELS = Object.freeze({
   require_mfa_for_field: 'Require sign-in codes for field accounts',
   // Final polish (D5, D7, R14, R32, R41).
   show_example_projects: 'Show example projects on the website',
+  label_example_projects: 'Mark example projects with an Example label',
   key_figures: 'The three impact numbers',
   share_kit: 'Share kit',
   news_sending_enabled: 'Send news (quarterly reports)',
@@ -478,7 +526,10 @@ const SETTING_LABELS = Object.freeze({
   ai_features_enabled: 'AI drafting',
 });
 
-/** Snapshot keys the main screens write often, where splitting the name reads badly. */
+/**
+ * Snapshot keys the main screens write often, where splitting the name reads badly.
+ * Any key not here is still readable: fieldLabel splits it into words.
+ */
 const FIELD_LABELS = Object.freeze({
   ...SETTING_LABELS,
   status: 'Status',
@@ -582,10 +633,12 @@ export function fieldLabel(key, { table = null } = {}) {
 /**
  * Stored values of a few snapshot keys in plain words. Statuses share one list: the
  * same word means the same thing on every kind of item (db/schema.sql's CHECKs).
+ * (VALUE_LABELS below; valueLabel reads it.)
  */
 // The Team screen's names (brief §2.6): editors are "Website editor", viewers "View only".
 const ROLE_VALUES = Object.freeze({ admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
 
+// Snapshot key → {stored value → words}. role and roles share the Team screen's names.
 const VALUE_LABELS = Object.freeze({
   // db/seed.sql's role labels, as the Team screen shows them.
   role: ROLE_VALUES,
@@ -644,14 +697,25 @@ const CHOICE_COLUMNS = Object.freeze({
   recordKind: ['crm_records', 'record_kind'],
 });
 
-/** A stored value of a main-screen snapshot key in plain words, or null when there is none. */
+/**
+ * A stored value of a main-screen snapshot key in plain words, or null when there is
+ * none (the caller then shows the value as it is). Object.hasOwn guards against keys
+ * such as "constructor" reaching Object.prototype.
+ * @param {string|null} key snapshot key ('status', 'roles', 'method' …)
+ * @param {unknown} value
+ * @returns {string|null}
+ */
 export function valueLabel(key, value) {
   if (Object.hasOwn(CHOICE_COLUMNS, key)) return choiceLabel(...CHOICE_COLUMNS[key], value);
   const labels = Object.hasOwn(VALUE_LABELS, key) ? VALUE_LABELS[key] : null;
   return labels && typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : null;
 }
 
-/** A Data-screen column's choice value in its own words ("in_review" → "Waiting for approval"), or null. */
+/**
+ * A Data-screen column's choice value in its own words ("in_review" → "Waiting for
+ * approval"), or null when the column is not a choice or the value is not one of its
+ * options (src/admin/tables.js `options`: [value, label] pairs).
+ */
 export function choiceLabel(table, key, value) {
   const column = table ? TABLES_BY_NAME.get(table)?.columnsByName.get(key) : null;
   if (column?.type !== 'choice') return null;
@@ -710,9 +774,15 @@ export const HISTORIC_ACTIONS = Object.freeze(new Set(['crm.merge']));
  */
 export const PLANNED_ACTIONS = Object.freeze(new Set());
 
+// Family → its chip, for groupOfAction's one lookup.
 const GROUP_BY_FAMILY = new Map(ACTIVITY_GROUPS.flatMap((g) => g.families.map((f) => [f, g])));
 
-/** The chip an action belongs to, or null (Everything only). */
+/**
+ * The chip an action belongs to, or null (Everything only). Also decides which entries
+ * are website changes for Undo (services/activity.js undoStateFor) and the 'website'
+ * scope.
+ * @param {string} action
+ */
 export function groupOfAction(action) {
   return GROUP_BY_FAMILY.get(String(action ?? '').split('.')[0]) ?? null;
 }

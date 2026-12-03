@@ -2,6 +2,12 @@
 // src/services/badges.js (ENTRIES_WAITING_WHERE, STORIES_WAITING_WHERE), and the
 // sidebar badge, To review, All projects and the entries email all count with them, so
 // every place that shows the number shows the same number.
+//
+// Set-up: createTestApp with the demo seed. The tests compare the SQL strings each
+// module exports (so they are provably the same rule), then add one waiting entry and
+// one undecided photo and check that every counter returns the same number. The
+// entries email is called with a fixed "now" at the end of the 15-minute slot the new
+// entry arrived in; in tests the email is only logged.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +21,7 @@ const stories = await import('../../src/services/stories.js');
 const projects = await import('../../src/services/projects.js');
 const notify = await import('../../src/services/notify.js');
 
+// The sidebar badge's own count, run as SQL exactly as the badge runs it.
 const badgeCount = async (key) => (await db.raw(`select ${badges.BADGE_SOURCES[key].sql()} as n`)).rows[0].n;
 const sum = (map, field) => [...map.values()].reduce((n, v) => n + v[field], 0);
 

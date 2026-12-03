@@ -4,9 +4,19 @@
 //   - conditional required fields and the consent box are enforced by the server;
 //   - spam controls (§15): honeypot, signed render time 3 s–24 h, at most 3 links, an
 //     identical message within 10 minutes; suspected spam is stored, flagged, not emailed;
-//   - rate limits: 5 per hour per IP, 3 per hour per email, counting accepted posts only;
-//   - intake: one contact and record per email, the "another contact" suggestion for a
-//     known organization under a new email, owners, the auto-reply and notifications.
+//   - rate limits: 20 per hour per IP (FORM_POSTS_PER_HOUR, call 26; it was 5), 3 per
+//     hour per email, counting accepted posts only;
+//   - intake: one contact and record per email (any of a contact's addresses), a known
+//     organization under a new email left as a separate contact (no automatic
+//     duplicate detection, brief 2.5), the team inbox notification (owners are
+//     retired), the auto-reply and its switch.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data) and the real app. before() makes an admin (for saving settings) and three
+// projects: one published, one draft and one example, so the project list on the form
+// can be checked for what it offers. Visitors are cookie-keeping supertest agents that
+// take a CSRF token from the sign-in page. Rate limits are reset before every test, and
+// email is only logged (the one SES test uses a stand-in client), so nothing is sent.
 
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +33,8 @@ const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const { helpersFor } = await import('../../src/services/cms.js');
 const { setSettings, clearSettingsCache } = await import('../../src/services/settings.js');
 
+// seq keeps every email and organization unique; rangeId is the first giving range,
+// used as a funder's default answer; project holds the three projects made in before().
 const HOUR = 60 * 60 * 1000;
 let seq = 0;
 let settingsAdmin;
@@ -63,6 +75,9 @@ async function visitor() {
   return { a, csrf: csrfFrom(page.text), sid: sidOf(page) };
 }
 
+// The session id from a srca.sid Set-Cookie header. The cookie value is "s:<sid>.<sig>"
+// (express-session's signed form), so the id sits between the "s:" prefix and the last
+// dot. Tests use it to read what the server kept in the session table.
 function sidOf(res) {
   const cookie = (res.headers['set-cookie'] ?? []).find((c) => c.startsWith('srca.sid='));
   if (!cookie) return null;
@@ -97,6 +112,8 @@ function answers(over = {}) {
   };
 }
 
+// URL-encode form fields as a browser would, repeating a key for each ticked box and
+// leaving out undefined fields (so a test can drop an answer with { field: undefined }).
 function encode(fields) {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(fields)) {
@@ -120,6 +137,8 @@ async function send(over = {}, who, { keepLimits = false } = {}) {
   return { res, visitor: v, sent };
 }
 
+// Inquiries stored under a contact's email (matched as the server stores it: trimmed,
+// lower case).
 const inquiriesFor = (email) =>
   db('inquiries as i').join('crm_contacts as c', 'c.id', 'i.contact_id').where('c.email', email.trim().toLowerCase()).orderBy('i.id').select('i.*');
 
@@ -130,12 +149,18 @@ async function keptForm(sid) {
   return sess?.inquiryForm ?? null;
 }
 
+// What the email log holds for an inquiry: which templates went to whom, with what
+// status. Tests read the log rather than a mailbox because nothing is sent in tests.
 async function emailsFor(inquiryId) {
   return db('email_log').where({ related_type: 'inquiry', related_id: String(inquiryId) }).orderBy('id').select('template_key', 'to_email', 'status');
 }
 
 // ---------------------------------------------------------------------------------
 
+// The partial is rendered directly (app.render) as well as through real pages, so the
+// field list can be checked for every preset (?project=, ?type=, a donor) without
+// posting anything. §6.3 asks that the form works with JavaScript off, so nothing may
+// depend on the browser script to show.
 describe('the form on the page (§6.3)', () => {
   /** Render the partial the way a page does, from a fake request. */
   async function renderForm(reqLike, locals = {}) {
@@ -299,6 +324,9 @@ describe('the form on the page (§6.3)', () => {
   });
 });
 
+// The happy path: a valid post is stored, the visitor sees the editable thank-you, and
+// the right emails are logged. Also that a cross-site post is refused (CSRF) and the
+// redirect after a post can never point off the site (open redirect).
 describe('sending the form (§6.3, §9.4)', () => {
   test('a valid inquiry is stored with its answers, then redirects back with the editable thank-you', async () => {
     const { res, visitor: v, sent } = await send({ email: '  Ana.Valid@Example.org ', project: project.published.slug });
@@ -429,6 +457,9 @@ describe('sending the form (§6.3, §9.4)', () => {
   });
 });
 
+// Required fields depend on the kind of person writing (§6.3). The server is the judge,
+// not the browser script, so each rule is checked with a crafted post; a failed post
+// redirects back with the errors and answers kept in the session, and stores nothing.
 describe('required fields (§6.3, §21.1 #11)', () => {
   async function expectSentBack(over, expectedErrors) {
     const email = over.email ?? uniqueEmail('invalid');
@@ -519,6 +550,9 @@ describe('required fields (§6.3, §21.1 #11)', () => {
   });
 });
 
+// Suspected spam is stored and flagged (so staff can review it) but never emailed or
+// counted as a real inquiry, and the visitor sees the same thank-you, so a spammer
+// learns nothing about which rule caught them.
 describe('spam controls (§15)', () => {
   test('the rules on their own', () => {
     const now = Date.now();
@@ -661,6 +695,8 @@ describe('spam controls (§15)', () => {
   });
 });
 
+// Only accepted posts count toward the limits, so a person fixing mistakes is never
+// locked out, while a script posting real inquiries is.
 describe('rate limits (§15)', () => {
   test('3 per hour per email', async () => {
     const email = uniqueEmail('limit-email');
@@ -704,6 +740,9 @@ describe('rate limits (§15)', () => {
   });
 });
 
+// §9.4: one contact and one CRM record per email address. Matching is by email only,
+// never by name or organization, and nothing merges duplicates automatically (the
+// manual Merge left the screens in the final polish, DECISIONS §80 note).
 describe('CRM intake (§9.4, §21.1 #9)', () => {
   test('the same email twice gives one contact and one record with two inquiries', async () => {
     const email = uniqueEmail('repeat');
@@ -727,7 +766,7 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
     await send({ email: second, organization: '  solomon water partners ', name: 'Second Contact' });
     const [a] = await inquiriesFor(first);
     const [b] = await inquiriesFor(second);
-    assert.notEqual(a.record_id, b.record_id, 'never merged automatically: staff merge by hand');
+    assert.notEqual(a.record_id, b.record_id, 'never merged automatically');
     assert.equal(b.possible_duplicate_of, null);
     assert.equal(b.possible_duplicate_record_id, null);
   });
@@ -820,6 +859,9 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
 // ---------------------------------------------------------------------------------
 // The form's modes (team request, 2026-12-01)
 
+// The same form in two other modes: Donate (a project or "needed most", plus ways to
+// give) and Get involved (every kind laid out). Each mode asks and keeps only its own
+// fields, so a crafted post can't store answers the visible form never asked for.
 describe('Donate and Get involved: the form in steps, and with every kind laid out', () => {
   let ways;
   before(async () => {

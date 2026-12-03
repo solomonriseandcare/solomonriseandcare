@@ -6,12 +6,23 @@
 // Preview shows the page at laptop and phone widths; About's partners are added in
 // their list and published; Donate's Give online address is set and published. The
 // public side is read in a separate visitor context.
+//
+// Set-up: the run's shared server and database; each test opens its own signed-in
+// desktop context (helpers/admin.js staffSession, as the admin or the editor) and closes
+// it in `finally`, so a failure never leaves a session behind for the next test. The
+// page being edited lives in an iframe (the real public page in editing mode), so most
+// locators go through frameLocator. Tests that publish leave the public site in the
+// state they assert (a test partner stays; the Give online address is emptied again).
 
 import { test, expect } from '@playwright/test';
 import { staffSession } from './helpers/admin.js';
 
+// The Website editor is a desktop screen (staff work on laptops, §1.1), even though this
+// file runs in the phone project; the phone test below shrinks its own page.
 test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
 
+// The editing iframe, once its script has marked the page (html.cms-editing) and the
+// "unpublished changes" count has loaded. Acting before both would race the editor.
 async function editorFrame(page) {
   const frame = page.frameLocator('iframe[data-editor-frame]');
   await expect(frame.locator('html.cms-editing')).toHaveCount(1, { timeout: 15_000 });
@@ -19,6 +30,7 @@ async function editorFrame(page) {
   return frame;
 }
 
+// Publish everything through the confirm dialog and wait until nothing is left to publish.
 async function publish(page) {
   await page.locator('[data-editor-publish]').click();
   const dialog = page.locator('[data-publish-dialog]');
@@ -28,6 +40,8 @@ async function publish(page) {
   await expect(page.locator('[data-editor-unpublished]')).toHaveText('Up to date');
 }
 
+// A signed-out visitor in a fresh context, so the check reads what the public sees and
+// not a staff session's draft view.
 async function visitor(browser, baseURL, path, fn) {
   const context = await browser.newContext({ baseURL });
   try {
@@ -39,6 +53,11 @@ async function visitor(browser, baseURL, path, fn) {
   }
 }
 
+// The heart of the editor (DECISIONS "Website editor", amendment I1): hover outlines one
+// part, not its whole section; a click opens just that part with its siblings folded
+// away; typing shows on the page at once and counts as one unpublished change; Preview
+// drops the editing marks and can show a phone width; "Undo my changes" returns the part
+// to the published version, so this test leaves nothing to publish.
 test('one part at a time is outlined and opened; typing updates the page and the count; Preview at phone width', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'admin', { baseURL });
   const { page } = admin;
@@ -107,6 +126,8 @@ test('one part at a time is outlined and opened; typing updates the page and the
   }
 });
 
+// The Home map tour is built from projects, not typed here, so its panel points the
+// editor to where those words really live.
 test('Home’s map tour is "From projects" and points to Projects on the website', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'editor', { baseURL });
   const { page } = admin;
@@ -122,6 +143,8 @@ test('Home’s map tour is "From projects" and points to Projects on the website
   }
 });
 
+// A list item is saved as a draft field by field (autosave), counts as one change, and
+// reaches visitors only after Publish.
 test('About’s partners: add one in its list, publish, and visitors see it', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'admin', { baseURL });
   const { page } = admin;
@@ -150,6 +173,9 @@ test('About’s partners: add one in its list, publish, and visitors see it', as
   }
 });
 
+// The Give online button exists only while it has an address. The editor refuses a
+// plain http:// address (the status line asks for https://), and emptying the address
+// and publishing hides the button again.
 test('Donate’s Give online: set the address, publish, the button appears; empty hides it', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'admin', { baseURL });
   const { page } = admin;
@@ -176,6 +202,8 @@ test('Donate’s Give online: set the address, publish, the button appears; empt
   }
 });
 
+// At phone width the panel sits below the page, so opening a part must scroll it into
+// view and "Back to the page" must scroll back.
 test('on a phone, tapping a part brings its panel into view, and "Back to the page" returns', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'editor', { baseURL });
   const { page } = admin;
@@ -194,6 +222,8 @@ test('on a phone, tapping a part brings its panel into view, and "Back to the pa
   }
 });
 
+// The shared header and footer are edited on their own: the page body is inert and
+// shortened so the footer is reachable, and a part there says it is "On every page".
 test('Header & footer: only the parts on every page can be chosen; the page between is a short dimmed stand-in', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'admin', { baseURL });
   const { page } = admin;
@@ -216,6 +246,8 @@ test('Header & footer: only the parts on every page can be chosen; the page betw
   }
 });
 
+// Keyboard access to the editor (WCAG 2.1.1): every part is focusable, focus shows the
+// same outline as hover, and Enter opens the part with focus in its text box.
 test('with the keyboard: each part is one Tab stop and Enter opens it', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'editor', { baseURL });
   const { page } = admin;
@@ -239,6 +271,8 @@ test('with the keyboard: each part is one Tab stop and Enter opens it', async ({
   }
 });
 
+// Documents are managed on their own screen (R-DOCS); the editor offers one button to
+// reach them even when there are none yet.
 test('Accountability: from the documents heading, one button opens the documents (even before there are any)', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'admin', { baseURL });
   const { page } = admin;

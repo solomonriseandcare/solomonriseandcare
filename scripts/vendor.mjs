@@ -4,6 +4,13 @@
 // production never needs these dev dependencies installed.
 //
 // Run after changing the pinned versions in package.json: `npm run vendor`.
+//
+// Outputs: public/vendor/maplibre-gl/ (the Home map tour's WebGL map) and
+// public/vendor/lenis/ (the tour's smooth scrolling), both loaded on demand by
+// public/js/map/tour.js, and public/fonts/*.woff2 with their licences.
+// Each vendor folder is deleted and rewritten, so a file dropped by a new version does
+// not linger; public/fonts/ is only added to. public/vendor/** must never be edited by
+// hand: the next run would overwrite the change.
 
 import { copyFile, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -20,6 +27,7 @@ const pub = path.join(root, 'public');
 // advisory GHSA-jrc7-96c5-q579; Noto Sans is the brand guide's typeface (D12).
 const PINNED = { 'maplibre-gl': '5.24.1', lenis: '1.2.3', '@fontsource/noto-sans': '5.3.0' };
 
+/** The version actually installed in node_modules (not the range in package.json). */
 async function pkgVersion(name) {
   const pkg = JSON.parse(await readFile(path.join(nm, name, 'package.json'), 'utf8'));
   return pkg.version;
@@ -32,6 +40,7 @@ async function copyStrippingSourceMap(from, to) {
   await writeFile(to, text.replace(/\n?\/[/*][#@] sourceMappingURL=[^\n]*\s*$/, '\n'));
 }
 
+/** Check the pins, then copy every file, recording each output for the final list. */
 async function main() {
   for (const [name, want] of Object.entries(PINNED)) {
     if (!existsSync(path.join(nm, name))) throw new Error(`${name} is not installed. Run "npm ci" first.`);

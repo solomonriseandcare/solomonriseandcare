@@ -2,4 +2,7 @@
   Admin → Projects → + New project (brief 2.3): the project page in new mode, sections
   1-7 with their defaults (planned, starting today, asked every month, ongoing, not on
   the website, nobody on the team) and "Add project". Same locals as show.ejs.
+  Drawn by routes/admin/projects.js renderPage for GET /admin/projects/new and after a
+  refused POST /admin/projects (projects.edit, admins). page.isNew is true, so show.ejs
+  leaves out Entries and Stories and offers "Add project" and "Save as draft" (R19).
 %><%- include('show') %>

@@ -117,7 +117,10 @@ statement now allows `ap-southeast-2` alongside the defaults: unspecified,
 - Domain identity `solomonriseandcare.org` in ap-southeast-2, Easy DKIM (RSA 2048, three
   CNAMEs in Cloudflare), MAIL FROM `mail.solomonriseandcare.org` (MX + SPF in Cloudflare).
 - Production access **granted** (checked 2026-12-01), so mail can go to any address.
-- The app sends from `hello@solomonriseandcare.org`.
+- The app sends from the address in the `MAIL_FROM` property. The code's default is
+  `contact@solomonriseandcare.org` (`src/config.js`); production's property still holds
+  `hello@solomonriseandcare.org` (the bare address, DECISIONS §42) until the contact@
+  mailbox exists, when it changes to contact@ (`docs/REDESIGN_HANDOVER.md` §5 step 4).
 
 ### Production environment (built 2026-12-01)
 
@@ -141,8 +144,13 @@ The app is reachable only at an unlinked preview name:
 - `preview-rl9vjv.solomonriseandcare.org`: a Cloudflare CNAME (DNS only) to the Beanstalk
   name `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`, which also has a random prefix.
 - The environment's `PUBLIC_BASE_URL` is `https://preview-rl9vjv.solomonriseandcare.org`.
-  At launch, point the apex at the environment (`infra/README.md` step (h)), change
-  `PUBLIC_BASE_URL`, then delete the preview record.
+  At launch, point the apex at the environment (`infra/README.md` step (h)) and change
+  `PUBLIC_BASE_URL`. Then **replace** the preview record, do not just delete it: every email
+  sent before launch carries an unsubscribe link on the preview host. Replace the CNAME with a
+  proxied record (an AAAA to `100::`, as `field` has) plus a Redirect Rule that sends
+  `https://preview-rl9vjv.solomonriseandcare.org/unsubscribe/*` with a **308** to the same path
+  on `https://solomonriseandcare.org` (a 308 keeps the one-click POST of mail programs'
+  unsubscribe buttons), so those links keep working (`docs/RUNBOOK.md`, launch checklist).
 
 **Short field address.** `field.solomonriseandcare.org` is a Cloudflare AAAA record to
 `100::` (proxied; nothing answers there) plus the Redirect Rule "field subdomain to

@@ -3,6 +3,8 @@
   exceptions", e.g. the activity history can't be changed, a file's contents are
   managed where the file is used). Says why and where to go instead.
   Locals: table, action ('list'|'view'|'create'|'update'|'delete'), reason.
+  Rendered by routes/admin/data-tables.js notOffered(): status 200 for a GET (it is an
+  answer, not an error) and 405 for a POST that tried anyway. role=status announces it.
 %><%
   const t = table;
   const a = /^[aeiou]/i.test(t.one) ? 'an' : 'a';

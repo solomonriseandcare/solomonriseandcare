@@ -2,6 +2,11 @@
 // Spending & traffic lists each category's AWS services and amounts (from the daily
 // copy; no AWS call), and admins get the Hosting costs CSV link. Nothing cached: the
 // page still says "Not connected yet" and offers no file.
+//
+// Set-up: one app and database, an admin and a viewer. Each test empties the cost
+// tables, and the Cost Explorer stand-in throws if called, so these tests prove the
+// page reads only the stored copy. cached() writes one month of rows as the daily job
+// would, an hour old.
 
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';

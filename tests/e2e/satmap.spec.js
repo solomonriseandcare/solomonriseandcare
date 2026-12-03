@@ -5,6 +5,13 @@
 // host is stubbed (no request ever reaches a real provider); bypassCSP because the e2e
 // server has no tile host in its CSP (the header itself is tested in
 // tests/api/map-tiles.test.js and field-map-tiles.test.js).
+//
+// Set-up: no sign-in and no database rows. Each test opens the site's 404 page (any
+// same-origin page will do, so the module's relative imports resolve), empties it and
+// mounts one map from /field/satmap.js into a fixed 360 x 160 box. The tests import the
+// same tilemath.js the browser uses, so Node computes the expected tiles and pixel
+// positions with the very code under test, and `window.map` / `window.picks` let them
+// read the map's state and every pick it reported.
 
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -13,6 +20,8 @@ import { project, tilesInView, fromScreen } from '../../public/field/tilemath.js
 
 test.use({ bypassCSP: true });
 
+// Any small valid PNG stands in for every satellite tile. HOST uses the reserved .test
+// domain, so even a missed stub could never reach a real tile provider.
 const PNG = readFileSync(fileURLToPath(new URL('../fixtures/image.png', import.meta.url)));
 const HOST = 'https://tiles.srca.test';
 const SPOT = { lat: -9.431234, lon: 159.955678 };
@@ -41,6 +50,8 @@ async function mount(page, opts) {
   }, opts);
 }
 
+// Answer every request to the fake tile host and record its address. `fail` makes the
+// requests fail as if the phone had lost its connection, and can be switched mid-test.
 async function stubTiles(context, { fail = () => false } = {}) {
   const requested = [];
   await context.route(`${HOST}/**`, (route) => {
@@ -52,6 +63,12 @@ async function stubTiles(context, { fail = () => false } = {}) {
 
 const tiles = { url: `${HOST}/tile/{z}/{y}/{x}?token=k`, attribution: 'Powered by Esri · Test credit' };
 
+// Exactly the tiles that cover the view are fetched, each is placed by a CSS transform at
+// the offset tilemath.js gives, and each sends only the origin as referrer (strict-origin),
+// so the provider never learns which page or project the map was on. The pin's tip
+// is on the exact centre, and the provider's credit is at least 12 px with 4.5:1
+// contrast, because the provider's terms require a readable credit and WCAG 1.4.3 asks
+// for that ratio.
 test('tiles: the requested tiles, where they belong, the pin tip on the spot, a readable credit', async ({ page, context }) => {
   const requested = await stubTiles(context);
   await mount(page, { tiles, lat: SPOT.lat, lon: SPOT.lon, zoom: 16, mode: 'view' });
@@ -91,6 +108,9 @@ test('tiles: the requested tiles, where they belong, the pin tip on the spot, a 
   expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(4.5);
 });
 
+// In the field there is often no signal. Then the map draws the simple island outline
+// on a canvas with the coordinates written out, hides the pin and the credit (no tiles,
+// no credit needed), and goes back to tiles by itself on the browser's `online` event.
 test('fallback: failing tiles give the island map with the coordinates; online again brings tiles back', async ({ page, context }) => {
   let failing = true;
   await stubTiles(context, { fail: () => failing });
@@ -109,6 +129,8 @@ test('fallback: failing tiles give the island map with the coordinates; online a
   await expect(page.locator('#map')).toHaveAttribute('data-satmap-state', 'tiles');
 });
 
+// With no tile provider set (MAP_TILES_URL empty) the map must not try any outside host.
+// In link mode the whole map is one link with an accessible name.
 test('no provider: the island map at once and no request to any other origin', async ({ page, context }) => {
   const requested = await stubTiles(context);
   const others = [];
@@ -123,6 +145,10 @@ test('no provider: the island map at once and no request to any other origin', a
   expect(others.filter((u) => u.startsWith(HOST))).toEqual([]);
 });
 
+// The picker is how staff place a project's exact spot. A click must report the latitude
+// and longitude under the pointer (to within a millionth of a degree), the arrow keys
+// move the pin 4 px (Shift: 32 px) for keyboard users, + zooms in around the pin, and
+// the zoom buttons meet the 44 px target size of the field app.
 test('picker: a click places the pin where it lands, arrows move it, + zooms around it; 44 px buttons', async ({ page, context }) => {
   await stubTiles(context);
   await mount(page, { tiles, lat: SPOT.lat, lon: SPOT.lon, zoom: 17, mode: 'picker', minZoom: 6 });

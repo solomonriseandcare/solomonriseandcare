@@ -2,6 +2,18 @@
 // visitors, any item for admin-site staff, own and assigned work for field accounts),
 // and the headers: strong ETag + 304, Cache-Control per visibility, the exact stored
 // Content-Type with nosniff, PDFs as attachments.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin, a Website editor, a viewer and two field
+// workers with signedInCookie(), and makes two projects, only the first of which the
+// first worker is on. makeMedia() inserts a media row and its bytes directly in exactly
+// the state a test needs (approved or not, people in it, consent, kept internal,
+// deleted, example), so each visibility rule can be checked on its own. Rate limits are
+// reset before each test, because /media is rate limited per address.
+// Why it matters: /media is the one route that hands out stored files. The same address
+// must give a visitor only what v_media_public_usable allows, while staff and field
+// workers each see what their role permits; a hidden file must not even reveal that it
+// exists (always a plain 404).
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +25,8 @@ const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+// Minimal byte patterns for each type the route serves, unique each call, so the type
+// is decided from the bytes the way the upload checks decide it.
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
 const jpegBytes = () => Buffer.concat([JPEG, randomBytes(200), Buffer.from([0xff, 0xd9])]);
 // A WebP thumbnail under a JPEG original: the browser re-encode may pick either (§8.4).
@@ -27,6 +41,7 @@ let otherField;
 let assignedProject;
 let otherProject;
 
+// A published project to attach entries and photos to.
 async function makeProject() {
   const type = await db('project_types').orderBy('id').first('id', 'default_focus_area_id');
   const focus = type.default_focus_area_id ?? (await db('focus_areas').orderBy('id').first('id')).id;
@@ -42,11 +57,14 @@ async function makeProject() {
       status: 'active',
       start_date: '2026-01-01',
       is_example: true,
+      // On the website: a field photo is public only while its project is (media.js).
+      is_published: true,
     })
     .returning('id');
   return p.id;
 }
 
+// A field entry by this worker on this project, inserted directly.
 async function makeReport(projectId, submittedBy) {
   const [r] = await db('field_reports')
     .insert({
@@ -114,6 +132,8 @@ before(async () => {
 
 beforeEach(() => resetRateLimits());
 
+// What a visitor gets for a public item: the exact stored bytes and type, a strong ETag
+// with 304, a short public cache, and nosniff so a browser never guesses another type.
 describe('public items (in v_media_public_usable)', () => {
   test('full size: the stored bytes, exact type, strong ETag, public 5-minute cache, nosniff', async () => {
     const m = await makeMedia();
@@ -185,6 +205,8 @@ describe('public items (in v_media_public_usable)', () => {
   });
 });
 
+// Items the public may not see answer 404 to visitors (never 403, which would confirm
+// the item exists) and are served privately, never cached by a proxy, to staff.
 describe('items the public may not see', () => {
   const hidden = {
     'a field photo waiting for review': { kind: 'field_photo', review: 'pending' },
@@ -282,6 +304,8 @@ describe('items the public may not see', () => {
   });
 });
 
+// PDFs are always sent as attachments, so the browser downloads them instead of showing
+// them inside SRCA's own site.
 describe('PDFs', () => {
   test('a published Accountability document: public, application/pdf, always an attachment', async () => {
     const m = await makeMedia({ kind: 'document', mimeType: 'application/pdf' });

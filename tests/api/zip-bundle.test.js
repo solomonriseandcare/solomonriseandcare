@@ -5,6 +5,13 @@
 // its own .env, a local .env, a node_modules symlink and test output, all untracked
 // (and hidden by .git/info/exclude or .gitignore, as they are there). None may appear
 // in the archive; every tracked file must, including one changed but not committed.
+//
+// Set-up: no database or app. The test builds a throwaway git repository in the
+// system temp folder, copies the real scripts/zip.mjs into it, commits a few tracked
+// files, then adds the untracked dangers, runs the script there and lists the zip
+// with unzip. It is skipped when git, zip or unzip is missing, and the temp folder is
+// always removed. Why it matters: this zip is what gets uploaded to Beanstalk, so a
+// stray .env or another worktree in it would ship secrets to the server.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';

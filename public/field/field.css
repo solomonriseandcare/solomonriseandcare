@@ -1,5 +1,5 @@
 /*
-  SRCA Field app styles (brief §1, field-app-prototype.html): touch targets of at least
+  Rise OnTheGo (the field app) styles (brief §1, field-app-prototype.html): touch targets of at least
   48 px, big words, and everything reachable with one thumb (Add entry and Send sit at
   the bottom).
   Colours and type are the brand guide's (final polish D12, field app 2.2.0): Deep Ocean
@@ -14,6 +14,16 @@
   No style= anywhere (CSP): what changes at run time is set through CSSOM by app.js.
 */
 
+/* Loaded by /field/ (public/field/index.html) together with satmap.css, and precached by
+   the service worker, so the app looks the same offline. The screens are drawn by the
+   field JS (app.js and screens-*.js) inside index.html's <section> elements; the class
+   names here are the ones those files build.
+   Checked by tests: tests/api/contrast.test.js draws captured screens with this file,
+   plain and in High contrast, and checks every colour pair and focus ring against WCAG
+   AA; tests/api/brand-tokens.test.js keeps every colour literal in tokens.css's
+   allow-list. A new colour must pass both.
+   Layout: one column, phone first; .main caps the width on a tablet or a desktop. The
+   top chrome is sticky; Add entry and Send sit near the bottom, where a thumb reaches. */
 @font-face {
   font-family: 'Noto Sans';
   font-style: normal;
@@ -169,6 +179,9 @@ input[type='date']:focus-within {
 
 /* ---- Top bar, banner, update (prototype .bar) ----------------------------------- */
 
+/* The sticky chrome (index.html #chrome): the top bar, the banner and the update bar,
+   which stack and stay at the top while the screen scrolls. app.js trackHeaderHeight
+   keeps html's scroll-padding-top at its real height. */
 .chrome {
   position: sticky;
   top: 0;
@@ -214,6 +227,10 @@ input[type='date']:focus-within {
   outline: 3px solid var(--lagoon);
 }
 
+/* Round icon buttons in the top bar (Back, Sync, Menu) and the photo viewer. At least
+   48 px (--tap). The Sync button's look follows data-state, which app.js syncState
+   sets: sent (a small green dot), waiting (a count badge), offline, error (a red badge) and
+   sending (the icon spins, unless the person asked for reduced motion). */
 .iconbtn {
   position: relative;
   flex: none;
@@ -295,6 +312,8 @@ input[type='date']:focus-within {
   background: var(--dot-alert);
 }
 
+/* The one-line banner under the top bar (app.js bannerState). .is-empty collapses it;
+   data-state names the reason (offline, signed-out, retrying, storage-full...). */
 .banner {
   display: flex;
   align-items: center;
@@ -353,6 +372,7 @@ input[type='date']:focus-within {
 
 /* ---- Screens -------------------------------------------------------------------- */
 
+/* The screens: one <section class="screen"> per screen in index.html, all but one hidden. */
 .main {
   max-width: 40rem;
   margin: 0 auto;
@@ -448,6 +468,8 @@ input[type='date']:focus-within {
 .entries--mine {
   margin-top: 0.875rem;
 }
+/* A project row on Projects home: picture, name, Due / Late pill and place, and a
+   chevron. The whole row is one link. To do rows (.todo) share the picture sizes. */
 .proj {
   position: relative;
   display: flex;
@@ -600,6 +622,9 @@ input[type='date']:focus-within {
   color: var(--muted);
 }
 
+/* An entry card (screens-projects.js entryCard) on a project, in Your entries and in the
+   detail screen. .entry__open below stretches the card's link over the whole card; Fix
+   and Send again / Delete sit above it (z-index), so they stay their own targets. */
 .entry {
   position: relative;
   padding: 0.75rem 0.875rem;
@@ -666,6 +691,8 @@ input[type='date']:focus-within {
   background: var(--primary);
   color: var(--on-primary);
 }
+/* The status circle on a card: colour and icon by status (ok, wait, bad, gone, phone),
+   with the words for screen readers in the markup. */
 .st {
   flex: none;
   display: grid;
@@ -862,6 +889,8 @@ input[type='date']:focus-within {
 .linkbtn--danger {
   color: var(--bad);
 }
+/* The floating Add entry button at the foot of a project screen (.screen--fab leaves
+   room for it under the last card). */
 .fab {
   position: fixed;
   left: 50%;
@@ -1066,6 +1095,8 @@ input[type='date']:focus-within {
   font-weight: 400;
   color: var(--muted);
 }
+/* Text boxes, the date box and text areas on the forms and Contact us: thick borders
+   and big words, sized in rem so Settings > Text size scales them. */
 .t {
   display: block;
   width: 100%;
@@ -1106,6 +1137,8 @@ textarea.t {
   color: var(--error);
   font-weight: 700;
 }
+/* A number with − and + buttons (form indicators). The buttons are full touch targets;
+   the box in the middle takes typing too. */
 .stepper {
   display: flex;
   align-items: center;
@@ -1137,6 +1170,8 @@ textarea.t {
   font-weight: 800;
   text-align: center;
 }
+/* The photo grid on the forms and Contact us: thumbnails with a × each, then the Take
+   photo and Choose photos tiles. */
 .add-photos {
   display: flex;
   flex-wrap: wrap;
@@ -1613,6 +1648,8 @@ textarea.t {
 .seg__opt--a2 .seg__text {
   font-size: 1.35em;
 }
+/* An on/off switch drawn from a real checkbox (appearance: none): it keeps its keyboard
+   and screen-reader behaviour (role="switch" in the markup), and the knob is ::after. */
 .switch {
   flex: none;
   appearance: none;
@@ -1842,6 +1879,8 @@ html.fs-l .drawer {
   color: var(--icon-accent);
 }
 
+/* The photo viewer: a full-screen <dialog> on black, the photo scaled to fit, with
+   Previous, the count, Next and Close at the bottom (above the iPhone's home bar). */
 .viewer {
   width: 100%;
   max-width: 100%;
@@ -1883,6 +1922,8 @@ html.fs-l .drawer {
   opacity: 0.4;
 }
 
+/* The toast (ui.js toast): fixed above the bottom buttons, faded in and out; the text
+   lives in a role="status" region that stays in the page. */
 .toast {
   position: fixed;
   left: 50%;
@@ -1907,6 +1948,7 @@ html.fs-l .drawer {
   opacity: 1;
 }
 
+/* The gate screen: nobody signed in, or no field access (app.js showGate). */
 .gate {
   padding-top: 3rem;
   text-align: center;
@@ -2004,6 +2046,8 @@ html.hc .entry--bad {
   }
 }
 
+/* Windows High Contrast and other forced colours drop backgrounds: these parts would lose
+   their shape, so they get a border in the system text colour. */
 @media (forced-colors: active) {
   .mgroup__bar,
   .mgroup__box,

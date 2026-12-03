@@ -7,6 +7,13 @@
 // slipping in: the only blanks allowed are the marked "[TEAM RESEARCH: …]" and
 // "[TEAM TO FILL]" spaces.
 
+// Unlike the other files here, this one starts no app and makes no database: it only
+// reads files from the repository, so it runs in well under a second. A failure here
+// means a document drifted from its source (a cost, a subnet range, a security group
+// id, an email template's words) or lost a section the grading spec requires. Fix the
+// document, or, if the change was on purpose, update the test and record why in
+// docs/DECISIONS.md. Note that docs/RUNBOOK.md and infra/ are checked here, so an edit
+// to them can turn this file red.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -32,6 +39,8 @@ const DOCS = [
 ];
 
 /** Text of one `## Heading` section (up to the next heading of the same or higher level). */
+// Fails the test (through assert) when the heading is missing, so calling it alone is
+// enough to prove a section exists.
 function section(text, heading) {
   const lines = text.split('\n');
   const start = lines.findIndex((l) => /^#{2,3} /.test(l) && l.replace(/^#+ /, '').trim() === heading);
@@ -53,6 +62,7 @@ function mermaidBlocks(text) {
   return [...text.matchAll(/^```mermaid\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
 }
 
+// Each required document exists and is more than a stub.
 describe('every document exists', () => {
   for (const rel of [...DOCS, 'infra/iam/srca-eb-ec2-role-policy.json', 'infra/iam/ec2-trust-policy.json', 'infra/vpc.yaml']) {
     test(rel, () => {
@@ -68,6 +78,9 @@ describe('every document exists', () => {
   });
 });
 
+// Placeholders are allowed only in the two marked forms, so a reader (or grader) can
+// see at once what the team still has to research; stray TODOs are not. Relative
+// links between documents must point at files that exist.
 describe('no placeholders except the marked spaces', () => {
   // "[TEAM RESEARCH: what to find]" and "[TEAM TO FILL]" / "[TEAM TO FILL: hint]" are the
   // only blanks allowed. A marker may wrap onto the next line, but must close.
@@ -215,6 +228,9 @@ describe('docs/AI_USE_DISCLOSURE.md (§20)', () => {
   });
 });
 
+// The diagram and tables are checked against infra/vpc.yaml and docs/infrastructure.md,
+// so the address ranges and security group ids in the architecture can never quietly
+// differ from what was deployed.
 describe('docs/ARCHITECTURE.md (§18, §20)', () => {
   const text = read('docs/ARCHITECTURE.md');
   const [diagram] = mermaidBlocks(text);
@@ -274,6 +290,8 @@ describe('docs/ARCHITECTURE.md (§18, §20)', () => {
   });
 });
 
+// The operations guide: every topic §20 asks for, the IS 404 CloudShell commands
+// character for character, the launch checklist and the email-authentication record.
 describe('docs/RUNBOOK.md (§20, §18)', () => {
   const text = read('docs/RUNBOOK.md');
 
@@ -388,6 +406,9 @@ describe('infra/README.md "What is not verified"', () => {
 });
 
 // The final polish's docs (FINAL_POLISH_PROMPT R16, R36, R38, R50, R52; DECISIONS §101 on).
+// The final polish's documents. The DECISIONS test expects exactly §101 to §154: adding
+// §155 makes it fail on purpose, so whoever adds a decision also updates its count and
+// the comment above it.
 describe('the final polish documents', () => {
   const guide = read('docs/ADMIN_GUIDE.md');
   const decisions = read('docs/DECISIONS.md');
@@ -397,11 +418,14 @@ describe('the final polish documents', () => {
 
   // §101-§138 are the polish's, §139 the build session's review fixes on main, §140 on
   // integration's (§148 the quarterly report's late decisions, §149 the final review's
-  // changes): one run, in order, no gap.
-  test('DECISIONS runs from §101 to §149 without a gap', () => {
+  // changes, §150 Julian's approval of the open calls, §151 the field app's name, §152
+  // Reports and documents as a section of Accountability, §153 example projects without
+  // their label, §154 Our impact's pages of 12, Julian 2026-12-03): one run, in order,
+  // no gap.
+  test('DECISIONS runs from §101 to §154 without a gap', () => {
     const numbers = [...decisions.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
     const polish = numbers.filter((n) => n >= 101);
-    assert.deepEqual(polish, Array.from({ length: 49 }, (_, i) => 101 + i));
+    assert.deepEqual(polish, Array.from({ length: 54 }, (_, i) => 101 + i));
   });
 
   test('R16: the Admin guide says how bounces, complaints and unsubscribe replies are handled', () => {
@@ -506,5 +530,17 @@ describe('the final polish documents', () => {
   test('R52: the privacy policy and the privacy page name Anthropic', () => {
     assert.match(privacyPage, /Anthropic/);
     assert.match(read('docs/PRIVACY_POLICY.md'), /Anthropic/);
+  });
+
+  // Integration review (2026-12-03). The forms list an example project only while
+  // show_example_data is on (local seeds; crm.js publicProjects), so the label switch
+  // (§153) never puts one there; and since §152 Reports and documents is a section of
+  // Accountability, which shows none of the three figures.
+  test('§152, §153: the guide and the README say where example projects and the figures show', () => {
+    const projects = flat(section(guide, 'Projects on the website'));
+    assert.match(projects, /are never offered on Donate or the forms/);
+    assert.doesNotMatch(projects, /listed with the other projects on the forms/);
+    assert.doesNotMatch(flat(readme), /figures on Home, Our impact and Reports and documents/);
+    assert.match(flat(readme), /so the figures on Home and Our impact stay at 0/);
   });
 });

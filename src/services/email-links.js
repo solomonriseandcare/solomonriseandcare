@@ -19,6 +19,26 @@
 // breaks links already sent (hand-over). Tokens are valid for 400 days and refused unread
 // when longer than 256 characters. A staff token can only ever turn off one staff alert
 // for one account: account mail (invites, security alerts) has no token at all.
+//
+// Who calls it: services/email.js unsubscribeFor makes the tokens (makePublicToken,
+// makeStaffToken, unsubscribeUrl) for the line after every email's footer and the
+// List-Unsubscribe header; src/routes/site/unsubscribe.js reads them (readToken);
+// services/email-suppress.js and the contact panel use emailHash. No table is read or
+// written here: a token carries everything it means, so the link works without a
+// database row per email.
+//
+// Why encryption and not a signed id: a signed token would still show the hash (or the
+// id) to anyone who sees the link, and a hash of an address can be guessed by hashing
+// likely addresses. AES-GCM both hides the payload and proves it was made here (the auth
+// tag), with one key.
+//
+// Payload layouts (big-endian, byte offsets):
+//   public (47 bytes): 0 version | 1 type | 2 category code | 3-34 SHA-256 of the address
+//                      | 35-42 project id (0 = none) | 43-46 issue day (days since 1970, UTC)
+//   staff  (15 bytes): 0 version | 1 type | 2 alert kind code | 3-10 user id
+//                      | 11-14 issue day
+// The token itself is base64url(iv 12 bytes | ciphertext | auth tag 16 bytes), about
+// 100 characters for a public link.
 
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import config from '../config.js';
@@ -50,10 +70,17 @@ const byCode = (codes) => new Map(Object.entries(codes).map(([k, v]) => [v, k]))
 const CATEGORY_BY_CODE = byCode(CATEGORY_CODES);
 const KIND_BY_CODE = byCode(STAFF_KIND_CODES);
 
+// The derived key and the secret it came from: derived again only if the secret in
+// config changes (tests swap it; production never does while running).
 let cachedKey = null;
 let cachedFrom = null;
 
-/** The 32-byte AES key, derived once per secret. */
+/**
+ * The 32-byte AES key, derived once per secret. HKDF with a fixed label per source, so
+ * the key made from SESSION_SECRET is never the same bytes as the session's own use of
+ * that secret, and switching to EMAIL_LINK_SECRET is a clean change of key (links made
+ * before the switch stop working, so it is best set before the first emails go out).
+ */
 function linkKey() {
   const secret = config.emailLinkSecret ?? config.sessionSecret;
   if (cachedKey && cachedFrom === secret) return cachedKey;
@@ -74,6 +101,7 @@ export function emailHash(email) {
   return createHash('sha256').update(String(email ?? '').trim().toLowerCase(), 'utf8').digest('hex');
 }
 
+// Whole UTC days since 1970: a token only needs day precision for its 400-day life.
 const dayOf = (now) => Math.floor(new Date(now).getTime() / DAY_MS);
 
 /**
@@ -90,6 +118,15 @@ export function sealPayload(payload) {
   return Buffer.concat([iv, ct, cipher.getAuthTag()]).toString('base64url');
 }
 
+/**
+ * Decrypt a token and check its auth tag. Returns the plain payload, or null for
+ * anything that is not a token sealed with this key (wrong shape, too short, tampered,
+ * another key). The shape and length checks come first, so junk never reaches the
+ * cipher. The AAD label ties tokens to this one use: bytes sealed for another purpose
+ * with the same key would not open here.
+ * @param {string} token
+ * @returns {Buffer|null}
+ */
 function openToken(token) {
   if (typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH || !TOKEN_SHAPE.test(token)) return null;
   const raw = Buffer.from(token, 'base64url');
@@ -104,6 +141,7 @@ function openToken(token) {
   }
 }
 
+// A database id: a positive safe integer, or null.
 const positiveId = (v) => {
   const n = Number(v);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
@@ -163,7 +201,11 @@ export function readToken(token, { now = Date.now() } = {}) {
   if (!p || p.readUInt8(0) !== VERSION) return null;
   const type = p.readUInt8(1);
   const today = dayOf(now);
+  // Issued today or earlier (a token "from the future" can only come from a wrong
+  // clock or a forged payload) and no more than TOKEN_VALID_DAYS ago.
   const fresh = (day) => day <= today && today - day <= TOKEN_VALID_DAYS;
+  // The exact payload length is checked with the type, so a staff payload can never be
+  // read as a public one or the other way round.
   if (type === TYPE_PUBLIC && p.length === 47) {
     const category = CATEGORY_BY_CODE.get(p.readUInt8(2));
     const pid = Number(p.readBigUInt64BE(35));

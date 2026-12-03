@@ -29,7 +29,11 @@ export const PERMISSIONS_POLICY = [
 /** Paths that are never for search engines (exact, or followed by / ? or end). */
 export const NOINDEX_PATH = /^\/(admin|field|login|mfa|invite|logout|api|get-involved\/universities\/my)(\/|$)/;
 
-/** @type {import('express').RequestHandler} */
+/**
+ * Adds Permissions-Policy to every response and X-Robots-Tag to the private addresses.
+ * Mounted once in app.js, before static files, so even CSS and images carry them.
+ * @type {import('express').RequestHandler}
+ */
 export function extraHeaders(req, res, next) {
   res.set('Permissions-Policy', PERMISSIONS_POLICY);
   if (NOINDEX_PATH.test(req.path)) res.set('X-Robots-Tag', 'noindex, nofollow');

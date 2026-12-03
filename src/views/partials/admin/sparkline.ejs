@@ -2,6 +2,12 @@
   A small bar chart (admin-shell.md §6.6): one bar per value, drawn as SVG (attributes,
   not inline styles, so the CSP allows it). role="img" with every value in words.
     include('../../partials/admin/sparkline', { values: [{label, value}], label, height })
+
+  Included by the Dashboard's page-views card (views/admin/dashboard/_views-card.ejs).
+  Each bar is 8 units wide on a 12-unit step; heights are scaled to the largest value
+  (at least 1, so an all-zero week draws flat 2-unit stubs, not a division by zero).
+  preserveAspectRatio="none" lets CSS stretch it to the card's width. The colour comes
+  from admin.css (.sparkline rect), not from attributes.
 %><%
   const sv = locals.values ?? [];
   const h = locals.height ?? 48;

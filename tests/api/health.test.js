@@ -1,6 +1,16 @@
 // Foundation checks: health endpoints (§11.1), the security headers every response
 // carries (§15), caching of static assets (§16), the error shapes every client relies
 // on, and the HTTPS fallback (§15, §17.6).
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data) and the real app; most checks are plain anonymous requests. The
+// client-address tests sign in an admin and read back what /api/health/deep saw, so they
+// check the trust-proxy setting the app really uses. The HTTPS fallback is tested on a
+// tiny Express app that mounts only the redirect middleware with redirects switched on
+// (they are off under NODE_ENV=test; production.test.js checks the real thing).
+// Why it matters: the load balancer decides whether an instance is healthy from
+// /api/health, so it must answer without touching the database; and every response
+// must carry the same security headers and error shapes the clients rely on.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +27,8 @@ const EXPECTED_CSP =
   "connect-src 'self';worker-src 'self' blob:;child-src blob:;frame-src 'self';frame-ancestors 'self';" +
   "form-action 'self';base-uri 'self';object-src 'none'";
 
+// The shallow health check the load balancer polls: always 200, never cached, and no
+// database call, so a slow database never takes every instance out of service.
 describe('GET /api/health', () => {
   test('answers 200 {"ok":true,"time":ISO} and is never cached', async () => {
     const res = await request.get('/api/health').expect(200).expect('Content-Type', /json/);
@@ -41,6 +53,7 @@ describe('GET /api/health', () => {
   });
 });
 
+// The deep check (database reachable) is for signed-in admins only.
 describe('GET /api/health/deep', () => {
   test('requires a signed-in admin (JSON 401 for the API)', async () => {
     const res = await request.get('/api/health/deep').expect(401);
@@ -89,6 +102,8 @@ describe('client address behind the load balancer and nginx', async () => {
   });
 });
 
+// Headers on every response: the CSP, a request id for tracing a problem in the logs,
+// and no HSTS outside production.
 describe('security headers', () => {
   test('every response carries exactly the §15 content security policy (plus frame-src)', async () => {
     // With no satellite tile host configured (MAP_TILES_URL unset), the field app and
@@ -113,6 +128,8 @@ describe('security headers', () => {
   });
 });
 
+// Static files are cached for a year because each address carries a content hash
+// (asset()), so a new version always has a new address.
 describe('static files', () => {
   test('fonts and vendor files are cached for a year', async () => {
     const font = await request.get('/fonts/figtree-400.woff2').expect(200);
@@ -130,6 +147,8 @@ describe('static files', () => {
   });
 });
 
+// The error shapes clients rely on: JSON for the API, the editable 404 page for pages,
+// and a redirect to sign-in for admin pages.
 describe('errors', () => {
   test('unknown API paths answer the JSON error shape', async () => {
     const res = await request.get('/api/does-not-exist').expect(404);

@@ -1,9 +1,23 @@
 <%#
-  One project on an Our work page (§6.3): cover photo, name, focus pill, area, status
-  badge, progress (a goal with its bar or "Ongoing since {year}", brief 2.3.5; none for
-  a completed project without a goal, whose status badge already says so), last
-  approved update, summary and "Help with this project". The card is the project record (data-cms-source, §8.1); fixed
-  words are CMS blocks from src/content/pages/projectCards.js.
+  One project on an Our work page (§6.3): cover photo, the "Featured on the map" star,
+  status badge, name, the project's tags as pills, area, progress (a goal with its bar
+  or "Ongoing since {year}", brief 2.3.5; none for a completed project without a goal,
+  whose status badge already says so), last approved update, the start of the summary
+  and "Help with this project". The card is the project record (data-cms-source,
+  §8.1); fixed words are CMS blocks from src/content/pages/projectCards.js.
+  Included by public/our-work.ejs (GET /our-work/:pillar). Our impact draws its own,
+  simpler card (impact.ejs).
+
+  What decides each part (all in loadProjects()/toProject() in src/routes/public.js):
+    photo       the chosen cover while it is publicly usable, else the newest usable
+                field photo, else none;
+    featured    a live published map pin and at least one approved entry, so the star
+                never promises a stop the tour leaves out;
+    Example     the project is an example, its photo is, or its numbers rest on
+                example entries (dataIsExample);
+    helpHref    /get-involved?project=<slug>; null for an example project on the
+                live site (D7), which takes no help or donations.
+  The next check-in date is never shown (see the note below).
     project     a loadProjects() item (src/routes/public.js)
     headingTag  'h2' (cards right under the page heading) or 'h3'
   Every card says "Help with this project", so each of those links is described by its
@@ -17,7 +31,7 @@
 <article class="content-card project-card"<%- cms.source('project', p.id) %>>
 <% if (p.photo) { -%>
   <div class="content-card__media">
-    <img<% if (cms.framed(p.photo.id)) { %> class="<%= cms.framed(p.photo.id) %>"<% } %> src="<%= p.photo.src %>" alt="<%= p.photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
+    <img<% if (cms.framed(p.photo.id)) { %> class="<%= cms.framed(p.photo.id) %>"<% } %> src="<%= p.photo.src %>" alt="<%= (locals.exampleLabels === false ? withoutExampleWords(p.photo.alt) : p.photo.alt) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
   </div>
 <% } -%>
   <div class="content-card__body">
@@ -26,7 +40,7 @@
       <span class="project-card__featured"><svg class="project-card__star" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg> <%- cms.text('project_card.featured') %></span>
 <% } -%>
       <%- cms.text(`project_card.status.${p.status}`, { attrs: { class: `badge badge--${p.status}` } }) %>
-<% if (p.isExample || p.photo?.isExample || p.dataIsExample) { -%>
+<% if (locals.exampleLabels !== false && (p.isExample || p.photo?.isExample || p.dataIsExample)) { -%>
       <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
     </p>

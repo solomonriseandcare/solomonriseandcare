@@ -12,16 +12,41 @@
     data-cms-source "project"; every fixed word is a CMS block
     (src/content/pages/project.js). Without JavaScript the photos scroll sideways and
     the map is left blank; public/js/site/photo-slider.js adds the arrows and the count,
-    public/js/site/static-map.js draws the map. -%>
+    public/js/site/static-map.js draws the map.
+
+    Route: GET /projects/:slug (src/routes/public.js). The slug is checked against the
+    slug pattern, then loadProjects({ slug }) finds it only if it is published (so never
+    a draft or a project in Recently deleted) and, for an example project, only while an
+    example switch admits it; anything else gets the editable 404 page. Locals:
+      project       a toProject() item (name, summary, tags, progress, publicLat/Lon,
+                    helpHref, isExample, dataIsExample)
+      results       projectResults(): the project's approved public figures
+      photos        loadPhotos(): publicly usable photos from approved entries (12 at
+                    most), the cover first
+      updates       loadUpdates(): approved field updates (24 at most), newest first,
+                    without the field worker's note
+      bannerPhoto / bannerImageKey   recordBanner(): the cover at full size, else the
+                    pillar page's banner
+    Privacy: the map marks publicLat/publicLon, the project's public point rounded to
+    2 decimals (about 1 km, §2.7). The exact point and the address are staff-only and
+    never selected for this page. -%>
 <%
   const p = project;
   const hasMap = p.publicLat != null && p.publicLon != null;
   const editing = cms.mode === 'edit';
+  // Example labels (§2.3) unless an admin turned them off (label_example_projects,
+  // DECISIONS §153; middleware/cmsLocals.js): then nothing here marks an example, and
+  // a sample picture's description loses its opening "Example illustration:"
+  // (withoutExampleWords).
+  const markExamples = locals.exampleLabels !== false;
 -%>
+<%# The banner: the project's own name and summary (its published version) over its
+    cover photo, then its tags and "Help with this project" (to /get-involved with the
+    project chosen; left out for an example project on the live site). -%>
 <section class="page-hero surface-dark<%= bannerPhoto || bannerImageKey ? ' page-hero--photo' : '' %>">
   <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">
-<% if (p.isExample) { -%>
+<% if (markExamples && p.isExample) { -%>
     <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
     <h1 class="page-hero__title"<%- cms.source('project', p.id) %>><%= p.name %></h1>
@@ -44,6 +69,12 @@
 <section class="section section--sand project-dash-section">
   <div class="wrap project-dash<%= photos.length ? '' : ' project-dash--no-photos' %>">
 
+<%# The dashboard: up to four cards in a grid (site.css "Project page dashboard").
+    Without photos the grid drops the photo column (project-dash--no-photos). -%>
+<%# Photos: a horizontal scroll-snap list. The list itself is focusable (tabindex="0")
+    so keyboard users can scroll it with the arrow keys; the count ("1 of 5") is a
+    polite live region that photo-slider.js updates from data-template. The srcset
+    offers the full-size file for the large slot, the thumbnail elsewhere. -%>
 <% if (photos.length) { -%>
     <section class="dash-card project-dash__photos" aria-labelledby="project-photos-heading" data-slider>
       <div class="dash-card__head">
@@ -60,11 +91,11 @@
           <li class="slider__slide">
             <figure<%- cms.source('media', photo.id) %>>
               <div class="slider__frame">
-                <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+                <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= (markExamples ? photo.alt : withoutExampleWords(photo.alt)) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
               </div>
-<% if (photo.caption || photo.isExample) { -%>
+<% if (photo.caption || (markExamples && photo.isExample)) { -%>
               <figcaption>
-<% if (photo.isExample) { -%>
+<% if (markExamples && photo.isExample) { -%>
                 <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
 <% if (photo.caption) { -%>
@@ -86,6 +117,8 @@
     </section>
 <% } -%>
 
+<%# Results: the project's approved public figures, number first. Staff see the
+    "Where does this number come from?" link (showSources, §9.7); visitors never do. -%>
     <section class="dash-card project-dash__results" aria-labelledby="project-results-heading">
       <%- cms.text('project.results.heading', { tag: 'h2', attrs: { id: 'project-results-heading', class: 'dash-card__title' } }) %>
 <% if (results.length) { -%>
@@ -93,7 +126,7 @@
 <% for (const r of results) { -%>
         <li class="dash-figure figure"<%- cms.source('metric', r.metricId) %>>
           <p class="dash-figure__value"><span class="display dash-figure__number figure__number"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="dash-figure__unit"><%= r.display.unit %></span><% } %></p>
-          <p class="dash-figure__label figure__label"><%= r.label %><% if (r.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+          <p class="dash-figure__label figure__label"><%= r.label %><% if (markExamples && r.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
 <% if (locals.showSources && r.sourceHref) { -%>
           <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
 <% } -%>
@@ -108,7 +141,7 @@
     <section class="dash-card project-dash__progress" aria-labelledby="project-progress-heading">
       <%- cms.text('project.progress.heading', { tag: 'h2', attrs: { id: 'project-progress-heading', class: 'dash-card__title' } }) %>
 <%# A real project whose progress rests on sample entries says so here (§2.3). -%>
-<% if (p.dataIsExample) { -%>
+<% if (markExamples && p.dataIsExample) { -%>
       <p><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
       <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}`, lastUpdateText: p.lastUpdateText }) %>
@@ -148,16 +181,16 @@
       <li class="update-card"<%- cms.source('field_report', u.id) %>>
 <% const photo = u.photos[0]; if (photo) { -%>
         <figure class="update-card__photo"<%- cms.source('media', photo.id) %>>
-          <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+          <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= (markExamples ? photo.alt : withoutExampleWords(photo.alt)) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
         </figure>
 <% } -%>
         <div class="update-card__body">
           <%- cms.text('project.updates.date', { tag: 'p', attrs: { class: 'update-card__date' }, vars: { date: u.dateText } }) %>
-          <p class="update-card__meta"><%- cms.text(`project.updates.type.${u.type}`, { attrs: { class: 'badge' } }) %><% if (u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+          <p class="update-card__meta"><%- cms.text(`project.updates.type.${u.type}`, { attrs: { class: 'badge' } }) %><% if (markExamples && u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
 <% if (u.figures.length) { -%>
           <ul class="update-card__figures">
 <% for (const f of u.figures) { -%>
-            <li<%- cms.source('metric', f.metricId) %>><span class="update-card__number"><%= f.display.number %></span><% if (f.display.unit) { %> <span class="update-card__unit"><%= f.display.unit %></span><% } %> <span class="update-card__label"><%= f.label %></span><% if (f.isExample && !u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></li>
+            <li<%- cms.source('metric', f.metricId) %>><span class="update-card__number"><%= f.display.number %></span><% if (f.display.unit) { %> <span class="update-card__unit"><%= f.display.unit %></span><% } %> <span class="update-card__label"><%= f.label %></span><% if (markExamples && f.isExample && !u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></li>
 <% } -%>
           </ul>
 <% } -%>
@@ -168,6 +201,9 @@
   </div>
 </section>
 <% } -%>
+<%# The page's scripts, only when they have something to do: the map script when there
+    is a public point, the slider script when there is more than one photo or any
+    update to scroll through. -%>
 <% if (hasMap) { -%>
 <script type="module" src="<%= asset('/js/site/static-map.js') %>"></script>
 <% } -%>

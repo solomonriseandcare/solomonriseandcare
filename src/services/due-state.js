@@ -6,6 +6,15 @@
 // Days are 'YYYY-MM-DD' calendar days. A Date (a timestamptz) is first read as its day
 // on the staff clock, so 23:30 in Honiara is still that day even though it is the
 // next day's 12:30 UTC.
+//
+// The staff clock is the staff_time_zone setting (Settings), else STAFF_TZ from the
+// environment (config.staffTz; Pacific/Guadalcanal in production). Callers that only
+// have the environment's value use the sync functions; staffToday reads the setting.
+// Callers: services/checkins.js (askedNow, the project page's "What workers are asked
+// now"), the field API and its bootstrap (routes/api/field.js, services/sync.js), and
+// other services that need the staff day (media, documents, the quarterly report and
+// its AI draft). No tables except settings (read). Note that checkins.js has its own
+// staffToday, which asks the database (srca_today()) and returns a bare string.
 
 import config from '../config.js';
 import { dayIn } from './holidays.js';
@@ -50,6 +59,8 @@ export function todayIn(tz = config.staffTz, now = new Date()) {
  * @returns {Promise<{today: string, tz: string}>}
  */
 export async function staffToday({ now = new Date(), trx } = {}) {
+  // A failed settings read falls back to the environment's zone rather than failing
+  // the page: a day computed in the configured zone is still right in production.
   const tz = await getSetting('staff_time_zone', trx ? { trx } : undefined).catch(() => config.staffTz);
   return { today: dayIn(tz, now), tz };
 }
@@ -62,6 +73,7 @@ export async function staffToday({ now = new Date(), trx } = {}) {
  * @returns {'late'|'due'|'upcoming'}
  */
 export function dueState(date, today, { tz = config.staffTz } = {}) {
+  // 'YYYY-MM-DD' strings compare correctly as text, so no Date maths is needed.
   const day = toStaffDay(date, tz);
   const now = today === undefined ? todayIn(tz) : toStaffDay(today, tz);
   if (day < now) return 'late';

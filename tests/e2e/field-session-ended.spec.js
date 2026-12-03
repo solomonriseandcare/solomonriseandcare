@@ -16,6 +16,13 @@
 //      gate straight away, with the projects already gone.
 //
 // Phone-sized (Pixel 7). Each test uses an account of its own on a project of its own.
+// Each project is made through the admin's real project page with an exact point, so
+// the test can see that point arrive on the phone and then leave it.
+//
+// The rule in short: only an answer from SRCA itself ("your session has ended", 401)
+// wipes the phone; a missing network never does, because a worker in the field must be
+// able to keep working offline. What the worker made stays in the outbox for whoever
+// signs in next on that account.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -53,6 +60,7 @@ function metaValue(page, key) {
   );
 }
 
+// The Cache Storage the app keeps project thumbnails in; it must be emptied too.
 const thumbCacheExists = (page) => page.evaluate(() => caches.has('srca-field-thumbs'));
 
 /** An account of the test's own on a project of its own with an exact point. */
@@ -96,6 +104,8 @@ async function cached(page) {
   };
 }
 
+// Script errors fail the test. The 401 the ended session answers is expected, as are
+// network errors while offline.
 function watchProblems(page) {
   const problems = [];
   page.on('pageerror', (e) => problems.push(e.message));
@@ -171,6 +181,9 @@ test('deactivated: airplane mode keeps everything; the next sync with signal dro
   expect(problems, 'no script errors').toEqual([]);
 });
 
+// The app is not running when the admin acts, so the wipe must happen on the next open,
+// before any project is drawn; the gate is shown at /field/ itself, not by a redirect
+// to /login, so the outbox stays readable by the app.
 test('Sign out all devices while the app is closed: opening it with signal shows the gate with the projects already gone', async ({ page, browser, baseURL }) => {
   test.setTimeout(3 * 60_000);
   const problems = watchProblems(page);

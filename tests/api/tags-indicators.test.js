@@ -4,12 +4,21 @@
 // unused one; Bring back; each indicator's On website switch (is_public + approval,
 // only with SRCA's own meaning). Replaces project-tags.test.js and the Numbers we
 // count screen tests.
+//
+// Set-up: one app and database for the file, one published example project, ready
+// sessions from signedInCookie (the "editor" here is an admin since R23) and a field
+// user who "sends" the approved entries written straight to the tables. Admin actions
+// go through the real form routes; a few rules are checked on the services
+// (projectTags.js, metrics.js) directly. Why "retire" rather than delete: an item
+// still used by a project or by past numbers must not vanish from history, so Remove
+// only hides it from new choices and from the public site; an unused one is deleted.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { createUser, signedInCookie } from '../helpers/auth.js';
+import { impactPages } from '../helpers/impact.js';
 
 const { request, db } = await createTestApp();
 const tagsService = await import('../../src/services/projectTags.js');
@@ -28,6 +37,7 @@ async function session(roles) {
 }
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
+// The flash message shown once on the next page; tick() makes names unique.
 const flashOf = async (who) => /class="toast__text">([^<]*)</.exec((await page(who, '/admin/projects/tags').expect(200)).text)?.[1] ?? '';
 const tag = (id) => db('project_tags').where({ id }).first();
 const metric = (id) => db('metric_definitions').where({ id }).first();
@@ -59,6 +69,7 @@ before(async () => {
   projectId = p.id;
 });
 
+// One approved entry holding a value for this metric, so the metric counts as used.
 async function approvedValue(metricId, value) {
   const [r] = await db('field_reports')
     .insert({
@@ -138,12 +149,13 @@ describe('tags', () => {
     assert.equal(await tag(unused.id), undefined, 'deleted');
     assert.match(await flashOf(editor), /Deleted the tag/);
 
-    // Off the public website: no pill on Our impact and no filter chip.
-    const impact = await request.get('/about/impact').expect(200);
-    assert.doesNotMatch(impact.text, new RegExp(used.name));
+    // Off the public website: no pill on Our impact and no filter chip, on any page of
+    // its list (12 cards a page, DECISIONS §154).
+    const impactText = async () => (await impactPages(request)).map((d) => d.raw).join('\n');
+    assert.doesNotMatch(await impactText(), new RegExp(used.name));
 
     await form(editor, `/admin/projects/tags/${used.id}/restore`).expect(303);
-    assert.match((await request.get('/about/impact').expect(200)).text, new RegExp(used.name), 'back on Our impact');
+    assert.match(await impactText(), new RegExp(used.name), 'back on Our impact');
     assert.equal((await tag(used.id)).retired_at, null);
     assert.ok(await db('audit_log').where({ action: 'project_tag.restore', entity_id: String(used.id) }).first());
   });
@@ -172,6 +184,9 @@ describe('tags', () => {
   });
 });
 
+// Indicators are the numbers field staff report. Only admins add them. A new one is
+// private until an admin turns On website, which also needs SRCA's own written meaning,
+// so the public never sees a number without its definition.
 describe('indicators', () => {
   test('+ New indicator (admins): a name and a unit, plain defaults; the same name gives the existing one', async () => {
     const label = `Example wells ${tick()}`;
@@ -257,6 +272,9 @@ describe('indicators', () => {
     assert.ok(await db('audit_log').where({ action: 'metric.hide_from_website', entity_id: String(m.id) }).first());
   });
 
+  // Changing how a number is counted (here sum to latest) is a change of meaning, so
+  // it clears the approval and takes the number off the website until an admin turns it
+  // back on.
   test('Rename: a counting change takes it off the website; a stale form is refused', async () => {
     const m = await metrics.createIndicator({ label: `Counting indicator ${tick()}`, unit: 'people' }, { user: admin });
     const label = (await metrics.getIndicator(m.id)).label;
@@ -273,6 +291,9 @@ describe('indicators', () => {
   });
 });
 
+// The seeded indicators start with a "Needs SRCA definition" placeholder counting
+// rule. A placeholder keeps the number off the website, so nothing half-defined is
+// ever published.
 describe('the seeded SRCA indicators (FA-2)', () => {
   test('Rename shows the counting rule; a placeholder rule keeps it off the website and the note names it; emptied or written, it can go on', async () => {
     const row = await db('metric_definitions').where({ key: 'employees' }).first();

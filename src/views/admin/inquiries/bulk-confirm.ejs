@@ -4,6 +4,10 @@
   behind requireRecentMfa(15); posts the same choice with confirmed=1, and the POST
   checks the code again. The words and the form are the shared partial.
   Locals: tabs, currentTab, choice, post, names.
+  Rendered by GET /admin/inquiries/bulk/confirm and GET
+  /admin/inquiries/contacts/bulk/confirm. `names` is one line per chosen item, worked
+  out by the route (a spam message or a contact with applications says it will be
+  kept). The Back link goes to choice.back, the list the person came from.
 %>
 <%- include('../../partials/admin/page-header', { title: choice.words.title, tabs, currentTab: locals.currentTab, help: locals.guideAnchor ?? 'answering-an-inquiry', back: { href: choice.back, label: 'Back to the list' } }) %>
 <%- include('../../partials/admin/bulk-confirm', { choice, post, names }) %>

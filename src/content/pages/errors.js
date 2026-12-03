@@ -1,6 +1,11 @@
 // CMS registry declarations for the error pages (404, 403, 500…) rendered by
 // src/middleware/errors.js. They are public pages too, so their text is editable like
 // any other (§8.1). Owned by the CMS engineer.
+//
+// An error page must still render when the database is down, so these words go
+// through the same snapshot as every page: the last cached copy, else the defaults
+// below (services/cms.js loadContent). Keep the defaults sensible on their own.
+// The editor shows them in the "Error messages" view (words only, no frame).
 
 const PAGE = 'Error pages';
 

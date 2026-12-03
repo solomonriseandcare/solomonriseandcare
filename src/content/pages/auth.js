@@ -3,7 +3,12 @@
 // editable (§8.1). Owned by the auth engineer; rendered by src/views/public/auth/*.ejs.
 //
 // Error messages are deliberately generic (§15): none of them says whether an email
-// has an account or whether that account is locked.
+// has an account or whether that account is locked. An editor can reword them, but
+// should keep them generic for the same reason.
+//
+// The figures in the defaults (5 tries, 15 minutes, 12 and 72 characters, 7-day
+// invites) describe rules enforced in the auth code; a change there needs a change of
+// wording here too, since nothing ties the two together.
 
 const PAGE = 'Staff sign-in';
 
@@ -33,7 +38,7 @@ const RECOVERY = 'Using a recovery code';
 export const blocks = [
   // Sign-in
   text('auth.login.title', SIGN_IN, 'Heading (also the browser tab title)', 'Staff sign-in', 60),
-  text('auth.login.intro', SIGN_IN, 'Sentence under the heading', 'Sign in to the SRCA admin or the field app.', 200),
+  text('auth.login.intro', SIGN_IN, 'Sentence under the heading', 'Sign in to the SRCA admin or Rise OnTheGo.', 200),
   text('auth.login.email_label', SIGN_IN, 'Label for the email box', 'Email', 40),
   text('auth.login.password_label', SIGN_IN, 'Label for the password box', 'Password', 40),
   text('auth.login.submit', SIGN_IN, 'Sign-in button', 'Sign in', 30),
@@ -52,8 +57,8 @@ export const blocks = [
   text(
     'auth.login.no_field_notice',
     SIGN_IN,
-    'Message in the admin when someone without the field app signed in from it',
-    "This account can't use the field app, so you're in the admin instead. Ask an SRCA admin if you need the field app.",
+    "Message in the admin when someone who can't use Rise OnTheGo signed in from it",
+    "This account can't use Rise OnTheGo, so you're in the admin instead. Ask an SRCA admin if you need it.",
     200,
   ),
   text('auth.login.invite_note', SIGN_IN, 'Note about how to get an account', 'You must have an invite from SRCA to sign up.', 160),

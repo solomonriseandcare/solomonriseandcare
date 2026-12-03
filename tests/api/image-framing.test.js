@@ -1,12 +1,25 @@
 // Image framing (DECISIONS §62): editors move a picture within its frame so the
 // important part stays in view where a card or banner crops it. The point is saved on
 // the image block's version (content_versions.focal_x / focal_y), so it is a draft
-// until published, goes through approval like any change, keeps its history, and the
-// public page draws it as classes (the CSP allows no style attribute). A picture never
-// framed keeps its placement's own default.
+// until published, is staged like any change (the approval queue is gone, brief §2.4),
+// keeps its history, and the public page draws it as classes (the CSP allows no style
+// attribute). A picture never framed keeps its placement's own default.
 //
-// Also: the editor and review screens that show it (Edit visually's Draft / Live switch,
-// the approval comparison).
+// Also: the editor screens that show it (the Website editor's Draft / Live switch, the
+// publish summary), a picture's own framing used wherever it appears, framing per place
+// in the Website editor, and the cards on Projects on the website.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() syncs the CMS registry so every website block exists, and signs
+// in an admin, a Website editor and a viewer with signedInCookie(). Most tests work on
+// one block, the About page banner (KEY), through the real content API, then fetch the
+// public page and read the classes on its <img>. Pictures and projects are inserted
+// directly. The describes run in order and share the block's state; the last tests of
+// some groups put the illustration and the usual framing back for the groups after them.
+// Why it matters: the CSP forbids style attributes, so framing reaches the page only as
+// classes (cms-fx-NN, cms-fy-NN) that site.css turns into object-position. And framing
+// is a change to a public page like any other: invisible to visitors until published,
+// kept in history, and refused when the form is stale.
 
 import { test, describe, before, after } from 'node:test';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -18,15 +31,18 @@ const { request, db } = await createTestApp();
 const cms = await import('../../src/services/cms.js');
 const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
 
+// The block and page most tests frame, and the content API address of a block.
 const KEY = 'about.hero.image'; // the About banner, the registry's illustration by default
 const PAGE = '/about';
 const block = (key) => `/api/admin/content/blocks/${encodeURIComponent(key)}`;
 
+// A signed-in staff member plus their CSRF token, read from the session API.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
   return { id, cookie, csrf: res.body.csrfToken };
 }
+// A request as staff, adding the CSRF token on writes.
 const send = (who, method, url, body) => {
   const r = request[method](url).set('Cookie', who.cookie);
   if (method !== 'get') r.set('X-CSRF-Token', who.csrf);
@@ -44,6 +60,9 @@ before(async () => {
 });
 after(() => cms.clearCache());
 
+// Framing on a website image block: saved on the block's version as a draft, shown in
+// the preview, live only once published, with the publish summary describing it in
+// words.
 describe('framing is saved with the image, as a draft, and published like any change', () => {
   test('a picture never framed keeps its default: no framing classes', async () => {
     const res = await request.get(PAGE).expect(200);
@@ -133,6 +152,8 @@ describe('framing is staged like any change (no approval queue)', () => {
   });
 });
 
+// The Website editor opens on the draft, with a Draft / Live switch, so editors see
+// their unpublished framing.
 describe('the Website editor: which version is shown', () => {
   test('a Draft / Live switch, with Draft on', async () => {
     const res = await send(people.editor, 'get', '/admin/website?page=about').expect(200);
@@ -143,11 +164,12 @@ describe('the Website editor: which version is shown', () => {
 });
 
 // "Make it so you can frame all pictures": a picture's own framing (media.focal_x /
-// focal_y), set in Photos & files, is used wherever the picture appears outside a
+// focal_y), set through the library API (Photos & files was its screen until brief
+// §2.13), is used wherever the picture appears outside a
 // website image block (project banners, cards and photo grids, business pages, partner
 // logos, Donate choices, the map tour), and inside a block that has no framing of its
 // own. A block's own framing still wins in that one place.
-describe('every picture: its own framing from Photos & files', () => {
+describe('every picture: its own framing, set through the library', () => {
   let mediaId;
   let slug;
 
@@ -227,6 +249,8 @@ describe('every picture: its own framing from Photos & files', () => {
 // history's Undo brings the earlier framing back; the project screens frame the
 // picture itself (media.focal_*), a newly chosen cover and Projects on the website
 // included.
+// The same picture may be framed differently in each place it appears; each place's
+// framing is a draft until published and can be undone from Activity history.
 describe('framing per place in the new Website editor: draft, Preview, Publish, Undo', () => {
   const HISTORY = 'about.history.photo'; // the round photo beside About's history
   const classOf = (html, key) => new RegExp(`<img[^>]*data-cms-key="${key.replace(/\./g, '\\.')}"[^>]*>`).exec(html)?.[0].match(/class="([^"]*)"/)?.[1] ?? null;
@@ -309,6 +333,8 @@ describe('framing per place in the new Website editor: draft, Preview, Publish, 
   });
 });
 
+// Projects on the website: the cover picture each project's cards show, framed on that
+// screen and saved at once, with the same stale-form protection as the project page.
 describe('Projects on the website: the picture each project’s cards show', () => {
   let project;
   let picture;

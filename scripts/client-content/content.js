@@ -23,6 +23,10 @@
 //   feeds them.
 // - HELD_BACK lists what SRCA has supplied but not yet confirmed for publication. The
 //   loader refuses to run if any of their marker phrases appears in a text below.
+//
+// Read by scripts/load-client-content.mjs and tests/api/client-content.test.js only;
+// the running app never imports it. Changing a word here changes nothing on the site
+// until someone runs the loader with --apply, which publishes it as a new version.
 
 import { SEED } from '../../src/content/pages/_page.js';
 
@@ -30,10 +34,13 @@ import { SEED } from '../../src/content/pages/_page.js';
 function esc(text) {
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+// Small builders for the only structure the CMS keeps. p() escapes its text; ul() does
+// not, because its items are already HTML (from labelled(), tel() or esc()).
 const p = (text) => `<p>${esc(text)}</p>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 /** A list item that starts with a bold label, as every such list on the site (the label shows on its own line): "<strong>Label</strong> Text." */
 const labelled = (name, text) => `<strong>${esc(name)}</strong> ${esc(text)}`;
+/** A phone number as a tap-to-call link: the href keeps only + and digits (tel:+6777566868). */
 const tel = (shown) => `<a href="tel:${shown.replace(/[^+0-9]/g, '')}">${esc(shown)}</a>`;
 
 // The change notes on the versions this content writes (shown in "See earlier
@@ -92,6 +99,8 @@ const MISSION = [
 // The founding year comes from the spec's own sentence (§1.1, §6.3 seed copy), as
 // CLIENT_CONTENT §3 asks; SRCA wrote the founders' bio for the website, which is the
 // owner approval spec §1.1 asks for.
+// Read, not retyped, so the year can only change in one place. If the seed sentence is
+// reworded, importing this file throws and the loader stops before reading the database.
 const FOUNDED_YEAR = SEED.mission.match(/established in (\d{4})\./)?.[1];
 if (!FOUNDED_YEAR) throw new Error('src/content/pages/_page.js SEED.mission no longer gives the founding year; update scripts/client-content/content.js');
 
@@ -197,5 +206,8 @@ export const HELD_BACK = Object.freeze([
   { what: 'Any programme figures (none are in the profile; public numbers come from approved field data)', marker: null },
 ].map((h) => Object.freeze(h)));
 
-/** photos.json entries never loaded, whatever they say: About uses the founders' own portraits (public/img/about). */
+/**
+ * photos.json entries never loaded, whatever they say: About uses the founders' own
+ * portraits (public/img/about). Skipped before the file is even read.
+ */
 export const PHOTOS_NEVER_LOADED = Object.freeze(['42-founders-portrait.jpg']);

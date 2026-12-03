@@ -9,6 +9,9 @@
 // from Website editors (design D4), so what an unsubscribe page promises can only be
 // changed by staff who can change the emails themselves.
 //
+// They are not in any Website editor view: website-editor.js NOT_IN_EDITOR lists the
+// Emails page, and Inquiries → Automatic emails is where they are changed.
+//
 // Tokens: {project} the project a project-update link is about; {alert} the name of
 // the staff alert a staff link turns off; {email} SRCA's contact address (the
 // global.footer.email block).

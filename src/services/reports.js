@@ -27,6 +27,44 @@
 // resend" (services/sync.js createRevision) takes the same lock, so a decision and a
 // revision can't interleave, and the form carries the version it was opened at: an
 // approval of content the reviewer never saw is refused (409 stale_entry).
+//
+// The name is historical: "reports" are field reports (field_reports rows), what the
+// screens now call field entries. Public documents and the quarterly report live in
+// other files (content/pages/reports.js, services/quarterly-reports.js).
+//
+// Who calls it (every caller checks the capability first; this file checks the rules
+// that depend on the entry itself):
+//   * src/services/review.js (Projects → To review cards): approveEntry,
+//     reviewPendingPhotos, and the loaders baseSelect and decorateAll.
+//   * src/routes/admin/projects-review.js: sendBack ("Send back" on a card).
+//   * src/routes/admin/entries.js (/admin/entries/:id, one entry): getEntry, rejectEntry,
+//     withdrawEntry, staffEdit, resolveConflict, setPhotoDecision. Viewing needs
+//     entries.view (admins and View only); deciding needs entries.review (admins).
+//   * src/routes/admin/projects-stories.js: confirmFieldStory (Stories → Confirm).
+//   * src/services/data.js (Data → Tables, admins): staffEdit, withdrawEntry, rejectEntry.
+//
+// Tables written: field_reports (status, reviewed_by/at, review_comment, version and
+// the content columns), field_report_checkins (which entry completes a check-in),
+// field_metric_values (on a staff edit or a kept phone version), field_report_revisions
+// (history and conflicts), media (review_status, people_in_photo), media_consents,
+// stories and story_versions (through services/stories.js), audit_log. Read besides:
+// projects, business_profiles(+versions), users, v_checkins, project_checkin_rules,
+// consent_records, v_media_public_usable, metric definitions (checkins.js metricCatalog).
+//
+// Privacy: an entry's GPS point, note and consent names are staff-only. GPS is shown to
+// staff with its distance from the project's public point; consent names only to people
+// with consent.manage (consentsFor). Nothing in this file feeds a public page directly:
+// the public site reads its own views, which only see approved entries and usable photos.
+//
+// Status flow of an entry (field_reports.status):
+//   * pending_review → approved (approveEntry, confirmFieldStory), needs_changes
+//     (sendBack) or rejected (rejectEntry).
+//   * needs_changes → back to pending_review when the phone sends its fix
+//     (services/sync.js), or straight to approved or rejected if the reviewer changes
+//     their mind.
+//   * approved → withdrawn (withdrawEntry), or pending_review again when a phone
+//     version is kept (resolveConflict 'phone').
+//   * rejected and withdrawn are closed: no edit, no decision.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -86,9 +124,13 @@ export const WAITING_SQL = `(fr.status = 'pending_review' or ${PHOTOS_TO_REVIEW_
 // ---------------------------------------------------------------------------------
 // Small helpers
 
+// A non-empty string after trimming.
 const hasText = (s) => typeof s === 'string' && s.trim().length > 0;
+// A numeric column (numeric arrives from pg as a string) as a number, keeping null.
 const num = (v) => (v == null ? null : Number(v));
+// "1 photo", "2 photos".
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// An int array column as numbers (null → []).
 const idList = (arr) => (arr ?? []).map(Number);
 
 // Metric labels are titles ("Attendance"); inside "✓ attendance" they read lower-case
@@ -100,14 +142,18 @@ function inSentence(label) {
 }
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+// Field entries have UUID ids made on the phone (so an offline phone can name its own
+// entry before the server has seen it).
 const reportIdSchema = z.guid();
 
+/** An entry id from a URL or form, lower-cased, or a 404 (never a 500 for a bad id). */
 function parseReportId(id) {
   const r = reportIdSchema.safeParse(id);
   if (!r.success) throw new HttpError(404, 'not_found', 'That field entry was not found.');
   return r.data.toLowerCase();
 }
 
+/** The person deciding (opts.user or the request's user), or 401: every decision is audited by name. */
 function actorOf(opts) {
   const user = opts.user ?? opts.req?.user;
   if (!user) throw new HttpError(401, 'unauthenticated', 'Please sign in.');
@@ -123,6 +169,7 @@ async function staffZone() {
   }
 }
 
+/** An instant as staff read it ("3 Mar 2026, 2:15 pm"), in the staff zone; '' for none. */
 function formatWhen(date, tz) {
   if (!date) return '';
   try {
@@ -141,11 +188,17 @@ function distanceKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
-/** The latest calendar date anywhere on Earth now (UTC+14), as sync.js bounds visit dates. */
+/** The latest calendar date anywhere on Earth now (UTC+14), as sync.js bounds a phone's visit dates. */
 function latestPossibleDate() {
   return new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+/**
+ * The entry's location for the review screen (staff only): the exact point to five
+ * decimals (about a metre), its accuracy, and how far it is from the project's public
+ * point, which helps a reviewer spot an entry sent from the wrong place. Without a
+ * point, the reason the phone gave (denied, unavailable, skipped).
+ */
 function gpsView(g, projectPoint) {
   if (g.status !== 'captured' || g.lat == null || g.lon == null) {
     return { status: g.status, captured: false, text: GPS_LABELS[g.status] ?? 'No location.' };
@@ -169,6 +222,13 @@ function gpsView(g, projectPoint) {
 // ---------------------------------------------------------------------------------
 // Loading entries (shared by the queue and the detail page)
 
+/**
+ * Add the joins and columns every entry screen needs to a `field_reports as fr` query:
+ * the project (its name, or its business's name for a business project), the project's
+ * public point (for the distance), whether it is an example or in Recently deleted,
+ * the sender's and reviewer's names, and whether a phone version waits for a choice.
+ * Used by getEntry here and by review.js for the To review cards.
+ */
 export function baseSelect(q) {
   return q
     .join('projects as p', 'p.id', 'fr.project_id')
@@ -219,6 +279,7 @@ async function loadCheckins(conn, reportIds) {
   return map;
 }
 
+/** Each entry's numbers: Map(reportId → [{ metricId, value }]), one query for all. */
 async function loadMetrics(conn, reportIds) {
   const map = new Map(reportIds.map((id) => [id, []]));
   if (!reportIds.length) return map;
@@ -227,6 +288,12 @@ async function loadMetrics(conn, reportIds) {
   return map;
 }
 
+/**
+ * Each entry's photos (not deleted), in the order taken, each with its consents and the
+ * "could it go on the website?" verdict (photoView). Two queries for all entries: the
+ * photos, then every consent linked to any of them. Consent names are dropped for a
+ * viewer without consent.manage (consentDetails false).
+ */
 async function loadPhotos(conn, reportIds, tz, { consentDetails }) {
   const map = new Map(reportIds.map((id) => [id, []]));
   if (!reportIds.length) return map;
@@ -262,6 +329,7 @@ function consentsFor(views, consentDetails) {
   return consentDetails ? { consents: views, consentCount: views.length, consentsHidden: false } : { consents: [], consentCount: views.length, consentsHidden: true };
 }
 
+/** A consent_records row in the words the review screen uses (staff only). */
 function consentView(c, tz) {
   const allows = [c.allows_photo && 'photos', c.allows_story && 'their story', c.allows_name && 'their name'].filter(Boolean);
   return {
@@ -303,6 +371,7 @@ function publicNote(p, consents) {
   return { usable: true, text: 'Everyone in it agreed to photos, so it can appear on the website once approved.' };
 }
 
+/** One photo for the review screen; the URLs go through /media, which checks access. */
 function photoView(p, consents, { consentDetails }) {
   const note = publicNote(p, consents);
   return {
@@ -370,6 +439,12 @@ function keptUnderEarlierPlan(c, r, requirements) {
   return requirements.some((i) => !i.ok) && new Date(c.rule_updated_at).getTime() > new Date(r.device_created_at).getTime();
 }
 
+/**
+ * One entry row (baseSelect) plus its loaded check-ins, numbers and photos, in the
+ * shape the review views use: labels in plain words, dates formatted on the staff
+ * clock, the GPS view, and for each covered check-in a ✓/✗ list of what it asks for.
+ * Pure: no database access.
+ */
 function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
   const metricIds = new Set(metrics.map((m) => m.metricId));
   const projectPoint = r.project_lat != null && r.project_lon != null ? { lat: Number(r.project_lat), lon: Number(r.project_lon) } : null;
@@ -429,6 +504,14 @@ function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
   };
 }
 
+/**
+ * Decorate many entries at once (the To review list, one entry's page). The extra data
+ * is loaded in a fixed number of queries whatever the number of entries (no query per
+ * row), in parallel, then joined in memory.
+ * @param {import('knex').Knex} conn the connection or transaction to read on
+ * @param {object[]} rows baseSelect rows
+ * @param {{consentDetails?: boolean}} [opts] pass can(user, 'consent.manage')
+ */
 export async function decorateAll(conn, rows, { consentDetails = false } = {}) {
   const ids = rows.map((r) => r.id);
   const tz = await staffZone();
@@ -452,6 +535,10 @@ async function checkinNames(ids, today) {
   return new Map(rows.map((r) => [r.id, `${r.rule_name} (due ${formatDay(r.due_date, { today })})`]));
 }
 
+/**
+ * A revision snapshot (the JSON the phone sent, or a staff edit) as labelled lines for
+ * the history and the side-by-side table. GPS here is the exact point: staff only.
+ */
 function snapshotLines(s, { names, catalog }) {
   const metrics = Object.entries(s.metrics ?? {}).map(([id, v]) => {
     const def = catalog.byId.get(Number(id));
@@ -502,6 +589,7 @@ function compareRows(a, b, ctx) {
  *   (see consentsFor)
  */
 export async function getEntry(id, { consentDetails = false, user } = {}) {
+  // Read-only: no lock and no transaction (a decision re-reads the row under its lock).
   const reportId = parseReportId(id);
   const row = await baseSelect(db('field_reports as fr').where('fr.id', reportId)).first();
   if (!row) throw new HttpError(404, 'not_found', 'That field entry was not found.');
@@ -574,6 +662,7 @@ export async function getEntry(id, { consentDetails = false, user } = {}) {
 // ---------------------------------------------------------------------------------
 // Decisions
 
+// A required free-text reason ("what needs to change", "why it is rejected").
 const commentText = (what, max = 2000) =>
   z
     .string({ error: `Please write ${what}.` })
@@ -581,8 +670,15 @@ const commentText = (what, max = 2000) =>
     .min(1, `Please write ${what}.`)
     .max(max, `Use at most ${max} characters.`);
 
+// The entry version the form was opened at (a hidden field). Optional: an empty value
+// skips the stale check (older forms and services).
 const expectedVersionSchema = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().min(1).optional());
 
+/**
+ * Lock one entry row for the rest of the transaction (SELECT … FOR UPDATE), or 404.
+ * Every decision starts here, so two reviewers (or a reviewer and a phone's fix) touching
+ * the same entry run one after the other, and the second sees the first's result.
+ */
 export async function lockReport(trx, reportId) {
   const r = await trx('field_reports').where({ id: reportId }).forUpdate().first();
   if (!r) throw new HttpError(404, 'not_found', 'That field entry was not found.');
@@ -618,18 +714,24 @@ export function mayApproveOwn(user) {
   return hasRole(user, 'admin');
 }
 
+/** 409 unless the entry is still undecided (waiting or sent back). */
 export function assertWaiting(r) {
   if (!['pending_review', 'needs_changes'].includes(r.status)) {
     throw new HttpError(409, 'already_decided', `This entry was already ${STATUS_LABELS[r.status].toLowerCase()}. Reload the page to see it.`);
   }
 }
 
+/**
+ * 409 stale_entry when the entry changed (a phone fix, a staff edit) since the form was
+ * opened: the reviewer must see what they are deciding on.
+ */
 export function assertVersion(r, expected) {
   if (expected != null && r.version !== expected) {
     throw new HttpError(409, 'stale_entry', 'This entry changed since you opened it. Reload the page to see the new version.');
   }
 }
 
+/** 409 while a phone version and the current one wait for "Keep this version". */
 export async function assertNoOpenConflict(trx, reportId) {
   const open = await trx('field_report_revisions').where({ report_id: reportId, is_conflict: true }).whereNull('resolution').first('id');
   if (open) throw new HttpError(409, 'conflict_open', 'This entry has two versions. Choose which one to keep first.');
@@ -677,6 +779,9 @@ export async function fallBackFromHidden(trx, wereUsable, nowInternal, { user, r
   return fallBackFromMedia(trx, hidden, { user, req, changeNote: INTERNAL_FALLBACK_NOTE });
 }
 
+// What the To review card's form sends. The records are keyed by photo id (a UUID) or
+// check-in id; values outside the listed choices fail validation (a ZodError, which the
+// error handler answers as a form error), so a forged field can't set any other status.
 export const decisionSchema = z.object({
   expectedVersion: expectedVersionSchema,
   // The card's "Website: OK / No" per photo (Projects → To review, brief 2.3.6).
@@ -690,6 +795,7 @@ export const decisionSchema = z.object({
   checkinChoices: z.record(z.string().regex(/^[1-9]\d{0,15}$/), z.enum(['this', 'other'])).default({}),
 });
 
+// The card's choice → media.review_status ('rejected' reads "internal only" on screen).
 const PHOTO_STATUS = { approve: 'approved', internal: 'rejected' };
 
 /** A photo refusal on the review card, naming the photo so the reviewer can find it. */
@@ -725,7 +831,10 @@ export async function applyPhotoReview(trx, r, p, { user, req, onlyPending = fal
     })
     .orderBy([{ column: 'taken_at', order: 'asc', nulls: 'last' }, 'created_at', 'id'])
     .select('id', 'review_status', 'people_in_photo', 'keep_internal');
+  // "Photo 2" in an error message is the photo's place on the card (same order).
   const numberOf = new Map(photos.map((ph, i) => [ph.id, i + 1]));
+  // Only photos of this entry are looked at: a decision posted for another entry's photo
+  // id is simply ignored, so the form can't reach someone else's photo.
   const decided = photos.filter((ph) => p.photoDecisions[ph.id]);
   const linked = decided.length
     ? await trx('media_consents as mc')
@@ -808,6 +917,8 @@ export async function applyPhotoReview(trx, r, p, { user, req, onlyPending = fal
       });
     }
   }
+  // Photos the form said nothing about stay pending (for example one that uploaded after
+  // the card was drawn); the caller reports how many, and the entry stays in To review.
   const unreviewed = photos.filter((ph) => !p.photoDecisions[ph.id] && ph.review_status === 'pending').length;
   const fallback = await fallBackFromHidden(
     trx,
@@ -858,6 +969,10 @@ export async function approveEntry(id, input, opts = {}) {
     // The same check-in covered by more than one entry (§9.7): the reviewer chooses
     // which entry completes it. Unless told otherwise, an approved entry that already
     // completes it keeps it, so approving a second entry never silently moves credit.
+    // For each check-in this entry covers, find the other live entries that cover it too.
+    // 'other' drops this entry's link (it stays an approved entry, just not the one that
+    // completes the check-in); 'this' takes the check-in from any approved entry that had
+    // it, so exactly one approved entry completes each check-in.
     const links = await trx('field_report_checkins').where({ report_id: reportId }).pluck('checkin_id');
     const released = [];
     const taken = [];
@@ -881,6 +996,8 @@ export async function approveEntry(id, input, opts = {}) {
       }
     }
 
+    // The one stored change that makes the numbers count and the check-ins done: the
+    // views read status = 'approved'. reviewed_at is also the follower emails' clock.
     await trx('field_reports')
       .where({ id: reportId })
       .update({ status: 'approved', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: null });
@@ -927,6 +1044,8 @@ export async function approveEntry(id, input, opts = {}) {
  * a `since` pull includes it). The entry stays out of results until fixed and approved.
  */
 export async function sendBack(id, input, opts = {}) {
+  // Caller: POST from a To review card (projects-review.js, entries.review). Sending back
+  // one's own entry is allowed: it approves nothing. Audit: report.needs_changes.
   const reportId = parseReportId(id);
   const user = actorOf(opts);
   const p = z.object({ comment: commentText('what needs to change'), expectedVersion: expectedVersionSchema }).parse(input ?? {});
@@ -953,6 +1072,7 @@ export async function sendBack(id, input, opts = {}) {
  * only, so a photo from a rejected entry is never offered for the website.
  */
 export async function rejectEntry(id, input, opts = {}) {
+  // Callers: the entry page (entries.js) and Data → Tables (data.js). Audit: report.reject.
   const reportId = parseReportId(id);
   const user = actorOf(opts);
   const p = z.object({ reason: commentText('why it is rejected'), expectedVersion: expectedVersionSchema }).parse(input ?? {});
@@ -990,6 +1110,7 @@ export async function rejectEntry(id, input, opts = {}) {
  * story's Unpublish), so a wrong number never breaks a page.
  */
 export async function withdrawEntry(id, input, opts = {}) {
+  // Callers: the entry page (entries.js) and Data → Tables (data.js). Audit: report.withdraw.
   const reportId = parseReportId(id);
   const user = actorOf(opts);
   const p = z.object({ reason: commentText('why it is withdrawn'), expectedVersion: expectedVersionSchema }).parse(input ?? {});
@@ -1026,6 +1147,11 @@ export async function withdrawEntry(id, input, opts = {}) {
  * only"). Only on approved entries; before that, the approve form decides.
  */
 export async function setPhotoDecision(id, mediaId, decisionInput, opts = {}) {
+  // Caller: POST /admin/entries/:id/photos/:mediaId (entries.review). Approving a photo
+  // of one's own entry is an admin-only exception (assertNotOwn); keeping one internal
+  // is always allowed. Audit: media.review. Unlike the card's form this does not ask
+  // about people or consent: the photo's public use is still decided by
+  // v_media_public_usable from what is already recorded.
   const reportId = parseReportId(id);
   const user = actorOf(opts);
   const decision = z.enum(['approve', 'internal']).parse(decisionInput);
@@ -1111,6 +1237,8 @@ export async function reviewPendingPhotos(id, input, opts = {}) {
   return out;
 }
 
+// The Stories → Confirm form: the card's photo choices plus the consent, the story's
+// title and body (edited from the worker's note) and "Put it on the website".
 const confirmStorySchema = decisionSchema.extend({
   consentRecordId: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.guid({ error: 'Choose whose consent covers this story.' })),
   title: z.string({ error: 'Give the story a title.' }).trim().min(1, 'Give the story a title.').max(120, 'Use at most 120 characters for the title.'),
@@ -1128,8 +1256,10 @@ const confirmStorySchema = decisionSchema.extend({
  * put on the website (the publish gate may refuse a name: then nothing is saved).
  * @param {string} reportId
  * @param {unknown} input confirmStorySchema
+ * `projectShown` (when published) is false while the project is hidden from the
+ * website: the story is published but not public until the project is shown.
  * @param {{req?: object, user?: object}} opts
- * @returns {Promise<{storyId: string, published: boolean, projectId: number}>}
+ * @returns {Promise<{storyId: string, published: boolean, projectShown: boolean, projectId: number}>}
  */
 export async function confirmFieldStory(reportId, input, opts = {}) {
   const id = parseReportId(reportId);
@@ -1147,6 +1277,8 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
     const existing = await trx('stories').where({ report_id: id }).first('id');
     if (existing) throw new HttpError(409, 'story_exists', 'This story was already confirmed. Reload the page to see it.');
 
+    // FOR SHARE: a consent withdrawal (which updates this row) waits until this
+    // transaction ends, so a story can't be confirmed on a consent withdrawn mid-way.
     const consent = await trx('consent_records').where({ id: p.consentRecordId.toLowerCase() }).forShare().first();
     const problem = storyConsentProblem(consent);
     if (problem) throw new HttpError(422, problem.code, problem.message, { field: 'consentRecordId' });
@@ -1162,9 +1294,11 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
     const project = await trx('projects').where({ id: r.project_id }).first('id', 'name', 'is_example');
     const story = await insertStoryIn(trx, { project, report: r, consent, title: p.title, body: p.body, changeNote: 'Confirmed from the field app' }, { user, req: opts.req });
     let published = false;
+    let projectShown = true;
     if (p.onWebsite) {
       const pub = await publishStoryIn(trx, story.id, { user, req: opts.req });
       published = pub.published;
+      projectShown = pub.projectShown;
     }
     await audit(
       auditRequest(opts.req, user),
@@ -1185,7 +1319,7 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
       },
       trx,
     );
-    return { storyId: story.id, published, projectId: r.project_id, recordsChanged: fallback.changed.length };
+    return { storyId: story.id, published, projectShown, projectId: r.project_id, recordsChanged: fallback.changed.length };
   });
   if (out.recordsChanged) clearCache();
   return out;
@@ -1194,22 +1328,30 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
 // ---------------------------------------------------------------------------------
 // Staff edits and conflicts (§9.7 "When two people edit the same record before syncing")
 
+// One number on the staff edit form: empty means "no value" (the number is removed from
+// the entry), otherwise a finite number from 0 up to a trillion.
 const metricInput = z.preprocess(
   (v) => (v === '' || v == null ? null : v),
   z.coerce.number({ error: 'Enter a number.' }).finite('Enter a number.').min(0, 'Numbers cannot be below 0.').max(1e12, 'That number is too large.').nullable(),
 );
 
+const VISIT_DATE_RANGE = 'Enter the day of the visit: a date from 2000 up to today.';
+
 const staffEditSchema = z.object({
   expectedVersion: z.coerce.number({ error: 'Reload the page and try again.' }).int().min(1),
   // One message for a missing, cleared or malformed date: the form's date picker sends
-  // '' when cleared, which the format check would otherwise answer first.
+  // '' when cleared, which the format check would otherwise answer first. The latest
+  // date anywhere on Earth is only a first bound: staffEdit then holds a changed date to
+  // today on the staff clock.
   visitDate: z.iso
     .date({ error: 'Enter the day of the visit, as a date like 2026-03-15.' })
-    .refine((d) => d >= '2000-01-01' && d <= latestPossibleDate(), 'Enter the day of the visit: a date from 2000 up to today.'),
+    .refine((d) => d >= '2000-01-01' && d <= latestPossibleDate(), VISIT_DATE_RANGE),
   note: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(2000, 'Use at most 2000 characters.').nullable()).default(null),
   metrics: z.record(z.string().regex(/^[1-9]\d{0,15}$/), metricInput).default({}),
 });
 
+// Two snapshots are the same when their JSON is. Both come from currentSnapshot with the
+// same key order, and the edited numbers are sorted by id, so the comparison is fair.
 function sameSnapshot(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -1230,6 +1372,11 @@ async function keepOriginal(trx, r) {
   });
 }
 
+/**
+ * The staff edit's numbers, against the catalog: an unknown indicator is refused
+ * outright (422), a fraction in a whole-number indicator or a percentage over 100 is a
+ * field error. Every field error is collected; the first one is the message.
+ */
 function validateNumbers(metrics, catalog) {
   const errors = {};
   for (const [id, value] of Object.entries(metrics)) {
@@ -1267,6 +1414,13 @@ export async function staffEdit(id, input, opts = {}) {
     const ownEntry = r.status === 'approved' && assertNotOwn(r, user, 'correct');
     assertVersion(r, p.expectedVersion);
     await assertProjectNotDeleted(trx, r.project_id);
+    // Staff correct on the staff clock: a new date may be at most today there
+    // (srca_today()), not the phones' UTC+14 bound, which is already tomorrow in Honiara
+    // from 21:00. A date the phone sent ahead of the staff day may stay as it is, so the
+    // note and numbers of such an entry can still be corrected.
+    if (p.visitDate !== r.visit_date && p.visitDate > (await staffToday({ trx }))) {
+      throw new HttpError(422, 'invalid_input', VISIT_DATE_RANGE, { field: 'visitDate', fields: { visitDate: VISIT_DATE_RANGE } });
+    }
     const before = await currentSnapshot(trx, reportId);
     const metrics = Object.fromEntries(Object.entries(p.metrics).filter(([, v]) => v != null).sort(([a], [b]) => Number(a) - Number(b)));
     const after = { ...before, visitDate: p.visitDate, note: p.note, metrics };
@@ -1283,6 +1437,8 @@ export async function staffEdit(id, input, opts = {}) {
       is_conflict: false,
       created_by: user.id,
     });
+    // The numbers are replaced as a set: the form lists every number of the entry, and a
+    // cleared box removes that number.
     await trx('field_reports').where({ id: reportId }).update({ visit_date: p.visitDate, note: p.note, version });
     await trx('field_metric_values').where({ report_id: reportId }).del();
     const values = Object.entries(metrics).map(([mid, value]) => ({ report_id: reportId, metric_definition_id: Number(mid), value }));
@@ -1323,7 +1479,9 @@ function snapshotColumns(s) {
  * not used. Keeping the phone's version makes it the live content: it gets the next
  * version number (it was stored as "the version it would have become"), the version it
  * replaces is marked not used, and the entry waits for review again, because its
- * content changed. Both versions stay in the history either way.
+ * content changed. Both versions stay in the history either way. A rejected or
+ * withdrawn entry stays closed: keeping the phone's version there is refused (409
+ * not_editable), keeping the current one is allowed.
  * @param {string} id
  * @param {number|string} revisionId the conflict revision
  * @param {'phone'|'current'} keep
@@ -1352,6 +1510,13 @@ export async function resolveConflict(id, revisionId, keep, opts = {}) {
       return { kept: 'current', version: r.version };
     }
 
+    // Keeping the phone's version would put a closed entry back in To review. Reject
+    // and Withdraw mark waiting versions not used, and createRevision does the same
+    // for one that arrives later, so only a version left open before those rules
+    // existed reaches here; "Keep the current version" above still clears it.
+    if (['rejected', 'withdrawn'].includes(r.status)) {
+      throw new HttpError(409, 'not_editable', `This entry was ${STATUS_LABELS[r.status].toLowerCase()}, so it can no longer be changed.`);
+    }
     await keepOriginal(trx, r);
     await trx('field_report_revisions')
       .where({ report_id: reportId, version: r.version, is_conflict: false })
@@ -1360,8 +1525,10 @@ export async function resolveConflict(id, revisionId, keep, opts = {}) {
     const version = r.version + 1;
     const s = rev.snapshot;
     // What the phone's version points at may have changed since it was stored: a plan
-    // edit can remove an upcoming check-in, and a number can be retired. Those links are
-    // dropped (the snapshot keeps them), as sync.js does for a post.
+    // edit can remove an upcoming check-in, and an unused indicator can be deleted. Those
+    // links are dropped (the snapshot keeps them), as sync.js does for a post. A retired
+    // indicator still exists, so its value is kept (past entries keep their numbers; the
+    // public views ignore retired indicators anyway).
     const checkinIds = (s.checkinIds ?? []).map(Number);
     const stillThere = checkinIds.length
       ? await trx('checkins as c').join('project_checkin_rules as pr', 'pr.id', 'c.rule_id').whereIn('c.id', checkinIds).where('pr.project_id', r.project_id).pluck('c.id')

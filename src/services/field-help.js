@@ -18,6 +18,17 @@
 //   - reply drafts per author on the server (field_help_reply_drafts): only their author
 //     ever reads one; a sent reply deletes its author's draft in the same transaction.
 // Pin, unread and drafts are state, not records, so they are not audited (D9).
+//
+// Who calls it: routes/admin/team.js, the /admin/team/help routes, all behind
+// team.manage (admins). DECISIONS §82 (Team and Field app help), §94 (one email per
+// sender per 15 minutes; the intake side) and §114 (the whole row opens the message,
+// Mark as unread, Pin, drafts) explain the choices.
+//
+// Tables: field_help_messages (status, answered_*, read_*, pinned_*), field_help_replies,
+// field_help_reply_drafts; read: users, user_roles and roles (who sent it), media (the
+// picture's size), email_log (each reply's delivery status). Example messages follow
+// the "show example data" switch everywhere (EXAMPLES), so a hidden example can't be
+// opened, answered or emailed by its address.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -29,9 +40,12 @@ import { initialsOf } from './team.js';
 export const HELP_STATUSES = Object.freeze(['new', 'answered']);
 export const HELP_PAGE_SIZE = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The example rule on `field_help_messages as h`: examples only while they are shown.
 const EXAMPLES = '(srca_show_example_data() or not h.is_example)';
+/** A person's name for the screen: display name, else email. */
 const nameOf = (u) => (u?.display_name && u.display_name.trim()) || u?.email || null;
 
+/** A message id from the URL, lower-cased; 404 when it is not a UUID. */
 const idOf = (id) => {
   if (!UUID.test(String(id ?? ''))) throw new HttpError(404, 'not_found', 'That message was not found.');
   return String(id).toLowerCase();
@@ -43,6 +57,10 @@ export async function countNewHelpMessages() {
   return row?.n ?? 0;
 }
 
+/**
+ * One row of the list. The excerpt is the first 140 characters; the phone shown is the
+ * one typed in the message, else the account's.
+ */
 function toListRow(r) {
   return {
     id: r.id,
@@ -72,12 +90,14 @@ const draftFlag = (userId) =>
 /**
  * Messages: pinned first (most recently pinned on top), then New, then newest (R24).
  * `userId` marks the rows where that person has a reply draft (nobody else's).
+ * Called by GET /admin/team/help. Reads only; 50 a page.
  * @returns {Promise<{rows: object[], total: number, page: number, pageCount: number}>}
  */
 export async function listHelpMessages({ page = 1, userId = null } = {}) {
   const base = db('field_help_messages as h').whereRaw(EXAMPLES);
   const { n: total } = await base.clone().first(db.raw('count(*)::int as n'));
   const pageCount = Math.max(1, Math.ceil(total / HELP_PAGE_SIZE));
+  // Clamp the page: a junk or too-high ?page shows the nearest real page.
   const current = Math.min(Math.max(1, Number(page) || 1), pageCount);
   const rows = await base
     .join('users as u', 'u.id', 'h.user_id')
@@ -108,6 +128,8 @@ export async function listHelpMessages({ page = 1, userId = null } = {}) {
  * One message for its panel: who, the message, phone, picture, when, status, replies,
  * pinned by whom, and `userId`'s own reply draft (never anyone else's). Null when there
  * is no such message (or it is an example while examples are hidden).
+ * Called by the message panel route (GET /admin/team/help/:id/panel and the list page
+ * when a message is open). Reads only; marking it read is markHelpOpened's job.
  */
 export async function getHelpMessage(id, { userId = null } = {}) {
   if (!UUID.test(String(id ?? ''))) return null;
@@ -165,6 +187,13 @@ const replySchema = z.string({ error: 'Write your reply.' }).trim().min(1, 'Writ
  * Reply by email (template field_help_reply, signed with the sender's name), then
  * record it and mark the message answered. The email goes first: if it fails, nothing
  * is stored (502 email_failed) and the reply stays in the box to try again.
+ * Called by POST /admin/team/help/:id/reply (team.manage). The email goes to the
+ * sender's account address (never one typed in the message) through services/email.js,
+ * which writes email_log. Then one transaction: insert field_help_replies, mark the
+ * message answered (keeping the first answerer), delete this author's draft, mark it
+ * read, audit field_help.reply (ids and statuses only, never the text).
+ * If the database step fails after the email left, the email is not stored as a reply;
+ * a retry sends it again.
  * @returns {Promise<{replyId: number, emailStatus: string}>}
  */
 export async function replyToHelpMessage(id, body, { user, req } = {}) {
@@ -211,6 +240,10 @@ export async function replyToHelpMessage(id, body, { user, req } = {}) {
 
 /**
  * Mark a message answered or new. 'new' clears who answered it and when.
+ * Called by POST /admin/team/help/:id/status (team.manage), inside the caller's
+ * transaction when `trx` is given. Audited as field_help.status; setting the status it
+ * already has changes nothing and writes no audit row. 404 for an unknown or hidden
+ * example message, 422 for another status.
  * @returns {Promise<{changed: boolean}>}
  */
 export async function setHelpStatus(id, status, { user, req, reason = null, trx } = {}) {
@@ -232,6 +265,10 @@ export async function setHelpStatus(id, status, { user, req, reason = null, trx 
 // ---------------------------------------------------------------------------------
 // Read, pin and reply drafts (final polish R24). Not audited: state, not records (D9).
 
+/**
+ * Lock the message row (FOR UPDATE) for the rest of `t`, or 404. Read, pin and draft
+ * changes all take it, so they queue behind each other and behind a reply.
+ */
 async function lockMessage(t, messageId) {
   const row = await t('field_help_messages as h').where('h.id', messageId).whereRaw(EXAMPLES).forUpdate().first('h.id', 'h.read_at', 'h.pinned_at');
   if (!row) throw new HttpError(404, 'not_found', 'That message was not found.');
@@ -240,6 +277,7 @@ async function lockMessage(t, messageId) {
 
 /**
  * Opening a message marks it read for the whole team (when nobody had). Idempotent.
+ * One conditional UPDATE, so no lock is needed: only the first opener is recorded.
  * @returns {Promise<boolean>} whether it was unread
  */
 export async function markHelpOpened(id, { user }) {
@@ -276,6 +314,7 @@ export async function setHelpPin(id, pin, { user }) {
   });
 }
 
+// The same limit as a reply, so a draft can always be sent as it is.
 export const DRAFT_MAX = 5000;
 const draftSchema = z.string().max(DRAFT_MAX, 'A reply is at most 5,000 characters.');
 
@@ -291,6 +330,7 @@ const draftSchema = z.string().max(DRAFT_MAX, 'A reply is at most 5,000 characte
 export async function saveHelpDraft(id, body, { user, afterReplyId = null }) {
   const messageId = idOf(id);
   const text = draftSchema.parse(typeof body === 'string' ? body : '');
+  // Reply ids are bigints: kept as a digit string (never a Number) for the comparison.
   const after = /^\d{1,18}$/.test(String(afterReplyId ?? '')) ? String(afterReplyId) : null;
   return db.transaction(async (t) => {
     // The same row lock as replyToHelpMessage's transaction, so a reply and a save

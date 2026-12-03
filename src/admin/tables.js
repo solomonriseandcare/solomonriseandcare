@@ -26,7 +26,7 @@
 //   ref       the table a reference points at (its one-column key)
 //   help      one line under the input
 //   auditValue false: staff-only or personal (exact spot, address, phones, the story
-//             subject's name, help messages). A change is named in the activity
+//             subject's name, consent names, help messages). A change is named in the activity
 //             history (after.changed) but its value never reaches audit_log, which is
 //             append-only (services/data.js).
 //   versionField  on a *_versions table: the camelCase field services/versions.js saves
@@ -52,6 +52,15 @@
 //   hiddenRows { column, values, reason }: rows of an otherwise listed table that the
 //             screen never lists, opens or changes (settings: retired keys, final polish
 //             LE C.1 #20); services/data.js filters them and answers with the reason
+//   versionOf { table, kind, column } on a *_versions table: the record it saves text for,
+//             the kind services/data.js saveText uses, and the column naming the record
+//
+// Who reads it: services/data.js (every list, form, check and write), the Data routes
+// (allows / reasonNot for the not-offered pages), and tests/api/data-screen.test.js,
+// which compares it with the live schema. Privacy rules that live here, not in code:
+// `secret` columns are never selected; `auditValue: false` keeps a value out of the
+// append-only audit log; `hidden` tables (sign-in sessions, file bytes, unsent replies)
+// are never listed or opened.
 
 // ---------------------------------------------------------------------------------
 // Column builders (src/admin/tables/helpers.js; CRM tables in src/admin/tables/crm.js).
@@ -116,6 +125,7 @@ const TEAM_INVITE = 'A new account needs a sign-up link the person opens to choo
 // ---------------------------------------------------------------------------------
 // Groups, in the order the Data screen lists them
 
+// The headings of the Tables page, in order. Every table names one of these keys.
 export const GROUPS = Object.freeze([
   // Named as the sidebar names the areas (LC-8).
   { key: 'people', label: 'Team and sign-in' },
@@ -135,6 +145,8 @@ export const GROUPS = Object.freeze([
 // ---------------------------------------------------------------------------------
 // The tables
 
+// Every table is pushed here in the order the Tables page lists it within its group;
+// the checks at the end freeze the list and build the lookups.
 const T = [];
 
 // --- People and sign-in (§4, §9.11). Changes here need a recent sign-in code (§15).
@@ -144,7 +156,7 @@ T.push({
   label: 'Staff accounts',
   one: 'staff account',
   group: 'people',
-  about: 'Everyone who can sign in to the admin or the field app.',
+  about: 'Everyone who can sign in to the admin or Rise OnTheGo.',
   key: ['id'],
   title: ['display_name', 'email'],
   sensitive: true,
@@ -169,7 +181,7 @@ T.push({
     when('last_login_at', 'Last signed in', { readOnly: true }),
     text('phone', 'Phone (staff only)', 40, { auditValue: false, help: 'Digits, spaces and + ( ) . / - only, 3 to 40 characters. Shown to the team, never on the website.' }),
     when('last_seen_at', 'Last active', { readOnly: true }),
-    choice('last_seen_app', 'Last active in', [['admin', 'The admin'], ['field', 'The field app']], { readOnly: true }),
+    choice('last_seen_app', 'Last active in', [['admin', 'The admin'], ['field', 'Rise OnTheGo']], { readOnly: true }),
     ...stamps(),
   ],
 });
@@ -185,7 +197,7 @@ T.push({
   label: 'Personal settings',
   one: 'person’s settings',
   group: 'people',
-  about: 'Each person’s own choices: which emails they get, how the admin looks, and the field app’s language and text size.',
+  about: 'Each person’s own choices: which emails they get, how the admin looks, and their language and text size in Rise OnTheGo.',
   key: ['user_id'],
   title: ['user_id'],
   mainScreen: { label: 'Settings', href: '/admin/settings/notifications' },
@@ -201,9 +213,9 @@ T.push({
     choice('admin_text_size', 'Admin text size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]),
     bool('admin_high_contrast', 'Admin high contrast'),
     bool('admin_reduce_motion', 'Admin reduced motion'),
-    choice('field_language', 'Field app language', [['en', 'English'], ['pis', 'Pijin']]),
-    choice('field_text_size', 'Field app text size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]),
-    when('field_prefs_updated_at', 'Field app choices last changed', { readOnly: true }),
+    choice('field_language', 'Language in Rise OnTheGo', [['en', 'English'], ['pis', 'Pijin']]),
+    choice('field_text_size', 'Text size in Rise OnTheGo', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]),
+    when('field_prefs_updated_at', 'Rise OnTheGo choices last changed', { readOnly: true }),
     ...stamps(),
   ],
 });
@@ -316,6 +328,8 @@ T.push({
 });
 
 T.push({
+  // Hidden (never listed or opened): a session id works like a key to someone's account,
+  // so even its existence stays off this screen (§9.14 documented exception).
   name: 'session',
   label: 'Sign-in sessions',
   one: 'sign-in session',
@@ -337,6 +351,9 @@ T.push({
 // --- Lists used in forms (§5.2 reference tables)
 
 T.push({
+  // Reference lists (pillars to holidays) are what this screen is mostly for: most have
+  // no other editing screen. A change empties the public text cache and, for the lists
+  // the inquiry form reads, its lookup cache (services/data.js afterWrite).
   name: 'pillars',
   label: 'Pillars',
   one: 'pillar',
@@ -426,15 +443,19 @@ T.push({
   label: 'Inquiry types',
   one: 'inquiry type',
   group: 'reference',
-  about: 'The “I am a…” choices on the contact form, and who is told about each.',
+  about: 'The “I am a…” choices on the contact form.',
   key: ['id'],
   title: ['label'],
   actions: { create: true, update: true, delete: true },
   columns: [
     idKey(),
-    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Get involved offers the six built-in code names other than “other”. Messages from the Contact page are filed as “other”, so its “Who is told about new ones” decides who hears about them. A new code name needs a change to the website’s code.' }),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Get involved offers the six built-in code names other than “other”. A new code name needs a change to the website’s code.' }),
     text('label', 'Name shown', 120, { required: true }),
-    ref('default_owner_id', 'Who is told about new ones', 'users', { help: 'Leave empty to tell every admin.' }),
+    // Retired (DECISIONS: owners are retired from routing): a new message goes to the
+    // team inbox and to staff whose inquiry emails are on in their own settings (admins
+    // start with them on; services/notify.js), and nothing reads this column. Read-only,
+    // so no one sets it believing it routes mail; a JSON save naming it gets 422.
+    ref('default_owner_id', 'Default owner (no longer used)', 'users', { readOnly: true, help: 'No longer used (2026-12 redesign). New messages go to the team inbox and to staff whose inquiry emails are on in their own settings.' }),
     int('sort_order', 'Position in lists', -32768, 32767),
     ...stamps(),
   ],
@@ -489,6 +510,9 @@ T.push({
 // --- Projects and businesses (§5.2, §9.6)
 
 T.push({
+  // Projects: exact_lat, exact_lon and address are staff-only (DECISIONS: the website shows
+  // only the rounded public point and the area name); auditValue: false keeps their values
+  // out of the activity history too.
   name: 'projects',
   label: 'Projects',
   one: 'project',
@@ -522,7 +546,7 @@ T.push({
     date('goal_date', 'Goal date', { help: 'Optional: when the goal should be reached.' }),
     bool('is_published', 'Shown on the website', { help: 'Never for a draft or a project in Recently deleted.' }),
     // Added (final polish R18-R19): drafts and Recently deleted, kept by Projects.
-    bool('is_draft', 'Draft (not added yet)', { readOnly: true, help: 'Finish a draft with Add project on its page under Projects → Drafts. A draft is never on the website, the map or the field app.' }),
+    bool('is_draft', 'Draft (not added yet)', { readOnly: true, help: 'Finish a draft with Add project on its page under Projects → Drafts. A draft is never on the website, the map or Rise OnTheGo.' }),
     when('deleted_at', 'In Recently deleted since', { readOnly: true, help: 'Restore it, or delete it for good, under Projects → Recently deleted.' }),
     ref('deleted_by', 'Deleted by', 'users', { readOnly: true }),
     bool('deleted_was_published', 'Was on the website when deleted', { readOnly: true, help: 'Restore puts it back on the website when it still passes the checks.' }),
@@ -750,7 +774,7 @@ T.push({
   title: ['project_id', 'metric_definition_id'],
   mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The field app stops asking for this number on the project’s entries. Entries already sent keep their values.',
+  deleteHow: 'Rise OnTheGo stops asking for this number on the project’s entries. Entries already sent keep their values.',
   columns: [
     ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
     ref('metric_definition_id', 'Indicator', 'metric_definitions', { required: true, fixed: true }),
@@ -850,7 +874,7 @@ T.push({
   // own entry" (§9.7, §21.1 #4), and it would skip the field app's checks.
   actions: {
     create:
-      'Entries come from the field app, which checks the project, the check-ins, the photos and the consent, and records who sent it. To fix an entry, use Change: it is a staff edit, kept in the entry’s history.',
+      'Entries come from Rise OnTheGo, which checks the project, the check-ins, the photos and the consent, and records who sent it. To fix an entry, use Change: it is a staff edit, kept in the entry’s history.',
     update: true,
     delete: true,
   },
@@ -878,7 +902,7 @@ T.push({
     ref('reviewed_by', 'Reviewed by', 'users', { readOnly: true }),
     when('reviewed_at', 'Reviewed', { readOnly: true }),
     longtext('review_comment', 'Review comment', 2000, { readOnly: true }),
-    text('client_app_version', 'Field app version', 40, { required: true, fixed: true }),
+    text('client_app_version', 'Rise OnTheGo version', 40, { required: true, fixed: true }),
     example(),
     ...stamps(),
   ],
@@ -976,10 +1000,14 @@ T.push({
   deleteNeedsReason: true,
   columns: [
     uuidKey(),
-    text('consenter_name', 'Who agreed', 120, { required: true }),
+    // The names stay out of the activity history (auditValue false), as services/consent.js
+    // keeps them out of its own entries (§15 minimal data): the person shown is often a
+    // child, audit_log can't be changed, and overwriting a name here is the only way to
+    // anonymise a record that is never deleted.
+    text('consenter_name', 'Who agreed', 120, { required: true, auditValue: false }),
     choice('relationship', 'Who they are', [['self', 'The person shown'], ['parent_or_guardian', 'Their parent or guardian']], { required: true, fixed: true }),
     choice('subject_kind', 'Person shown is', [['adult', 'An adult'], ['child', 'A child']], { required: true, fixed: true }),
-    text('subject_name', 'Name of the person shown', 120, { help: 'When it is not the person who agreed.' }),
+    text('subject_name', 'Name of the person shown', 120, { auditValue: false, help: 'When it is not the person who agreed.' }),
     bool('allows_photo', 'Agreed to photos', { fixed: true }),
     bool('allows_story', 'Agreed to stories', { fixed: true }),
     bool('allows_name', 'Agreed to their name being shown', { fixed: true }),
@@ -1043,6 +1071,8 @@ T.push({
 const MEDIA_BYTES = 'The image and PDF files themselves are added and replaced where they are used (the website editor, a project’s page, Website → Documents), which checks every upload.';
 
 T.push({
+  // media: the descriptive columns only. The bytes live in media_blobs (hidden), and GPS
+  // columns are shown here to admins but never reach a public page or a download.
   name: 'media',
   label: 'Photos and files',
   one: 'photo or file',
@@ -1118,16 +1148,16 @@ T.push({
   label: 'Field app help messages',
   one: 'field app help message',
   group: 'field',
-  about: 'Messages sent from the field app’s Contact us, and whether they were answered.',
+  about: 'Messages sent from Contact us in Rise OnTheGo, and whether they were answered.',
   key: ['id'],
   title: ['received_at', 'status'],
   mainScreen: { label: 'Team', href: '/admin/team' },
   actions: {
-    create: 'Messages come from the field app’s Contact us, which records who sent them.',
+    create: 'Messages come from Contact us in Rise OnTheGo, which records who sent them.',
     update: true,
     delete: true,
   },
-  deleteHow: 'The message and the replies recorded with it are deleted for good (the reply emails were already sent).',
+  deleteHow: 'The message and the replies recorded with it are deleted for good (the reply emails were already sent). A picture sent with it is removed too.',
   columns: [
     uuidKey(),
     ref('user_id', 'Sent by', 'users', { required: true, fixed: true }),
@@ -1139,7 +1169,7 @@ T.push({
     when('answered_at', 'Answered', { help: 'Needed when the status is Answered, empty when it is New.' }),
     when('device_created_at', 'Written on the phone', { required: true, fixed: true }),
     when('received_at', 'Received', { readOnly: true }),
-    text('client_app_version', 'Field app version', 40, { required: true, fixed: true }),
+    text('client_app_version', 'Rise OnTheGo version', 40, { required: true, fixed: true }),
     example(),
     // Added (final polish R24): shared by the team, set on Team → Field app help.
     when('read_at', 'Read', { readOnly: true, help: 'Mark as unread on Team → Field app help clears it.' }),
@@ -1199,16 +1229,17 @@ T.push({
 
 T.push({
   name: 'public_documents',
-  // R-DOCS (final polish, call 34): the Reports and documents page and its admin screen.
+  // R-DOCS (final polish, call 34): Accountability's Reports and documents section
+  // (DECISIONS §152: no separate page) and its admin screen.
   label: 'Reports & documents',
   one: 'report or document',
   group: 'media',
-  about: 'The PDFs on the Reports and documents page (and the Accountability page’s short list).',
+  about: 'The PDFs listed in the Reports and documents section of the Accountability page.',
   key: ['id'],
   title: ['title'],
   mainScreen: { label: 'Website → Reports & documents', href: '/admin/website/documents' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The document comes off the Reports and documents page and its list. Its PDF file is kept for the record.',
+  deleteHow: 'The document comes off the Accountability page and this list. Its PDF file is kept for the record.',
   columns: [
     idKey(),
     text('title', 'Title', 200, { required: true }),
@@ -1666,6 +1697,8 @@ T.push({
 // --- System records (§15)
 
 T.push({
+  // The activity history: read here, never changed. The app's database role has no UPDATE
+  // or DELETE on audit_log (db/schema.sql), so even a bug here couldn't. ip_hash is secret.
   name: 'audit_log',
   // Not just "Activity history": that is the screen this row page links to, and the
   // row page's back link names this table.
@@ -1954,6 +1987,8 @@ T.push({
 // ---------------------------------------------------------------------------------
 // Checks and indexes, done once at import so a typo fails at boot, not on a click
 
+// Names must be plain SQL identifiers: services/data.js binds them as identifiers, and
+// this keeps an odd character from ever reaching a query.
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const TYPES = new Set(['key', 'text', 'longtext', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'email', 'url', 'uuid', 'choice', 'ref', 'json', 'secret']);
 const ACTIONS = ['list', 'view', 'create', 'update', 'delete'];
@@ -1999,6 +2034,8 @@ for (const t of TABLES) {
 }
 
 /** Is this action offered on this table? (true, or a reason string when it is not) */
+// Used by the routes to choose between the real page and the not-offered page, and by
+// services/data.js tableFor as the backstop.
 export function allows(table, action) {
   return table.actions[action] === true;
 }
