@@ -187,16 +187,14 @@ test('Share kit: make the three flyers with a figure and its date, save, see the
       { id: 'water', metric: 'wash_stations_built' },
       { id: 'jobs', metric: 'employees' },
     ]).find((f) => f.id === slot).metric;
+    // Every approved value of the indicator moves (integration: with seed phase 10 the
+    // newest entry is often in another area than the figure's pillar, or outside its
+    // latest period, so moving one entry did not always move the figure).
     await query(
-      `with r as (
-         select fr.id from field_reports fr
-          join field_metric_values v on v.report_id = fr.id
-          join metric_definitions md on md.id = v.metric_definition_id
-         where md.key = $1 and fr.status = 'approved'
-         order by fr.visit_date desc limit 1)
-       update field_metric_values v set value = v.value + 1
-         from r, metric_definitions md
-        where v.report_id = r.id and md.id = v.metric_definition_id and md.key = $1`,
+      `update field_metric_values v set value = v.value + 1
+         from field_reports fr, metric_definitions md
+        where fr.id = v.report_id and fr.status = 'approved'
+          and md.id = v.metric_definition_id and md.key = $1`,
       [metricKey],
     );
     await page.reload();

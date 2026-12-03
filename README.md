@@ -213,12 +213,10 @@ teammates' running apps from connecting.
 
 ## Running the tests
 
-<!-- verify at integration: the test counts and run times below -->
-
 ```sh
-npm test                          # about 2,000 API tests, a few minutes
+npm test                          # about 2,540 API tests, 2 to 4 minutes
 npx playwright install chromium   # once, before the first browser test run
-npm run test:e2e                  # about 130 browser tests, about 25 minutes
+npm run test:e2e                  # about 200 browser tests, about 45 minutes
 npx playwright test tests/e2e/offline.spec.js   # one file: the airplane-mode test
 ```
 
