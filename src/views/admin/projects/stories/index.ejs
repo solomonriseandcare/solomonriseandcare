@@ -3,6 +3,12 @@
   its project, where it came from, consent (On file / To confirm) and On website.
   Field stories waiting for consent come first.
   Locals: tabs, rows, projects, projectId, canAdd, canPublish, canConfirm, back.
+  Drawn by routes/admin/projects-stories.js for GET /admin/projects/stories
+  (projects.view). ?project= narrows it to one project. The project pickers list live
+  projects only (no drafts, nothing in Recently deleted: LIVE_PROJECT_SQL, D8).
+  "+ Add a story" is a GET form: /admin/projects/stories/new?project=n checks the
+  project and redirects to that project's new story page (projects.edit and
+  consent.manage).
 %>
 <%- include('../_head', { head: { title: 'Projects', tabs, currentTab: 'stories', actions: [] } }) %>
 

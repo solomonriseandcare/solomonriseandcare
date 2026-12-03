@@ -4,6 +4,19 @@
   radios and the select belong to the card's approve form. A photo already decided
   (an approved entry) shows the decision in words instead.
   Locals: ph (services/review.js cardPhoto), card, editable (boolean).
+  Included by review/_card.ejs and stories/confirm.ejs. Field names carry the photo's
+  id (website-<id>, people-<id>, consent-<id>), so one form can hold many photos.
+  The public rule (§74, v_media_public_usable): a photo is shown on the website only
+  when Website is OK and either nobody is shown or a consent that allows photos and is
+  not withdrawn is linked. It fails closed: a photo starts on No unless older answers
+  already made it usable, and one the worker asked to keep internal can't be set to OK
+  (its OK radio is disabled here and refused on the server).
+  The consent select lists only this project's photo consents in force, plus those
+  recorded without an entry (photoConsentChoices); "+ Record new consent" opens the
+  dialog. data-linked-consents counts consents already linked to the photo, so the
+  client check (review.js photoProblem) does not ask for another.
+  Consent names are staff data: the links go to /admin/consent/:id (consent.manage);
+  nothing here is public.
 %><%
   const pid = ph.id;
   const base = `rev-${card.id}-${pid}`;

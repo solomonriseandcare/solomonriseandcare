@@ -5,6 +5,13 @@
   every consent select on the page. Without JavaScript each card links to the same
   form as a page (/admin/projects/consents/new).
   Locals: back, today, csrfToken.
+  Included once per page by review/index.ejs, _sec-entries.ejs, stories/confirm.ejs and
+  admin/stories/new.ejs, only for people with consent.manage. It is a native <dialog>
+  opened with showModal(), so focus is trapped inside while it is open and Escape
+  closes it; review.js puts focus back on the select it came from.
+  reportId is filled by review.js from the select's card, so the record is tied to that
+  entry (and through it to its project). The same form also works as a plain post: the
+  route then redirects to back.
 %>
 <dialog class="rev-dialog" id="consent-dialog" aria-labelledby="consent-dialog-h">
   <form method="post" action="/admin/projects/consents" class="rev-consent-form" data-consent-form novalidate>

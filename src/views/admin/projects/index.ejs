@@ -9,8 +9,19 @@
   Select more (D1) with Delete for admins (partials/admin/select-bar.ejs).
   Locals: projects (services/projects.js listProjectsTable), q, website, websiteFilters,
   tabs, currentTab, canEdit, bulk (src/admin/bulk.js bulkBarLocals).
+  Drawn by routes/admin/projects.js for GET /admin/projects (projects.view: admins and
+  View only). listProjectsTable leaves out drafts (they have their own tab) and
+  projects in Recently deleted; example projects are listed with an Example badge.
+  q is the search (trimmed, at most 100 characters) and website one of WEBSITE_FILTERS.
+  The address is shown here because this is a staff screen; it never reaches a public
+  page (§69).
+  Accessibility: the table has a hidden caption; the team's initials are aria-hidden
+  with the names in hidden text; the progress bar is named by its words; On the website
+  is always a word badge. On narrow screens .table--cards turns each row into a card
+  with data-label headings.
 %><%- include('_head', { head: { title: 'Projects', tabs, currentTab, actions: canEdit ? [{ label: 'New project', href: '/admin/projects/new', kind: 'primary', icon: 'plus' }] : [] } }) %>
 
+<%# Search and the On the website filter: a GET form, so the filtered list has its own address. -%>
 <form method="get" action="/admin/projects" class="proj-search proj-filters" role="search" aria-label="Find a project">
   <div class="proj-filters__q">
     <label class="field__label" for="proj-q">Find a project</label>
@@ -34,6 +45,7 @@
   <% if (projects.length) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'toggle' }) %><% } %>
 </div>
 
+<%# Empty: says why (a search, a filter, or no projects at all) and offers New project only when nothing is filtered. -%>
 <% if (!projects.length) { %>
 <div class="empty-state">
   <p class="empty-state__title"><%= q ? `No project matches “${q}”.` : website === 'on' ? 'No project is on the website.' : website === 'hidden' ? 'No project is hidden from the website.' : 'No projects yet.' %></p>

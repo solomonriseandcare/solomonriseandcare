@@ -17,6 +17,25 @@
   A cover radio group that posts nothing keeps the cover; "No cover" posts an empty
   value, which clears it.
   Locals: page, values, errors, ro.
+  Included by show.ejs inside the project form. page.website comes from
+  services/projects.js getProjectPage: isPublished, featured, cardText, coverId and
+  coverChoices (this project's approved photos that may be shown, each with id,
+  thumbUrl, alt, focalX, focalY, current). page.can.publish is website.publish.
+  The hidden websiteSent=1 (show.ejs) makes an unticked switch mean "off".
+  Rules the Save applies (services/projects.js saveProjectPage, services/pins.js):
+  - Show on the website needs website.publish; a draft can't be shown (database CHECK
+    projects_draft_not_published).
+  - Featured needs card text, creates or publishes the project's map pin at once, and
+    shows on the home map only once the project has an approved entry and a location.
+    Turning it off puts the pin back to draft, keeping its text and place in the tour.
+  - The cover is a new project version (project_versions.cover_media_id), published at
+    once; a picture that can't be shown on the website is refused (422).
+  - The framing is the picture's own focal point (media.focal_x / focal_y), so it
+    changes the picture everywhere it is used, not only on this project.
+  Accessibility: the switches are native checkboxes with role="switch" and a <label>;
+  each cover radio is named by its picture's alt text plus "(the cover now)" or
+  "Photo n"; the framing numbers have their own labels, so the drag pad is never the
+  only way (WCAG 2.5.7).
 %><%
   const e = (k) => errors[k];
   const w = page.website;
@@ -53,6 +72,7 @@
     <% if (e('cardText')) { %><p class="field__error" id="proj-card-text-error"><%= e('cardText') %></p><% } %>
   </div>
 
+<%# Cover picture: a radio group named coverMediaId ("No cover" = empty value). -%>
   <fieldset class="fieldset proj-cover" id="proj-cover" aria-describedby="proj-cover-help<%= e('coverMediaId') ? ' proj-cover-error' : '' %>">
     <legend class="fieldset__legend">Cover picture</legend>
     <p class="field__help" id="proj-cover-help">From this project’s approved photos<% if (!ro && page.can.publish) { %>, or <button type="button" class="button button--link" data-cover-upload hidden>upload one</button><% } %>.</p>
@@ -73,6 +93,7 @@
     <% if (e('coverMediaId')) { %><p class="field__error" id="proj-cover-error"><%= e('coverMediaId') %></p><% } %>
   </fieldset>
 
+<%# What stays in view: framing.js draws the pad from data-src; the hidden fields say which picture it is for and how it was drawn. Hidden while no picture is chosen. -%>
   <% if (w.coverChoices.length || (!ro && page.can.publish)) { %>
   <fieldset class="fieldset media-framing proj-framing" id="proj-framing" data-media-framing data-cover-framing="<%= selected ? selected.id : '' %>" data-shapes="cover" data-src="<%= selected ? selected.thumbUrl : '' %>" aria-describedby="proj-framing-help<%= e('coverFocalX') || e('coverFocalY') ? ' proj-framing-error' : '' %>"<%= selected ? '' : ' hidden' %>>
     <legend class="fieldset__legend">What stays in view</legend>

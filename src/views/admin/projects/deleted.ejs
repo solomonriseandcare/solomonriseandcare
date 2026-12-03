@@ -8,6 +8,12 @@
   the last 15 minutes on its own page. Select more does both for several (D1).
   Locals: rows (services/projects.js listDeleted; purgeOn is the purge job's first run
   after the 30 days, purgeDateFor), tabs, currentTab, bulk, staffTz.
+  Drawn by routes/admin/projects.js for GET /admin/projects/deleted (projects.delete:
+  admins). Restore posts straight to /admin/projects/deleted/bulk with one id (no fresh
+  code needed); a restored project goes back on the website only if it still passes
+  the publish checks and the person may publish, else the flash says why it stays
+  hidden (§104). Delete for good is a link to the confirmation page, which asks for a
+  sign-in code from the last 15 minutes before anything is deleted.
 %><%
   // In the staff time zone, as every admin screen shows dates (admin/format.js).
   const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric' });

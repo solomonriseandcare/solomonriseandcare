@@ -8,6 +8,10 @@
   Every Projects-area screen draws its header here (entries, consents, number sources
   and business profiles too: no view writes <header class="page-header"> by hand).
   The area's styles (admin-projects.css) are linked once by the admin layout.
+  The tabs come from src/admin/review-helpers.js projectTabsFor (with the To review,
+  Drafts and Recently deleted counts where the person may act on them); help is the
+  page's guideAnchor, a link into the admin guide. Badge text is always words (Draft,
+  Showing, Hidden from the website, Example), never colour alone.
 %>
 <%- include('../../partials/admin/page-header', { title: head.title, lede: head.lede, back: head.back, actions: head.actions ?? [], tabs: head.tabs ?? false, currentTab: head.currentTab, help: locals.guideAnchor ?? undefined }) %>
 <% if (head.badges?.length) { %><p class="proj-head-badges"><% for (const b of head.badges) { %><span class="badge<%= b.kind ? ` badge--${b.kind}` : '' %>"><%= b.text %></span> <% } %></p><% } %>

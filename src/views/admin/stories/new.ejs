@@ -7,6 +7,17 @@
   Locals: project, backHref, entry ({id, visited, note, isExample}|null), shortened,
   consents [toConsent shape + obtained, label, fromThisEntry, entryVisitDate],
   values {reportId, consentRecordId, title, body}, errors, titleMax, bodyMax, today.
+  Drawn by routes/admin/stories.js renderNew for GET /admin/projects/:id/stories/new
+  (projects.edit and consent.manage; ?entry=<report id> starts from an approved story
+  entry) and after a refused POST /admin/projects/:id/stories (422). The project must be
+  open (openProjectOnly: not a draft, not deleted). A link to an entry that is not an
+  approved story entry is a 404; on a refused form the entry is dropped and the reason
+  shown at the top, so nothing typed is lost.
+  Save creates a stories row and its first story_versions row as a draft (createStory,
+  audited); publishing happens on the story's own page. If the entry already became a
+  story, the route goes to that story instead (story_exists).
+  The consent select and "+ Record new consent" work like the review card's (review.js
+  and the shared dialog); the no-JS link goes to the consent page and back here.
 %><%
   const err = (name) => errors[name];
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');

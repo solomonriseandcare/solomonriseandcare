@@ -2,6 +2,11 @@
   The top-of-form error notice, focusable so a script (or the reader) can land on it.
   A message that belongs to no single field (errors._form) is shown here too.
   Locals: errors.
+  Used above the forms of the story pages (admin/stories/new.ejs, edit.ejs), a business
+  profile, an entry's edit page and the Inquiries forms. The project page has its own
+  fuller summary (show.ejs) with a link per field. role="alert"
+  makes a screen reader read it as soon as the page shows it; each field's own message
+  sits under the field.
 %>
 <% if (Object.keys(errors).length) { %>
 <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors">

@@ -6,6 +6,16 @@
   the website shows: province and the area's words. The map is the shared
   location-picker partial; without JavaScript the coordinates are typed there.
   Locals: page, values, errors, ro.
+  Included by show.ejs inside the project form. The map, the Latitude / Longitude
+  boxes (exactLat, exactLon) and the Address box are drawn by
+  partials/admin/location-picker.ejs and driven by public/js/admin/location-picker.js.
+  page.mapTiles is the satellite tile source (§68); null means the island map only.
+  A "location" message (both boxes needed, or outside the Solomon Islands) is shown on
+  the latitude box. Province and "Area shown on the website" are the only place words
+  the public site prints for a project; the help text says so, because an address
+  typed there would be published.
+  Privacy (§69): exact_lat, exact_lon and address never reach a public page, the public
+  API, a CSV, an email or the AI prompt; tests/api/public-privacy-guard.test.js checks it.
 %><%
   const e = (k) => errors[k];
   const inv = (k, id) => (e(k) ? ` aria-invalid="true" aria-describedby="${id}-error"` : '');
@@ -20,6 +30,7 @@
         errors: { exactLat: e('exactLat') || e('location'), exactLon: e('exactLon'), address: e('address') },
       }) %>
 
+<%# What the public site shows about where the project is: words only. -%>
   <h3 class="proj-sec__subtitle">On the website</h3>
   <div class="proj-grid proj-grid--2">
     <div class="field">

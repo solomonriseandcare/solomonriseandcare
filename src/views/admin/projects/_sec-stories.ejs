@@ -4,6 +4,13 @@
   person's consent recorded). Outside the project form. Data: projectStories, from
   routes/admin/projects-review.js loadProjectSections; nothing is drawn without it (a new project).
   Locals: projectStories {projectId, rows, canAdd, addHref, canPublish, back}, user.
+  Included by show.ejs after the project form. rows is services/stories.js listAllStories
+  for this project: stories (with their On website switch) and field story entries
+  waiting for consent (To confirm, or Sent back). The table is the same one the
+  Stories tab draws (stories/_rows.ejs), without the Project column.
+  canAdd needs projects.edit and consent.manage (writing a story means choosing a
+  consent by name); canConfirm needs entries.review and consent.manage; canPublish is
+  website.publish. All three are off for a project in Recently deleted.
 %><% const ps = locals.projectStories; if (ps) { %>
 <section class="card proj-sec project-sec rev-sec" id="stories" aria-labelledby="stories-h">
   <h2 id="stories-h" class="proj-sec__title" tabindex="-1">Stories</h2>

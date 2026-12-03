@@ -4,6 +4,14 @@
   filter at once, FA-6) and a project filter (a select and Show). Sent back and Approved cards are read-only with "Open entry".
   Locals: tabs, cards, total, page, pages, filters {status, project}, statuses,
   projectChoices, prevHref, nextHref, back, canConsent, canAddProject, today.
+  Drawn by routes/admin/projects-review.js for GET /admin/projects/review (entries.view:
+  admins and View only). services/review.js listReviewCards reads field_reports of live
+  projects only (no drafts, nothing in Recently deleted), one page at a time; story
+  entries are not here (they wait in Stories). projectChoices lists only live projects
+  that have entries. back is this exact address, so a card's Approve or Send back
+  returns to the same filter and page, at the card (#entry-id).
+  The consent dialog is drawn once for the page when the person may record consents
+  and some card offers it. review.js wires the cards.
 %><%
   const empty = { waiting: 'Nothing waiting for review.', sent_back: 'No entries are sent back.', approved: 'No approved entries yet.' }[filters.status];
 %>

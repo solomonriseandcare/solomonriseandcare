@@ -6,6 +6,11 @@
   Drafts never reach the website, the map, totals, emails or the field app (D8).
   Locals: drafts (services/projects.js listDrafts), tabs, currentTab, canEdit, canDelete,
   staffTz (the staff time zone setting).
+  Drawn by routes/admin/projects.js for GET /admin/projects/drafts (projects.edit). Rows
+  are projects with is_draft true and no deleted_at (listDrafts). Delete posts to
+  /admin/projects/:id/delete, which deletes a draft after the confirm dialog only; for
+  anything that is not a draft that route sends the person to the fresh-code page. The
+  data-confirm attributes are read by the shell's confirm script (no inline handlers).
 %><%
   // In the staff time zone, as every admin screen shows times (admin/format.js).
   const whenFmt = new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });

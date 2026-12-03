@@ -4,6 +4,13 @@
   the website until it is switched on again. Read-only without metrics.edit.
   Locals: indicator (services/metrics.js getIndicator), values, errors, aggregations,
   canEdit.
+  Drawn by routes/admin/projects-tags.js for GET /admin/projects/indicators/:id
+  (projects.view) and after a refused POST (metrics.edit). expectedUpdatedAt is the
+  optimistic lock: a Save over someone else's newer change is refused with _form.
+  "Where does this number come from?" opens the public-facing list of the entries
+  behind the number (admin/projects/numbers/:id/sources).
+  Why a counting change unpublishes: the public results would otherwise show a total
+  that mixes two meanings of the number; an admin checks and switches it on again.
 %><%
   const err = (name) => errors[name];
   const u = indicator.usage;

@@ -6,6 +6,10 @@
   Locals: versions [{id, versionNo, savedAt, savedBy, changeNote, isLive, isDraft,
   preview: [{label, value}]}], hasDraft, canRestore, restoreBase (the form action
   without the version id), liveLabel (what "live" means here).
+  Included by admin/stories/edit.ejs and the business profile page. Restore is offered
+  on every version except the draft itself and the live one when there is no draft
+  (restoring those would change nothing). Each restore asks first (data-confirm, the
+  shell's dialog) and posts to restoreBase/<version id>.
 %>
 <section class="admin-section" aria-labelledby="versions-title">
   <h2 id="versions-title">See earlier versions</h2>

@@ -2,6 +2,18 @@
   The fields of "Record a consent" (services/consent.js adminConsentSchema), shared by
   the dialog on review cards and story pages and by its no-JavaScript page.
   Locals: prefix (id prefix), values, errors, today ('YYYY-MM-DD').
+  Included by review/_consent-dialog.ejs (prefix cd) and review/consent-new.ejs
+  (prefix cn); the prefix keeps ids unique if both ever share a page.
+  Posted to POST /admin/projects/consents (routes/admin/projects-review.js,
+  consent.manage), which writes one consent_records row through services/consent.js
+  createConsent and an audit row. Rules the server enforces: a child's consent is given
+  by a parent or guardian (review.js also ticks that and disables "themselves" when
+  "A child" is chosen, §2.5); at least one thing must be agreed to; the date can't be in
+  the future (today is the staff time zone's date, also the input's max).
+  data-consent-field and data-error-for are the hooks review.js uses to fill in
+  messages from a 422 answer without a page load.
+  Privacy: names are staff only; a name reaches the website only when "Their name on
+  the website" is ticked, and a parent's or guardian's name never does.
 %><%
   const v = locals.values ?? {};
   const e = locals.errors ?? {};

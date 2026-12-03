@@ -6,6 +6,17 @@
   Approved filters: no forms, "Open entry"), detail (the entry page).
   Locals: card (services/review.js toCard), back (where the forms return), level
   (heading level, default 2), csrfToken.
+  Included by review/index.ejs, _sec-entries.ejs and the entry page. card.canApprove and
+  card.canSendBack already hold the reviewer's capability (entries.review) and the
+  entry's state; card.own / ownAllowed say the reviewer sent it themselves (an admin may
+  approve their own, R20 / §106, and Activity history flags it).
+  Approve: the button sits in the header but belongs to the photo form below
+  (form="approve-<id>"), which posts every photo's Website / People / consent choice
+  with expectedVersion (the entry's version: a card older than the entry is refused,
+  so nobody approves numbers they did not see). Send back posts its own form with the
+  required reason. Both return to back.
+  The note keeps the worker's line breaks: it is split into paragraphs and lines and
+  each piece is printed escaped, never as raw HTML.
 %><%
   const h = locals.level ?? 2;
   const editable = card.canApprove || card.canSendBack;
@@ -36,6 +47,7 @@
     </div>
   </header>
 
+<%# Notices: own entry, two versions to choose from, a story (confirmed in Stories, not here), or new photos on an approved entry. -%>
   <% if (card.mode !== 'readonly' && card.reviewer) { %>
   <% if (card.own && !card.ownAllowed && (card.canSendBack || card.photosOnly)) { %>
   <p class="notice rev-card__notice">You sent this entry, so someone else approves it.</p>
@@ -66,6 +78,7 @@
   <p class="muted">No note, numbers or photos.</p>
   <% } %>
 
+<%# The photos: inside the approve form when the person may approve, otherwise shown as decided. -%>
   <% if (photoEditable) { %>
   <form id="<%= formId %>" method="post" action="/admin/projects/review/<%= card.id %>/approve" class="rev-card__form" data-review-form novalidate>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -83,6 +96,7 @@
   </div>
   <% } %>
 
+<%# Send back: open without JavaScript; review.js closes it behind the Send back toggle. -%>
   <% if (card.canSendBack) { %>
   <div class="rev-sendback" id="sendback-<%= card.id %>" data-sendback-panel>
     <form method="post" action="/admin/projects/review/<%= card.id %>/send-back" data-sendback-form novalidate>
