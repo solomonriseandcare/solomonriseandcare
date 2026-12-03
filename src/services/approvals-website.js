@@ -1170,7 +1170,19 @@ export async function publishChanges(target, { req, user, trx: outer } = {}) {
     if (result.published) outer.executionPromise?.then(clearCache, () => {});
     return result;
   }
-  const result = await db.transaction(run);
+  // The first read's rows are locked in id order, but a row that only the second read
+  // finds is locked later, by versions.publish, after higher ids are already held. Two
+  // overlapping publishes can then wait on each other (Postgres answers one with
+  // deadlock_detected, 40P01). The rolled-back attempt applied nothing, so try once
+  // more: the retry reads and locks everything again. (Not on the caller's transaction
+  // above: that caller owns it, and a deadlock has already aborted it.)
+  let result;
+  try {
+    result = await db.transaction(run);
+  } catch (err) {
+    if (err?.code !== '40P01') throw err;
+    result = await db.transaction(run);
+  }
   if (result.published) clearCache();
   return result;
 }

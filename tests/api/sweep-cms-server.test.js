@@ -183,3 +183,40 @@ describe('Put back respects the list’s maximum under concurrency', () => {
     assert.equal(await activeCount(), max, 'the list holds its maximum, not one more');
   });
 });
+
+describe('two overlapping publishes', () => {
+  test('a lock-order deadlock between them is retried, so both succeed', async () => {
+    const keys = ['about.meta.title', 'about.meta.description', 'about.hero.title'];
+    const rows = await db('content_blocks').whereIn('key', keys).orderBy('id').select('id', 'key');
+    assert.equal(rows.length, 3);
+    const [k1, k2, k3] = rows.map((r) => r.key);
+    await website.saveBlock(k1, { textValue: 'Sweep one' }, { user: users.editor });
+    await website.saveBlock(k3, { textValue: 'Sweep three' }, { user: users.editor });
+    // Someone (an autosave, say) holds the highest block.
+    const lock = await holdLock((trx) => trx('content_blocks').where({ id: rows[2].id }).forUpdate().first('id'));
+    // A reads {1, 3}, locks 1 and waits on 3.
+    const a = website.publishChanges({ keys: [k1, k2, k3] }, { user: users.editor }).then(
+      (r) => ({ ok: true, r }),
+      (err) => ({ ok: false, err }),
+    );
+    await sleep(400);
+    // A save lands on the middle block, between A's two reads.
+    await website.saveBlock(k2, { textValue: 'Sweep two' }, { user: users.editor });
+    // B reads {2, 3}, locks 2 and waits on 3.
+    const b = website.publishChanges({ keys: [k2, k3] }, { user: users.editor }).then(
+      (r) => ({ ok: true, r }),
+      (err) => ({ ok: false, err }),
+    );
+    await sleep(400);
+    await lock.release();
+    // A gets 3, its second read finds 2 (held by B), while B waits on 3 (held by A).
+    const [ra, rb] = await Promise.all([a, b]);
+    assert.ok(ra.ok, `A published: ${ra.err?.code ?? ''} ${ra.err?.message ?? ''}`);
+    assert.ok(rb.ok, `B published: ${rb.err?.code ?? ''} ${rb.err?.message ?? ''}`);
+    const drafts = await db('content_blocks')
+      .whereIn('key', keys)
+      .whereRaw('draft_version_id is not null and draft_version_id is distinct from published_version_id')
+      .pluck('key');
+    assert.deepEqual(drafts, [], 'all three changes are live');
+  });
+});
