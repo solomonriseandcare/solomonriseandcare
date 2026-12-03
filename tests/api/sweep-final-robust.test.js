@@ -1,14 +1,31 @@
 // Regression tests for the final cross-cutting "robust" hunt (failure paths, double
 // submits, races), 2026-12-03. Each describe block pins one confirmed finding:
 //   - an admin POST with no form body answers 4xx, never a 500 (src/app.js);
+//   - a double-click on Send invite, Send new invite or Change role (for someone still
+//     invited) emails one link, and the first link keeps working; several invites for
+//     a new address at once answer no 500 (services/users.js createInvite);
 // (The once-only submit guard itself is a browser behaviour: tests/e2e/sweep-final-robust.spec.js.)
 
-import { test, describe, before } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
-import { createUser, signIn } from '../helpers/auth.js';
+import { createUser, signIn, csrfFrom } from '../helpers/auth.js';
 
 const { agent, db } = await createTestApp({ files: ['seed-demo.sql'] });
+const email = await import('../../src/services/email.js');
+const users = await import('../../src/services/users.js');
+
+const FROM = 'SRCA <hello@solomonriseandcare.org>';
+// Log mode with a sender: every email gets an email_log row with status 'logged'.
+const logMode = () => email.setEmailTransportForTests({ mode: 'log', from: FROM });
+logMode();
+after(() => email.setEmailTransportForTests());
+
+let seq = 0;
+const newAddress = () => `final-robust-${process.pid}-${++seq}@solomonriseandcare.org`;
+// The page's text with EJS's escapes undone, and the toast's words on it.
+const plain = (html) => html.replace(/&#39;/g, "'").replace(/&#34;|&quot;/g, '"').replace(/&amp;/g, '&');
+const toastOf = (html) => /class="toast__text">([^<]*)</.exec(plain(html))?.[1] ?? '';
 
 const adminUser = await createUser({ roles: ['admin'] });
 const admin = agent();
@@ -51,5 +68,92 @@ describe('an admin POST with no form body answers 4xx, not 500', () => {
       const res = await admin.post(path).set('X-CSRF-Token', csrfToken).set('Content-Type', 'text/plain').send('name=x');
       assert.ok(res.status < 500, `${path} answered ${res.status}`);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('a repeated invite sends one email and keeps the first link working', () => {
+  const invitesOf = (to) => db('invites').where({ email: to }).orderBy('id').select('id', 'expires_at', db.raw('expires_at > now() as open'));
+  const emailsTo = (to) => db('email_log').where({ to_email: to, template_key: 'staff_invite' }).select('id', 'status');
+
+  async function postInvite(to, role = 'field') {
+    const page = await admin.get('/admin/team').expect(200);
+    return admin.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(page.text), email: to, role });
+  }
+
+  test('four invites for a new address at once: no 500, one account, one open link, one email', async () => {
+    const to = newAddress();
+    const page = await admin.get('/admin/team').expect(200);
+    const token = csrfFrom(page.text);
+    const answers = await Promise.all([1, 2, 3, 4].map(() => admin.post('/admin/team/invite').type('form').send({ _csrf: token, email: to, role: 'field' })));
+    assert.deepEqual(answers.map((r) => r.status), [303, 303, 303, 303]);
+    assert.equal((await db('users').where({ email: to })).length, 1);
+    const invites = await invitesOf(to);
+    assert.equal(invites.length, 1, 'one invite: the later requests found it and changed nothing');
+    assert.equal(invites[0].open, true);
+    assert.equal((await emailsTo(to)).length, 1);
+  });
+
+  test('a second Send invite after the first finished: no second email, the first link still works', async () => {
+    const to = newAddress();
+    const first = await postInvite(to);
+    assert.equal(first.status, 303);
+    const second = await postInvite(to);
+    assert.equal(second.status, 303);
+    const invites = await invitesOf(to);
+    assert.equal(invites.length, 1);
+    assert.equal(invites[0].open, true, 'the link in the first email was not ended');
+    assert.equal((await emailsTo(to)).length, 1);
+    const next = await admin.get(second.headers.location.replace(/#.*$/, '')).expect(200);
+    assert.equal(toastOf(next.text), `An invite for ${to} was made less than a minute ago, so no second email was sent.`);
+  });
+
+  test('a corrected role within the minute still sends a new invite with that role', async () => {
+    const to = newAddress();
+    assert.equal((await postInvite(to, 'field')).status, 303);
+    assert.equal((await postInvite(to, 'editor')).status, 303);
+    const invites = await invitesOf(to);
+    assert.deepEqual(invites.map((i) => i.open), [false, true]);
+    const roles = await db('invite_roles as ir').join('roles as r', 'r.id', 'ir.role_id').where('ir.invite_id', invites[1].id).pluck('r.key');
+    assert.deepEqual(roles, ['editor']);
+    assert.equal((await emailsTo(to)).length, 2);
+  });
+
+  test('two Send new invite (Resend) at once: one new link, one email', async () => {
+    const to = newAddress();
+    const invited = await users.createInvite({ email: to, roles: ['field'], invitedBy: adminUser.id }, null);
+    // Older than the repeat window, as an invite sent yesterday would be.
+    await db('invites').where({ id: invited.inviteId }).update({ created_at: db.raw("now() - interval '1 day'") });
+    const page = await admin.get(`/admin/team/${invited.userId}/resend`).expect(200);
+    const token = csrfFrom(page.text);
+    const answers = await Promise.all([1, 2].map(() => admin.post(`/admin/team/${invited.userId}/resend`).type('form').send({ _csrf: token })));
+    assert.deepEqual(answers.map((r) => r.status), [303, 303]);
+    const invites = await invitesOf(to);
+    assert.equal(invites.length, 2, 'the old invite and one new one');
+    assert.deepEqual(invites.map((i) => i.open), [false, true]);
+    assert.equal((await emailsTo(to)).length, 1);
+  });
+
+  test('when the first email was held, a second try within the minute goes out', async () => {
+    const to = newAddress();
+    email.setEmailTransportForTests({ mode: 'ses', from: '' });
+    try {
+      assert.equal((await postInvite(to)).status, 303);
+    } finally {
+      logMode();
+    }
+    assert.deepEqual((await emailsTo(to)).map((e) => e.status), ['held']);
+    assert.equal((await postInvite(to)).status, 303);
+    assert.deepEqual((await emailsTo(to)).map((e) => e.status).sort(), ['held', 'logged']);
+    assert.deepEqual((await invitesOf(to)).map((i) => i.open), [false, true]);
+  });
+
+  test('without skipRepeat (scripts/create-admin.mjs) every call makes a new link', async () => {
+    const to = newAddress();
+    const a = await users.createInvite({ email: to, roles: ['admin'] }, null);
+    const b = await users.createInvite({ email: to, roles: ['admin'], allowExisting: true }, null);
+    assert.ok(a.url && b.url && a.url !== b.url);
+    assert.equal(b.repeat, undefined);
   });
 });

@@ -253,6 +253,9 @@ describe('inviting', () => {
     await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(form.text), email: to, role: 'editor' }).expect(303);
     const first = lastInviteLink(to);
     const { id } = await db('users').where({ email: to }).first('id');
+    // Sent a while ago: within a minute the same invite again counts as a double-click
+    // and changes nothing (tests/api/sweep-final-robust.test.js).
+    await db('invites').where({ email: to }).update({ created_at: db.raw("now() - interval '10 minutes'") });
 
     const again = await confirm(admin.a, `/admin/team/${id}/resend`);
     assert.equal(again.status, 303);
