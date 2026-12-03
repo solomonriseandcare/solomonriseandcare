@@ -5,8 +5,8 @@
   each figure's indicator in Website (the key_figures setting); keyFigures() in
   src/routes/public.js builds them; the words are CMS blocks in home.js and impact.js.
     figures  [{ id, key, value, asOfText, source: {type, id}, isExample }]
-  Included by public/home.ejs, public/impact.ejs and public/reports.ejs (its "At a
-  glance" band, shown only once a figure is above 0).
+  Included by public/home.ejs and public/impact.ejs (the separate Reports page's "At a
+  glance" band went with that page, DECISIONS §151).
 
   A figure with no approved value reads "0" and no date (keyFigures sets value '0'):
   the site never invents a number. Totals stay real-only whatever the example switches
