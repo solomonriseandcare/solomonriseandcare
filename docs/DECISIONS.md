@@ -8059,11 +8059,15 @@ bottom". Built as follows (`impactData()` and `pagerItems()` in `src/routes/publ
 - **The pager** sits under the cards, inside `#our-work`, only when the filter's projects
   take more than one page: a `nav` named by `impact.projects.pages_label` ("Project
   pages") holding Previous, the page numbers and Next, in reading order (so the Tab order
-  is the order on screen, and the row wraps in that order on a narrow phone). Previous is
+  is the order on screen). Up to 640 px wide the numbers take a row of their own, with
+  Previous above and Next below, so the two buttons stay in one place from page to page
+  (left to wrap freely, they moved between rows as the numbers changed). Previous is
   left out on page 1 and Next on the last page (no link that goes nowhere; the GOV.UK
   pager does the same). The current page is a `span` with `aria-current="page"`, not a
-  link. Each number is named "Page N" (`impact.projects.page`, read by screen readers)
-  while the number shown is `aria-hidden`, so the name contains what is seen (2.5.3).
+  link. Each number reads "Page N": a word hidden from sight (`impact.projects.page`,
+  "Page") and then the number shown, which screen readers hear too. The number is never
+  part of the CMS text, so whatever an editor publishes, every number's name holds what
+  is seen and no two share a name (2.5.3, 2.4.4); with CSS off it reads "Page 2".
   The numbers shown are the first, the last and the current page ± 1, with an ellipsis
   for the rest; a gap of one page shows that page instead, because an ellipsis standing
   for a single number takes as much room and hides it for nothing. The ellipsis is drawn
@@ -8072,7 +8076,11 @@ bottom". Built as follows (`impactData()` and `pagerItems()` in `src/routes/publ
   chosen chip); Previous and Next are the site's secondary button.
 - **The count line states the filter's total.** All on one page: `impact.projects.count`
   ("Projects shown: 8"), unchanged. Several pages: the new `impact.projects.range`
-  ("Showing 13–24 of 30 projects"), so the line never says "shown: 30" over 12 cards.
+  ("Showing 13 to 24 of 30 projects"), so the line never says "shown: 30" over 12 cards;
+  "to" rather than a dash, which screen readers at their usual punctuation level leave
+  unsaid. A last page with one project says `impact.projects.range_one` ("Showing
+  project 25 of 25"). The Website editor names their placeholders (`TOKENS` in
+  `src/services/cms.js`).
   The `role="status"` came off it: it was there for the script's in-place count, and a
   status present at load announces nothing.
 - **The server alone filters and pages; `public/js/site/impact.js` is removed.** It
@@ -8091,6 +8099,9 @@ bottom". Built as follows (`impactData()` and `pagerItems()` in `src/routes/publ
   as the admin's review pages do. Every page keeps Our impact's tab title and
   description, and `og:url` is the path without the query. Page views count
   `/about/impact` once per view whatever the query (`countablePath` drops it), as before.
+  Since a chip or page number now loads a page, each click counts as a view of
+  `/about/impact` (a chip used to filter in place and count nothing), so Our impact's
+  figure in Website visits will rise with no more visitors.
 - **Tests:** `tests/api/impact-pagination.test.js` (61 projects made through the projects
   service: every page, the ends, out of range, malformed, with a tag, the pager's markup,
   no pager at 12, page views) and `tests/e2e/impact-pagination.spec.js` (phone and
