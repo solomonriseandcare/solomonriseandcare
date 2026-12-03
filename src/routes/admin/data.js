@@ -1,7 +1,7 @@
 // Admin → Data (brief 2.9, "the intense spot"): insights for a chosen period, and the
 // spreadsheet downloads at the bottom.
 //
-//   GET  /admin/data?range=30d|3m|year|all   the dashboard (admin, editor, view-only)
+//   GET  /admin/data?range=30d|3m|year|all   the dashboard (admin and view-only)
 //   GET  /admin/data?range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD   a custom period (R30;
 //        bad dates show the default period with one error under the form, never a 400)
 //        &project=&pillar=&q=&removed=1      the Indicators section's filters (R31)
@@ -17,7 +17,8 @@
 // contacts, as before, so Activity's Inquiries filter still finds them; data.export_csv
 // for the other three). The Tables editor is routes/admin/data-tables.js (loads first).
 //
-// Who sees what: the dashboard needs insights.view (admin, editor and view-only staff);
+// Who sees what: the dashboard needs insights.view (admins and view-only staff; not a
+// Website editor since the 2026-12 redesign, src/middleware/roles.js);
 // the download cards are listed only to people allowed each file (exports.js
 // downloadList), and the download routes check the capability again (DOWNLOAD_GUARDS),
 // so a hand-typed address gets no further than the card would have let it.
