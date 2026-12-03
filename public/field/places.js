@@ -3,9 +3,12 @@
 // reach the phone for its field team, and leave it on sign-out (sync.js
 // clearCachedData). A phone left in a drawer, lost or handed on without signing out
 // would keep them for ever, so one that has not synced for 30 days wipes them (and the
-// satellite map key) on the next open. Outboxes and drafts stay: nothing the worker
-// made is lost, and the next sync brings the places back. Pure: no DOM, no IndexedDB,
-// so `node --test` imports it with an injected clock.
+// satellite map key) on the next open, and the exact position of every post in its
+// history (the worker's own spot at a project, house rule 9: field_reports.gps_* are
+// staff-only; 2.2.0 no longer keeps it there, sync.js finishPosts, but 2.1.x did).
+// Outboxes and drafts stay: nothing the worker made is lost, and the next sync brings
+// the places back. Pure: no DOM, no IndexedDB, so `node --test` imports it with an
+// injected clock.
 
 /** How long a phone keeps exact places without a sync. */
 export const PLACES_KEEP_DAYS = 30;
@@ -43,4 +46,16 @@ export const withoutPlace = (p) => ({ ...p, exactLat: null, exactLon: null, addr
 export function withoutMapKey(boot) {
   if (!boot || typeof boot !== 'object') return boot;
   return { ...boot, settings: { ...(boot.settings ?? {}), mapTiles: null } };
+}
+
+/** True when a history record still holds the exact position its post was sent from. */
+export const hasGps = (h) => {
+  const g = h?.payload?.gps;
+  return Boolean(g) && (g.lat != null || g.lon != null || g.accuracy != null);
+};
+
+/** A history record without its post's exact position (the status is kept: captured, denied…). */
+export function withoutGps(h) {
+  if (!hasGps(h)) return h;
+  return { ...h, payload: { ...h.payload, gps: { status: h.payload.gps.status ?? 'unavailable' } } };
 }

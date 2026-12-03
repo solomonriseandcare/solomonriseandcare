@@ -6,10 +6,12 @@
 // call back into the shell without importing it.
 
 import { S, tx, getAll, meta } from './idb.js';
-// Page only, never imported by sync.js: a module added to the service worker's import
-// graph stopped Chromium from starting the updated worker ("ServiceWorker cannot be
-// started"), so the worker's graph stays sw.js → sync.js → idb.js, version.js.
-import { placesExpired, hasPlace, withoutPlace, withoutMapKey } from './places.js';
+// Page only: the worker's graph stays sw.js → sync.js → idb.js, version.js, as 2.1 had
+// it. (An update whose sw.js was unchanged byte for byte and only version.js differed
+// failed to start the new worker while sync.js imported places.js; a real 2.1.0 phone,
+// whose sw.js differs, updated fine either way. sw.js now names the version, field
+// decision 10.)
+import { placesExpired, hasPlace, withoutPlace, withoutMapKey, hasGps, withoutGps } from './places.js';
 import { outboxFor, queueSummary } from './sync.js';
 import { mergeEntries, initialsOf } from './entries.js';
 import { localCoverage, todoItems } from './todo.js';
@@ -144,7 +146,7 @@ export async function wipeStalePlaces(now = Date.now()) {
   const m = await meta.getMany(['lastSyncedAt', 'lastSyncAt', 'bootstrap']);
   if (!placesExpired(m, now)) return false;
   let wiped = false;
-  await tx([S.projects, S.meta], 'readwrite', (s) => {
+  await tx([S.projects, S.meta, S.history], 'readwrite', (s) => {
     const all = s[S.projects].getAll();
     all.onsuccess = () => {
       for (const p of all.result) {
@@ -157,6 +159,15 @@ export async function wipeStalePlaces(now = Date.now()) {
       s[S.meta].put(withoutMapKey(m.bootstrap), 'bootstrap');
       wiped = true;
     }
+    // Sent posts keep no exact position either (the outboxes are left as they are: what
+    // waits must be sent unchanged).
+    const sent = s[S.history].getAll();
+    sent.onsuccess = () => {
+      for (const h of sent.result) if (hasGps(h)) s[S.history].put(withoutGps(h));
+    };
+    // The next download is a full one (no "nothing changed" on a stale ETag), so the
+    // places come back with it.
+    s[S.meta].delete('bootstrapEtag');
   });
   if (wiped) await meta.set('placesWiped', now);
   return wiped;

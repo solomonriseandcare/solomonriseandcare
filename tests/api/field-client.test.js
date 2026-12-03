@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { entryProblems, storyProblems, helpProblems, stepValue, parseValue, indicatorsOf, fromOldDraft, draftKey, fixDraftKey, entryTypeFor, formOfEntryType, fixFormOf, legacyForm, convertPhotosDrafts, FORMS, MAX_PHOTOS } from '../../public/field/form-rules.js';
 import { mergeEntries, projectEntries, mineGroups, fixCount, detailTitleKey, flaggedProjects, initialsOf, statusOf, unitSuffix } from '../../public/field/entries.js';
 import { todoItems, projectTag, projectRows, needsYou, localCoverage, whatOf, formOf, formOfPost, checkinHref, entryHashFor } from '../../public/field/todo.js';
-import { placesExpired, lastSyncMs, withoutPlace, hasPlace, withoutMapKey, PLACES_KEEP_DAYS } from '../../public/field/places.js';
+import { placesExpired, lastSyncMs, withoutPlace, hasPlace, withoutMapKey, hasGps, withoutGps, PLACES_KEEP_DAYS } from '../../public/field/places.js';
 import { t, setLanguage, isDraft, LANGUAGES, allStrings } from '../../public/field/strings.js';
 // Namespaces for what field app 2.1.1 added, so each of those tests fails on its own
 // against an older module instead of the whole file failing to load.
@@ -61,6 +61,18 @@ describe('form-rules.js: the Entry, Story and Contact us forms', () => {
     assert.deepEqual(p('', 1), [], 'a photo only: the Entry that replaces the Photos form');
     assert.deepEqual(p('', MAX_PHOTOS + 1), ['form.tooManyPhotos']);
     assert.deepEqual(FORMS, ['entry', 'story'], 'no Photos form in 2.2.0');
+  });
+  test('a photos update (photos, no number) is spared the required numbers unless its check-in asks for numbers', () => {
+    const ind = [
+      { metricId: 1, label: 'Children', valueType: 'integer', required: true },
+      { metricId: 2, label: 'Meals', valueType: 'integer', required: true },
+    ];
+    const p = (o) => entryProblems({ visitDate: TODAY, today: TODAY, indicators: ind, values: {}, note: '', photoCount: 0, ...o }).problems.map((x) => x.key);
+    assert.deepEqual(p({ photoCount: 1 }), [], 'photos alone');
+    assert.deepEqual(p({ photoCount: 1, note: 'The new roof.' }), [], 'photos and a note');
+    assert.deepEqual(p({ note: 'Visited.' }), ['form.needsValue', 'form.needsValue'], 'a note alone still needs them');
+    assert.deepEqual(p({ photoCount: 1, values: { 1: '4' } }), ['form.needsValue'], 'one number given: all of them');
+    assert.deepEqual(p({ photoCount: 1, numbersAsked: true }), ['form.needsValue', 'form.needsValue'], 'linked to a numbers check-in');
   });
   test('Story needs its text; Contact us needs a message', () => {
     assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: '  ' }).map((x) => x.key), ['form.needStory']);
@@ -213,6 +225,22 @@ describe('entries.js: what the project screens and Your entries show', () => {
     const withdrawn = mineGroups(mergeEntries({ server: [{ ...server[3], id: 'w', status: 'withdrawn' }], user }));
     assert.deepEqual(withdrawn[0].notUsed.map((e) => e.id), ['w']);
   });
+  test('a sent-back entry whose project left the phone is not counted: it cannot be fixed here', () => {
+    const list = mergeEntries({ server, user });
+    const sentBack = list.filter((e) => e.mine && e.status === 'sentBack');
+    assert.ok(sentBack.length > 0);
+    const everywhere = [...new Set(list.map((e) => String(e.projectId)))];
+    assert.equal(fixCount(list, { projectIds: everywhere }), fixCount(list), 'every project still there: the same count');
+    const without = everywhere.filter((id) => id !== String(sentBack[0].projectId));
+    const [fix] = mineGroups(list, { projectIds: without });
+    assert.ok(!fix.entries.some((e) => e.id === sentBack[0].id));
+    const card = fix.notUsed.find((e) => e.id === sentBack[0].id);
+    assert.equal(card?.gone, true, 'shown at Fix\'s foot with why');
+    assert.equal(fixCount(list, { projectIds: without }), fixCount(list) - sentBack.filter((e) => String(e.projectId) === String(sentBack[0].projectId)).length);
+    // Couldn't send entries still count (Delete is the worker's to tap).
+    const refused = mergeEntries({ server: [], reports: [{ id: 'x', userId: user.id, projectId: 404, createdAt: '2026-11-30T00:00:00Z', state: 'error', lastError: 'not_assigned', payload: { form: 'entry', entryType: 'visit', visitDate: '2026-11-30', note: 'n' } }], user });
+    assert.equal(fixCount(refused, { projectIds: [] }), 1);
+  });
   test('the entry screen is titled with the entry\'s kind (R46)', () => {
     const list = mergeEntries({ server, user });
     assert.equal(detailTitleKey(list.find((e) => e.id === 'a')), 'title.detail');
@@ -314,6 +342,14 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     assert.deepEqual(late([post('entry', 'a', day), post('entry', 'b', day), post('entry', 'c', day, ['p1', 'p2'])]), ['71', '72', '73']);
     assert.deepEqual(late([post('entry', 'a', day), post('entry', 'b', day), post('photos', 'c', day, ['p1'])]), ['71', '72'], 'one photo is not the two it asks for');
     assert.deepEqual(late([post('entry', 'a', day), post('entry', 'b', day), post('photos', 'c', day, ['p1', 'p2'])]), ['71', '72', '73']);
+    // A photos update (photos, no number) never covers a check-in that asks for numbers:
+    // with "Monthly numbers" (it asks for one) due first, it takes the photos one.
+    const numbers = { ...mixed, checkins: mixed.checkins.map((c) => (c.id === 71 || c.id === 72 ? { ...c, metricIds: [5] } : c)) };
+    const withNumbers = (x) => [...localCoverage({ projects: [numbers], today: day, reports: x })];
+    assert.deepEqual(withNumbers([post('photos', 'a', day, ['p1', 'p2'])]), ['73'], 'an older phone\'s Photos post');
+    assert.deepEqual(withNumbers([post('entry', 'a', day, ['p1', 'p2'])]), ['73'], 'a photo-only Entry');
+    assert.deepEqual(withNumbers([{ ...post('entry', 'a', day, ['p1', 'p2']), payload: { ...post('entry', 'a', day, ['p1', 'p2']).payload, metrics: { 5: 3 } } }]), ['71'], 'with a number it takes the earliest');
+    assert.deepEqual(withNumbers([post('entry', 'a', day, ['p1'])]), [], 'one photo is not the two it asks for, and the numbers ones are not its');
     assert.equal(formOfPost({ form: 'photos', entryType: 'photos' }), 'entry');
     assert.equal(formOfPost({ entryType: 'photos' }), 'entry');
     assert.equal(formOfPost({ entryType: 'story' }), 'story');
@@ -397,30 +433,65 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     assert.equal(d.photos.length, 2);
     assert.equal(todo.linkedCheckin(project, d, 'entry').id, 92);
     assert.equal(todo.linkedCheckin(project, d, 'entry').photosRequired, 2);
-    assert.deepEqual(todo.postLinks(project, d, 'entry'), { checkinIds: [92], noAutoLink: true });
+    // The Entry form shows it, and the post goes linked to it alone once its photos are there.
+    assert.deepEqual(todo.postLinks(project, d, 'entry', { photoCount: 2 }), { checkinIds: [92], noAutoLink: true });
+    assert.deepEqual(todo.postLinks(project, d, 'entry', { photoCount: 1 }), { checkinIds: [], noAutoLink: true }, 'one photo is not the two it asks for');
   });
 
   test('a 1.0 draft with a note or numbers, or several kinds ticked, stays an Entry and keeps every tick', () => {
     const withNote = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', note: 'Two photos of the roof', photos: [{ id: 'a' }], checkinIds: [92] }, TODAY, project.checkins);
     assert.equal(withNote.form, 'entry');
     assert.equal(withNote.note, 'Two photos of the roof');
-    // The Entry form names the Photos check-in it ticked (the old app allowed it) and sends it.
+    // The Entry form names the Photos check-in it ticked (the old app allowed it), asks
+    // for its 2 photos, and sends it once they are there.
     assert.equal(todo.linkedCheckin(project, withNote, 'entry').id, 92);
-    assert.deepEqual(todo.postLinks(project, withNote, 'entry'), { checkinIds: [92], noAutoLink: true });
+    assert.deepEqual(todo.postLinks(project, withNote, 'entry', { photoCount: 2 }), { checkinIds: [92], noAutoLink: true });
     const mixed = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', note: '', metrics: { 8: '3' }, photos: [], checkinIds: [92, 91] }, TODAY, project.checkins);
     assert.equal(mixed.form, 'entry');
     assert.equal(todo.linkedCheckin(project, mixed, 'entry').id, 91, 'the first one listed');
-    assert.deepEqual(todo.postLinks(project, mixed, 'entry'), { checkinIds: [92, 91], noAutoLink: true });
+    assert.deepEqual(todo.linkedCheckins(project, mixed, 'entry').map((c) => c.id), [91, 92], 'its number boxes: those of both');
+    assert.deepEqual(todo.postLinks(project, mixed, 'entry', { photoCount: 2 }), { checkinIds: [91, 92], noAutoLink: true });
     // The × on it takes every tick off, like any other.
     assert.deepEqual(todo.postLinks(project, { ...mixed, checkinIds: [], noAutoLink: true, oldTicks: undefined }, 'entry'), { checkinIds: [], noAutoLink: true });
   });
 
-  test('a 1.0 draft whose ticked check-ins are no longer on the phone keeps them and is never linked to another', () => {
+  test('a 1.0 draft is sent only with the ticks it meets: one asking for photos it lacks stays on To do', () => {
+    // Production-shaped: "Before photos" (2 photos, a Photos check-in now) and "Monthly
+    // check-in" ticked, a note typed, the photos not taken yet. The form names Monthly
+    // check-in and lets it go (the 1.0 app would have refused it); Before photos is not
+    // counted as sent without its photos.
+    const d = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', note: 'Visited, photos next time', photos: [], checkinIds: [92, 91] }, TODAY, project.checkins);
+    assert.equal(d.form, 'entry');
+    assert.equal(todo.linkedCheckin(project, d, 'entry').id, 91);
+    const links = todo.postLinks(project, d, 'entry', { photoCount: 0 });
+    assert.deepEqual(links, { checkinIds: [91], noAutoLink: true });
+    const covered = localCoverage({ projects: [project], today: TODAY, reports: [entryPost(links)] });
+    assert.deepEqual(todoItems({ projects: [project], today: TODAY, covered }).map((r) => r.checkinId), [92, 93]);
+    assert.deepEqual(todo.postLinks(project, d, 'entry', { photoCount: 1 }).checkinIds, [91], 'one photo is not two');
+    // Two Entry ticks, the second asking for 3 photos: sent with one, only the first.
+    const two = {
+      ...project,
+      checkins: [...project.checkins, { id: 94, ruleName: 'Meals check', form: 'entry', entryType: 'visit', metricIds: [7], photosRequired: 3, dueDate: '2026-11-26', state: 'overdue' }],
+    };
+    const e = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', note: 'Visit', metrics: { 8: '25', 7: '40' }, photos: [{ id: 'a' }], checkinIds: [91, 94] }, TODAY, two.checkins);
+    assert.deepEqual(todo.postLinks(two, e, 'entry', { photoCount: 1 }).checkinIds, [91]);
+    assert.deepEqual(todo.postLinks(two, e, 'entry', { photoCount: 3 }).checkinIds, [91, 94]);
+    // A Story never counts for another type, nor another type for a Story: a 1.0 story
+    // that ticked an Entry check-in shows no check-in line (no ×, no number boxes).
+    const story = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'story', note: 'A story', photos: [], checkinIds: [91] }, TODAY, project.checkins);
+    assert.equal(story.form, 'story');
+    assert.equal(todo.linkedCheckin(project, story, 'story'), null);
+    assert.deepEqual(todo.linkedCheckins(project, story, 'story'), []);
+    assert.deepEqual(todo.postLinks(project, story, 'story', { photoCount: 0 }), { checkinIds: [], noAutoLink: true });
+    assert.deepEqual(todo.postLinks(project, { ...story, checkinIds: [93, 91] }, 'story').checkinIds, [93]);
+  });
+
+  test('a 1.0 draft whose ticked check-ins are no longer on the phone is never linked to another', () => {
     const gone = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [404] }, TODAY, project.checkins);
     assert.equal(gone.form, 'entry', 'its kind is unknown: the Entry form holds anything');
     assert.equal(todo.linkedCheckin(project, gone, 'entry'), null);
-    assert.deepEqual(todo.postLinks(project, gone, 'entry'), { checkinIds: [404], noAutoLink: true }, 'the server drops one that is gone');
-    const covered = localCoverage({ projects: [project], today: TODAY, reports: [entryPost(todo.postLinks(project, gone, 'entry'))] });
+    assert.deepEqual(todo.postLinks(project, gone, 'entry', { photoCount: 1 }), { checkinIds: [], noAutoLink: true }, 'what it asked for cannot be told');
+    const covered = localCoverage({ projects: [project], today: TODAY, reports: [entryPost(todo.postLinks(project, gone, 'entry', { photoCount: 1 }))] });
     assert.deepEqual(todoItems({ projects: [project], today: TODAY, covered }).map((r) => r.checkinId), [91, 92, 93], 'it takes none of the open ones');
     // No saved check-ins at all (a phone that never downloaded): the same.
     assert.equal(formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [92] }, TODAY).form, 'entry');
@@ -428,6 +499,40 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     const plain = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [] }, TODAY, project.checkins);
     assert.equal(plain.oldTicks, undefined);
     assert.deepEqual(todo.postLinks(project, plain, 'entry'), { checkinIds: [], noAutoLink: false });
+  });
+
+  test('the × is kept by the form\'s address while the draft holds nothing (a reload, Back, the camera)', () => {
+    assert.equal(todo.unlinkedHref(9, 'entry'), '#p/9/entry/unlinked');
+    // A draft with nothing in it is not stored, so a reload starts a new one: the
+    // address the × left keeps it unlinked.
+    const fresh = todo.linkFromRoute({ checkinIds: [] }, project, 'entry', { checkinId: null, unlinked: true });
+    assert.equal(fresh.noAutoLink, true);
+    assert.deepEqual(todo.postLinks(project, fresh, 'entry', { photoCount: 1 }), { checkinIds: [], noAutoLink: true });
+    // Without it, a new draft links as any post from the three choices.
+    const plain = todo.linkFromRoute({ checkinIds: [] }, project, 'entry', { checkinId: null });
+    assert.equal(plain.noAutoLink, undefined);
+    // A To do row links its check-in again, undoing the ×.
+    const relinked = todo.linkFromRoute({ checkinIds: [], noAutoLink: true }, project, 'entry', { checkinId: '92' });
+    assert.deepEqual(relinked.checkinIds, [92]);
+    assert.equal(relinked.noAutoLink, undefined);
+    // A draft linked again since keeps that link on the × address (Back through history).
+    const kept = todo.linkFromRoute({ checkinIds: [92] }, project, 'entry', { unlinked: true });
+    assert.deepEqual([kept.checkinIds, kept.noAutoLink], [[92], undefined]);
+    // A row of another type is ignored, as before; one of the 1.0 app's ticks stays.
+    assert.deepEqual(todo.linkFromRoute({ checkinIds: [] }, project, 'story', { checkinId: 92 }).checkinIds, []);
+    const old = todo.linkFromRoute({ checkinIds: [92], oldTicks: true }, project, 'entry', { checkinId: 92 });
+    assert.equal(old.oldTicks, true);
+  });
+
+  test('a post is judged by the plan its form showed, not one a sync fetched while it stayed open', () => {
+    const drawn = '2026-12-01T08:00:00.000Z';
+    const later = '2026-12-01T09:30:00.000Z';
+    assert.equal(formRules.planShown(drawn, later), drawn);
+    assert.equal(formRules.planShown(later, drawn), drawn);
+    assert.equal(formRules.planShown(null, later), later, 'a form drawn before any download');
+    assert.equal(formRules.planShown(drawn, undefined), drawn);
+    assert.equal(formRules.planShown(null, null), null);
+    assert.equal(formRules.planShown('not a time', later), later);
   });
 
   // 2.1.1's savedCheckinForm (a 1.0 check-in read as Photos) went with the Photos form
@@ -464,6 +569,7 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
   test('an old Photos address opens the Entry form, linked to the same check-in', () => {
     assert.equal(entryHashFor('#p/12/photos'), '#p/12/entry');
     assert.equal(entryHashFor('#p/12/photos/c/345'), '#p/12/entry/c/345');
+    assert.equal(entryHashFor('#p/12/photos/unlinked'), '#p/12/entry/unlinked', 'the × kept');
     assert.equal(entryHashFor('#/p/12/photos'), '#p/12/entry');
     assert.equal(entryHashFor('#p/12/entry'), null);
     assert.equal(entryHashFor('#p/12'), null);
@@ -488,6 +594,27 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     assert.equal(hasPlace(withoutPlace(p)), false);
     const boot = { settings: { photoMaxPx: 1600, mapTiles: { url: 'https://tiles.example/{z}?key=SECRET', attribution: 'x' } }, today: '2026-12-02' };
     assert.deepEqual(withoutMapKey(boot), { settings: { photoMaxPx: 1600, mapTiles: null }, today: '2026-12-02' });
+    // The history of sent posts loses the exact position each was sent from (2.1.x kept
+    // it there); its status stays, and a record without one is left as it is.
+    const sent = { id: 'r1', payload: { form: 'entry', noAutoLink: true, photoIds: ['a'], gps: { status: 'captured', lat: -9.43217, lon: 159.95123, accuracy: 8 } } };
+    assert.equal(hasGps(sent), true);
+    assert.deepEqual(withoutGps(sent), { id: 'r1', payload: { form: 'entry', noAutoLink: true, photoIds: ['a'], gps: { status: 'captured' } } });
+    assert.equal(hasGps(withoutGps(sent)), false);
+    const none = { id: 'r2', payload: { gps: { status: 'denied' } } };
+    assert.equal(withoutGps(none), none);
+    assert.equal(withoutGps({ id: 'r3', payload: {} }).payload.gps, undefined);
+  });
+
+  test('sent posts keep no exact position in history; the 30-day wipe clears what 2.1.x kept (R46)', () => {
+    const sync = readFileSync(path.join(FIELD_DIR, 'sync.js'), 'utf8');
+    assert.match(sync, /gps: payload\.gps \? \{ status: payload\.gps\.status \} : payload\.gps/);
+    const st = readFileSync(path.join(FIELD_DIR, 'state.js'), 'utf8');
+    const wipe = st.slice(st.indexOf('export async function wipeStalePlaces'));
+    assert.match(wipe, /S\.history/);
+    assert.match(wipe, /withoutGps/);
+    assert.match(wipe, /delete\('bootstrapEtag'\)/);
+    // The service worker's graph stays sw.js → sync.js → idb.js, version.js (decision 10).
+    assert.deepEqual([...sync.matchAll(/^import .* from '(.+)';$/gm)].map((m) => m[1]).sort(), ['./idb.js', './version.js']);
   });
 
   test('no file of the field app reads a server To do list from the bootstrap (R46)', () => {
@@ -508,6 +635,9 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     assert.match(html, /<input type="file" id="photo-camera" accept="image\/\*" capture="environment" data-testid="photo-camera" hidden>/);
     assert.match(html, /<input type="file" id="photo-input" accept="image\/\*" multiple data-testid="photo-input" hidden>/);
     assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.0'/);
+    // A release changes sw.js's own bytes too (field decision 10): it names the version.
+    const version = readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+    assert.ok(sw.includes(`// Shell ${version}.`), `sw.js says "Shell ${version}."`);
     // Take photo and Choose photos are wired to the one handler (R44).
     const app = readFileSync(path.join(FIELD_DIR, 'app.js'), 'utf8');
     for (const id of ['photo-camera', 'photo-input', 'photo-input-one']) assert.ok(app.includes(`$('#${id}').addEventListener('change', onPhotoFiles)`), id);

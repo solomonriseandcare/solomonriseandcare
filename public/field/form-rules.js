@@ -94,20 +94,26 @@ function photosNeededProblem(photoCount, need, max = MAX_PHOTOS) {
  * Entry form problems (brief §1.4): date; every required indicator filled; each filled
  * value valid; something present (a number, a note or a photo); the photos the linked
  * check-in asks for. `photoCount` includes a fixed entry's existing photos.
- * @param {{visitDate:string, today:string, indicators:Array<{metricId:number,label:string,unit?:string,valueType?:string,required?:boolean}>, values:Record<string,string>, note:string, photoCount:number, photosNeeded?:{count:number,name:string}|null}} input
+ * A photos update (photos and no number, the Photos form's replacement: call 23 "at least
+ * text or at least an image") is not held to the required indicators, as the Photos form
+ * never was, unless a check-in it is linked to asks for numbers (`numbersAsked`); the
+ * server does the same (services/sync.js photosUpdateWaives).
+ * @param {{visitDate:string, today:string, indicators:Array<{metricId:number,label:string,unit?:string,valueType?:string,required?:boolean}>, values:Record<string,string>, note:string, photoCount:number, photosNeeded?:{count:number,name:string}|null, numbersAsked?:boolean}} input
  * @returns {{metrics: Record<string, number>, problems: Array<{key:string, vars?:object, field:string}>}}
  */
-export function entryProblems({ visitDate, today, indicators = [], values = {}, note = '', photoCount = 0, photosNeeded = null }) {
+export function entryProblems({ visitDate, today, indicators = [], values = {}, note = '', photoCount = 0, photosNeeded = null, numbersAsked = false }) {
   const problems = [];
   const metrics = {};
   const dp = dateProblem(visitDate, today);
   if (dp) problems.push(dp);
+  const given = indicators.filter((ind) => parseValue(values[String(ind.metricId)], ind) !== null).length;
+  const photosUpdate = photoCount > 0 && !given && !numbersAsked;
   for (const ind of indicators) {
     const raw = values[String(ind.metricId)];
     const v = parseValue(raw, ind);
     const field = `n-${ind.metricId}`;
     if (v === null) {
-      if (ind.required) problems.push({ key: 'form.needsValue', vars: { label: ind.label }, field });
+      if (ind.required && !photosUpdate) problems.push({ key: 'form.needsValue', vars: { label: ind.label }, field });
     } else if (Number.isNaN(v)) problems.push({ key: badValueKey(raw, ind), vars: { label: ind.label }, field });
     else metrics[String(ind.metricId)] = v;
   }
@@ -212,6 +218,23 @@ export function draftHasContent(d) {
 }
 
 /**
+ * A post's `planAsOf`: the plan its form showed, which the server judges it by (a
+ * check-in or indicator that changed after it is forgiven, services/sync.js). That is
+ * the download the form was drawn from (`drawnAt`, the phone's lastSyncAt then), not
+ * the latest one: a sync while the form stays open (on any app switch, such as back
+ * from the camera) changes neither the form nor what it holds, as forms are never
+ * redrawn from a sync (app.js drawScreen). The earlier of the two, or the one there is.
+ * @param {string|null|undefined} drawnAt
+ * @param {string|null|undefined} lastSyncAt
+ * @returns {string|null}
+ */
+export function planShown(drawnAt, lastSyncAt) {
+  const times = [drawnAt, lastSyncAt].filter((x) => typeof x === 'string' && Number.isFinite(Date.parse(x)));
+  if (!times.length) return null;
+  return times.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
+}
+
+/**
  * The Entry form once its check-in is taken off with the × (field app 2.1.1): the number
  * boxes it showed only for that check-in (`forCheckin`: ones the check-in asks for that
  * are not the project's indicators, screens-forms.js renderForm) go, with what was typed
@@ -238,8 +261,9 @@ export function withoutCheckinNumbers(indicators = [], metrics = {}) {
  *
  * The old app let a worker tick several check-ins of any kind on one post. Any draft
  * that ticked check-ins keeps them all (`oldTicks`, todo.js postLinks): it is sent
- * linked to those, as the old app would have sent it, and never to a check-in the
- * worker did not tick, even when the ticked ones are gone from the phone or the server.
+ * linked to those it meets (as a linked form asks: its type, a Photos tick read as an
+ * Entry one, and its photos), and never to a check-in the worker did not tick, even
+ * when the ticked ones are gone from the phone or the server.
  * A draft of photos alone for a Photos check-in (2.1.1 made it a Photos draft) is an
  * Entry draft now: the Entry form shows that check-in with "Needs a photo" (2.2.0).
  * @param {object} old the version-1 draft
