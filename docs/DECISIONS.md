@@ -6413,11 +6413,10 @@ LinkedIn in §133), each citing the words it came from.
 | Calls 30 to 33 (the build session's deploy requirements) | §134 to §137 |
 | Call 34 (Reports and documents) | §138 |
 
-Lines marked `<!-- verify at integration -->` were written from the plan while the lanes
-were still building; the reconciliation pass checks each against the merged code and
-removes the mark. Lines without the mark follow the plan and, for the inbox, email,
-projects, team, data, field and web lanes, their own decision notes (2026-12-02
-afternoon).
+The lines were written from the plan and, for the inbox, email, projects, team, data,
+field and web lanes, their own decision notes (2026-12-02 afternoon); integration checked
+the ones written before their lanes were merged against the merged code and corrected
+them (2026-12-02 evening). Integration's own decisions are §140 to §147.
 
 ## 102. Merge conflicts lean toward Julian's work, with judgment (Round 2)
 
@@ -6433,8 +6432,9 @@ I've done", then "but also use your best judgment".
 - Every overridden teammate hunk (file, lines, author, commit, reason) is listed in the
   round's override list, which goes into the final pull request and the hand-over and
   says "none" when there were none. The foundation's four merges had no conflicts and
-  overrode nothing (all four parts were Julian's sessions). The integration merges' list
-  is in the final pull request. <!-- verify at integration -->
+  overrode nothing (all four parts were Julian's sessions). The integration merges
+  overrode nothing either: every lane was one of Julian's sessions, and the build
+  session's fixes on `main` (§139) are Julian's too.
 
 ## 103. The paused work ships first; every branch ends up in main and is kept (call 1)
 
@@ -6451,8 +6451,8 @@ branches: "keep all. Merge everything into main, delete nothing."
   deleted, local or remote. `website-changes`, whose content `main` already holds in a
   later form, is recorded with a merge that keeps `main`'s side (`-s ours`), after two
   checks that nothing of it is missing. Local-only commits in sibling worktrees
-  (`release-redesign`, `ui-nav-tweaks`) were proven present in `main`, not discarded.
-  <!-- verify at integration -->
+  (`release-redesign`, `ui-nav-tweaks`) were proven present in `main`, not discarded. (The
+  reconciliation is the final pull request's step, after integration.)
 - **The check** `git branch -r --no-merged origin/main` prints nothing after the final
   pull request, and again after David and Jaemin push any branches that exist only on
   their machines (Julian's checklist item 0).
@@ -7033,8 +7033,10 @@ projects so that the impact map looks better and the scroll feature looks cooler
   2 to 4 indicators, goals at 40 to 90 %, approved entries over the last 12 months, a few
   waiting ones, map pins with card text, and generated illustrations with no people (never
   stock or AI photos of people, never SRCA's own photos, no pity imagery). Every row is
-  `is_example`; no invented fact about SRCA. They reuse the six map illustrations.
-  <!-- verify at integration -->
+  `is_example`; no invented fact about SRCA. As built: ten projects, one in each of the
+  nine provinces and one in Honiara, each with an illustration of its own with nobody in it
+  (`scripts/make-demo-images.mjs --phase 10`), three business profiles and three entries
+  waiting for review.
 - **Production loads only phase 10**, with `node scripts/db-init.mjs --seed-demo-only
   --phase 10`: the whole seed file would also run phase 9's updates, which publish example
   definition text and real indicators without anyone approving them.
@@ -7052,8 +7054,8 @@ Mist `#EAF2F3`, White, Ink `#153746`; Noto Sans for headings and body.
   bar); Forest Green for links and the Approved status; Sunrise Gold only for fills and
   lines, never text, and never under text below 4.5:1; Mist for soft panels; Ink for body
   text. The old palette (coral `#FF6B57`, `#041E26`, `#0B2F38`, `#176C47` and the rest) leaves
-  every screen; a test keeps every colour in the stylesheets on the token list.
-  <!-- verify at integration -->
+  every screen; a test keeps every colour in the stylesheets on the token list
+  (`tests/api/brand-tokens.test.js`; `admin.css` and `site.css` define no colour).
 - **Status colours stay functional**: Fix red, Waiting brown, Approved Forest Green, each
   checked against its background.
 - **Noto Sans**, self-hosted (400, 600, 700; latin and latin-ext; OFL), everywhere: public
@@ -7072,9 +7074,10 @@ Mist `#EAF2F3`, White, Ink `#153746`; Noto Sans for headings and body.
   The header shows the full white logo, at least 180 px wide at every width, with the
   organisation's name as its alt text. If the icon changes, the Android app keeps its icon
   until the launch rebuild.
-- **The CMS accent colour** (`global.brand.accent`) changes its default from the old coral at
-  integration's second brand pass, with the accent rules and their tests; an edited
-  production block keeps its value. <!-- verify at integration -->
+- **The CMS accent colour** (`global.brand.accent`) changes its default from the old coral
+  to Forest Green at integration's second brand pass, with the accent rules and their tests
+  (§140); an edited production block keeps its value, and one that fails the rules falls
+  back to Forest Green on `/brand.css`.
 - **The guide's writing and photography rules apply**: results are shown with an as-of date
   (§119), social materials lead with the full logo (§132), no pity imagery (§122), and new
   default wording follows the guide's Voice section.
@@ -7396,8 +7399,9 @@ it off then they could use that to understand it".
   quick start makes the first admin with `npm run create-admin` and opens other accounts'
   invites from the server's log (`EMAIL_MODE=log`). No password appears in it.
 - **Proved**: the quick start was followed word for word on a fresh clone of
-  `final-polish` with the outbound block, and fixed where a step failed.
-  <!-- verify at integration -->
+  `final-polish` with the outbound block, and fixed where a step failed. Since integration
+  an empty `DB_NAME=` or `DB_USERNAME=` is "use the default" in the database scripts too
+  (§145), and the quick start says so.
 
 ## 132. "Help for free: share our message" in every public footer (call 29)
 
@@ -7466,8 +7470,9 @@ mega prompt".
 - The share kit's button list, its words and the unused counter's CHECK
   (`share_click_counts`) were declared by the foundation before LinkedIn was added and name
   Facebook, WhatsApp, Instagram, TikTok, X and Copy link only; LinkedIn's words and its
-  place in the button list are added at integration. The CHECK matters only if a counter is
-  ever built (a later migration would widen it). <!-- verify at integration -->
+  place in the button list were added at integration, and so was `linkedin` in the CHECK
+  (in `2026-12-04-final-polish.sql` itself, not on `main` yet, with a guarded widen for a
+  database that ran an earlier copy; §146), though no counter writes the table.
 
 ## 134. One additive migration, frozen once on main (call 30)
 
@@ -7629,13 +7634,15 @@ standing papers apart, a short statement first and "more on request" at the end.
   with a size budget so a zip bomb can't exhaust memory) is refused, as is an encrypted one
   ("use Print → Save as PDF to make an unlocked copy") or one whose streams can't be read. An
   untagged PDF is saved with a note about screen readers. Up to 10 MB, PDF by its bytes.
-  Documents already published are not checked again retroactively. <!-- verify at integration -->
+  Documents already published are not checked again retroactively. Replacing a
+  document's PDF in the media library runs the same check (added at integration).
 - **No example documents are seeded**: a made-up "audit report" or "registration
   certificate", even badged, could pass for a real filing.
 - **No automatic PDF of the quarterly report**: the app has no PDF library at run time
   (Playwright is a development tool and isn't on the servers), and a hand-built PDF would
   be untagged. A sent report can be added from a PDF saved with the browser's Print → Save
-  as PDF. <!-- verify at integration -->
+  as PDF; the new-document form fills itself from a sent report with `?from_report=<id>`
+  (a link to it from the report's page is left for later).
 - **What SRCA puts here is its call.** The site states nothing beyond what SRCA uploads;
   which Solomon Islands registration papers apply depends on how SRCA is constituted.
 ## 139. Review fixes to the several check-ins and picture framing (main 13156e9, 2026-12-02)
@@ -7816,3 +7823,129 @@ write, the rows saved before it stay saved (the flash names the project to reloa
 - Framing: `tests/api/project-page.test.js`, `tests/api/image-framing.test.js`,
   `tests/e2e/website-framing.spec.js` (new, Pixel 7),
   `tests/e2e/website-framing.desktop.spec.js`.
+
+## 140. The accent colour's rule after the brand pass (integration, 2026-12-02)
+
+The CMS accent colour (`global.brand.accent`, served as `/brand.css`) had three rules:
+text at 4.5:1 on white, 3:1 on white, and 3:1 on Deep Ocean. With the brand's Deep Ocean
+`#123A52` and Ink `#153746`, no colour can meet all three, so integration's second brand
+pass (plan §9 step 3, web request 4b) made the Deep Ocean rule a note.
+
+- The default accent is **Forest Green** `#287A57` (`public/js/admin/accent.js`: paper
+  `#ffffff`, deep `#123a52`, dark text `#153746`).
+- The accent is used on Deep Ocean only as a button fill now: the map's dots, pins and
+  rail moved to Sunrise Gold (`--highlight`, §141).
+- **Production:** a published accent that fails the remaining rules (the old coral
+  `#ff6b57` does) is not served: `/brand.css` falls back to Forest Green, and Publish
+  refuses such a colour with the reason. Tested in `tests/api/contrast.test.js` and the
+  brand tests.
+
+## 141. Admin buttons in Deep Ocean, badges in gold (integration, 2026-12-02)
+
+Brand pass 2 (§123, D12) put every area stylesheet on `public/css/tokens.css`:
+
+- `admin.css` and `site.css` keep only layout, corners and the accent in `:root`; every
+  hex literal in `admin-*.css`, `editor.css`, `site.css` and `tour.css` is a token, with no
+  `var()` fallbacks (`tests/api/brand-tokens.test.js` holds the allow-list and checks
+  that `admin.css` and `site.css` define no colour).
+- **Admin:** primary buttons are Deep Ocean; badges, dots and the current item's bar are
+  Sunrise Gold on Deep Ocean with Deep Ocean words; the current tab's and section's line is
+  Forest Green.
+- **Public site:** map dots, pins and the tour's rail are Sunrise Gold; the home stage uses
+  Deep Ocean shades. Gold is never text.
+- `tokens.css` gained `--highlight` / `--on-highlight`, `--current-line` and the functional
+  chart, editor-mark and field app values the area sheets used.
+
+## 142. The sign-in screens draw the full logo like the top bar (integration, 2026-12-02)
+
+`global.brand.logo`'s default became the full white logo (web request 4a). The sign-in
+layout (`src/views/layouts/bare.ejs`) draws it the way the public top bar does (one full
+logo, no site name beside it; `.bare-brand__full` in `site.css`); before, the sign-in
+screens showed the full logo and the names side by side.
+
+## 143. Select more asks for the capability before reading the form (integration, 2026-12-02)
+
+`POST /admin/projects/bulk`, `POST /admin/projects/deleted/bulk` and `POST
+/admin/board/problems/bulk` read the posted form before any capability check, so a
+Website editor got 422 ("choose at least one") instead of 403. Each now asks its view
+capability first (`projects.view`, `projects.delete`, `board.view`), then the form, then
+each action's own capability (`src/admin/bulk.js`). Found by
+`tests/api/editor-guards.test.js`, which walks every route as a Website editor.
+
+## 144. Password checks under `node --watch` (integration, 2026-12-02)
+
+The early verification of the stage-1 build found that the password-hashing pool
+(`src/services/passwordHash.js`, §92's worker threads) took any message from a worker as
+the current job's reply. Under `node --watch` (`npm run dev`, `npm run dev:lane`, the
+README quick start) Node posts `watch:import` messages from every new worker, so the first
+hash on a worker resolved `undefined` (an invite answered 500), a compare could resolve
+with another job's hash (a wrong password accepted), and a worker went idle twice.
+Production (`node server.js`) was not affected.
+
+- Each job carries an id that the worker echoes; a message without the current job's id
+  and a `result` or `error` is ignored.
+- `hash()` refuses anything but a 60-character bcrypt string, `compare()` answers only
+  `=== true`, and sign-in and password change accept only `true`.
+- Tested in `tests/api/password-hashing-watch.test.js` (a child `node --watch-path`
+  process; red before the fix).
+
+## 145. An empty value in `.env` is "use the default" in the database scripts too (integration, 2026-12-02)
+
+`src/config.js` already read an empty `DB_NAME=` or `DB_USERNAME=` as unset; `npm run
+db:reset` and `npm run db:migrate` read it as an empty name and stopped. They now share
+the rule (`envValue()` in `scripts/lib/dbsetup.mjs`; `tests/api/db-guards.test.js`), and the
+README's quick start says either line may stay empty. Also: `npm run seed:demo` refuses a
+database that holds any real project unless `--i-mean-it` is given, as `db-init` already
+did (examples review; `tests/api/seed-demo-guard.test.js`).
+
+## 146. Two late additions to the migration (integration, 2026-12-02)
+
+`db/migrations/2026-12-04-final-polish.sql` is not on `main` yet, so integration added to
+it (mirrored in `db/schema.sql`; `tests/api/db-migrate.test.js` and
+`final-polish-migration.test.js` run it twice):
+
+- `share_click_counts_platform_check` names `linkedin` (§133), in the table's CREATE and
+  as a guarded widen for a database that ran an earlier copy of the file. No counter
+  writes the table yet.
+- `ix_audit_log_unknown_signin`, a partial index on `audit_log (ip_hash, at desc)` for
+  Activity's grouped sign-in tries with an unknown email (§115, team review).
+
+The build session must apply the file only once it is on `main` (§134).
+
+## 147. What integration found and settled (2026-12-02)
+
+- **Main's review fixes (§139) inside field app 2.2.0.** `main` (field app 2.1.1) was
+  merged into the polish (2.2.0, §126). The × address `#p/{project}/{form}/unlinked`,
+  `noAutoLink`, `planAsOf`, `numbersAskedWhenShown`, `followProjectStart`, `checkPastDay`,
+  `data-ck-keep`, the framing `*Was` fields and the Framing dialog's Done all stay.
+  §139's finding 6 (a 1.0 draft of photos only, with only Photos check-ins ticked, became
+  a Photos draft) is moot in 2.2.0: there is no Photos form, so such a draft is an Entry
+  draft that keeps its link and asks for its photos. The check-in screen's tests from
+  §139 use a Story where they used Photos, and read the photos a row asks for from its
+  **Photos needed** field.
+- **Messages shows example inquiries; the badge leaves them out.** With example data off,
+  Inquiries → Messages still lists and counts the example inquiries (each marked Example),
+  so a new team sees what a message looks like, while the sidebar badge, the Dashboard
+  card and the weekly summary count only real ones (`INQUIRIES_WAITING_WHERE`,
+  `inquiryCounts()`), so nobody is asked to answer an example. The difference is meant
+  and recorded rather than changed (early verification, finding 6); a later release could
+  add "N examples not counted" to the badge's tooltip.
+- **Projects on the website, with only example projects,** says "No real projects yet.
+  The N example projects are shown or hidden on the website with “Show example projects
+  on the website” below." instead of "No projects yet" (finding 4).
+- **Library Replace of a document's PDF** runs the PDF safety check (§138, web-docs
+  review).
+- **The University board, the example projects and Reports and documents as built**
+  (their lanes' notes): the board opens on Open problems; `/admin/board` answers 301
+  (`?app=ID` to the application, `?problem=ID` to the problem); each problem's page lists
+  its applications, waiting ones first; Select more's Close takes open problems, Archive
+  only closed ones, and both ask first; Unarchive brings a problem back as it was
+  published (closed, or a draft never published); board CRM notes are `board_only`; the
+  funded team's project picker offers live projects only (§116, §117). Example projects
+  and their own pins show while either example switch is on; an example pin on a real
+  project only with example data on; a tour card of an example project has no "Help with
+  this project"; the tour's outro adds "Projects marked Example are samples, not real SRCA
+  work." when both kinds show; staff lists (All projects, the pin list) keep example
+  projects, labelled (§122). Reports and documents has seven sections, a year for the four
+  yearly ones (screen and API; Data → Tables stays lenient), Move up / Move down within a
+  section and year (`document.reorder`), and View only sees its forms read-only (§138).

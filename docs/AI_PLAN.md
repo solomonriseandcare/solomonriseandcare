@@ -22,8 +22,7 @@ their contacts" (`docs/DECISIONS.md` §124). So:
   (`infra/iam/srca-eb-ec2-role-policy.json`, statement `DenyUnusedManagedPolicyExtras`):
   Bedrock is not used, and the deny stays.
 
-Lines marked `<!-- verify at integration -->` were written from the final polish plan while
-its lanes were still building.
+The final polish lines were checked against the merged code at integration (2026-12-02).
 
 Text in the form **[TEAM RESEARCH: …]** marks a fact the team must look up (a price, a
 product's terms, a volume). This plan does not guess those facts.
@@ -73,7 +72,7 @@ product's terms, a volume). This plan does not guess those facts.
 
 | Question | Answer |
 |---|---|
-| Model | `claude-opus-5-5` (no date suffix), through the official `@anthropic-ai/sdk` package (1.16.0), streamed and read with `finalMessage()`, `max_tokens` 32000, effort set explicitly to medium, the server-side fallback beta, structured JSON output. No tools <!-- verify at integration --> |
+| Model | `claude-opus-5-5` (no date suffix), through the official `@anthropic-ai/sdk` package (1.16.0), streamed and read with `finalMessage()`, `max_tokens` 32000, effort set explicitly to medium, the server-side fallback beta, structured JSON output. No tools |
 | Account and key | An SRCA-owned Claude Console account; one key, `srca-prod-quarterly-report`, stored as `ANTHROPIC_API_KEY` in the production secret `srca/prod/app` and pasted there by Julian himself; validated at start-up and never printed |
 | Money | Prepaid credit with auto-reload off (the hard cap) and a monthly spend limit, both set by Julian in the Console; the app's own ceilings, 3 drafts a staff day and 30 a month (`AI_DAILY_DRAFTS`, `AI_MONTHLY_DRAFTS`), say "limit reached" first |
 | What the provider keeps | [TEAM RESEARCH: from Anthropic's current commercial terms and data retention policy, with the date read: how long API inputs and outputs are kept, and that they are not used for training] |
@@ -207,7 +206,7 @@ now, and the box keeps the template text. Replying works as in version 1.0.
 §124, §125). Code: `src/services/ai-draft.js` (the call), `src/services/ai-client.js` (the
 one place the client is built), `src/services/public-safe.js` (the facts),
 `src/services/quarterly-reports.js` and `src/routes/admin/inquiries-reports.js` (the
-screen and sending). <!-- verify at integration -->
+screen and sending).
 
 **What:** a draft of the quarterly report to people who asked for SRCA's news, written
 around SRCA's public figures, which an admin edits and sends. The first time the screen
@@ -262,7 +261,7 @@ the content (a refusal keeps the template and tells the admin plainly; running o
 tokens is a failure); typed errors caught; a 120-second timeout and 2 retries; the call
 runs after the page answers, under a lock, and the page polls for the result. Every call
 is logged in `ai_requests` with its tokens, status and stop reason. Tests always mock the
-SDK. <!-- verify at integration -->
+SDK.
 
 **Approval:** the draft is never sent by itself. An admin edits every box (plain text,
 escaped when shown), sends a test to their own address, then **Send to N people** with a

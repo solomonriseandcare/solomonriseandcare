@@ -833,7 +833,7 @@ contact_delete, contact_move, suggestion_dismiss, inquiry_spam, inquiry_not_spam
   `src/admin/inquiries-screen.js` and `src/routes/admin/inquiries*.js`. No filter is
   remembered between visits: the old screen's `srca_admin_prefs` cookie was removed with
   the redesign (DECISIONS §80), and the privacy policy lists only the cookies the app sets
-  (`tests/api/public-pages.test.js`). <!-- verify at integration -->
+  (`tests/api/public-pages.test.js`).
 - Record: `getRecord(id)`, `createRecord`, `updateRecordDetails`, `assignOwner` /
   `assignableOwners()` (active admins and editors), `updatePartnerListing` (About →
   Current partners), `addNote`, `editNote` (notes and call notes only),
@@ -1124,7 +1124,7 @@ with `indicator-input`, `indicator-less`, `indicator-more`; `notes`, `story-who`
 come in through two tiles (2.2.0, DECISIONS §126): **Take photo**, the file input
 `photo-camera` (`capture="environment"`), and **Choose photos**, the hidden file inputs
 `photo-input` (several) and `photo-input-one` (Story and Contact us):
-`addPhoto(page, file)` sets them. <!-- verify at integration -->
+`addPhoto(page, file)` (`tests/e2e/helpers/field-post.js`) sets them.
 
 **One entry (`#e/{id}`).** `detail-project`, `detail-status`, `detail-why`, `detail-fix`,
 `detail-number`, `detail-photo` (opens the `photo-viewer` dialog; `viewer-close`),
@@ -1135,8 +1135,8 @@ come in through two tiles (2.2.0, DECISIONS §126): **Take photo**, the file inp
 `todo-empty`. Your entries (2.2.0, DECISIONS §126): three `mine-group` sections
 (`data-group` = `fix` | `waiting` | `approved`, `data-count`), each with its
 `mine-group-toggle` (`aria-expanded`; absent on an empty group, which is only its bar) and
-`mine-group-list`; the filters `mine-filter` and `mine-count` are gone.
-<!-- verify at integration --> Settings: `settings-profile`, radios
+`mine-group-list`, and the group's count `mine-count` in its bar; the filter `mine-filter` is
+gone. Settings: `settings-profile`, radios
 `text-size-small` / `text-size-normal` / `text-size-large`, `high-contrast`, `lang-en` /
 `lang-pis` (`pijin-draft-note` while the Pijin words are a draft), `wifi-only` (checkbox,
 `role=switch`; only where the browser reports `navigator.connection.type`, otherwise the

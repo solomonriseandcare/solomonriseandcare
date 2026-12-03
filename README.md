@@ -92,7 +92,7 @@ three AWS services and one map provider:
 
 | Service | What the app sends | What comes back | When | If it fails |
 |---|---|---|---|---|
-| **Nager.Date** public holidays API (free, no key) | A country (`SB`, Solomon Islands) and a year: `GET https://nagerholidays.com/api/v4/Holidays/SB/{year}`, fallback `https://date.nager.at/api/v3/PublicHolidays/{year}/SB` <!-- verify at integration --> | The year's public holidays, stored in the `holidays` table | The `holidays.refresh` job, daily at 03:00 UTC, and once at start-up while the table is empty, **in production only** (`HOLIDAYS_FETCH`); never during a page request | 5-second timeout, then the fallback; the stored holidays are kept; with none, working days count weekends only |
+| **Nager.Date** public holidays API (free, no key) | A country (`SB`, Solomon Islands) and a year: `GET https://nagerholidays.com/api/v4/Holidays/SB/{year}`, fallback `https://date.nager.at/api/v3/PublicHolidays/{year}/SB` | The year's public holidays, stored in the `holidays` table | The `holidays.refresh` job, daily at 03:00 UTC, and once at start-up while the table is empty, **in production only** (`HOLIDAYS_FETCH`); never during a page request | 5-second timeout, then the fallback; the stored holidays are kept; with none, working days count weekends only |
 | **Claude API** (Anthropic), model `claude-opus-5-5` | The public facts of a quarter: project summaries, public figures as tokens, approved updates and published stories **without names**; never personal data or photos | A draft quarterly report (subject, preview, sections) that an admin edits before anything is sent | When an admin presses **Draft with AI** (at most 3 a day, 30 a month), only with `ANTHROPIC_API_KEY` set and AI drafting switched on | The report is drafted from a template of the same facts instead |
 | **Amazon SES** | Each email: recipient, subject, body, unsubscribe headers | A message id | Every email, in production (`EMAIL_MODE=ses`) | Logged in `email_log`; news and project updates are held and retried, never an error for the visitor |
 | **AWS Cost Explorer** | A request for this account's monthly costs | Costs by service | Once a day, production only (`COST_EXPLORER`), about US$0.01 a call | Spending & traffic says "Not connected yet" |
@@ -145,9 +145,10 @@ DB_ADMIN_URL=postgres://postgres:choose-a-local-password@localhost:55433/postgre
 ```
 
 `DB_ADMIN_URL` is the superuser connection the setup scripts and tests use to create
-databases; `DB_PASSWORD` is given to the app's own database role (`srca_app`). Fill in
-`DB_NAME` and `DB_USERNAME` too, even though they are the defaults: the database scripts
-read an empty line as an empty name and stop with "did not create the app role".
+databases; `DB_PASSWORD` is given to the app's own database role (`srca_app`). `DB_NAME`
+and `DB_USERNAME` are the defaults, so either may also stay empty: the app and the
+database scripts (`db:reset`, `db:migrate`) read an empty line as "use the default"
+(DECISIONS §140).
 Optionally also set `SESSION_SECRET`, `MFA_ENC_KEY` and `IP_HASH_SALT` to 32 random bytes
 each, made with
 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`; without
@@ -345,7 +346,7 @@ public issue.
 | `npm start` | Start the app (`node server.js`; production does the same) |
 | `npm run db:reset` | Drop and rebuild `DB_NAME` from `db/roles.sql`, `schema.sql` and `seed.sql`. Refuses production and any name not shaped like `srca` or `srca_<name>` |
 | `npm run db:migrate [-- --check]` | Apply every `db/migrations/*.sql` file `DB_NAME` has not recorded, in name order (one transaction each); `--check` only lists them |
-| `npm run seed:demo` | Add `db/seed-demo.sql` (example data, all marked `is_example`) to `DB_NAME` |
+| `npm run seed:demo` | Add `db/seed-demo.sql` (example data, all marked `is_example`) to `DB_NAME`. Refuses a database holding any real project (its phase 9 would put example words on real indicators) unless `-- --i-mean-it` is given |
 | `npm run create-admin -- --email …` | Print a one-time sign-up link for an admin (also the way back in if the only admin loses their phone and recovery codes) |
 | `npm test` | API tests, behind the network block |
 | `npm run test:e2e` | Browser tests (Playwright) |

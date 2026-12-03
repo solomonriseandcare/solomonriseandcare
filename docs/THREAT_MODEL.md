@@ -8,9 +8,8 @@ remains. After the ten: the AI threats (the quarterly report now calls the Claud
 email out (unsubscribe links and the one CSRF exemption), the controls every threat relies
 on, the risks the team accepted, and the dependency audit.
 
-Lines marked `<!-- verify at integration -->` were written from the final polish plan
-while its lanes were still building; the reconciliation pass checks each against the
-merged code.
+The final polish lines were written from the plan while its lanes were building and
+checked against the merged code at integration (2026-12-02).
 
 What the system protects:
 
@@ -331,7 +330,8 @@ Residual risk:
   decoding `#xx` escapes, in the raw bytes and in every Flate stream inflated under a total
   size budget, so a zip bomb can't exhaust memory) is refused, as are encrypted PDFs and
   streams that can't be read. A PDF reader can still have bugs a plain PDF triggers; the
-  file is served as a download with a sandboxing policy. <!-- verify at integration -->
+  file is served as a download (`Content-Disposition: attachment`) with a sandboxing
+  policy (`default-src 'none'; sandbox`, `src/routes/media.js`).
 - **Board files** (proposals and progress reports) are still checked only by their first
   bytes and size; they reach only admins, as downloads, and their PDF reader is what
   protects them.
@@ -463,8 +463,8 @@ Controls:
   revalidated on every request, and field-only sessions idle out after 30 days.
 - **A phone that has not synced for 30 days** wipes the exact points, addresses and the
   satellite key from its storage on next open, keeping unsent posts and drafts (field app
-  2.2.0, DECISIONS §126). The browser's own tile cache can't be cleared by the app.
-  <!-- verify at integration -->
+  2.2.0, DECISIONS §126; `public/field/places.js`). The browser's own tile cache can't be
+  cleared by the app.
 
 Residual risk:
 
@@ -685,8 +685,8 @@ Residual risk:
 - **New public endpoints** (final polish): `/unsubscribe/:token` (above), `/share` (a plain
   page with no form and no cookie) and `/about/reports` (a plain page; its PDFs go through
   `/media/:id` as before). The optional share-click counter (`/share/go/:platform`) was not
-  built. Everything else new is staff-only behind the role and capability guards.
-  <!-- verify at integration -->
+  built (the `share_click_counts` table stays empty). Everything else new is staff-only
+  behind the role and capability guards.
 - **No social media scripts.** The share buttons are plain links to each platform's own
   share address; no SDK, widget or tracking pixel, and no new origin in the content
   security policy. The Share kit's link must be a page of this site (another host is
@@ -817,8 +817,9 @@ SES client), so the production audit above is to be run again on the release.
 the Claude API), `@fontsource/noto-sans` 5.3.0 (development, OFL; its files are vendored
 into `public/fonts/`) and `maplibre-gl` 5.24.1 (development, vendored; the advisory above
 is fixed). `standardwebhooks` is held at 1.3.0 so `npm audit` stays at 0 (1.4.0 pulls in
-`@stablelib/ed25519`, GHSA-x3ff-w252-2g7j). The audit is to be run again on the integrated
-release. <!-- verify at integration -->
+`@stablelib/ed25519`, GHSA-x3ff-w252-2g7j). The pins are as `package.json` and
+`package-lock.json` hold them at integration; `npm audit` was not run there (that build
+makes no outside call), so run it again before the release.
 
 ## Where the §21.1 tests are evidence
 

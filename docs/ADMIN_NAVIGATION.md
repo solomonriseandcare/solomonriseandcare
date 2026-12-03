@@ -12,8 +12,8 @@ every sidebar item, every screen inside each area, and every old address to wher
 now. **Updated for the final polish** (2026-12-02, DECISIONS §101 to §138): the Website
 editor role sees only Website (§113), new tabs (Quarterly reports, Drafts, Recently
 deleted, Reports & documents), Select more on five lists, and the University board's
-Applications page removed (§116). Lines marked `<!-- verify at integration -->` were
-written from the plan while its lanes were building.
+Applications page removed (§116). The final polish lines were checked against the merged
+routes at integration (2026-12-02).
 
 Roles: **A** admin, **E** Website editor (the `editor` role), **V** View only (`viewer`,
 kept for existing accounts, no longer offered). Field-only accounts cannot open the admin
@@ -66,7 +66,7 @@ is behind a **Menu** button.
 
 Viewers see no badges (they can't act on them); the Dashboard's cards show them the
 numbers. Website editors see Website, Settings (Your account, Notifications, Display) and
-the Admin guide; the rest is drawn locked (§113). <!-- verify at integration -->
+the Admin guide; the rest is drawn locked (§113).
 
 ## Inside each area
 
@@ -82,18 +82,17 @@ University board card went with the Applications page (§116).
   `&show=new|replied|spam|archived`; `&select=1` shows Select more without JavaScript),
   one message `/admin/inquiries/messages/:id` (reply, status, answered another way, Move
   to, Archive), Select more `POST /admin/inquiries/bulk` and its confirmation page
-  `/admin/inquiries/bulk/confirm` (Delete: A, fresh sign-in code). <!-- verify at integration -->
+  `/admin/inquiries/bulk/confirm` (Delete: A, fresh sign-in code).
 - Contacts `/admin/inquiries/contacts` (search, Show archived, Select more), new contact
   `/admin/inquiries/contacts/new`, one contact `/admin/inquiries/contacts/:id` (with news
   consent and follows), delete (A, fresh sign-in code)
   `/admin/inquiries/contacts/:id/delete`, Select more `POST /admin/inquiries/contacts/bulk`
   and `/admin/inquiries/contacts/bulk/confirm`. Merge and its address are gone (§108).
-  <!-- verify at integration -->
 - Automatic emails `/admin/inquiries/emails` (the list and the signature; the reply
   settings moved to Settings → Organization, §109), one email's wording on its own screen
   `/admin/inquiries/emails/:template`.
 - Quarterly reports (A, `news.manage`) `/admin/inquiries/reports`, one report
-  `/admin/inquiries/reports/:id` (§124). <!-- verify at integration -->
+  `/admin/inquiries/reports/:id` (§124).
 
 **Projects** (tabs All projects, Drafts, To review, Stories, Tags & indicators, Recently
 deleted):
@@ -101,10 +100,10 @@ deleted):
 - All projects `/admin/projects` (a filter All / On the website / Hidden from the website;
   Select more `POST /admin/projects/bulk`, its confirmation page
   `/admin/projects/bulk/confirm`), New project `/admin/projects/new` (Add project or Save
-  as draft). <!-- verify at integration -->
+  as draft).
 - Drafts `/admin/projects/drafts` (`projects.edit`); Recently deleted
   `/admin/projects/deleted` (A, `projects.delete`; Restore, Delete for good with a fresh
-  sign-in code, Select more) (§104, §105). <!-- verify at integration -->
+  sign-in code, Select more) (§104, §105).
 - A project `/admin/projects/:id`, its sections `#basics`, `#location`, `#team`,
   `#indicators`, `#progress`, `#checkins`, `#website`, `#entries`, `#stories`; one Save.
 - To review `/admin/projects/review` (`?status=waiting|sent_back|approved&project=`, a
@@ -129,21 +128,21 @@ admins), `home`, `about`, `impact`, `our-work-<slug>`, `accountability`, `report
 (A); the Share kit and its flyers under `/admin/website/share-kit`. Reports & documents
 `/admin/website/documents` (new `/admin/website/documents/new`, edit
 `/admin/website/documents/:id/edit`; a bare `/admin/website/documents/:id` answers 303 to
-the list's `#doc-:id`) (§119, §122, §132, §138). <!-- verify at integration -->
+the list's `#doc-:id`) (§119, §122, §132, §138).
 
 **University board** (A; no tabs since the final polish): Open problems
 `/admin/board/problems` (`?show=archived` for the Archived view; Select more `POST
 /admin/board/problems/bulk`), one problem `/admin/board/problems/:id` (its details
 `#details` and its applications), an application's page (kept)
 `/admin/board/applications/:id`. `/admin/board` answers 301 to Open problems (below;
-§116). <!-- verify at integration -->
+§116).
 
 **Team** (tabs People, Field app help): People `/admin/team` (a person `?person=:id`,
 opened in a dialog; Invite someone `#invite`), Field app help `/admin/team/help` (a message
 `?message=:id`, opened full screen; its panel `/admin/team/help/:id/panel`, reply draft
 `POST /admin/team/help/:id/draft`); the person actions (sign out all devices, reset
 sign-in codes, new invite, deactivate, and Unlock now since the final polish) keep their
-addresses under `/admin/team/:id/…` (§114, §115, §127). <!-- verify at integration -->
+addresses under `/admin/team/:id/…` (§114, §115, §127).
 
 **Activity history** `/admin/activity` (`?group=website|projects|inquiries|team`, an
 item `&entry=:id`), one entry (kept) `/admin/activity/:id`, Undo `POST

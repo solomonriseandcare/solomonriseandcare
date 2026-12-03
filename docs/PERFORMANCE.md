@@ -351,11 +351,12 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
 ## Still open
 
 Done in the final polish (DECISIONS §127), so no longer open: the pages with the inquiry
-form load `forms.js` after the first paint, as `boot.js` does for the tour (they were the
-slowest pages, 4.59–4.68 s locally), and the sign-in pages link the year-cached
-`cms.brandCssHref()` instead of the plain `/brand.css` (the pin editor that also did was
-removed in the redesign); `tests/api/budgets.test.js` no longer lists `/login` as an
-exception. Both are to be measured with the rest. <!-- verify at integration -->
+form load `forms.js` after the first paint through `forms-boot.js`, as `boot.js` does for
+the tour (they were the slowest pages, 4.59–4.68 s locally), and the sign-in pages
+(`layouts/bare.ejs`) link the year-cached `cms.brandCssHref()` instead of the plain
+`/brand.css` (the pin editor that also did was removed in the redesign);
+`tests/api/budgets.test.js` checks `/login` with every other page, with no exception. Both
+are to be measured with the rest.
 
 - **The merged site has not been measured.** Run `node scripts/perf-all.mjs` (through
   `scripts/h2-front.mjs`, on a quiet machine) on the merged tree and replace "Every
