@@ -6165,7 +6165,9 @@ rule form. *Claude's defaults (lane `feat/checkins`), to be confirmed:*
   (…) or a later day"). The generator writes upcoming days only, so an earlier day would
   be saved but never asked. A new project, or a planned one switched to active in the
   same Save, still accepts a past day, because that Save writes its past days (backfill).
-  Moving an existing open one-time check-in to a past day works, as before.
+  Moving an existing open one-time check-in to a past day works, as before. (Changed in
+  §139: the check covers every project status, and a past day is accepted only when
+  something really writes it.)
 - **What workers are asked now**, under the list, shows each check-in's late, due or next
   date as saved.
 - **Checks:** the Save needs `projects.edit` and the CSRF token (a viewer gets 403), and
@@ -6187,8 +6189,8 @@ rule form. *Claude's defaults (lane `feat/checkins`), to be confirmed:*
 - **A project** shows a small **Next:** list under its Entries heading, the same rows.
 - **A linked form** names its check-in under "For {project}" ("Monthly update · Due 5
   Dec"), asks for the photos it needs (checked on the phone, offline too), and has a ×
-  ("Not for Monthly update") that sends the post without the link. A link to a check-in
-  of another type is ignored.
+  ("Not for Monthly update") that sends the post without the link (and for no check-in:
+  changed in §139). A link to a check-in of another type is ignored.
 - Everything is built on the phone from the last sync (the bootstrap sends each
   check-in's `ruleId`, `ruleName` and `form`; older servers' `name` is still read), so it
   works offline. Rows and the × are 48 px targets (`var(--tap)`). New words are in
@@ -6197,12 +6199,12 @@ rule form. *Claude's defaults (lane `feat/checkins`), to be confirmed:*
 
 ### Auto-link by type
 
-A post sent without a check-in (from the three choices, or after the ×) covers the
-earliest open due or late check-in **of its own type** at or before its date: an Entry
-never takes a Photos or Story check-in, and Photos and Stories now link too (before, only
-Entries did). The phone (`localCoverage` in `public/field/todo.js`) and the server
-(`autoLinkCheckin` in `src/services/sync.js`) agree, and only for people on the project's
-field team (§98).
+A post sent without a check-in (from the three choices; not one sent after the ×,
+changed in §139) covers the earliest open due or late check-in **of its own type** at or
+before its date: an Entry never takes a Photos or Story check-in, and Photos and Stories
+now link too (before, only Entries did). The phone (`localCoverage` in
+`public/field/todo.js`) and the server (`autoLinkCheckin` in `src/services/sync.js`)
+agree, and only for people on the project's field team (§98).
 
 ### Picture framing in the Website editor and the project screens
 
@@ -6215,11 +6217,12 @@ saving it. Now (lane `feat/framing`):
 - **One control, three places** (`public/js/admin/framing.js` `framingControl`, its
   `wireFraming` form version and `framingPad`): the Website editor's picture panel, a
   project's Website section, and Projects on the website. It shows the picture with a
-  ring on the point kept in view (click or drag; once selected, the arrow keys move it by
-  1%, Shift by 10%, Home centres it; `role="application"` so screen readers pass the keys
-  through), **Centre**, **Use the usual framing**, the **Across** and **Down** sliders (the
-  plain keyboard and screen reader way; number boxes on the project page, which works
-  without JavaScript), where the point is in words (read out once a move settles), and
+  ring on the point kept in view (click or drag, a tap on a phone: changed in §139; once
+  selected, the arrow keys move it by 1%, Shift by 10%, Home centres it;
+  `role="application"` so screen readers pass the keys through), **Centre**, **Use the
+  usual framing**, the **Across** and **Down** sliders (the plain keyboard and screen
+  reader way; number boxes on the project page, which works without JavaScript), where
+  the point is in words (read out once a move settles), and
   previews in the **shapes that place uses**, measured on the public site at 1440 and 390
   px: page banners 16:3 on a computer and 3:2 on a phone; Home's picture a computer and a
   phone screen; About's history photo a circle; the founders 4:5; people in lists a
@@ -6269,7 +6272,8 @@ saving it. Now (lane `feat/framing`):
   days, because the generator's rule is that a change never creates a check-in that is
   already late. A new project, or a planned one switched to active in the same Save,
   still accepts a past day, since those Saves write their past days anyway; moving an
-  existing open one-time check-in to a past day still works, as before.
+  existing open one-time check-in to a past day still works, as before (changed in §139:
+  on every project status, a past day is accepted only when something really writes it).
 - **The phone groups a check-in's dates by name and type** (check-ins reviewer). It keeps
   an edited check-in, whose past dates sit on an earlier copy of the rule, as one To do
   row. The cost: two check-ins with the same name and type on one project are shown one
@@ -6322,8 +6326,9 @@ saving it. Now (lane `feat/framing`):
   sliders (or number boxes) are the way.
 - Without JavaScript, the Framing link in Projects on the website frames only a cover (it
   opens the project's Website section), not a newest approved photo.
-- On a phone, a swipe that starts on the large picture moves the ring instead of
-  scrolling the panel (`touch-action: none`, as before); it only changes the draft.
+- On a phone, a swipe that starts on the large picture now scrolls and a tap sets the
+  point (changed in §139); where a pen also scrolls the page (an iPad with Apple Pencil),
+  a vertical pen drag scrolls instead of moving the ring.
 
 ### Tests
 
@@ -6340,3 +6345,172 @@ saving it. Now (lane `feat/framing`):
   `tests/api/project-page.test.js` (a new cover framed in the same Save),
   `tests/e2e/website-framing.desktop.spec.js`, and the framing screens in
   `tests/e2e/a11y-staff.desktop.spec.js`.
+
+## 139. Review fixes to the several check-ins and picture framing (main 13156e9, 2026-12-02)
+
+GitHub `main` at `13156e9` (§100 merged) was verified again before the deploy. Reviewers
+by area reported 13 findings, each put to two votes whose job was to refute it: findings
+1 to 12 were confirmed by both, finding 13 (two identical check-ins) by one (the phone
+already draws them as one To do row; the missing check is fixed). A production
+rehearsal added one-time check-ins that were never asked. Three fixers worked by area
+(`fix-checkins`, `fix-field`, `fix-framing`); each lane had two rounds of independent
+review and was corrected, then merged into `verify-main-fixes`.
+**No schema change, no migration, no data changed**; the field app is now 2.1.1.
+
+### Check-ins on the project page (`fix-checkins`: findings 1 to 4 and 13)
+
+- **A one-time check-in an edit leaves on today is asked today** (finding 1), as adding
+  one already was. Before, a repeating check-in made "Once on a date" for today, or a
+  one-time one with no open check-in (more than 60 days ahead, or skipped) moved to
+  today, was saved and never asked. Data → Tables uses the same service.
+- **A past one-time day is refused unless something really writes it** (findings 2 and
+  3), on any project status, for every new or changed row (`checkPastDay`), with the
+  same words: "Choose today (…) or a later day. Workers are asked for a new one-time
+  check-in from its day on." It is accepted when the row's day is unchanged; when an open
+  check-in (not skipped, not sent) moves there; when the page's script carried it to a
+  moved project start and it has no open check-in; and when the Save sets up a first plan
+  whose backfill really writes past days (a new project, planned → active, or a planned
+  project until that first activation). The check and the generator share one SQL
+  condition (`noPastCheckinSql`). A sent one still gets "only its name can change" first.
+  Before, a paused or re-planned project accepted a day nobody would be asked for, and a
+  skipped check-in moved into the past lost its skip.
+- **A move onto the day its own check-in was skipped is refused** (older than §100):
+  "Its check-in on {day} was skipped, so workers can’t be asked for it on that day
+  again. Choose another day."
+- **A sent one-time check-in keeps the day it was due when the project's start moves**
+  (finding 4): `followProjectStart` (project page and Data → Tables) recounts its
+  offset, and a day before the new start keeps the rule's own start date (an offset
+  can't be negative). If its entry is later rejected, the open check-in stays on that
+  day through later Saves and start moves (`data-ck-keep`).
+- **Two identical check-ins are refused** (finding 13). A new or changed row matching
+  another check-in's name (any case, spaces collapsed), type, how often and day gets
+  "Another check-in is already called “Monthly update”, with the same type, how often
+  and day. Change this one’s name or day, or remove it." Old duplicates, rows a start
+  move carries, and removed rows do not block the Save.
+- **A never-asked one-time check-in says so on its row.** Four production rules have no
+  check-in because their day passed first (wash-stations "Installation photos";
+  safe-homes "Before photos", "After photos", "Households helped"). The row now says
+  "Workers were never asked for this: its day had already passed. Move it to today or a
+  later day to ask them, or remove it." (on a paused or planned project: "Move it to a
+  later day to ask them once the project is Active, or remove it."; a viewer sees the
+  first sentence only), linked to the day field by `aria-describedby`.
+
+*Claude's defaults, to be confirmed:*
+
+- A planned project that stays planned accepts a past one-time day while its first switch
+  to Active will write it (the first review round's refusal broke entering a project that
+  has already started while still Planned).
+- The sent check-in's rule is recalculated, not only its drawn day, so a rejected entry
+  can never re-date it; moving it is an edit of its row.
+- Duplicates are refused only on new or changed rows, so an old plan never blocks the
+  page.
+
+**Known limits and questions for Julian:**
+
+- The four never-asked production check-ins stay until someone moves or removes them.
+  *Open, for Julian: ask them now, or remove them?*
+- A one-time check-in on today on a paused project, or on one switched back to Active
+  that has earlier check-ins, is still not asked; from tomorrow its row says so.
+- A repeating check-in made one-time for today keeps today's repeating check-in on its
+  earlier version, so workers may see two due today.
+- Data → Tables has none of these refusals.
+- A skipped or never-asked one-time check-in carried to a moved start stays unasked, as
+  on `13156e9`; moving a skipped one to today or later asks it again.
+
+### Field app 2.1.1 (`fix-field`: findings 5 to 7)
+
+- **The × means "not for this check-in"** (finding 7). Before, "Not for {name}" only
+  cleared the link, and the post was then auto-linked (`autoLinkCheckin`,
+  `localCoverage`) to the earliest due check-in of its type, usually the one declined.
+  A post now carries an optional `noAutoLink: true` (`/api/field/reports` and
+  `/revisions`; older phones leave it out and link as before) and counts for no
+  check-in. While the draft is empty, the form's address (`#p/{project}/{form}/unlinked`)
+  keeps the × through a reload or the camera; the check-in's own row links it again. A
+  Fix sends the flag while the phone's history has the post.
+- **A check-in's own number no longer leaves a post refused for good** (finding 5). On
+  the Entry form the × also removes the boxes of numbers only that check-in asked for,
+  with their values: "Not for {name} now. Its numbers are off the form." (Pijin draft
+  "No fo {name} nao. Olketa namba blong hem tu go aot."). The server forgives such a
+  number when a ticked check-in asked for it in the plan the phone showed and has since
+  vanished or changed (`numbersAskedWhenShown`), counting only rules in the plan at
+  `planAsOf`; a number nothing in that plan asked for is still refused. A post's
+  `planAsOf` is now the download its form was drawn from (`planShown`), not a sync made
+  while the form was open. A refused post ("Couldn't send") no longer clears its To do
+  row.
+- **Drafts from the 1.0 app keep their check-ins** (finding 6). `migrateOldDrafts` reads
+  each 1.0.0-p9.2 draft against the check-ins the phone saved: photos only, with only
+  Photos check-ins ticked, becomes a Photos draft; any other keeps its ticks (`oldTicks`).
+  Send links each tick the post meets, with `noAutoLink`; the others stay on To do.
+
+*Claude's defaults, to be confirmed:*
+
+- After the × the post counts for no check-in, not for the next one due.
+- The × is remembered by the address, not by an empty stored draft, so a post started
+  later from the three choices links as §100 says.
+- The × drops the declined check-in's number values; a rule's earlier asks are read from
+  `audit_log.before`, which every check-in change writes.
+- A 1.0 draft with a note or numbers and only Photos ticks stays an Entry draft, and a
+  tick the post does not meet is left out silently (2.x has no tick boxes to untick it).
+
+**Known limits and questions for Julian:**
+
+- A Fix of a post sent after the × keeps `noAutoLink` only while that phone's history has
+  the post (60 days; not after sign-out, on another phone, or once the server ends the
+  session); otherwise it is linked like any Fix. Keeping it needs a column. *Open.*
+- A 1.0 draft that meets none of its ticks is sent unlinked without a warning; To do still
+  shows those check-ins.
+- `planAsOf` is the phone's word, as before: a made-up one reaches only the project's own
+  check-ins' numbers, and an editor reviews every post.
+
+### Picture framing (`fix-framing`: findings 8 to 12)
+
+- **A Save frames a picture only when it was reframed there** (finding 8). Saving any row
+  of Projects on the website put back framing set elsewhere since, audited as the
+  saver's. Both screens now also post the framing as drawn (`focalXWas`/`focalYWas`,
+  `coverFocalXWas`/`coverFocalYWas`, in the markup) and the server writes only a change.
+  Changed here and elsewhere is stale: Projects on the website refuses the row (422,
+  "Someone changed the framing of {project}’s picture while you were working. Reload to
+  see it."), and the project page the Save (409, "Someone else changed the cover
+  picture’s framing while you were working. Your changes are below and were not saved.
+  Reload to see it."). It is checked again with the media row locked.
+- **On a phone, a swipe over the picture scrolls** (finding 9): `touch-action: pan-y
+  pinch-zoom`, and a finger sets the point only with a one-finger tap (within 10 CSS px);
+  a mouse or pen still drags. The help says "Click or drag on the picture (on a phone,
+  tap it), or select it and use the arrow keys."
+- **Centre keeps focus** (finding 10): it hides once the point is centred, so it now
+  moves focus to the picture, as "Use the usual framing" did.
+- **A refused Save keeps the chosen cover** (finding 11). An uploaded picture is offered
+  and checked again if the public may see it, else the saved cover is; the framing typed
+  returns only for the picture it was drawn for. A Save that posts no cover radio keeps
+  the cover; only "No cover" clears it.
+- **Plain messages** (finding 12): every bad framing value on the project page, the block
+  API and the library API gets "Use a whole number from 0 to 100." (the library keeps its
+  range message), and the error summary links to the number box.
+- **Two projects showing the same picture** (found in review): framing it two ways in one
+  Save of Projects on the website is refused before anything is saved (422, "{first} and
+  {second} show the same picture, and a picture has one framing. Frame it the same way in
+  both."); the same way frames it once. **Done** in Framing fills every row showing it.
+
+*Claude's defaults, to be confirmed:*
+
+- A form that posts no framing as drawn (a page opened before the deploy) is compared
+  with the stored framing, as before, rather than having its framing ignored.
+- A pen keeps mouse behaviour; where a pen also scrolls (an iPad), a vertical pen drag
+  scrolls, so a pen frames by tapping, a sideways drag, the keys or the sliders.
+- Centre moves focus rather than staying as a disabled button, which can't hold focus.
+- The framing posted belongs to the picture `saveProjectPage` would frame.
+- Two framings for one picture in one Save are refused rather than the last row winning.
+
+**Known limits and questions for Julian:** Projects on the website still saves each
+project in its own steps, so if someone frames a picture between the check and the
+write, the rows saved before it stay saved (the flash names the project to reload).
+
+### Tests
+
+- Check-ins: `tests/api/project-checkin-days.test.js` (new, 32 tests),
+  `tests/e2e/project-page.desktop.spec.js`.
+- Field: `tests/api/field-forms.test.js`, `tests/api/field-client.test.js`,
+  `tests/e2e/field-checkins.spec.js`; `tests/e2e/offline.spec.js` unchanged.
+- Framing: `tests/api/project-page.test.js`, `tests/api/image-framing.test.js`,
+  `tests/e2e/website-framing.spec.js` (new, Pixel 7),
+  `tests/e2e/website-framing.desktop.spec.js`.
