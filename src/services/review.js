@@ -185,7 +185,10 @@ function toCard(e, { user, mode, choices = [], timeZone }) {
     reviewedByName: e.reviewedByName,
     reviewedText: e.reviewedText,
     isExample: e.isExample,
-    numbers: e.metrics.map((m) => ({ value: m.value, label: m.label, unit: m.unit })),
+    // DECISIONS §158: valueText carries the sign ("−6", "+6" on an adjustment); removed
+    // marks a field worker's minus number on an indicator that allows removals.
+    numbers: e.metrics.map((m) => ({ value: m.value, valueText: m.valueText ?? String(m.value), label: m.label, unit: m.unit, removed: Boolean(m.removed) })),
+    isAdjustment: Boolean(e.isAdjustment),
     photos: e.photos.map((ph, i) => cardPhoto(ph, i + 1, { names, timeZone })),
     photosOnly,
     own,

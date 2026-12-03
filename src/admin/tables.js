@@ -827,6 +827,7 @@ T.push({
     text('currency', 'Currency', 3, { help: 'Three capital letters, e.g. SBD. Only for money.' }),
     choice('aggregation', 'How entries add up', [['sum', 'Add them up'], ['latest', 'Latest one'], ['max', 'Highest one']], { required: true }),
     choice('period', 'Over what time', [['month', 'Each month'], ['quarter', 'Each quarter'], ['year', 'Each year'], ['all_time', 'All time']], { required: true }),
+    bool('allows_removals', 'Allows removals', { help: 'Field workers can record removals (minus numbers). Only when entries are added up and the unit is not a percent.' }),
     ref('pillar_id', 'Pillar', 'pillars'),
     bool('is_public', 'Shown on the website', { help: 'Only approved numbers appear.' }),
     int('public_order', 'Position on Our impact', 0, 999, { help: 'Lower numbers come first wherever public figures are listed.' }),
