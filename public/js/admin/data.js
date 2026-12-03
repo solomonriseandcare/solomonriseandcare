@@ -3,6 +3,7 @@
 // long to use. The box holds the row's number, as it does without JavaScript; this
 // only fills its <datalist> with matching rows as the person types, from
 // GET /api/admin/data/<table>?pick=1&q=… (names and numbers only, never secrets).
+// It also moves focus to the error summary after a refused save (end of file).
 // Loaded only by src/views/admin/data/form.ejs. No inline handlers (§15 CSP).
 //
 // How it finds its boxes: every <input data-ref-search="/api/admin/data/<table>?pick=1">
@@ -64,3 +65,9 @@ function wire(input) {
 }
 
 for (const input of document.querySelectorAll('input[data-ref-search]')) wire(input);
+
+// A refused save comes back as this page with the person's input and the error summary
+// (form.ejs #form-errors, role=alert and tabindex=-1). Focus moves to it, so a keyboard or
+// screen reader user starts at the reason rather than at the top of the page, as on every
+// other admin form (project-page.js, board.js).
+document.getElementById('form-errors')?.focus();
