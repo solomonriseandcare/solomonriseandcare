@@ -237,7 +237,9 @@ describe('last active (Team → People)', () => {
     await db('users').where({ id: user.id }).update({ last_seen_at: null, last_seen_app: null });
     await a.get('/admin/settings').expect(200);
     const first = await db('users').where({ id: user.id }).first('last_seen_at', 'last_seen_app');
-    // The stamp from sign-in's own admin landing may already be there; it is throttled per session.
+    // signIn does not open the landing page, so nothing has stamped this session yet and
+    // this request writes 'admin'. (The check below also accepts null, so it would not
+    // catch admin pages that stopped stamping; see the area's review notes.)
     assert.ok(first.last_seen_at === null || first.last_seen_app === 'admin');
     const { user: f, a: phone } = await person(['field'], { mfa: false });
     await phone.get('/api/field/bootstrap').set('X-SRCA-Client', 'field-app');
