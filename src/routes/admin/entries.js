@@ -10,8 +10,23 @@
 // before a destructive action. public/js/admin/entries.js only draws the location
 // mini-map.
 //
-// Viewers (entries.view) see every screen read-only; editors and admins
-// (entries.review) decide (§4 "Review field entries").
+// Viewers (entries.view) see every screen read-only; admins (entries.review) decide
+// (§4 "Review field entries"; Website editors lost review with the final polish,
+// DECISIONS §113, middleware/roles.js).
+//
+// Routes (all under /admin): GET /entries/:id (the page), GET /entries/:id/needs-changes
+// (301 to the page), GET and POST /entries/:id/reject and /withdraw, GET and POST
+// /entries/:id/edit, POST /entries/:id/conflicts/:revisionId (keep the phone's or the
+// current version), POST /entries/:id/photos/:mediaId (one photo's Approve or Keep
+// internal). Every POST carries the CSRF token (middleware/csrf.js) and answers with a
+// 303 redirect and a flash, so the pages work without JavaScript.
+//
+// The rules live in services/reports.js (getEntry, rejectEntry, withdrawEntry,
+// staffEdit, resolveConflict, setPhotoDecision): each locks the field_reports row,
+// re-checks status, version, own entry (R20, DECISIONS §106) and Recently deleted (R18),
+// and writes its audit row. This file only decides what the page offers and turns the
+// service's refusals into messages. The `can*` flags passed to the view are a
+// convenience, never the guard.
 
 import { Router } from 'express';
 import { ZodError, z } from 'zod';
@@ -29,14 +44,18 @@ const canReview = requireCan('entries.review');
 
 // The old Field entries addresses answer 301 from the central redirect table (brief 2.13).
 
+/** Render one of src/views/admin/entries/* inside the admin layout. */
 function render(res, view, locals) {
   return res.renderPage(`admin/entries/${view}`, locals, { layout: 'admin' });
 }
 
+/** A one-time message for the next page (shown by the admin layout, then cleared). */
 function flash(req, type, message) {
   req.session.flash = { type, message };
 }
 
+// The entry page's address. Callers pass entry.id from the database, or encode the
+// raw parameter themselves.
 const entryHref = (id) => `/admin/entries/${id}`;
 
 /**
@@ -51,6 +70,12 @@ function isUserFacing(err) {
 // ---------------------------------------------------------------------------------
 // One entry
 
+/**
+ * GET /admin/entries/:id (entries.view). Loads the entry (404 for an unknown id, or for
+ * a Recently deleted project's entry unless the person is an admin), its review card,
+ * and works out what this person may do on it. Exact GPS is passed to the mini-map
+ * (mapData): this is a staff page.
+ */
 async function renderShow(req, res, id, { status = 200 } = {}) {
   // Viewers follow reviews but have no access to consent records (§4), so they get the
   // entry without who agreed to what (services/reports.js consentsFor).
@@ -76,11 +101,14 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
     projectDeleted: entry.projectDeleted,
     consentDetails,
     canReview: reviewer,
+    // An open conflict must be settled before approving (assertNoOpenConflict).
     canApprove: reviewer && waiting && !ownBlocked && !entry.conflicts.length,
     canDecide: reviewer && waiting,
     canWithdraw: reviewer && entry.status === 'approved',
     canEdit: reviewer && !['rejected', 'withdrawn'].includes(entry.status) && !(entry.status === 'approved' && ownBlocked),
     canDecidePhotos: reviewer && entry.status === 'approved',
+    // The mini-map's data (public/js/admin/entries.js): the project's public point and,
+    // when the phone had a fix, the exact one with its accuracy.
     mapData: {
       area: entry.projectPoint,
       me: entry.gps.captured ? { lat: entry.gps.lat, lon: entry.gps.lon, accuracy: entry.gps.accuracy } : null,
@@ -88,6 +116,7 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
   });
 }
 
+// GET /admin/entries/:id: the entry page (entries.view; viewers read only).
 router.get('/entries/:id', canView, (req, res) => renderShow(req, res, req.params.id));
 
 // The old "needs changes" page (brief 2.13): Send back is on the entry's review card.
@@ -96,6 +125,10 @@ router.get('/entries/:id/needs-changes', canView, (req, res) => res.redirect(301
 // ---------------------------------------------------------------------------------
 // Reject and Withdraw: a written reason on a page of its own
 
+// The two decisions that need a written reason, as data: the page's words, which
+// statuses allow it (`allowed`, for the GET; the service checks again on POST), the
+// service function that does it (`run`) and where to go afterwards (`to`). Reject lands
+// on To review (the entry has left it); Withdraw stays on the entry.
 const DECISIONS = {
   reject: {
     heading: 'Reject this entry',
@@ -144,13 +177,17 @@ async function openEntry(req, res) {
 
 const DELETED_PROJECT = 'This entry’s project is in Recently deleted. Restore the project first.';
 
+/** The Reject or Withdraw page; with `error`, a 422 that keeps what was typed. */
 async function renderDecide(req, res, action, entry, { value = '', error = null } = {}) {
   if (error) res.status(422);
   const closesConflict = entry.conflicts.length > 0;
   return render(res, 'decide', { title: DECISIONS[action].heading, action, d: DECISIONS[action], entry, value, error, closesConflict });
 }
 
+// GET and POST /entries/:id/reject and /entries/:id/withdraw (entries.review).
 for (const [action, d] of Object.entries(DECISIONS)) {
+  // The page with the reason box, or back to the entry with a note when the entry's
+  // status no longer allows this decision.
   router.get(`/entries/:id/${action}`, canReview, async (req, res) => {
     const entry = await openEntry(req, res);
     if (!entry) return undefined;
@@ -161,11 +198,17 @@ for (const [action, d] of Object.entries(DECISIONS)) {
     return renderDecide(req, res, action, entry);
   });
 
+  // The decision itself. A missing or too long reason (ZodError) redraws the page;
+  // a 403/409/422 (decided meanwhile, changed, own entry) goes back to the entry with
+  // the reason; anything else is a real error for the error page.
   router.post(`/entries/:id/${action}`, canReview, async (req, res) => {
     const entry = await openEntry(req, res);
     if (!entry) return undefined;
     let out;
     try {
+      // expectedVersion is the version the page showed: a change made meanwhile (a Fix
+      // from the phone, another reviewer) answers 409 stale_entry instead of deciding
+      // on content nobody read.
       out = await d.run(entry.id, { [d.field]: req.body[d.field], expectedVersion: req.body.expectedVersion }, { req });
     } catch (err) {
       if (err instanceof ZodError) {
@@ -197,6 +240,7 @@ async function editableNumbers(entry, posted) {
     .map((m) => ({ id: m.id, label: m.label, unit: m.unit, valueType: m.valueType, value: posted ? (posted[`metric-${m.id}`] ?? '') : (current.get(m.id) ?? '') }));
 }
 
+/** The correction form; on a refused save, a 422 with the posted values and messages. */
 async function renderEdit(req, res, entry, { values, errors = {} } = {}) {
   if (Object.keys(errors).length) res.status(422);
   return render(res, 'edit', {
@@ -208,12 +252,18 @@ async function renderEdit(req, res, entry, { values, errors = {} } = {}) {
   });
 }
 
+/**
+ * Why this person can't correct the entry now, or null. The same rules as staffEdit,
+ * asked early so the GET can redirect with a reason instead of showing a form that
+ * would be refused.
+ */
 function editAllowed(req, entry) {
   if (['rejected', 'withdrawn'].includes(entry.status)) return `This entry is ${STATUS_LABELS[entry.status].toLowerCase()}, so it can no longer be changed.`;
   if (entry.status === 'approved' && entry.submittedBy === req.user.id && !mayApproveOwn(req.user)) return 'You sent this entry yourself, so someone else needs to correct it.';
   return null;
 }
 
+// GET /entries/:id/edit (entries.review): the correction form, or back with the reason.
 router.get('/entries/:id/edit', canReview, async (req, res) => {
   const entry = await openEntry(req, res);
   if (!entry) return undefined;
@@ -225,9 +275,12 @@ router.get('/entries/:id/edit', canReview, async (req, res) => {
   return renderEdit(req, res, entry);
 });
 
+// POST /entries/:id/edit (entries.review): staffEdit saves a new version (audited),
+// refusing closed entries and, for non-admins, their own approved entry.
 router.post('/entries/:id/edit', canReview, async (req, res) => {
   const entry = await openEntry(req, res);
   if (!entry) return undefined;
+  // The number boxes are named metric-<definition id>; empty strings mean "remove".
   const metrics = {};
   for (const [k, v] of Object.entries(req.body ?? {})) {
     const m = /^metric-(\d{1,16})$/.exec(k);
@@ -259,6 +312,10 @@ router.post('/entries/:id/edit', canReview, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Conflicts and photos
 
+// POST /entries/:id/conflicts/:revisionId (entries.review): keep=phone|current. An
+// unknown value becomes '' so resolveConflict's own schema refuses it (the flash
+// "Choose which version to keep"). Unlike the decision pages, there is no openEntry
+// step: resolveConflict itself refuses an entry of a Recently deleted project.
 router.post('/entries/:id/conflicts/:revisionId', canReview, async (req, res) => {
   const id = req.params.id;
   try {
@@ -281,6 +338,10 @@ router.post('/entries/:id/conflicts/:revisionId', canReview, async (req, res) =>
   return res.redirect(303, entryHref(id));
 });
 
+// POST /entries/:id/photos/:mediaId (entries.review): decision=approve|internal for one
+// photo of an approved entry. Keeping a photo internal also moves any website place
+// showing it to a fallback (fallbackSentences words what happened). The redirect goes
+// to the raw :id; res.redirect encodes it, and the path stays under /admin/entries.
 router.post('/entries/:id/photos/:mediaId', canReview, async (req, res) => {
   const id = req.params.id;
   try {

@@ -3,6 +3,9 @@
   when, method, plus what it allows and whether it was withdrawn. Names are staff-only
   (§5.2); this is an admin page.
   Locals: c (services/reports.js consentView).
+  Included by show.ejs twice: under each photo and in "Consent records". The caller
+  only includes it when the person has consent.manage (getEntry with consentDetails);
+  everyone else sees a count instead. All values are printed escaped.
 %>
 <strong><%= c.consenterName %></strong> (<%= c.relationshipLabel.toLowerCase() %><%= c.subjectName ? `, for ${c.subjectName}` : '' %>)
 · <%= c.subjectLabel %>

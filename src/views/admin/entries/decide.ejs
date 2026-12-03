@@ -1,10 +1,19 @@
 <%#
-  Needs changes, Reject or Withdraw (§9.7): each needs a written comment, so each has
-  its own page. Being a separate step, it is also the confirmation a destructive action
-  needs (§9.1), with or without JavaScript.
-  Locals: action ('needs-changes' | 'reject' | 'withdraw'), d (the action's wording
-  from routes/admin/entries.js), entry, value, error, closesConflict (Reject or
+  Reject or Withdraw (§9.7): each needs a written reason, so each has its own page.
+  Being a separate step, it is also the confirmation a destructive action needs (§9.1),
+  with or without JavaScript. (Needs changes used this page too; Send back now lives on
+  the review card, brief 2.13, and its old address redirects to the entry.)
+  Rendered by GET and POST /admin/entries/:id/reject and /withdraw
+  (routes/admin/entries.js renderDecide; entries.review); a refused POST redraws it
+  with status 422 and what was typed.
+  Locals: action ('reject' | 'withdraw'), d (the action's wording from
+  routes/admin/entries.js DECISIONS), entry, value, error, closesConflict (Reject or
   Withdraw on an entry with a phone version waiting for a choice).
+  The hidden expectedVersion makes the service refuse (409) if the entry changed since
+  the page was drawn. The error box has role="alert", so a screen reader announces it
+  when the page loads; tabindex="-1" makes it focusable, though no script on this page
+  moves focus there. The textarea points at its help and error text with
+  aria-describedby.
 %>
 <%- include('../projects/_head', { head: { title: d.heading, back: { href: `/admin/entries/${entry.id}`, label: 'Back to the entry' } } }) %>
 <section class="confirm-page" aria-label="<%= d.heading %>">

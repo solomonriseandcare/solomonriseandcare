@@ -1,22 +1,53 @@
 // Field sync (§10.7, §11.2): what a phone downloads (bootstrap) and how the posts,
 // revisions and photos it queued offline are accepted.
 //
+// Who calls it: routes/api/field.js, the HTTP layer of /api/field, and nothing else
+// writes field posts. The field app (public/field/sync.js) sends its outbox in a fixed
+// order: consents first (services/consent.js recordConsents), then posts and revisions,
+// then photos, then pulls the bootstrap again. services/reports.js reuses
+// currentSnapshot for staff edits and the entry page. In the "§" references here,
+// §10-§11 are the spec's field app and sync chapters; "DECISIONS §N" (or a bare §98,
+// §12) is docs/DECISIONS.md, whose §12 lists the sync protocol choices one by one.
+//
 // The contract with the phone is "nothing is deleted until the server confirms it
 // arrived" (§10.6). Every write is therefore keyed by an id the phone made and is safe
 // to repeat: a retry after a lost response gets the same 2xx and changes nothing; the
-// same id with different content or from someone else gets 409, and the phone keeps
-// its copy and asks for help (§10.7 step 7) instead of losing it.
+// same id from someone else gets 409 (and so does a photo id sent again with other
+// bytes), and the phone keeps its copy and asks for help (§10.7 step 7) instead of
+// losing it. A post or revision id sent again by the same person is acknowledged as a
+// duplicate without comparing the content: ids are random UUIDs made once per post,
+// so only the same post ever reuses one.
 //
-// Repeats are recognised BEFORE validation. A post that arrived but whose response was
-// lost must still be acknowledged on retry even if, meanwhile, the worker was taken off
-// the project or a check-in was skipped; otherwise the phone would hold an error for a
-// post SRCA already has. INSERT … ON CONFLICT DO NOTHING then settles real races
-// (ten copies sent at once, §21.1 #1) inside the database (createReport says why the
-// posts insert names no conflict target).
+// Repeats are recognised BEFORE the business checks (assignment, check-in rules,
+// numbers); only the zod schema parse runs first. A post that arrived but whose
+// response was lost must still be acknowledged on retry even if, meanwhile, the worker
+// was taken off the project or a check-in was skipped; otherwise the phone would hold
+// an error for a post SRCA already has. INSERT … ON CONFLICT DO NOTHING then settles
+// real races (ten copies sent at once, §21.1 #1) inside the database (createReport says
+// why the posts insert names no conflict target).
 //
 // Data-level access (§4): field accounts see and post only to projects they are
-// assigned to; admins see and may post to every project (seesAllProjects). Posts,
-// revisions and photos must be their own.
+// assigned to; admins see and may post to every project (seesAllProjects, DECISIONS
+// §98), but check-ins stay the field team's work (onFieldTeam). Posts, revisions and
+// photos must be their own. Drafts and projects in Recently deleted leave the phone
+// (LIVE_PROJECT_SQL, D8).
+//
+// Nothing a phone sends reaches the public site by itself: every post and revision
+// lands as pending_review and every photo as review_status 'pending', and only a
+// reviewer's decision (an admin, entries.review) in Projects → To review
+// (services/review.js, services/reports.js) makes them count. "Editor" in the older
+// comments below means that reviewer.
+//
+// Tables written: field_reports (one row per post), field_report_checkins (which
+// check-ins a post covers), field_metric_values (its numbers), field_report_revisions
+// (Fix and resend history and conflicts), media (field photos, through
+// services/media.js insertMedia), media_consents (through insertMedia),
+// consent_records.report_id (linkConsentsToReport), user_preferences (setFieldPrefs).
+// Tables read besides those: projects, project_assignments, checkins,
+// project_checkin_rules, project_checkin_rule_metrics, project_indicators,
+// metric_definitions, business_profiles and their versions, project_versions,
+// v_checkins, v_project_latest_photo, users and audit_log (to forgive changes an
+// offline phone could not know about).
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -55,6 +86,7 @@ export const FIELD_ENTRY_TYPES = Object.freeze([...ENTRY_TYPES, 'photos']);
  * in their outboxes, and is linked to check-ins as an Entry (autoLinkCheckin).
  */
 export const FORMS = Object.freeze(['entry', 'photos', 'story']);
+// The entry types each form may send (assertFormFits refuses any other pairing).
 const FORM_TYPES = Object.freeze({ entry: ['visit', 'business_metrics', 'people_served'], photos: ['photos'], story: ['story'] });
 /** Photos in one entry (DECISIONS-OVERNIGHT: raised from 30). */
 export const MAX_PHOTOS = 60;
@@ -85,6 +117,8 @@ const MAX_REPORTS = 500;
 // stuck on the phone with a 400. Unknown keys are dropped.
 // ---------------------------------------------------------------------------
 
+// A bigint primary key as JSON sends it: a positive whole number that JavaScript holds
+// exactly.
 const dbId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 /** numeric columns arrive as strings (db.js); JSON wants numbers. */
 const num = (v) => (v == null ? null : Number(v));
@@ -97,6 +131,10 @@ function latestPossibleDate() {
   return new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+// Where the post was saved. The phone always says what happened to the location
+// (§10.5): captured with coordinates, or why not (no fix, permission denied, or the
+// worker skipped it). The exact point is staff-only (gpsColumns); it never reaches a
+// public view, page or API.
 const gpsSchema = z
   .object({
     status: z.enum(['captured', 'unavailable', 'denied', 'skipped']),
@@ -116,6 +154,8 @@ const metricsSchema = z
   .refine((m) => Object.keys(m).length <= 30, 'Too many numbers in one post.')
   .default({});
 
+// The content fields a post and a revision share (a revision is a whole new copy of the
+// post's content, not a patch).
 const reportFields = {
   entryType: z.enum(FIELD_ENTRY_TYPES),
   visitDate: z.iso
@@ -209,22 +249,24 @@ export function seesAllProjects(user) {
 }
 
 /**
- * 403 `not_assigned` unless the user is on the project's field team (§4), or is an admin
- * and the project exists. An unknown project gets the same answer, so ids can't be
- * probed.
- */
-/**
- * Is the user on the project's field team? An admin may post to any project
- * (seesAllProjects), but a project's check-ins are its team's work (DECISIONS §98): an
- * admin who is not on the team neither ticks nor automatically covers one of them.
+ * Is the user on the project's field team (a project_assignments row)? An admin may post
+ * to any project (seesAllProjects), but a project's check-ins are its team's work
+ * (DECISIONS §98): an admin who is not on the team neither ticks nor automatically
+ * covers one of them. createReport and createRevision use the answer to drop ticked
+ * check-in ids and to skip autoLinkCheckin. Reads only; never throws.
+ * @returns {Promise<boolean>}
  */
 export async function onFieldTeam(conn, user, projectId) {
   return Boolean(await conn('project_assignments').where({ user_id: user.id, project_id: projectId }).first('project_id'));
 }
 
 /**
- * A draft or deleted project (D8: not live) gets the same 403 `not_assigned`: it left
- * the phone with the next download, and the phone says the project was removed.
+ * 403 `not_assigned` unless the user is on the project's field team (§4), or is an admin
+ * and the project exists. An unknown project gets the same answer, so ids can't be
+ * probed. A draft or deleted project (D8: not live) gets the same 403 `not_assigned`:
+ * it left the phone with the next download, and the phone says the project was removed.
+ * Called by createReport and createRevision; storeFieldPhoto deliberately does not
+ * (see there).
  */
 export async function assertAssigned(conn, user, projectId) {
   const row = seesAllProjects(user)
@@ -245,7 +287,10 @@ export async function assertAssigned(conn, user, projectId) {
  * @param {Awaited<ReturnType<typeof metricCatalog>>} catalog
  */
 function validateMetrics(metrics, catalog) {
+  // A null value is an empty box: nothing to check.
   const entries = Object.entries(metrics).filter(([, v]) => v !== null);
+  // The catalogue holds retired metrics too, so an older phone's retired number is not
+  // "unknown" here; whether the project may take it is assertNumbersOnProject's job.
   const unknown = entries.map(([k]) => Number(k)).filter((id) => !catalog.byId.has(id));
   if (unknown.length) throw new HttpError(422, 'unknown_number', 'One of the numbers is not one SRCA counts.', { metricIds: unknown });
   const invalid = [];
@@ -260,6 +305,7 @@ function validateMetrics(metrics, catalog) {
   if (invalid.length) throw new HttpError(422, 'invalid_number', 'One of the numbers is not valid.', { metrics: invalid });
 }
 
+/** A note counts only when it has something besides spaces. */
 const hasText = (s) => typeof s === 'string' && s.trim().length > 0;
 
 /**
@@ -297,6 +343,7 @@ async function assertRequirementsMet(conn, projectId, p, catalog) {
     throw new HttpError(422, 'empty_post', 'Add a photo, a number or a note, or tick a check-in.');
   }
   const { ids, byId, changedSinceShown } = await checkinsOfProject(conn, projectId, p);
+  // Distinct ids, so a photo listed twice counts once.
   const photoCount = new Set(p.photoIds).size;
   const unmet = [];
   for (const id of ids) {
@@ -315,6 +362,7 @@ async function assertRequirementsMet(conn, projectId, p, catalog) {
   return ids;
 }
 
+/** The metric ids the post actually gives a value for (empty boxes left out), as numbers. */
 const givenMetricIds = (p) => new Set(Object.entries(p.metrics).filter(([, v]) => v !== null).map(([k]) => Number(k)));
 
 /**
@@ -357,7 +405,12 @@ async function photosUpdateWaives(conn, p, ticked, catalog, storedIds = []) {
  */
 async function checkinsOfProject(conn, projectId, p) {
   const ticked = [...new Set(p.checkinIds)];
+  // The moment the phone's plan dates from: the bootstrap's serverTime when the app
+  // sent it, else the phone's own save time (older shells). NaN when neither parses,
+  // and then nothing is forgiven.
   const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
+  // The check-in already existed when the phone downloaded its plan, and its rule was
+  // edited after that: the phone showed the earlier requirements.
   const changedSinceShown = (r) =>
     Number.isFinite(shownMs) && r.checkin_created_at.getTime() <= shownMs && r.rule_updated_at.getTime() > shownMs;
   if (!ticked.length) return { ids: [], byId: new Map(), vanished: [], changedSinceShown };
@@ -377,7 +430,10 @@ async function checkinsOfProject(conn, projectId, p) {
       conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id order by 1) as own_metric_ids'),
     );
   const byId = new Map(rows.map((r) => [r.id, r]));
+  // Kept in the order the phone sent them; ids with no row (vanished) are dropped.
   const ids = ticked.filter((id) => byId.has(id));
+  // A check-in of another project is never silently dropped: it means a broken or
+  // hand-made client, so the post is refused.
   const foreign = ids.filter((id) => byId.get(id).project_id !== projectId);
   if (foreign.length) {
     throw new HttpError(422, 'checkin_not_in_project', 'A ticked check-in is not part of this project.', { checkinIds: foreign });
@@ -431,6 +487,8 @@ async function assertIndicatorsMet(conn, projectId, p, catalog) {
   const given = givenMetricIds(p);
   const missing = rows
     .filter((r) => !given.has(Number(r.metric_id)))
+    // Forgiven: the indicator row changed after the plan the phone showed (any change
+    // counts, a new sort order included, which errs on the side of keeping the post).
     .filter((r) => !(Number.isFinite(shownMs) && (r.updated_at ?? r.created_at).getTime() > shownMs))
     .map((r) => ({ metricId: Number(r.metric_id), label: catalog.byId.get(Number(r.metric_id))?.label ?? null }));
   if (missing.length) {
@@ -458,6 +516,9 @@ async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, rep
   const given = [...givenMetricIds(p)];
   if (!given.length) return;
   const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
+  // Allowed, cheapest first: the project's indicators now, the ticked check-ins' numbers,
+  // the entry's own on a Fix. Only what is left after that pays for the audit-log reads
+  // (indicatorsRemovedSince, numbersAskedWhenShown).
   const allowed = new Set((await conn('project_indicators').where({ project_id: projectId }).pluck('metric_definition_id')).map(Number));
   for (const id of ticked.ids) {
     const r = ticked.byId.get(id);
@@ -509,6 +570,10 @@ async function numbersAskedWhenShown(conn, projectId, shownMs, catalog, ticked) 
   if (!changedRuleIds.length && !ticked.vanished.length) return asked;
   const shown = new Date(shownMs);
   const asksOf = (entryType, metricIds) => requiredMetricIds({ entryType, metricIds: (metricIds ?? []).map(Number) }, catalog).map(Number);
+  // Every audited rule change of this project after the plan the phone showed, oldest
+  // first. `before` (or `after` for a create) carries projectId, entryType and metricIds
+  // as services/checkins.js wrote them. Capped at 500 rows: far more rule edits than any
+  // project sees while one phone is offline.
   const audited = await conn('audit_log')
     .where({ entity_type: 'checkin_rule' })
     .whereIn('action', ['checkin_rule.create', 'checkin_rule.update', 'checkin_rule.delete', 'checkin_rule.delete_with_history'])
@@ -611,9 +676,20 @@ async function dropPhotosLeftOut(trx, reportId, user, p) {
  * @returns {Promise<number|null>} the check-in linked
  */
 async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoCount, photosOnly = false) {
+  // A Photos post (older phones) is matched as an Entry; only a Story looks for Story
+  // check-ins.
   const want = form === 'story' ? 'story' : 'entry';
   const numberless = NUMBERLESS_TYPES.map(() => '?').join(', ');
+  // Two-key advisory lock (a fixed namespace, the project id), released when the
+  // insert transaction ends: a second post to the same project waits here and then sees
+  // the first one's link in the `not exists` below.
   await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-field-autolink', projectId]);
+  // The query, line by line: the project's check-ins; only while the project is active;
+  // not skipped; due by the visit date and by today (srca_today() is the staff day,
+  // STAFF_TZ); tracked; of the post's form; asking for no more photos than the post
+  // declares; for a photos update, of a numberless type with no numbers of its own; and
+  // not yet covered by a waiting, sent-back or approved entry (rejected and withdrawn
+  // ones free their check-ins). The earliest due wins.
   const row = (
     await trx.raw(
       `select c.id
@@ -639,6 +715,7 @@ async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoC
     )
   ).rows[0];
   if (!row) return null;
+  // ignore(): harmless if this post already has the link (a revision re-running it).
   await trx('field_report_checkins').insert({ report_id: reportId, checkin_id: row.id }).onConflict().ignore();
   return row.id;
 }
@@ -692,6 +769,7 @@ async function writeLinks(trx, reportId, p, { replace = false, keepCheckins = fa
   await writeMetrics(trx, reportId, p);
 }
 
+/** Insert the post's numbers (empty boxes left out) into field_metric_values. */
 async function writeMetrics(trx, reportId, p) {
   const metrics = Object.entries(p.metrics).filter(([, v]) => v !== null);
   if (metrics.length) {
@@ -757,6 +835,11 @@ export async function currentSnapshot(conn, reportId) {
 // POST /api/field/reports
 // ---------------------------------------------------------------------------
 
+/**
+ * The answer to a post id SRCA already has: 200 `duplicate` with its current status when
+ * the same person sent it (a retry after a lost response), 409 `id_conflict` otherwise.
+ * The other person's status is never echoed, so ids can't be used to probe.
+ */
 function reportRepeat(row, user, id) {
   if (row.submitted_by === user.id) return { status: 200, body: { id, duplicate: true, status: row.status } };
   throw new HttpError(409, 'id_conflict', 'This post could not be sent. Contact support.');
@@ -765,12 +848,26 @@ function reportRepeat(row, user, id) {
 /**
  * Accept a post (§11.2). New posts always wait for review (status pending_review,
  * step 5): nothing from a phone reaches the public site without an editor.
+ *
+ * Called by POST /api/field/reports (field.use: field staff and admins). Steps:
+ *   1. schema parse (400 on a malformed body, through the error handler's ZodError);
+ *   2. repeat check: an id already stored answers 200 duplicate or 409 (reportRepeat);
+ *   3. form fit, assignment (403 not_assigned), the numbers against the catalogue;
+ *   4. a new-app post (`form`) is checked against the project's indicators; an older
+ *      shell's against the ticked check-ins' rules (assertRequirementsMet);
+ *   5. every consent id named must be one this user recorded (422 consent_not_found);
+ *   6. one transaction inserts the post, its check-in links and numbers, links a due
+ *      check-in automatically when none was ticked, and points the consents at it.
+ * Writes field_reports, field_report_checkins, field_metric_values and
+ * consent_records.report_id. Not audited: arriving entries are the field worker's own
+ * record, and the review that follows is audited.
  * @param {{id: number}} user
  * @param {unknown} input
  * @returns {Promise<{status: 200|201, body: object}>}
  */
 export async function createReport(user, input) {
   const p = reportSchema.parse(input);
+  // Repeats first, before any business check (see the file header).
   const existing = await db('field_reports').where({ id: p.id }).first('submitted_by', 'status');
   if (existing) return reportRepeat(existing, user, p.id);
 
@@ -786,14 +883,20 @@ export async function createReport(user, input) {
   // check-in requirement path unchanged.
   if (p.form) {
     const ticked = await checkinsOfProject(db, p.projectId, p);
+    // Vanished check-in ids are dropped here, so the links written below are all real.
     p.checkinIds = ticked.ids;
     await assertNumbersOnProject(db, p.projectId, p, catalog, { ticked });
+    // Only the Entry form is held to the required indicators; a photos update (photos,
+    // no number) is spared unless a check-in it ticks asks for numbers.
     if (p.form === 'entry' && !(await photosUpdateWaives(db, p, ticked, catalog))) await assertIndicatorsMet(db, p.projectId, p, catalog);
   } else {
     p.checkinIds = await assertRequirementsMet(db, p.projectId, p, catalog);
   }
   await assertOwnConsents(db, user, p.consentIds);
 
+  // The checks above ran outside the transaction (reads only). What can change between
+  // them and the insert (a racing copy of the same post) is settled by ON CONFLICT
+  // below; a plan edit in that gap is the same case as a phone that was offline.
   return db.transaction(async (trx) => {
     const inserted = await trx('field_reports')
       .insert({
@@ -817,6 +920,7 @@ export async function createReport(user, input) {
       return reportRepeat(await trx('field_reports').where({ id: p.id }).first('submitted_by', 'status'), user, p.id);
     }
     await writeLinks(trx, p.id, p);
+    // New-app posts only: older shells always ticked their check-ins themselves.
     if (p.form && !p.checkinIds.length && onTeam && !p.noAutoLink) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p));
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
@@ -827,6 +931,11 @@ export async function createReport(user, input) {
 // POST /api/field/reports/:id/revisions
 // ---------------------------------------------------------------------------
 
+/**
+ * The answer to a revisionId SRCA already stored: 200 `duplicate` with whether it was
+ * applied or kept as a conflict, and the post's version and status now, when the same
+ * person sent it for the same post; 409 `id_conflict` for another post or person.
+ */
 async function revisionRepeat(conn, prior, user, reportId, revisionId) {
   if (prior.report_id !== reportId || prior.created_by !== user.id) {
     throw new HttpError(409, 'id_conflict', 'This change could not be sent. Contact support.');
@@ -846,9 +955,23 @@ async function revisionRepeat(conn, prior, user, reportId, revisionId) {
  *   otherwise (staff or another device changed it since the phone last saw it) →
  *     stored as a conflict revision with its own snapshot; the live post is untouched
  *     and an editor picks a version (§9.7 "Keep this version"). Nothing is lost.
+ *   the post was rejected or withdrawn (closed, §15) → whatever the version, stored as
+ *     a conflict revision already marked 'discarded' ("Not used"), and answered like a
+ *     conflict (201, applied false); the post stays closed and nobody is asked to choose.
  * A conflict revision's `version` is the one it would have become (baseVersion + 1).
  * Before the first revision is applied, the original post is copied into the history
  * as version 1, so every version an editor might compare stays available.
+ *
+ * Called by POST /api/field/reports/:id/revisions (field.use). Only the post's own
+ * author may revise it (403 not_your_report), and only on a project they may still
+ * post to (403 not_assigned). An applied revision moves an approved entry back to
+ * pending_review (DECISIONS §12); a rejected or withdrawn one is never reopened, as
+ * staff edits refuse them (services/reports.js staffEdit). The field app offers Fix
+ * only on sent-back entries, so a Fix reaches a closed entry only when it was queued
+ * offline before staff closed it.
+ * Writes field_report_revisions, field_reports, its links and numbers, consent links,
+ * and may soft-delete photos the Fix left out (dropPhotosLeftOut). Not audited, like a
+ * new post.
  * @param {{id: number}} user
  * @param {string} reportId
  * @param {unknown} input
@@ -900,6 +1023,8 @@ export async function createRevision(user, reportId, input) {
     const again = await trx('field_report_revisions').where({ revision_client_id: p.revisionId }).first('report_id', 'created_by', 'is_conflict');
     if (again) return revisionRepeat(trx, again, user, reportId, p.revisionId);
 
+    // What the snapshot keeps when the revision leaves it out: the stored location (a
+    // new-app Fix sends no GPS) and, for keepCheckins, the stored check-in links.
     const storedGps = { status: current.gps_status, lat: num(current.gps_lat), lon: num(current.gps_lon), accuracy: num(current.gps_accuracy_m) };
     const storedCheckins = keepCheckins
       ? await trx('field_report_checkins').where({ report_id: reportId }).orderBy('checkin_id').pluck('checkin_id')
@@ -907,9 +1032,27 @@ export async function createRevision(user, reportId, input) {
     const snapshot = snapshotOf(p, { gps: storedGps, checkinIds: storedCheckins });
     const base = { report_id: reportId, revision_client_id: p.revisionId, source: 'device', base_version: p.baseVersion, created_by: user.id };
 
-    if (current.version !== p.baseVersion) {
+    // A rejected or withdrawn entry is closed (DECISIONS §15: a decision is final), so
+    // a Fix queued offline before staff closed it must not reopen it. Reject and
+    // withdraw do not bump the version, so the version check alone would let it in.
+    // The phone's copy is kept for the record already marked "Not used", as reject and
+    // withdraw do to a phone version that was waiting (reports.js closeOpenConflicts):
+    // an open conflict would offer "Keep this version", which would reopen the entry.
+    // resolved_by stays null: no person chose. The answer is the conflict answer, a
+    // 201, so the phone settles the Fix instead of parking it as an error.
+    const closed = ['rejected', 'withdrawn'].includes(current.status);
+
+    // Someone (staff, or this worker's other phone) changed the post after the phone
+    // last saw it: keep the phone's copy as a conflict for an editor to choose.
+    if (closed || current.version !== p.baseVersion) {
       const stored = await trx('field_report_revisions')
-        .insert({ ...base, version: p.baseVersion + 1, snapshot, is_conflict: true })
+        .insert({
+          ...base,
+          version: p.baseVersion + 1,
+          snapshot,
+          is_conflict: true,
+          ...(closed ? { resolution: 'discarded', resolved_at: trx.fn.now() } : {}),
+        })
         .onConflict('revision_client_id')
         .ignore()
         .returning('id');
@@ -921,6 +1064,8 @@ export async function createRevision(user, reportId, input) {
       };
     }
 
+    // First applied change: copy the post as it arrived into the history as version 1
+    // (base 0, no client id), so the editor can compare against the original.
     if (current.version === 1) {
       const hasOriginal = await trx('field_report_revisions').where({ report_id: reportId, version: 1, is_conflict: false }).first('id');
       if (!hasOriginal) {
@@ -946,6 +1091,8 @@ export async function createRevision(user, reportId, input) {
     // status alone says it is waiting again.
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
+    // A Fix that leaves the entry with no check-in link may take the earliest due one,
+    // as a new post does (the visit date or photos may have changed).
     if (p.form && onTeam && !p.noAutoLink && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
       await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p));
     }
@@ -962,6 +1109,11 @@ export async function createRevision(user, reportId, input) {
 // PUT /api/field/photos/:id
 // ---------------------------------------------------------------------------
 
+/**
+ * The answer to a photo id SRCA already holds: 200 `duplicate` only when it is a field
+ * photo this person uploaded with the same bytes (SHA-256); anything else, another
+ * kind, another uploader or other bytes, is 409 `id_conflict`.
+ */
 function photoRepeat(existing, user, sha256, id) {
   if (existing.kind === 'field_photo' && existing.uploadedBy === user.id && existing.sha256 === sha256) {
     return { status: 200, body: { id, duplicate: true, reviewStatus: existing.reviewStatus } };
@@ -982,6 +1134,13 @@ function photoRepeat(existing, user, sha256, id) {
  * Assignment is not re-checked: the photo completes a post that was accepted while the
  * worker was on the team, and refusing it later would strand part of that post.
  * The declared Content-Type of each part is not trusted or required; the bytes decide.
+ *
+ * Called by PUT /api/field/photos/:id after routes/api/field.js has run the cheap quota
+ * check and multer has read the parts into memory. The binding daily allowance check
+ * (429 upload_quota) runs inside the transaction under the account's upload lock
+ * (services/field-quota.js). Writes one media row with its bytes and thumbnail, its
+ * media_consents rows (insertMedia) and consent_records.report_id. The photo is
+ * staff-only until a reviewer approves it and v_media_public_usable agrees.
  * @param {{id: number}} user
  * @param {string} photoId
  * @param {{ meta: unknown, photo?: {buffer: Buffer}, thumb?: {buffer: Buffer} }} parts
@@ -990,8 +1149,10 @@ function photoRepeat(existing, user, sha256, id) {
 export async function storeFieldPhoto(user, photoId, { meta: rawMeta, photo, thumb }) {
   const meta = photoMetaSchema.parse(rawMeta);
   if (!photo?.buffer?.length) throw new HttpError(400, 'file_missing', 'The photo is missing.');
+  // Hashed by the server from the bytes received; compared with the phone's below.
   const sha256 = sha256Hex(photo.buffer);
 
+  // Repeat check before the byte checks, as for posts.
   const existing = await getMediaInfo(db, photoId);
   if (existing) return photoRepeat(existing, user, sha256, photoId);
 
@@ -999,6 +1160,8 @@ export async function storeFieldPhoto(user, photoId, { meta: rawMeta, photo, thu
   if (!report) throw new HttpError(404, 'report_not_found', 'The post for this photo has not reached SRCA yet.');
   if (report.submitted_by !== user.id) throw new HttpError(403, 'not_your_report', 'You can only add photos to your own posts.');
 
+  // media.js validateUpload: JPEG by magic bytes, size limit, decodable, and no EXIF,
+  // XMP or IPTC block (the phone strips them so no GPS or camera data is stored).
   const info = validateUpload(photo.buffer, { allowed: ['image/jpeg'], maxBytes: LIMITS.fieldPhoto, label: 'photo' });
   const thumbBytes = thumb?.buffer?.length ? thumb.buffer : null;
   if (thumbBytes) validateUpload(thumbBytes, { allowed: ['image/jpeg'], maxBytes: LIMITS.fieldThumb, label: 'thumbnail' });
@@ -1044,6 +1207,7 @@ export async function storeFieldPhoto(user, photoId, { meta: rawMeta, photo, thu
       },
       { data: photo.buffer, thumb: thumbBytes, consentIds: meta.consentIds },
     );
+    // insertMedia's own ON CONFLICT lost a race: answer as for a repeat.
     if (!result.inserted) return photoRepeat(await getMediaInfo(trx, photoId), user, sha256, photoId);
     // The people in a post's photos are consents of that post too (§9.7 lists them).
     await linkConsentsToReport(trx, user, report.id, meta.consentIds);
@@ -1101,6 +1265,13 @@ const DUE_WORDS = Object.freeze({ late: 'overdue', due: 'due', upcoming: 'upcomi
  * counts as overdue in Projects no longer makes the phone say "due".
  * A draft or deleted project (D8) is not sent, and its check-ins are not asked for.
  *
+ * Called by GET /api/field/bootstrap (field.use). Reads only: the transaction is
+ * READ ONLY. Steps: (1) the SQL reads below, all inside one snapshot; (2) plain
+ * JavaScript groups them per project and per entry; (3) the body is built and hashed
+ * into the ETag the route compares with If-None-Match.
+ * Privacy: exact spots, addresses, notes and the map tile key go only to staff phones
+ * (field.use); another worker's entry never carries its GPS, aboutName or review comment.
+ *
  * @param {{id: number, displayName: string, roles: string[]}} user
  * @param {{ since?: string }} [query] ISO time; myReports then lists only posts changed since then
  * @returns {Promise<{ body: object, etag: string }>} etag covers everything but serverTime
@@ -1108,6 +1279,7 @@ const DUE_WORDS = Object.freeze({ late: 'overdue', due: 'due', upcoming: 'upcomi
 export async function getBootstrap(user, query = {}) {
   const { since } = bootstrapQuerySchema.parse(query);
   const upcomingDays = FIELD_FIXED.upcomingDays;
+  // Where myReports starts: 10 minutes before the previous pull, or 60 days back.
   const reportsFrom = since
     ? new Date(new Date(since).getTime() - SINCE_OVERLAP_MS)
     : new Date(Date.now() - REPORT_HISTORY_DAYS * 24 * 60 * 60 * 1000);
@@ -1207,6 +1379,11 @@ export async function getBootstrap(user, query = {}) {
       // Entries (brief §1.3, §1.5): the worker's own waiting and sent-back ones, all of
       // them; their other own entries and each project's approved ones, newest first,
       // one more than the cap so the phone can say older ones were left out.
+      // CTEs: `assigned` unpacks the project list; `mine_open` and `mine_done` are the
+      // worker's own, on any project, also one no longer listed (the phone then shows the
+      // entry but offers no Fix, screens-projects.js canFix); `approved` numbers each listed project's approved entries,
+      // hiding example ones while example data is off. The final select returns each
+      // entry once with its rank in whichever group it came from.
       const entryRows = await trx.raw(
         `with assigned as (select unnest(cast(:projectIds as bigint[])) as project_id),
          mine_open as (
@@ -1268,6 +1445,7 @@ export async function getBootstrap(user, query = {}) {
     { isolationLevel: 'repeatable read', readOnly: true },
   );
 
+  // From here on, plain JavaScript over the snapshot: no more database reads.
   const nextDue = new Map();
   const checkinsByProject = new Map();
   // R22: late, due or upcoming by dueState against the snapshot's staff day, sent in the
@@ -1276,7 +1454,9 @@ export async function getBootstrap(user, query = {}) {
   for (const c of data.checkins) {
     const form = checkinFormOf(c);
     c.state = stateOf(c);
+    // Rows come ordered by due date, so the first one seen per project is its Next.
     if (!nextDue.has(c.project_id)) nextDue.set(c.project_id, { id: c.id, name: c.rule_name, dueDate: c.due_date, state: c.state, form });
+    // Beyond the 14-day window: counted for Next only, not sent as a check-in.
     if (c.state === 'upcoming' && !c.in_window) continue;
     if (!checkinsByProject.has(c.project_id)) checkinsByProject.set(c.project_id, []);
     checkinsByProject.get(c.project_id).push({
@@ -1299,6 +1479,7 @@ export async function getBootstrap(user, query = {}) {
       every: c.interval_count,
     });
   }
+  // Overdue first, then by due date, then id (§10.2).
   for (const list of checkinsByProject.values()) {
     list.sort((a, b) => (b.state === 'overdue') - (a.state === 'overdue') || a.dueDate.localeCompare(b.dueDate) || a.id - b.id);
   }
@@ -1346,6 +1527,7 @@ export async function getBootstrap(user, query = {}) {
   }
   const entries = kept.map((r) => {
     const mine = r.submitted_by === user.id;
+    // Numbers are listed in the project's indicator order; others go last by id.
     const order = new Map((indicatorsByProject.get(r.project_id) ?? []).map((i, n) => [i.metricId, n]));
     const numbers = (valuesByReport.get(r.id) ?? [])
       .map((v) => {
@@ -1398,6 +1580,7 @@ export async function getBootstrap(user, query = {}) {
       exactLon: num(p.exact_lon),
       address: p.address ?? null,
       indicators: indicatorsByProject.get(p.id) ?? [],
+      // The chosen cover leads the strip once (it may also be one of the field photos).
       photoIds: p.chosen_cover_id ? [p.chosen_cover_id, ...strip.filter((id) => id !== p.chosen_cover_id)] : strip,
       olderEntries: olderProjects.has(p.id),
     };
@@ -1448,6 +1631,7 @@ export const fieldPrefsSchema = z.object({
   changedAt: z.iso.datetime({ offset: true }).optional(),
 });
 
+/** A timestamp column as ISO text for JSON, or null. */
 const isoOrNull = (d) => (d == null ? null : new Date(d).toISOString());
 
 /**
@@ -1465,6 +1649,8 @@ async function fieldPrefsOf(user, { trx } = {}) {
  * is older than the stored one (made on another phone meanwhile) is not applied, and
  * the answer carries the stored values so the phone adopts them. A changedAt in the
  * future (a wrong clock) counts as now. Not audited (a personal UI choice).
+ * Called by PUT /api/field/prefs; the rule itself lives in services/preferences.js
+ * setFieldPreferences (user_preferences).
  * @returns {Promise<{language, textSize, updatedAt: string|null, applied: boolean}>}
  */
 export async function setFieldPrefs(user, input) {

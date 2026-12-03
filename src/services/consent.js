@@ -18,6 +18,33 @@
 // decides every /media request and every CMS image at read time, so a withdrawn photo
 // is gone from the public site the moment the transaction commits. The version rewrites
 // make the admin, the history and "Used on" agree with what the public sees.
+//
+// Who calls what:
+//   - routes/api/field.js POST /consents → recordConsents (the phone's batch);
+//   - services/sync.js → assertOwnConsents and linkConsentsToReport for posts, Fixes
+//     and photos;
+//   - routes/admin/consent.js → getConsent and withdrawConsent (the record page and
+//     "Record a withdrawal");
+//   - the review card's "+ Record new consent" (routes/admin/projects-review.js) →
+//     createConsent; review cards and story forms (services/review.js,
+//     routes/admin/stories.js) → consentChoiceLabel and staffTimeZoneSetting;
+//   - the photo details panel (services/media.js) → linkMedia, unlinkMedia, mediaUsage,
+//     fallBackFromMedia; Data → Tables (services/data.js) → createConsent,
+//     withdrawConsent, linkMedia, unlinkMedia, so a row edited there runs the same rules;
+//   - services/reports.js → fallBackFromMedia (a photo kept internal) and
+//     linkConsentsToReport (a kept phone version); services/projects.js → dayInZone.
+//
+// Tables: consent_records (written here), media_consents (links), media (people_in_photo
+// and keep_internal flags), stories (through services/stories.js), and the versioned
+// records that can show a picture (map pins, content blocks, projects, business
+// profiles, through services/versions.js). Audit rows: consent.create, consent.link_media,
+// consent.unlink_media and consent.withdraw, plus one publish row per record a cascade
+// rewrites. Names never go into audit rows (§15 minimal data).
+//
+// Dates: staff type calendar days; they are read and written in the staff time zone
+// (settings staff_time_zone, Pacific/Guadalcanal in production; dayToInstant,
+// dayInZone), never with toISOString, which would show the day before for any time
+// before 11:00 in Honiara.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -42,6 +69,10 @@ export const consentInputSchema = z
     allowsName: z.boolean(),
     method: z.enum(['verbal_recorded_by_staff', 'signed_paper', 'other']),
     language: z.string().trim().max(60).nullish(),
+    // The phone's clock, with its offset. No upper bound: a phone whose clock runs ahead
+    // stores a future time. Refusing it would strand the consent (and every post linking
+    // it would get consent_not_found); instead "Record a withdrawal" accepts today for
+    // such a consent (dayToInstant never puts the earliest day after today).
     obtainedAt: z.iso.datetime({ offset: true }),
   })
   // §2.5: children need a parent's or guardian's consent. The database refuses it too;
@@ -61,6 +92,9 @@ export const consentBatchSchema = z.array(consentInputSchema).min(1).max(100);
  * Record consents obtained by `user`. Accepted: rows inserted now, plus ids this user
  * already recorded (a repeat send). Rejected: ids that already belong to someone
  * else's record; they are left untouched (random UUIDs only collide by replay).
+ * Called by POST /api/field/consents (field.use). Writes consent_records only, with
+ * obtained_by = the signed-in worker and report_id left empty (the post that uses the
+ * consent fills it in, linkConsentsToReport). Not audited, like arriving posts.
  * @param {{id: number}} user
  * @param {unknown} input           the request body (an array)
  * @param {{ trx?: import('knex').Knex.Transaction }} [opts]
@@ -84,7 +118,9 @@ export async function recordConsents(user, input, { trx } = {}) {
     obtained_by: user.id,
     obtained_at: c.obtainedAt,
   }));
+  // RETURNING lists only the rows actually inserted; ids already stored come back empty.
   const inserted = new Set((await conn('consent_records').insert(rows).onConflict('id').ignore().returning('id')).map((r) => r.id));
+  // For the ids not inserted, whose are they? This user's: a repeat, accepted.
   const others = [...byId.keys()].filter((id) => !inserted.has(id));
   const owners = others.length
     ? new Map((await conn('consent_records').whereIn('id', others).select('id', 'obtained_by')).map((r) => [r.id, r.obtained_by]))
@@ -140,11 +176,14 @@ export async function linkConsentsToReport(trx, user, reportId, ids) {
 }
 
 // =================================================================================
-// Admin: People & consent (§9.9). Admins and editors only (§4 "Consent records: view,
-// add, and record a withdrawal"); the routes check consent.manage, so these functions
-// trust their caller about who may see names.
+// Admin: People & consent (§9.9). Admins only today (consent.manage; §4 "Consent
+// records: view, add, and record a withdrawal" also named editors until DECISIONS §113
+// narrowed that role); the routes check consent.manage, so these functions trust their
+// caller about who may see names.
 // =================================================================================
 
+// One message for every "no such record" answer, so a bad id and a missing one look
+// the same.
 const NOT_FOUND = 'That consent record was not found.';
 
 /** Kinds of media a person can be shown in. Documents (PDFs) never are. */
@@ -154,13 +193,19 @@ const PICTURE_KINDS = Object.freeze(['field_photo', 'site_image']);
 // value Postgres accepts, and zod's stricter RFC check could refuse a real one.
 const idSchema = z.guid();
 
+/**
+ * A consent id from a URL or form, or 404 `not_found` when it is not shaped like one.
+ * Case is left as typed: the uuid column compares either case.
+ */
 function parseConsentId(value) {
   const r = idSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', NOT_FOUND);
   return r.data;
 }
 
+// Form helpers. An empty box arrives as '' (or null from JSON) and means "not given".
 const blank = (v) => (v === '' || v === null ? undefined : v);
+// An optional text box, trimmed, with a length limit worded for the screen.
 const optionalText = (max) => z.preprocess(blank, z.string().trim().max(max, `Use at most ${max} characters.`).optional());
 // An HTML checkbox sends "on" when ticked and nothing at all when not.
 const checkbox = z.preprocess((v) => v === true || v === 'on' || v === 'true' || v === '1', z.boolean());
@@ -168,14 +213,21 @@ const checkbox = z.preprocess((v) => v === true || v === 'on' || v === 'true' ||
 // the list still shows, just unfiltered on that one field.
 const filterEnum = (values) => z.preprocess(blank, z.enum(values).optional().catch(undefined));
 
+// One ticked checkbox arrives as a string, several as an array: always an array here.
 const toList = (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : [v]);
 
+/**
+ * The staff member making a change: `user`, else the request's signed-in user. A plain
+ * Error (a 500) without one: every admin change must name who made it for the audit row,
+ * so a caller that forgets is a programming mistake, not a user error.
+ */
 function actorOf(user, req) {
   const actor = user ?? req?.user ?? null;
   if (!actor?.id) throw new Error('consent changes need the staff member making them');
   return actor;
 }
 
+/** A consent_records row in camelCase for the screens (names included: staff only). */
 function toConsent(r) {
   return {
     id: r.id,
@@ -206,7 +258,8 @@ function toConsent(r) {
 
 /**
  * The instant to store for a day entered by staff, refusing a future day and one
- * before `notBefore`. Returns `{ expr }`, a SQL expression for the caller's UPDATE or
+ * before `notBefore` (or before today, when `notBefore` is itself in the future).
+ * Returns `{ expr }`, a SQL expression for the caller's UPDATE or
  * INSERT; it is wrapped because a bare knex.raw is a thenable, and returning one from
  * an async function would run it as a query of its own.
  * @param {import('knex').Knex.Transaction} trx
@@ -215,16 +268,26 @@ function toConsent(r) {
  */
 async function dayToInstant(trx, day, { notBefore = null, field, beforeMessage }) {
   const tz = await getSetting('staff_time_zone');
+  // Both days come from Postgres in the staff zone: today (srca_today()) and the day of
+  // `notBefore` there (null when there is none).
   const { rows } = await trx.raw(
     `select srca_today()::text as today, (?::timestamptz at time zone ?)::date::text as earliest`,
     [notBefore, tz],
   );
-  const { today, earliest } = rows[0];
+  const { today } = rows[0];
+  // 'YYYY-MM-DD' strings compare correctly as text. The earliest day is never after
+  // today: a `notBefore` in the future (a phone clock running ahead when the consent
+  // was taken) would otherwise refuse every day, one check or the other, and a
+  // withdrawal could not be recorded until then. Clamped, today is accepted and stores
+  // now(), which may precede that bogus stamp; nothing orders the two (views only ask
+  // whether withdrawn_at is set).
+  const earliest = rows[0].earliest && rows[0].earliest > today ? today : rows[0].earliest;
   const chosen = day ?? today;
   if (chosen > today) throw new HttpError(422, 'date_in_future', 'The date can’t be in the future.', { field });
   if (earliest && chosen < earliest) {
     throw new HttpError(422, 'date_too_early', beforeMessage ?? 'That date is too early.', { field, earliest });
   }
+  // Today: the real moment, so the record shows when it was entered.
   if (chosen === today) return { expr: trx.raw('now()') };
   // Start of that day in the staff time zone, but never before the consent itself
   // (both can fall on the same day, and a withdrawal can't precede what it withdraws).
@@ -283,6 +346,7 @@ const PHOTO_COLUMNS = [
   'p.name as project_name',
 ];
 
+/** A linked picture for the record page, with whether it is public and, if not, why. */
 function toPhoto(m) {
   return {
     id: m.id,
@@ -307,6 +371,12 @@ function toPhoto(m) {
   };
 }
 
+/**
+ * The pictures linked to a consent, newest first, deleted ones included (the record page
+ * says why each is hidden). The left join to v_media_public_usable is the public rule
+ * itself, so "Can be shown" here means exactly what the website does. The project comes
+ * through the photo's field entry (website images have none).
+ */
 async function linkedPhotos(conn, consentId) {
   const rows = await conn('media_consents as mc')
     .join('media as m', 'm.id', 'mc.media_id')
@@ -324,6 +394,7 @@ async function linkedPhotos(conn, consentId) {
   return rows.map(toPhoto);
 }
 
+/** The stories about the consent's subject, with the working title (draft, else live). */
 async function linkedStories(conn, consentId) {
   const rows = await conn('stories as s')
     .join('projects as p', 'p.id', 's.project_id')
@@ -346,7 +417,8 @@ async function linkedStories(conn, consentId) {
 /**
  * A consent record with everything it touches: the post it came with, its photos
  * (and whether each may be shown publicly), its stories, and the website places that
- * show those photos.
+ * show those photos. Called by GET /admin/consent/:id and the withdrawal page
+ * (consent.manage). Reads only; 404 `not_found` for an unknown id.
  * @param {string} consentId
  */
 export async function getConsent(consentId) {
@@ -368,6 +440,7 @@ export async function getConsent(consentId) {
     );
   if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
   const [photos, stories] = await Promise.all([linkedPhotos(db, id), linkedStories(db, id)]);
+  // Where the (not deleted) photos appear on the website, live or in a draft.
   const usedOn = await mediaUsage(
     db,
     photos.filter((p) => !p.deletedAt).map((p) => p.id),
@@ -420,6 +493,10 @@ export const adminConsentSchema = z
  * Stories, brief 2.3.6). With `reportId` the record is tied to that field entry
  * (consent_records.report_id), as a consent taken on the phone is, so it is offered
  * for that project's photos and stories and its detail page links back to the entry.
+ * Callers check consent.manage first (the review card's route, Data → Tables). Writes
+ * one consent_records row (obtained_by = the staff member) and a consent.create audit
+ * row without names, in the caller's transaction when `trx` is given. 422 for a bad
+ * form, a future day or an unknown entry.
  * @param {unknown} input adminConsentSchema
  * @param {{user?: object, req?: object, trx?: import('knex').Knex.Transaction, reportId?: string|null}} [opts]
  * @returns {Promise<string>} the new record's id
@@ -427,6 +504,7 @@ export const adminConsentSchema = z
 export async function createConsent(input, { user = null, req = null, trx: outer = null, reportId = null } = {}) {
   const c = adminConsentSchema.parse(input ?? {});
   const actor = actorOf(user, req);
+  // No reportId → a free-standing record (null); a malformed one → 422 below.
   const rid = reportId == null || reportId === '' ? null : idSchema.safeParse(reportId).data?.toLowerCase();
   if (reportId != null && reportId !== '' && !rid) throw new HttpError(422, 'invalid_input', 'That field entry was not found.', { field: 'reportId' });
   const run = async (trx) => {
@@ -473,6 +551,7 @@ export async function createConsent(input, { user = null, req = null, trx: outer
     );
     return row.id;
   };
+  // Inside the caller's transaction when it has one (Data → Tables), else its own.
   return outer ? run(outer) : db.transaction(run);
 }
 
@@ -526,6 +605,7 @@ export function consentChoiceLabel(c, { timeZone } = {}) {
 // ---------------------------------------------------------------------------------
 // Linking a consent to the photos it covers
 
+// The most pictures one "Link photos" request may tick.
 const LINKABLE_LIMIT = 48;
 
 /** POST body of "Link photos": the ticked boxes. */
@@ -533,19 +613,30 @@ export const linkSchema = z.object({
   mediaIds: z.preprocess(toList, z.array(z.guid('One of the photos was not found.')).min(1, 'Tick at least one photo.').max(LINKABLE_LIMIT)),
 });
 
+/**
+ * Read a consent row FOR UPDATE (404 when missing). Every change to a consent or its
+ * links starts here, so a link and a withdrawal of the same record queue instead of
+ * interleaving.
+ */
 async function lockConsent(trx, id) {
   const consent = await trx('consent_records').where({ id }).forUpdate().first();
   if (!consent) throw new HttpError(404, 'not_found', NOT_FOUND);
   return consent;
 }
 
+/** Which of these media ids the public may see right now (v_media_public_usable). */
 const usableAmong = async (trx, ids) => new Set(ids.length ? await trx('v_media_public_usable').whereIn('media_id', ids).pluck('media_id') : []);
 
 /**
  * Link a consent to photos it covers (§9.9). A consent is one person shown (§5.2), so
  * each linked picture is marked as showing people. A link can also take a photo off
  * the website (this person didn't agree to photos), and then every place showing it
- * falls back as after a withdrawal.
+ * falls back as after a withdrawal. Called by the photo details panel (services/media.js)
+ * and Data → Tables (services/data.js); both check permissions first. One transaction:
+ * lock the consent, lock the pictures in id order, insert media_consents, mark people
+ * shown, fall back where a picture just became hidden, audit consent.link_media. The CMS
+ * cache is cleared after the commit. 409 for a withdrawn consent, 422 for a missing,
+ * deleted or non-picture media id (SVGs never show people).
  * @returns {Promise<{linked: number, alreadyLinked: number, nowPublic: number, nowHidden: number}>}
  */
 export async function linkMedia(consentId, input, { user = null, req = null } = {}) {
@@ -569,6 +660,8 @@ export async function linkMedia(consentId, input, { user = null, req = null } = 
     if (media.length !== wanted.length) {
       throw new HttpError(422, 'media_not_found', 'One of the photos was not found. It may have been deleted.', { field: 'mediaIds' });
     }
+    // Public before and after the link, so the answer and the audit row can say what
+    // the link changed on the website.
     const before = await usableAmong(trx, wanted);
     const inserted = await trx('media_consents')
       .insert(wanted.map((mediaId) => ({ media_id: mediaId, consent_record_id: id })))
@@ -614,6 +707,8 @@ export async function linkMedia(consentId, input, { user = null, req = null } = 
  * showing people. That mark is kept on purpose, so a field photo first marked "nobody
  * shown" stays off the website after its only link is removed until a consent that
  * allows photos is linked (a wrong guess fails closed, §2.5).
+ * Same callers and lock order as linkMedia; audited as consent.unlink_media. 404 when the
+ * link does not exist, 409 for a withdrawn consent.
  * @returns {Promise<{nowPublic: boolean, nowHidden: boolean}>}
  */
 export async function unlinkMedia(consentId, mediaId, { user = null, req = null } = {}) {
@@ -655,6 +750,8 @@ export async function unlinkMedia(consentId, mediaId, { user = null, req = null 
 // illustration. Website image blocks using it fall back to their previous version's
 // image, or to the default illustration.")
 
+// Change notes written on the versions a fallback creates, so a record's history says
+// why its picture changed.
 const WITHDRAW_FALLBACK_NOTE = 'Consent withdrawn: the picture was taken off the website';
 const LINK_FALLBACK_NOTE = 'Consent changed: the picture can no longer be shown on the website';
 const KEPT_DRAFT_NOTE = 'Unpublished changes kept after a picture was taken off the website';
@@ -667,6 +764,9 @@ const KEPT_DRAFT_NOTE = 'Unpublished changes kept after a picture was taken off 
  * withdrawal down with it.
  */
 async function contentBlockFallback(conn, record, version, mediaIds) {
+  // Earlier versions of this block, newest first, that either had no picture (the
+  // illustration) or a picture that is not one of those being hidden, is public now,
+  // and is described (or decorative).
   const prev = await conn('content_versions as v')
     .leftJoin('media as m', 'm.id', 'v.media_id')
     .leftJoin('v_media_public_usable as u', 'u.media_id', 'v.media_id')
@@ -714,6 +814,9 @@ const PICTURE_USES = Object.freeze([
  */
 async function recordsUsing(conn, use, mediaIds) {
   const { table, versionsTable } = KINDS[use.kind];
+  // ?? binds an identifier (quoted by knex), ? a value. in_draft counts only a draft
+  // that differs from the live version. Soft-deleted map pins are skipped: nothing shows
+  // them.
   const { rows } = await conn.raw(
     `select r.id,
             coalesce(lv.?? = any(?::uuid[]), false) as in_live,
@@ -730,6 +833,8 @@ async function recordsUsing(conn, use, mediaIds) {
   return rows.map((r) => ({ id: r.id, live: r.in_live, draft: r.in_draft }));
 }
 
+// How each kind of record is named and linked in "Where these photos are used": one
+// query per kind for all its hits.
 const USE_LABELS = {
   async map_pin(conn, ids) {
     const rows = await conn('map_pins as mp')
@@ -778,7 +883,12 @@ export async function mediaUsage(conn, mediaIds) {
   return out;
 }
 
-/** Move one record off the pictures, keeping any unpublished work on it. */
+/**
+ * Move one record off the pictures, keeping any unpublished work on it. Runs under a
+ * savepoint (`sp`) opened by fallBackFromMedia, so a failure here rolls back only this
+ * record. Writes through services/versions.js (saveDraft, publish, discardDraft), which
+ * write their own audit rows.
+ */
 async function replaceInRecord(sp, use, id, mediaIds, { user, req, changeNote }) {
   const { table, fields } = KINDS[use.kind];
   const record = await sp(table).where({ id }).forUpdate().first();
@@ -876,7 +986,10 @@ async function hideWithConsent(trx, mediaIds) {
   await trx('media').whereIn('id', mediaIds).where({ kind: 'site_image', keep_internal: false }).update({ keep_internal: true });
 }
 
-/** "Record a withdrawal": the reason is required, the date defaults to today. */
+/**
+ * "Record a withdrawal": the reason is required, the date defaults to today (an empty
+ * date box counts as not given).
+ */
 export const withdrawalSchema = z.object({
   reason: z
     .string({ message: 'Write why consent was withdrawn.' })
@@ -901,6 +1014,13 @@ export const withdrawalSchema = z.object({
  *   5. a consent.withdraw audit row records what changed.
  * Public /media requests for the pictures answer 404 from the moment it commits; the
  * CMS cache is cleared then too.
+ *
+ * Called by POST /admin/consent/:id/withdraw (consent.manage) and Data → Tables. Errors:
+ * 404 unknown id, 409 `already_withdrawn`, 422 for a missing reason or a date in the
+ * future or before the consent was given (today is always accepted, even for a consent
+ * a phone clock stamped in the future). A failure in step 4 for one record does not
+ * undo the withdrawal (it is listed in needsAttention); any other failure rolls the
+ * whole thing back.
  *
  * @param {string} consentId
  * @param {{ reason: string, withdrawnOn?: string }} input withdrawnOn 'YYYY-MM-DD' (staff time zone), default today
