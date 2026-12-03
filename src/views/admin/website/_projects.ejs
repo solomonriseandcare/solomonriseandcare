@@ -8,10 +8,13 @@
   The picture each project's cards show has its framing here too (Julian 2026-12-02):
   with JavaScript, Framing opens the shared framing control (framing.js) and fills the
   row's hidden fields, saved with Save; without it, the link goes to the project's
-  Website section, where the cover's framing is two numbers.
+  Website section, where the cover's framing is two numbers. The framing as drawn goes
+  along too (focalXWas/focalYWas): Save frames a picture only when its row's framing
+  was changed here, so the rows not touched never undo framing set elsewhere since the
+  screen was opened.
   Locals: projects (listWebsiteProjects()), errors {projectId: message}, values
-  {projectId: {showOnWebsite, onMap, cardText, focalX?, focalY?}} (after a refused
-  save), canPublish, cardTextMax.
+  {projectId: {showOnWebsite, onMap, cardText, focalX?, focalY?, focalXWas?, focalYWas?}}
+  (after a refused save), canPublish, cardTextMax.
 %>
 <form id="projects-form" class="web-projects" method="post" action="/admin/website/projects" data-projects-form novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -50,12 +53,16 @@
           <td class="web-projects__pic">
 <% if (p.thumbMediaId) {
      const fx = v.focalX !== undefined ? v.focalX : (p.thumbFocal ? p.thumbFocal.x : '');
-     const fy = v.focalY !== undefined ? v.focalY : (p.thumbFocal ? p.thumbFocal.y : ''); -%>
+     const fy = v.focalY !== undefined ? v.focalY : (p.thumbFocal ? p.thumbFocal.y : '');
+     const fxWas = v.focalXWas !== undefined ? v.focalXWas : (p.thumbFocal ? p.thumbFocal.x : '');
+     const fyWas = v.focalYWas !== undefined ? v.focalYWas : (p.thumbFocal ? p.thumbFocal.y : ''); -%>
             <img class="web-projects__thumb" src="/media/<%= p.thumbMediaId %>?size=thumb" alt="" width="56" height="56" loading="lazy" data-project-thumb>
 <% if (canPublish) { -%>
             <input type="hidden" name="rows[<%= p.id %>][framingFor]" value="<%= p.thumbMediaId %>">
             <input type="hidden" name="rows[<%= p.id %>][focalX]" value="<%= fx %>" data-focal="x">
             <input type="hidden" name="rows[<%= p.id %>][focalY]" value="<%= fy %>" data-focal="y">
+            <input type="hidden" name="rows[<%= p.id %>][focalXWas]" value="<%= fxWas %>">
+            <input type="hidden" name="rows[<%= p.id %>][focalYWas]" value="<%= fyWas %>">
 <%# Without JavaScript the link goes to the project's Website section; a Website
     editor cannot open Projects (D4), so for them it is a stand-in that
     editor-projects.js turns into the Framing button (nothing to follow without JS). -%>

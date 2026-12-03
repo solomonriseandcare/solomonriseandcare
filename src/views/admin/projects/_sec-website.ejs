@@ -11,7 +11,11 @@
   cover: services/pins.js). With JavaScript the framing follows the picture
   chosen, a new one included, and is saved with it (coverFramingFor names the picture
   it belongs to). Without JavaScript the cover is chosen from the list and the
-  framing, two numbers, is the selected picture's.
+  framing, two numbers, is the selected picture's. The framing as drawn goes along too
+  (coverFocalXWas/YWas): a Save frames the picture only when it was changed, so an
+  untouched one never undoes framing set elsewhere since the page was opened.
+  A cover radio group that posts nothing keeps the cover; "No cover" posts an empty
+  value, which clears it.
   Locals: page, values, errors, ro.
 %><%
   const e = (k) => errors[k];
@@ -19,6 +23,7 @@
   const coverSel = String(values.coverMediaId ?? '');
   const selected = w.coverChoices.find((c) => c.id === coverSel) ?? null;
   const num = (v) => (v === undefined || v === null ? '' : String(v));
+  const was = (posted, saved) => (posted !== undefined ? num(posted) : num(saved));
   const p = page.project;
   const noPoint = p.publicLat == null && !values.exactLat;
   const draftOff = Boolean(locals.isDraft);
@@ -73,6 +78,8 @@
     <legend class="fieldset__legend">What stays in view</legend>
     <input type="hidden" name="coverFramingSent" value="1">
     <input type="hidden" name="coverFramingFor" value="<%= selected ? selected.id : '' %>" data-cover-framing-for>
+    <input type="hidden" name="coverFocalXWas" value="<%= was(values.coverFocalXWas, selected?.focalX) %>" data-focal-was="x">
+    <input type="hidden" name="coverFocalYWas" value="<%= was(values.coverFocalYWas, selected?.focalY) %>" data-focal-was="y">
     <p class="field__help" id="proj-framing-help">Where the website crops the cover (project cards and this project’s banner), this part stays in view. It is the picture’s own framing, used wherever it appears. Leave both empty for the usual framing.</p>
     <div class="media-framing__fields">
       <div class="field">

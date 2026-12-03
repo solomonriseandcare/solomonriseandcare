@@ -20,7 +20,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { TOKENS, declarationFor, isDeclared } from '../../services/cms.js';
 import { destinationPages } from '../../services/approvals-website.js';
 import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
-import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
+import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, framingStaleText, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
 import { getSetting, setSetting } from '../../services/settings.js';
 import { chooseKeyFigure, indicatorChoices, keyFigureSlots, pillarChoices } from '../../services/key-figures.js';
 import multer from 'multer';
@@ -30,6 +30,7 @@ import { FLYER_SIZES, helpersFor } from '../../services/cms.js';
 import { FLYER_MAX_BYTES, flyerPhotoChoices, flyerStatus, saveFlyer, saveShareOptions, sameOriginUrl } from '../../services/share-kit.js';
 import { SHARE_BUTTONS, X_LIMIT, captionOf, xLength } from '../../services/share-links.js';
 import { keyFigures } from '../public.js';
+import { framingPoint, sameFraming } from '../../services/projects.js';
 
 const router = Router();
 const canView = requireCan('website.view');
@@ -52,6 +53,9 @@ function permissions(user) {
 
 const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
 const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
+
+/** Said when two rows of one Save frame the picture they both show in different ways. */
+const sharedPictureText = (first, second) => `${first} and ${second} show the same picture, and a picture has one framing. Frame it the same way in both.`;
 
 async function render(req, res, current, views, { projects = null, errors = {}, values = {}, status = 200 } = {}) {
   const perms = permissions(req.user);
@@ -126,7 +130,7 @@ router.get('/website', canView, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Projects on the website (no-JS form; editor-projects.js enhances it)
 
-const ROW_FIELD = /^rows\[(\d{1,18})\]\[(present|show|map|cardText|updatedAt|pinUpdatedAt|framingFor|focalX|focalY)\]$/;
+const ROW_FIELD = /^rows\[(\d{1,18})\]\[(present|show|map|cardText|updatedAt|pinUpdatedAt|framingFor|focalX|focalY|focalXWas|focalYWas)\]$/;
 
 // A framing value: '' is the usual framing (null), else a whole number from 0 to 100.
 const focalValue = (v) => (v === undefined || String(v).trim() === '' ? null : /^\d{1,3}$/.test(String(v).trim()) && Number(v) <= 100 ? Number(v) : NaN);
@@ -160,6 +164,11 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
   const errors = {};
   const values = {};
   const changes = [];
+  // A picture has one framing, and two projects can show the same picture (one library
+  // picture chosen as both covers). The first row that reframes a picture frames it; a
+  // later row framing it the same way adds nothing, and one framing it another way is
+  // refused, rather than this Save undoing its own change and blaming someone else.
+  const framedHere = new Map();
   // Check every row first: nothing is saved while any row has a problem.
   for (const r of form.rows) {
     const p = byId.get(r.id);
@@ -167,17 +176,44 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
     // A project hidden from the website can't be on its map either.
     const next = { showOnWebsite: r.show === '1', onMap: r.map === '1' && r.show === '1', cardText: (r.cardText ?? '').trim() };
     // The framing of the picture the cards show (Julian 2026-12-02), only for the
-    // picture this screen drew it for.
+    // picture this screen drew it for, and only when it was changed here: every row
+    // posts its framing, and also the framing as drawn (focalXWas/YWas), so a row
+    // not reframed never undoes framing someone set elsewhere since the screen was
+    // opened. A screen that sends no copy (an older one) compares with the saved
+    // framing, as before.
     const fx = focalValue(r.focalX);
     const fy = focalValue(r.focalY);
     const framing = r.framingFor && r.framingFor === p.thumbMediaId ? { mediaId: p.thumbMediaId, focalX: fx, focalY: fy } : null;
-    values[p.id] = { ...next, ...(framing ? { focalX: r.focalX ?? '', focalY: r.focalY ?? '' } : {}) };
-    const framingChanged = Boolean(framing) && ((fx ?? null) !== (p.thumbFocal?.x ?? null) || (fy ?? null) !== (p.thumbFocal?.y ?? null));
-    if (framingChanged && (Number.isNaN(fx) || Number.isNaN(fy))) {
+    const wasX = focalValue(r.focalXWas);
+    const wasY = focalValue(r.focalYWas);
+    const drawn = r.focalXWas === undefined || Number.isNaN(wasX) || Number.isNaN(wasY) ? undefined : framingPoint(wasX, wasY);
+    const bad = Number.isNaN(fx) || Number.isNaN(fy);
+    const framingChanged =
+      Boolean(framing) &&
+      (drawn === undefined
+        ? (fx ?? null) !== (p.thumbFocal?.x ?? null) || (fy ?? null) !== (p.thumbFocal?.y ?? null)
+        : bad || !sameFraming(framingPoint(fx, fy), drawn));
+    values[p.id] = {
+      ...next,
+      ...(framingChanged ? { focalX: r.focalX ?? '', focalY: r.focalY ?? '', ...(drawn === undefined ? {} : { focalXWas: r.focalXWas ?? '', focalYWas: r.focalYWas ?? '' }) } : {}),
+    };
+    if (framingChanged && bad) {
       errors[p.id] = `Use whole numbers from 0 to 100 for the framing of ${p.name}’s picture.`;
       continue;
     }
-    const changed = framingChanged || next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
+    // Reframed here, and set elsewhere meanwhile (to something else): refused as stale.
+    if (framingChanged && drawn !== undefined && !sameFraming(p.thumbFocal, drawn) && !sameFraming(p.thumbFocal, framingPoint(fx, fy))) {
+      errors[p.id] = framingStaleText(p.name);
+      continue;
+    }
+    const sharedWith = framingChanged ? framedHere.get(framing.mediaId) : undefined;
+    if (sharedWith && !sameFraming(sharedWith.point, framingPoint(fx, fy))) {
+      errors[p.id] = sharedPictureText(sharedWith.name, p.name);
+      continue;
+    }
+    if (framingChanged && !sharedWith) framedHere.set(framing.mediaId, { name: p.name, point: framingPoint(fx, fy) });
+    const framesIt = framingChanged && !sharedWith;
+    const changed = framesIt || next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
     if (!changed) continue;
     if (r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime()) {
       errors[p.id] = `Someone changed ${p.name} while you were working. Reload to see it.`;
@@ -189,7 +225,7 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
       const blockers = p.mapBlockers.filter((b) => !(b.startsWith('Turn on Show') && next.showOnWebsite));
       if (blockers.length) errors[p.id] = `${p.name} can’t go on the map yet: ${blockers[0].charAt(0).toLowerCase()}${blockers[0].slice(1)}.`;
     }
-    if (!errors[p.id]) changes.push({ p, next: framingChanged ? { ...next, framing } : next, r });
+    if (!errors[p.id]) changes.push({ p, next: framesIt ? { ...next, framing: { ...framing, expected: drawn } } : next, r });
   }
   if (Object.keys(errors).length) {
     return render(req, res, current, views, { projects, errors, values, status: 422 });

@@ -402,11 +402,14 @@ function initCheckins(form) {
 
   // Check-ins start on or after the project's start: moving the start carries along the
   // ones that started with the project, and any day now before it (the server refuses
-  // one before the start).
+  // one before the start). Not a one-time check-in kept on its own day before the start
+  // (data-ck-keep, while its day is as drawn): workers were asked for it on that day, and
+  // the server keeps it there.
   let lastStart = projectStart?.value ?? '';
   projectStart?.addEventListener('change', () => {
     if (!projectStart.value) return;
     for (const date of $$('[data-ck-start]', list)) {
+      if (date.hasAttribute('data-ck-keep') && date.value === date.defaultValue) continue;
       if (!date.value || date.value === lastStart || date.value < projectStart.value) date.value = projectStart.value;
     }
     lastStart = projectStart.value;
@@ -437,6 +440,11 @@ function initCover(form) {
     const fy = num(radio.dataset.focalY);
     framing.dataset.coverFraming = id;
     if (forInput) forInput.value = id;
+    // The framing as drawn for this picture: the Save frames it only if it is changed.
+    const wasX = framing.querySelector('[data-focal-was="x"]');
+    const wasY = framing.querySelector('[data-focal-was="y"]');
+    if (wasX) wasX.value = fx == null ? '' : String(fx);
+    if (wasY) wasY.value = fy == null ? '' : String(fy);
     const src = radio.dataset.src || `/media/${encodeURIComponent(id)}?size=thumb`;
     if (framing.framing) framing.framing.setSource(src, fx, fy);
     else {

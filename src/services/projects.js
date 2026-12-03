@@ -28,6 +28,7 @@ import {
   CHECKIN_TYPES,
   SCHEDULE_CHOICES,
   defaultCheckinRow,
+  followProjectStart,
   formatDay,
   generateForProject,
   isoDate,
@@ -486,9 +487,10 @@ export async function updateProject(projectId, input, opts = {}) {
 
     // A plan's "N days after the project starts" counts from the project's start, and
     // rules that stopped with the project keep stopping with it. Active rules only: an
-    // earlier version of a rule (is_active false) keeps the dates its past check-ins had.
+    // earlier version of a rule (is_active false) keeps the dates its past check-ins had,
+    // and a sent one-time check-in keeps the day it was due (followProjectStart).
     if (after.start_date !== before.start_date) {
-      await trx('project_checkin_rules').where({ project_id: id, is_active: true }).update({ start_date: after.start_date });
+      await followProjectStart(trx, id, { from: before.start_date, to: after.start_date });
     }
     if (after.end_date && before.end_date && after.end_date !== before.end_date) {
       await trx('project_checkin_rules').where({ project_id: id, is_active: true, end_date: before.end_date }).update({ end_date: after.end_date });
@@ -719,6 +721,18 @@ function exactCoordinate(min, max, name, example) {
 
 const requiredId = (message) => z.coerce.number({ error: message }).int(message).positive(message).max(Number.MAX_SAFE_INTEGER, message);
 
+// A cover's framing number from the page: '' is the usual framing (null). One message
+// for every way it can be wrong (not a number, a fraction, below 0, above 100), the
+// words the Photos & files API uses (media.js libraryUpdateSchema), never Zod's own.
+const FOCAL_MESSAGE = 'Use a whole number from 0 to 100.';
+const focalNumber = z.preprocess(
+  (v) => (v == null || String(v).trim() === '' ? null : Number(String(v).trim())),
+  z.number(FOCAL_MESSAGE).int(FOCAL_MESSAGE).min(0, FOCAL_MESSAGE).max(100, FOCAL_MESSAGE).nullable(),
+);
+// The framing as the page drew it (coverFocalXWas): a hidden copy, compared with what is
+// posted to tell a reframe from an untouched picture. Anything odd counts as not sent.
+const focalWas = z.preprocess((v) => (v === undefined ? undefined : v == null || String(v).trim() === '' ? null : Number(String(v).trim())), z.number().int().min(0).max(100).nullable().optional().catch(undefined));
+
 const CHECKIN_EVERY = Object.freeze([...Object.keys(SCHEDULE_CHOICES), 'current']);
 
 /** One check-in row of the page (parseProjectPageForm), its words checked in projectPageSchema. */
@@ -792,9 +806,13 @@ export const projectPageSchema = z
     isPublished: flag.default(false),
     featured: flag.default(false),
     cardText: z.preprocess((v) => (v == null ? '' : String(v).trim()), z.string().max(280, 'Use at most 280 characters for the map card.')),
-    coverMediaId: z.preprocess((v) => (v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable()),
-    coverFocalX: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
-    coverFocalY: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
+    // The cover radio group: '' (or 'none') is the explicit "No cover"; a group that
+    // posts nothing (no radio checked, an older page) leaves the cover as it is.
+    coverMediaId: z.preprocess((v) => (v === undefined ? undefined : v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable().optional()),
+    coverFocalX: focalNumber.optional(),
+    coverFocalY: focalNumber.optional(),
+    coverFocalXWas: focalWas,
+    coverFocalYWas: focalWas,
     coverFramingSent: flag.default(false),
     // The picture the framing fields were drawn for (the page's script follows the
     // picture chosen); the framing is saved only onto that picture.
@@ -828,7 +846,10 @@ export const projectPageSchema = z
       }
       if (!CHECKIN_EVERY.includes(r.every)) issue(`ckEvery-${r.n}`, 'Choose how often.');
       if (!isoDate.safeParse(r.startOn).success) issue(`ckStart-${r.n}`, 'Choose a day, like 2026-12-05.');
-      else if (r.startOn < v.startDate) issue(`ckStart-${r.n}`, `Choose a day on or after the project's start, ${formatDay(v.startDate)}.`);
+      // A saved one-time check-in may keep its own day before the start (a sent one, and
+      // the same one once its entry is rejected: services/checkins.js followProjectStart);
+      // saveProjectCheckins checks its day against its rule.
+      else if (r.startOn < v.startDate && !(r.id != null && r.every === 'once')) issue(`ckStart-${r.n}`, `Choose a day on or after the project's start, ${formatDay(v.startDate)}.`);
     }
     if (v.websiteSent && v.featured && !v.cardText && !draft) issue('cardText', 'Write one short sentence for the map card.');
     const seen = new Set();
@@ -896,6 +917,8 @@ export function parseProjectPageForm(body = {}) {
     coverMediaId: b.coverMediaId,
     coverFocalX: b.coverFramingUsual === '1' ? '' : b.coverFocalX,
     coverFocalY: b.coverFramingUsual === '1' ? '' : b.coverFocalY,
+    coverFocalXWas: b.coverFocalXWas,
+    coverFocalYWas: b.coverFocalYWas,
     coverFramingSent: b.coverFramingSent,
     coverFramingFor: b.coverFramingFor,
     saveAs: b.saveAs,
@@ -1097,11 +1120,32 @@ export async function unassignFieldStaffIn(trx, projectId, userId, opts = {}) {
  * Pictures the cover can be: this project's photos the public may see (field photos
  * of its approved entries, v_media_public_usable), and the current cover whatever it
  * is, newest first. Uploads are added by the page (media picker) and become the cover
- * on Save.
+ * on Save; after a refused Save the page asks for the one chosen again (`extraId`),
+ * offered last (where the page had added it) when the public may see it.
+ * @param {number|null} projectId null: a new project (no photos yet)
+ * @param {{currentId?: string|null, extraId?: string|null, trx?: import('knex').Knex.Transaction}} [opts]
  * @returns {Promise<Array<{id: string, thumbUrl: string, alt: string, current: boolean, focalX: number|null, focalY: number|null}>>}
  */
-export async function projectCoverChoices(projectId, { currentId = null, trx } = {}) {
+export async function projectCoverChoices(projectId, { currentId = null, extraId = null, trx } = {}) {
   const conn = trx ?? db;
+  const out = projectId == null ? [] : await projectPhotoChoices(conn, projectId, currentId);
+  if (currentId && !out.some((c) => c.id === currentId)) {
+    const cur = await conn('media').where({ id: currentId }).whereNull('deleted_at').first('id', 'alt_text', 'focal_x', 'focal_y');
+    if (cur) out.unshift({ id: cur.id, thumbUrl: `/media/${cur.id}?size=thumb`, fullUrl: `/media/${cur.id}?size=full`, alt: cur.alt_text || 'The current cover picture', current: true, focalX: cur.focal_x ?? null, focalY: cur.focal_y ?? null });
+  }
+  if (extraId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(extraId) && !out.some((c) => c.id === extraId)) {
+    const extra = await conn('media as m')
+      .join('v_media_public_usable as u', 'u.media_id', 'm.id')
+      .where('m.id', extraId)
+      .whereNull('m.deleted_at')
+      .whereIn('m.kind', ['site_image', 'field_photo'])
+      .first('m.id', 'm.alt_text', 'm.focal_x', 'm.focal_y');
+    if (extra) out.push({ id: extra.id, thumbUrl: `/media/${extra.id}?size=thumb`, fullUrl: `/media/${extra.id}?size=full`, alt: extra.alt_text || 'The new cover picture', current: false, focalX: extra.focal_x ?? null, focalY: extra.focal_y ?? null });
+  }
+  return out;
+}
+
+async function projectPhotoChoices(conn, projectId, currentId) {
   const rows = await conn('media as m')
     .join('v_media_public_usable as u', 'u.media_id', 'm.id')
     .join('field_reports as r', 'r.id', 'm.report_id')
@@ -1112,12 +1156,7 @@ export async function projectCoverChoices(projectId, { currentId = null, trx } =
     .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
     .limit(24)
     .select('m.id', 'm.alt_text', 'm.focal_x', 'm.focal_y');
-  const out = rows.map((r) => ({ id: r.id, thumbUrl: `/media/${r.id}?size=thumb`, fullUrl: `/media/${r.id}?size=full`, alt: r.alt_text || 'Photo from a field entry', current: r.id === currentId, focalX: r.focal_x ?? null, focalY: r.focal_y ?? null }));
-  if (currentId && !out.some((c) => c.id === currentId)) {
-    const cur = await conn('media').where({ id: currentId }).whereNull('deleted_at').first('id', 'alt_text', 'focal_x', 'focal_y');
-    if (cur) out.unshift({ id: cur.id, thumbUrl: `/media/${cur.id}?size=thumb`, fullUrl: `/media/${cur.id}?size=full`, alt: cur.alt_text || 'The current cover picture', current: true, focalX: cur.focal_x ?? null, focalY: cur.focal_y ?? null });
-  }
-  return out;
+  return rows.map((r) => ({ id: r.id, thumbUrl: `/media/${r.id}?size=thumb`, fullUrl: `/media/${r.id}?size=full`, alt: r.alt_text || 'Photo from a field entry', current: r.id === currentId, focalX: r.focal_x ?? null, focalY: r.focal_y ?? null }));
 }
 
 // ---------------------------------------------------------------------------------
@@ -1524,6 +1563,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     };
 
     let after;
+    let daysBefore = null;
     if (isNew) {
       const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
       [after] = await trx('projects').insert({ slug, ...columns, is_example: false }).returning('*');
@@ -1550,10 +1590,9 @@ export async function saveProjectPage(projectId, input, opts = {}) {
             { field: row ? `ckRemove-${row.n}` : 'startDate' },
           );
         }
-        await trx('project_checkin_rules')
-          .where({ project_id: id, is_active: true })
-          .where((w) => w.whereNull('end_date').orWhere('end_date', '>=', data.startDate))
-          .update({ start_date: data.startDate });
+        // A sent one-time check-in keeps the day it was due; the days the page showed
+        // tell saveProjectCheckins which rows were left as they were.
+        daysBefore = await followProjectStart(trx, id, { from: before.start_date, to: data.startDate });
       }
       [after] = await trx('projects').where({ id }).update(columns).returning('*');
       if (after.end_date && before.end_date && after.end_date !== before.end_date) {
@@ -1647,17 +1686,19 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     if (data.checkinsSent || isNew) {
       const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
       // A new project, or a planned one starting now, writes its plan's past days below
-      // (backfill), so a new one-time check-in may be on a day already past.
-      // A draft writes no check-ins until Add project, which backfills (R19).
+      // (backfill), so a new one-time check-in may be on a day already past, as long as
+      // the project has no check-in before today yet (saveProjectCheckins asks the
+      // generator's own condition). A draft writes no check-ins until Add project, which
+      // backfills (R19).
       const backfill = isNew || isDraft || addingDraft || (before.status === 'planned' && after.status === 'active');
-      checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user, backfill });
+      checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user, backfill, daysBefore });
       if (checkinsOut.changed && before) changed.push('checkins');
       for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
       if (checkinsOut.skippedLate) notes.push(`${checkinsOut.skippedLate === 1 ? 'Its late check-in nobody sent was' : `${checkinsOut.skippedLate} late check-ins nobody sent were`} skipped, so workers are no longer asked for ${checkinsOut.skippedLate === 1 ? 'it' : 'them'}.`);
     }
-    if (!isNew && data.startDate !== before.start_date) {
-      await trx('project_checkin_rules').where({ project_id: id, is_active: true }).update({ start_date: data.startDate });
-    }
+    // A one-time check-in kept on its own day before the start (followProjectStart)
+    // counts from the project's start again once its row moves it on or after the start,
+    // or makes it repeat (updateProjectRule does it as it saves the row).
     if (isNew || addingDraft) {
       // Drafts get no check-ins (generateForProject skips them); Add project writes the
       // plan's past and upcoming days (R19).
@@ -1670,7 +1711,9 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     const working = isNew ? null : (await getDraft('project', id, { trx })) ?? (await getLive('project', id, { trx }));
     const summaryBefore = working?.summary ?? null;
     const coverBefore = working?.coverMediaId ?? null;
-    const coverAfter = data.websiteSent ? data.coverMediaId : coverBefore;
+    // A cover radio group that posts nothing (no radio checked) changes nothing; only
+    // the explicit "No cover" (an empty value) clears the cover.
+    const coverAfter = data.websiteSent && data.coverMediaId !== undefined ? data.coverMediaId : coverBefore;
     if ((data.summary ?? null) !== summaryBefore || coverAfter !== coverBefore || (isNew && (data.summary || coverAfter))) {
       await saveDraft('project', id, { summary: data.summary ?? null, coverMediaId: coverAfter }, { trx, user, req: opts.req, changeNote: 'Saved on the project page' });
       if (can(user, 'website.publish')) {
@@ -1687,9 +1730,18 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     // The cover's framing (PR #8): the picture's own focal point, used wherever it is cropped.
     // Only onto the picture the framing was drawn for: the page's script follows the
     // picture chosen, a new cover included (coverFramingFor); without it, the saved cover.
+    // The page also posts the framing as it drew it (coverFocalXWas/YWas): a Save puts
+    // the framing on the picture only when the person changed it, so an untouched one
+    // never undoes framing set elsewhere since the page was opened (Projects on the
+    // website, another person's Save). Changed here and there too: refused as stale.
+    // A page that sends no copy (an older one) saves the numbers as before.
     const framedPicture = data.coverFramingFor ?? coverBefore;
-    if (data.websiteSent && data.coverFramingSent && coverAfter && coverAfter === framedPicture && data.coverFocalX !== undefined) {
-      if (await setPictureFraming(trx, coverAfter, data.coverFocalX ?? null, data.coverFocalY ?? null, { req: opts.req, user, reason: 'Framing set on a project page' })) {
+    const wanted = framingPoint(data.coverFocalX ?? null, data.coverFocalY ?? null);
+    const drawn = data.coverFocalXWas === undefined ? undefined : framingPoint(data.coverFocalXWas, data.coverFocalYWas ?? null);
+    const reframed = drawn === undefined || !sameFraming(wanted, drawn);
+    if (data.websiteSent && data.coverFramingSent && coverAfter && coverAfter === framedPicture && data.coverFocalX !== undefined && reframed) {
+      const framingOpts = { req: opts.req, user, reason: 'Framing set on a project page', expected: drawn };
+      if (await setPictureFraming(trx, coverAfter, wanted?.x ?? null, wanted?.y ?? null, framingOpts)) {
         framingChanged = true;
         if (before) changed.push('framing');
       }
@@ -1746,26 +1798,48 @@ export async function saveProjectPage(projectId, input, opts = {}) {
 }
 
 /**
+ * A framing point as a picture stores it: null for the usual framing (both empty), else
+ * {x, y} with an empty one on the other's centre line (50), as setPictureFraming saves.
+ * @param {number|null|undefined} x
+ * @param {number|null|undefined} y
+ * @returns {{x: number, y: number}|null}
+ */
+export function framingPoint(x, y) {
+  if (x == null && y == null) return null;
+  return { x: x ?? 50, y: y ?? 50 };
+}
+
+/** Whether two framing points (framingPoint's shape) are the same. */
+export const sameFraming = (a, b) => (a == null ? b == null : b != null && a.x === b.x && a.y === b.y);
+
+/**
  * A picture's own framing (DECISIONS §62: media.focal_x / focal_y, used wherever the
  * picture appears: project cards, the map tour, the project's banner, and website
  * images with no framing of their own), set from a project screen inside the caller's
  * transaction and audited as media.update, like Photos & files did. Both null = the
  * usual framing; one alone sits on the other's centre line. The caller clears the CMS
  * snapshot after commit (cms.clearCache), as saveProjectPage does.
+ *
+ * `expected` (framingPoint's shape, null for the usual framing) is the framing the
+ * screen showed: when the picture's framing is no longer that (someone set it elsewhere
+ * since), nothing is saved and a 409 `stale_update` says so (`staleMessage`).
  * @param {import('knex').Knex.Transaction} trx
  * @param {string} mediaId
  * @param {number|null} focalX % from the left, 0-100
  * @param {number|null} focalY % from the top, 0-100
- * @param {{req?: object, user?: object, reason?: string}} [opts]
+ * @param {{req?: object, user?: object, reason?: string, expected?: {x: number, y: number}|null, staleMessage?: string}} [opts]
  * @returns {Promise<boolean>} whether it changed
  */
-export async function setPictureFraming(trx, mediaId, focalX, focalY, { req, user, reason } = {}) {
+export async function setPictureFraming(trx, mediaId, focalX, focalY, { req, user, reason, expected, staleMessage } = {}) {
   const ok = (v) => v == null || (Number.isInteger(v) && v >= 0 && v <= 100);
   if (!ok(focalX) || !ok(focalY)) throw new HttpError(422, 'invalid_input', 'Use a whole number from 0 to 100.', { field: 'focalX' });
   const fx = focalX == null && focalY == null ? null : (focalX ?? 50);
   const fy = fx == null ? null : (focalY ?? 50);
   const m = await trx('media').where({ id: mediaId }).whereNull('deleted_at').forUpdate().first('id', 'focal_x', 'focal_y', 'kind');
   if (!m || m.kind === 'document' || (m.focal_x === fx && m.focal_y === fy)) return false;
+  if (expected !== undefined && !sameFraming(framingPoint(m.focal_x, m.focal_y), expected)) {
+    throw new HttpError(409, 'stale_update', staleMessage ?? 'Someone else changed this picture’s framing while you were working. Reload the page to see it.', { field: 'coverFocalX' });
+  }
   await trx('media').where({ id: m.id }).update({ focal_x: fx, focal_y: fy });
   await audit(
     auditRequest(req, user),
