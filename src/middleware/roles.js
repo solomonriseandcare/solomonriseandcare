@@ -5,6 +5,16 @@
 // Capabilities only answer the role question. Data-level rules from §4 still belong
 // in the services: field accounts see only assigned projects, nobody approves their
 // own field entry or scores an application where they declared a conflict (§4 ²).
+//
+// Who reads it: middleware/auth.js (requireRole, requireCan, requireAnyCan), the admin
+// sidebar and redirects (src/admin/nav.js shows only the areas a person can open),
+// views and services that hide a button the person may not use (can), and the error
+// handler's 403 page ("who can open this"). A person's
+// roles come from user_roles, read fresh on every request by loadUser.
+//
+// In short: admin can do everything; Website editor (`editor`) sees and edits only the
+// Website; View only (`viewer`) reads most screens and changes nothing; Field staff
+// (`field`) use only the field app. Roles add up: "View only + field app" is two roles.
 
 /** The four role keys, as seeded in the `roles` table (§5.2). */
 export const ROLES = Object.freeze({
@@ -130,7 +140,8 @@ export function can(user, capability) {
 }
 
 /**
- * Every capability the user holds, e.g. for passing to a view or the field bootstrap.
+ * Every capability the user holds, e.g. for passing to a view or the field bootstrap
+ * (no caller in src/ uses it at present).
  * @param {{roles?: string[]}|null|undefined} user
  * @returns {string[]}
  */

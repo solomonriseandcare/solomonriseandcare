@@ -1,6 +1,12 @@
 // One pino logger for the whole app. JSON lines go to stdout, which Elastic Beanstalk
 // ships to CloudWatch Logs; there is no pretty-printer dependency because the same
 // output must be readable by log tooling in production.
+//
+// Imported by app.js (pino-http request logs, one child logger per request as req.log),
+// jobs, services and scripts. Privacy rules for logs (§15): no query strings, no token
+// path segments (scrubUrl), no cookies or CSRF headers, no passwords, and no database
+// error fields that echo what a visitor typed (errSerializer). Levels: debug locally,
+// info in production, silent in tests.
 
 import pino from 'pino';
 import config from './config.js';

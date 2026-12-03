@@ -3,7 +3,21 @@
 //
 //   const app = await createApp();
 //
-// createApp is async because area routers are discovered on disk (see mountDir).
+// createApp is async because area routers are discovered on disk (see loadRouterDir).
+//
+// The request pipeline, in order (each numbered step in createApp explains itself):
+//   request id + renderPage + body-less redirects → request log (URLs scrubbed)
+//   → trust proxy (2 hops) → HTTPS fallback → helmet (CSP, HSTS, Referrer-Policy)
+//   → Permissions-Policy / X-Robots-Tag / 405 for odd methods → gzip
+//   → static files (brotli for css/js) → body parsers → strip NUL and invisible chars
+//   → /api/health and /.well-known (no session) → session (Postgres) → loadUser
+//   → backstop rate limit → CSRF → CMS helpers → routes (auth, media, APIs, /admin
+//   behind a role guard, public site) → 404 → error handler.
+// Anything answered early (static files, the health probe) never touches the database.
+//
+// Also defined here: the view helpers every template can call (asset() for cache-busted
+// URLs, jsonForScript() for CSP-safe data blocks), res.renderPage (the one way pages are
+// rendered, with the cache policy), and the session cookie's carry-over from its old name.
 
 import { SITE_NAV } from './content/siteNav.js';
 import { randomUUID, createHash } from 'node:crypto';
@@ -47,6 +61,7 @@ import adminApiRouter from './routes/api/admin.js';
 import publicRouter from './routes/public.js';
 import { adminShellLocals, prepareAdminLayout } from './admin/shell.js';
 
+// src/ (views and the router folders) and public/ (static files, served as they are).
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 
@@ -57,6 +72,7 @@ export { STAFF_SESSION_MS, FIELD_SESSION_MS };
 /** Proxies between the visitor and Node in production: the ALB, then nginx (§17.6). */
 export const TRUST_PROXY_HOPS = 2;
 
+// A year, never revalidated: only for URLs that change whenever their file does.
 const YEAR = 'public, max-age=31536000, immutable';
 
 /**
@@ -105,6 +121,8 @@ async function brotliStatic(req, res, next) {
   } catch {
     return next();
   }
+  // Two guards against reading outside public/: no path segment may start with a dot
+  // (so no "..", no dotfiles), and the joined path must still be inside PUBLIC_DIR.
   if (!BROTLI_STATIC.test(rel) || /(^|\/)\./.test(rel) || !req.acceptsEncodings('br')) return next();
   const file = path.join(PUBLIC_DIR, rel);
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return next();
@@ -120,6 +138,8 @@ async function brotliStatic(req, res, next) {
   const key = `${info.size}-${info.mtimeMs}`;
   let entry = brotliCache.get(rel);
   if (!entry || entry.key !== key) {
+    // The promise itself is cached, so requests arriving while a file is still being
+    // compressed wait for that one compression instead of starting their own.
     const body = readFile(file).then((buf) =>
       brotli(buf, {
         params: {

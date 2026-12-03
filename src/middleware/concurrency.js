@@ -22,12 +22,16 @@ export function createSemaphore(max, { maxQueue = 100, timeoutMs = 15_000 } = {}
   /** @type {Array<{ resolve: () => void, timer: NodeJS.Timeout }>} */
   const queue = [];
 
+  // The 503 with Retry-After: 5 that a refused or timed-out request gets.
   const busy = () => {
     const err = new HttpError(503, 'unavailable', 'The service is busy. Please try again shortly.');
     err.headers = { 'Retry-After': '5' };
     return err;
   };
 
+  // Take a turn now if one is free, else wait in line (first come, first served). A
+  // waiter whose timer fires leaves the line before rejecting, so release() never hands
+  // a turn to someone who has already given up.
   function acquire() {
     if (active < max) {
       active += 1;
@@ -47,6 +51,7 @@ export function createSemaphore(max, { maxQueue = 100, timeoutMs = 15_000 } = {}
     });
   }
 
+  // Give the turn back: straight to the first waiter (active stays the same), or free it.
   function release() {
     const next = queue.shift();
     if (next) {
