@@ -3,6 +3,15 @@
 // confirm.ejs, icons.ejs) with the real stylesheets and scripts from the running app,
 // served at an /admin address by Playwright (page.route), so the module scripts load
 // from the app's origin. The lists' own specs run tests/e2e/helpers/select-more.js
+//
+// Set-up: no database rows and no sign-in. Playwright intercepts three made-up /admin
+// addresses (the list, the bulk POST and a dialog panel) and answers them from this file,
+// so the page shares the app's origin and its CSP, stylesheets and module scripts are the
+// real ones the server sends. Only the HTML in the middle is a fixture. What the tests
+// prove: Select more works with the keyboard alone and posts the right ids, CSRF token
+// and return address; it refuses to act with nothing ticked; the confirm dialog can be
+// cancelled; the bar passes axe at two widths; and the detail dialog opens, takes focus,
+// closes four ways and gives focus back (WCAG 2.4.3, 2.1.2).
 // against the real screens once their lanes wire them.
 
 import { test, expect } from '@playwright/test';
@@ -14,13 +23,21 @@ import { seriousViolations } from './helpers/axe.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PARTIALS = path.join(ROOT, 'src/views/partials/admin');
+// The same function the real list routes call to build the bar's locals, so the fixture
+// cannot drift from what the server draws (which actions, which list, the back address).
 const { bulkBarLocals } = await import('../../src/admin/bulk.js');
 
 const LIST = '/admin/__components/list';
 const POST = '/admin/__components/bulk';
 const NAMES = ['Ana Pita', 'Ben Kere', 'Cara Tome', 'Dan Sore', 'Eli Waka', 'Fay Rua'];
+// Render one real admin partial with the locals every admin page has (a CSRF token and
+// no flash message unless the test passes one).
 const render = (file, locals) => ejs.renderFile(path.join(PARTIALS, file), { csrfToken: 'fixture-token', flash: null, ...locals });
 
+// The fixture page: a six-row "Messages" table drawn from the real partials, the Select
+// more bar, a detail panel and the confirm dialog. `url` is the address it is drawn for
+// (it carries ?select=1 when selection is on); `flash` stands in for the status message
+// the server shows after a redirect.
 async function page(url, { flash = null } = {}) {
   const bulk = bulkBarLocals({ user: { roles: ['admin'] }, originalUrl: url }, 'messages', { post: POST, actions: ['move', 'archive', 'delete'] });
   const cells = await Promise.all(NAMES.map((name, i) => render('select-bar.ejs', { bulk, part: 'cell', id: i + 1, name })));
@@ -40,6 +57,8 @@ ${await render('detail-dialog.ejs', { id: 'person-dialog', param: 'person', srcT
 </main>${await render('confirm.ejs', {})}</body></html>`;
 }
 
+// `posted` collects every body the bar sends, so a test can assert both what was sent and
+// that a cancelled or refused action sent nothing.
 test.describe('Select more and the detail dialog (fixture)', () => {
   let posted = [];
   test.beforeEach(async ({ page: p }) => {
@@ -58,6 +77,9 @@ test.describe('Select more and the detail dialog (fixture)', () => {
     });
   });
 
+  // The whole keyboard path (R3): the POST carries the ticked ids, the CSRF token and a
+  // `back` address limited to the real list's own path (an open redirect guard: the
+  // fixture's own address is not accepted), and the status message comes back as a toast.
   test('keyboard: Tab to Select more, Space on two boxes, Enter on Archive, the dialog answered', async ({ page: p }) => {
     const { ids, focusHidden } = await selectMoreKeyboard(p, { path: LIST, action: 'archive', ticks: 2 });
     expect(ids).toEqual(['1', '2']);
@@ -71,6 +93,9 @@ test.describe('Select more and the detail dialog (fixture)', () => {
     await expect(p.locator('[data-toast]')).toContainText('2 archived.');
   });
 
+  // With nothing ticked an action must explain itself in the live count line instead of
+  // opening the dialog or posting. Select all counts every row and the confirm question
+  // carries the number. Done drops ?select from the address.
   test('nothing ticked: the actions say why instead of sending; Select all; Done unticks and refocuses', async ({ page: p }) => {
     await selectMoreKeyboard(p, { path: LIST, ticks: 1 });
     await p.locator('[data-select-all]').check();
@@ -87,15 +112,22 @@ test.describe('Select more and the detail dialog (fixture)', () => {
     expect(new URL(p.url()).searchParams.has('select')).toBe(false);
   });
 
+  // Escape on the confirm dialog is a real "no": nothing reaches the server.
   test('cancelling the confirm dialog sends nothing', async ({ page: p }) => {
     await selectMoreKeyboard(p, { path: LIST, action: 'archive', ticks: 1, dialog: 'cancel' });
     expect(posted).toHaveLength(0);
   });
 
+  // Boxes, Select all and the sticky bar must pass axe (serious and critical) and the 24 px
+  // target size at a phone width and a desktop width.
   test('axe on ?select=1 at phone and desktop widths', async ({ page: p }) => {
     expect(await selectMoreAxe(p, LIST)).toEqual([]);
   });
 
+  // The detail dialog (R4): it is a real <dialog> named by its heading, focus goes to that
+  // heading, and Escape, Close, a click on the backdrop and the browser's Back button all
+  // close it. The address carries ?person= while it is open so Back works and the link can
+  // be shared; focus returns to the link that opened it.
   test('the detail dialog: opens on click with focus on its heading; Escape, Close and the backdrop close it; focus returns; Back closes', async ({ page: p }) => {
     await p.goto(LIST);
     await expect(p.locator('#person')).toBeHidden();
@@ -129,6 +161,9 @@ test.describe('Select more and the detail dialog (fixture)', () => {
     await expect(dialog).toBeHidden();
   });
 
+  // After a Save the server redirects to the list with ?person=N and draws the panel
+  // itself. The dialog must open at once with the status message inside it, and closing
+  // it must take the address back to the plain list.
   test('an item drawn by the server (after a redirect) opens at once, with the status message inside', async ({ page: p }) => {
     await p.route(/\/admin\/__components\/item$/, async (route) => {
       const html = (await page(LIST, { flash: { type: 'success', message: 'Saved.' } })).replace(

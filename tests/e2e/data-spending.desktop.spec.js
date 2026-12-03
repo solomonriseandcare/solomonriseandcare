@@ -4,12 +4,20 @@
 // screens pass axe. The cost card shows "Not connected yet" here: the e2e server never
 // calls AWS (COST_EXPLORER is off outside production). Final polish: the custom range
 // (R30) and the Indicators filter (R31) from the keyboard.
+//
+// Set-up: the run's shared server and the demo seed's example rows, signed in through
+// the real /login and /mfa pages. One test adds a View only account (helpers/accounts.js)
+// to check what a viewer may not do. The downloads are checked by their file names only;
+// tests/api covers what is inside the CSV files.
 
 import { test, expect } from '@playwright/test';
 import { addAccount } from './helpers/accounts.js';
 import { signIn } from './helpers/auth.js';
 import { seriousViolations } from './helpers/axe.js';
 
+// Press Tab until `locator` has focus and return how many presses it took. Reaching a
+// control with Tab alone is the point of these tests (WCAG 2.1.1), so nothing here clicks
+// or calls focus() directly.
 async function tabTo(page, locator, { max = 200 } = {}) {
   await expect(locator).toHaveCount(1);
   const el = await locator.elementHandle();
@@ -21,6 +29,9 @@ async function tabTo(page, locator, { max = 200 } = {}) {
 }
 
 test.describe('Data and Spending & traffic on a desktop', () => {
+  // The period chips are links (they work with scripts off and can be bookmarked), and
+  // "Show the numbers" is a <details> that opens with Space: the table view of each chart
+  // is what makes the charts accessible (WCAG 1.1.1).
   test('the period chips and the number tables work from the keyboard', async ({ page }) => {
     await signIn(page, 'admin', { next: '/admin/data' });
     await page.goto('/admin/data');
@@ -37,6 +48,9 @@ test.describe('Data and Spending & traffic on a desktop', () => {
     expect(await seriousViolations(page)).toEqual([]);
   });
 
+  // A download goes through a confirmation page first, which says what the file holds
+  // and leaves out (suspected spam) before anything with personal data leaves the system.
+  // The file name carries the period and the day it was made.
   test('a spreadsheet downloads through its confirmation page, keyboard only', async ({ page }) => {
     await signIn(page, 'admin', { next: '/admin/data' });
     await page.goto('/admin/data');
@@ -91,6 +105,8 @@ test.describe('Data and Spending & traffic on a desktop', () => {
     expect((await download).suggestedFilename()).toBe(`srca-inquiries-${from}-to-${today}-${today}.csv`);
   });
 
+  // A From date after the To date is refused with one message tied to the From box, and
+  // the screen falls back to the default period instead of showing nothing.
   test('a bad custom range shows one error under the form and the last 3 months', async ({ page }) => {
     await signIn(page, 'admin', { next: '/admin/data' });
     await page.goto('/admin/data?range=custom&from=2026-11-30&to=2026-10-01');
@@ -116,6 +132,8 @@ test.describe('Data and Spending & traffic on a desktop', () => {
     expect((await page.request.get('/admin/spending', { maxRedirects: 0 })).status()).toBe(403);
   });
 
+  // The test server has no AWS or Cloudflare keys, so the cost cards must show their
+  // "Not connected yet" state rather than an error.
   test('Spending & traffic and Tables pass axe', async ({ page }) => {
     await signIn(page, 'admin', { next: '/admin/spending' });
     for (const path of ['/admin/spending', '/admin/data/tables']) {

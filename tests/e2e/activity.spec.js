@@ -15,6 +15,9 @@ async function expectNoSidewaysScroll(page) {
   expect(scroll, 'page wider than the screen').toBeLessThanOrEqual(width);
 }
 
+// The shared first half of both tests: the chips with Everything selected, then More
+// filters → "Signed in" → Show activity, and every listed row must be a sign-in. The
+// test account's own sign-ins guarantee there is at least one row.
 async function filterToSignIns(page) {
   await page.goto('/admin/activity');
   await expect(page.getByRole('heading', { level: 1, name: 'Activity history' })).toBeVisible();
@@ -33,6 +36,8 @@ async function filterToSignIns(page) {
   return rows;
 }
 
+// The panel shows a sign-in in words (never raw JSON, hence the '{"' check), offers no
+// Undo (a sign-in cannot be undone) and links to everything recorded for the same person.
 test('an admin finds sign-ins and opens one in the panel, on a phone', async ({ page }) => {
   await signIn(page, 'admin');
   const rows = await filterToSignIns(page);
@@ -55,6 +60,9 @@ test('an admin finds sign-ins and opens one in the panel, on a phone', async ({ 
   await expect(page).toHaveURL(/\/admin\/activity\?who=\d+$/);
 });
 
+// With scripts off the panel is drawn by the server from ?entry=, and an impossible date
+// in the filter (30 February) is refused with a 400 and a message under its box instead
+// of a server error.
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 

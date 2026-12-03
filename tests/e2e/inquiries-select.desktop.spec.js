@@ -9,6 +9,11 @@
 // Desktop context for staff (§1.1); the database is read to check, and written only to
 // make the real projects R10 needs (the demo seed's projects are all examples, which
 // can never be followed; Donate's also needs a published pin and an approved entry).
+//
+// The Select more tests act on the demo seed's inquiries and contacts with the admin
+// account, and check the outcome both on screen (the status toast) and in the database
+// (archived_at, first_staff_response_at, the row gone after Delete). The two public-form
+// tests need no sign-in: they fill the form as a visitor would.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -18,6 +23,7 @@ import { selectMoreKeyboard, selectMoreDone, selectMoreAxe } from './helpers/sel
 
 test.afterAll(closeDb);
 
+// The status message a bulk action leaves on the list it returns to.
 const toast = (page) => page.locator('[data-toast]');
 
 test.describe('Inquiries: dropdowns and Select more', () => {
@@ -25,6 +31,8 @@ test.describe('Inquiries: dropdowns and Select more', () => {
     await signIn(page, 'admin');
   });
 
+  // Filters apply only when Show is pressed (no surprise reload while choosing), and the
+  // active filter is repeated as a chip above the list.
   test('Donor type and Message type with Show; the filters as chips (R5)', async ({ page }) => {
     await page.goto('/admin/inquiries');
     await page.getByLabel('Message type').selectOption('replied');
@@ -35,6 +43,8 @@ test.describe('Inquiries: dropdowns and Select more', () => {
     for (const badge of await page.locator('.inq-list .inq-badge').allInnerTexts()) expect(badge).not.toBe('New');
   });
 
+  // Archive and Unarchive are each other's undo. Moving a message to Replied also records
+  // the first staff response time, which the response-time figures are built from.
   test('Messages: archive two with the keyboard, unarchive them under Archived, move one to Replied (R6)', async ({ page }) => {
     const { ids, focusHidden } = await selectMoreKeyboard(page, { path: '/admin/inquiries', action: 'archive', ticks: 2 });
     expect(focusHidden, 'focus never hidden under the bar').toEqual([]);
@@ -53,6 +63,8 @@ test.describe('Inquiries: dropdowns and Select more', () => {
     expect(row.first_staff_response_at).not.toBeNull();
   });
 
+  // Delete is permanent, so it does not use the small confirm dialog: it goes to a full
+  // confirmation page that names the count, and only that page's button deletes the row.
   test('Messages: Done turns selection off; Delete goes through its confirmation page (R6)', async ({ page }) => {
     await selectMoreKeyboard(page, { path: '/admin/inquiries', ticks: 1 });
     await selectMoreDone(page);
@@ -67,6 +79,8 @@ test.describe('Inquiries: dropdowns and Select more', () => {
     expect(await query('select id from inquiries where id = $1', [victim.id])).toEqual([]);
   });
 
+  // An archived contact leaves the list but is not lost: Show archived finds it, marked
+  // with an Archived badge, and Unarchive brings it back.
   test('Contacts: archive one, find it under Show archived, unarchive it (R7)', async ({ page }) => {
     const { ids } = await selectMoreKeyboard(page, { path: '/admin/inquiries/contacts', action: 'archive', ticks: 1 });
     await expect(toast(page)).toContainText('1 archived.');
@@ -91,7 +105,14 @@ test.describe('Inquiries: dropdowns and Select more', () => {
   });
 });
 
+// "Email me updates on {project}" only makes sense for a real project, so each test makes
+// one (is_example = false) by copying the first project's type, area and place. The
+// 3.5 s wait before sending is the spam time trap (src/services/spam.js minFillMs): a
+// form sent less than 3 seconds after it was drawn is treated as a bot.
 test.describe('the public form: Email me updates on {project} (R10)', () => {
+  // The tick box appears only while a project is chosen. Sending the form with it ticked
+  // must store the opt-in on the inquiry and start a project_followers row, which is what
+  // the project update emails are sent from.
   test('the box follows the chosen project, and a tick is recorded as a follow', async ({ page }) => {
     const tag = randomBytes(4).toString('hex');
     const [real] = await query(
@@ -137,6 +158,9 @@ test.describe('the public form: Email me updates on {project} (R10)', () => {
     expect(rows).toEqual([{ project_updates_opt_in: true, project_id: real.id }]);
   });
 
+  // On Donate the project is a radio choice. "Where it's needed most" is no project, so
+  // the box hides and is unticked, and choosing the project again must not tick it back
+  // on by itself (consent is never assumed).
   test('Donate: choosing a project shows the box named after it, Where it’s needed most hides it, and a tick is a follow', async ({ page }) => {
     const tag = randomBytes(4).toString('hex');
     // A real project Donate lists: published, not an example, with a published map pin
