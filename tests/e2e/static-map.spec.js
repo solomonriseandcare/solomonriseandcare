@@ -22,6 +22,9 @@ test.afterAll(closeDb);
 /** "-9.43" → 2: decimals as the page writes the number. */
 const decimals = (s) => (String(s).split('.')[1] ?? '').length;
 
+// One test per case, so a failure names the project. The two edge projects exist
+// because a point near the edge of the map's drawing box once left part of the canvas
+// empty (R39).
 const CASES = [
   { name: 'the first published project', where: 'true' },
   { name: 'the farthest east (Vanikoro, R39)', where: `slug = 'vanikoro-cyclone-ready-homes'` },
@@ -59,6 +62,9 @@ for (const c of CASES) test(`a project page draws its static map, with the pin a
 
   // Drawn: the script resized the bitmap from the page's 640×360 to its box at the
   // screen's pixel ratio (capped at 2) and painted the centre.
+  // Reads the canvas from inside the page: its size, the centre pixel, a pixel 20 CSS px
+  // to the left, the four corners and the page's --accent colour. Polled, because the
+  // script draws after the page has loaded.
   const read = () =>
     canvas.evaluate((c) => {
       const ctx = c.getContext('2d');

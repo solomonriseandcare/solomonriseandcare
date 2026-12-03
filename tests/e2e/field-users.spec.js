@@ -17,6 +17,11 @@
 //
 // Phone-sized (Pixel 7). Both people are on the project's field team, so field2 sees
 // the very project A posted to. The database is only read.
+// (The project and A's account are made through the real admin pages and addAccount.)
+//
+// Why it matters: SRCA's phones are shared between workers. Posts must always be sent
+// under the person who made them (the server records submitted_by from the session),
+// and one worker must never see another's unsent notes, places or photos.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -69,6 +74,9 @@ test('a second person signing in on the same phone never sees or sends the first
     if (m.type() === 'error' && !/Failed to load resource: net::ERR_/.test(m.text())) problems.push(m.text());
   });
   // Every post the phone sends, and who was signed in on the phone when it went.
+  // `signedIn` is updated by the test as people sign in and out, so each recorded POST
+  // says whose session was active when it left the phone. `fromWorker` proves the page,
+  // not the service worker, sent it.
   let signedIn = null;
   const sent = [];
   context.on('request', (r) => {
@@ -189,6 +197,8 @@ test('a second person signing in on the same phone never sees or sends the first
     signedIn = null;
   });
 
+  // The outbox is keyed by user id: the sync engine sends only the signed-in person's
+  // posts, so A's three go only now, and the server stores them under A.
   await test.step('A signs back in and A’s posts are sent, as A’s, exactly once', async () => {
     await signIn(page, 'fielda', { next: '/field/' });
     signedIn = 'A';
