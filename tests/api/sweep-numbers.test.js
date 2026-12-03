@@ -258,3 +258,39 @@ describe('an impact figure whose indicator has been retired', () => {
   });
 });
 
+// ---------------------------------------------------------------------------------
+// 4. The quarterly report's stories, by staff calendar day
+
+describe('the quarterly report counts stories by staff calendar days', () => {
+  test('a story published early on the first day of the quarter (Honiara) is in that quarter, not the one before', async () => {
+    assert.equal(config.staffTz, 'Pacific/Guadalcanal');
+    const ps = await import('../../src/services/public-safe.js');
+    const pid = await makeProject({ real: true });
+    const staff = await signedInCookie(['editor']);
+    const story = async (title, publishedAt) => {
+      const [consent] = await db('consent_records')
+        .insert({ consenter_name: 'Example person', relationship: 'self', subject_kind: 'adult', allows_story: true, method: 'signed_paper', obtained_by: staff.id, obtained_at: new Date('2026-09-01T00:00:00Z') })
+        .returning('id');
+      const [s] = await db('stories').insert({ project_id: pid, consent_record_id: consent.id, status: 'published', published_by: staff.id, published_at: new Date(publishedAt) }).returning('id');
+      const [ver] = await db('story_versions').insert({ story_id: s.id, version_no: 1, title, body: `${title}.` }).returning('id');
+      await db('stories').where({ id: s.id }).update({ published_version_id: ver.id });
+    };
+    await story('First of October, 09:00 in Honiara', '2026-09-30T22:00:00Z');
+    await story('First of January, 07:00 in Honiara', '2026-12-31T20:00:00Z');
+    await story('Last of December, 22:00 in Honiara', '2026-12-31T11:00:00Z');
+
+    const titles = async (periodStart, periodEnd) => {
+      const facts = await ps.collectFacts({ periodStart, periodEnd });
+      return facts.projects.find((p) => p.id === pid).stories.map((s) => s.title).sort();
+    };
+    assert.deepEqual(await titles('2026-10-01', '2026-12-31'), ['First of October, 09:00 in Honiara', 'Last of December, 22:00 in Honiara']);
+    assert.deepEqual(await titles('2026-07-01', '2026-09-30'), []);
+    assert.deepEqual(await titles('2027-01-01', '2027-03-31'), ['First of January, 07:00 in Honiara']);
+    // The AI's facts use the same window.
+    const { name } = await db('projects').where({ id: pid }).first('name');
+    const ai = await ps.forAi({ periodStart: '2026-10-01', periodEnd: '2026-12-31' });
+    const mine = ai.projects.find((p) => p.name === name);
+    assert.deepEqual(mine.stories.map((s) => s.title).sort(), ['First of October, 09:00 in Honiara', 'Last of December, 22:00 in Honiara']);
+  });
+});
+

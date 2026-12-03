@@ -471,6 +471,20 @@ export function scrubNames(text, names, replacement = 'a community member') {
 // The report's facts and the AI shape
 
 /**
+ * The publish-time window of a report period, for storyRows: from midnight at the start
+ * of periodStart to midnight at the end of periodEnd (exclusive), both on the staff
+ * clock (config.staffTz). Report periods are staff calendar days; compared with a bare
+ * 'YYYY-MM-DD', published_at (timestamptz) would be cut at midnight in the database
+ * session's time zone (UTC), 11 hours off Honiara's day.
+ */
+function storyWindow(conn, periodStart, periodEnd) {
+  return {
+    publishedFrom: conn.raw('(?::date)::timestamp at time zone ?', [periodStart, config.staffTz]),
+    publishedTo: conn.raw('(?::date + 1)::timestamp at time zone ?', [periodEnd, config.staffTz]),
+  };
+}
+
+/**
  * Everything the quarterly report may say about a period, from the projection above:
  * each nameable project with its figures, goal, approved updates in the period and
  * stories published in the period, plus the organisation-wide figures.
@@ -487,7 +501,9 @@ export async function collectFacts({ periodStart, periodEnd, includeExamples = f
   const pids = projects.map((p) => p.id);
   // Figures and goals are as of now (the site's current numbers); the update count is
   // by visit date inside the period, and stories by publish date inside the period
-  // (periodEnd + 1 day, exclusive, so the whole last day counts).
+  // (periodEnd + 1 day, exclusive, so the whole last day counts). The period's days are
+  // staff calendar days, like visit_date, so the story window runs from midnight on the
+  // staff clock (storyWindow), not midnight UTC.
   const [figures, goals, org, counts, stories] = await Promise.all([
     projectFigures(pids, { trx }),
     goalProgress(pids, { trx }),
@@ -501,7 +517,7 @@ export async function collectFacts({ periodStart, periodEnd, includeExamples = f
           .groupBy('r.project_id')
           .select('r.project_id', conn.raw('count(*)::int as n'))
       : [],
-    pids.length ? listPublicStories({ projectIds: pids, publishedFrom: periodStart, publishedTo: conn.raw("?::date + 1", [periodEnd]), trx }) : [],
+    pids.length ? listPublicStories({ projectIds: pids, ...storyWindow(conn, periodStart, periodEnd), trx }) : [],
   ]);
   const updateCount = new Map(counts.map((c) => [Number(c.project_id), c.n]));
   return {
@@ -535,7 +551,7 @@ export async function forAi({ periodStart, periodEnd, trx } = {}) {
   const facts = await collectFacts({ periodStart, periodEnd, trx });
   const pids = facts.projects.map((p) => p.id);
   // Names to scrub come straight from the consent rows, used here and dropped.
-  const raw = pids.length ? await storyRows({ projectIds: pids, publishedFrom: periodStart, publishedTo: (trx ?? db).raw('?::date + 1', [periodEnd]), trx }) : [];
+  const raw = pids.length ? await storyRows({ projectIds: pids, ...storyWindow(trx ?? db, periodStart, periodEnd), trx }) : [];
   const scrubbed = new Map(
     raw.map((r) => {
       const names = [r.subject_name, r.consenter_name, publicNameFor(r)];
