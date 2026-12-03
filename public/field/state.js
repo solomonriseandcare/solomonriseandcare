@@ -43,6 +43,8 @@ export const state = {
   serverEntries: [],
   history: [],
   drafts: [],
+  /** The signed-in person's Contact us draft (drafts store, form 'help'), or null. */
+  helpDraft: null,
   outbox: { reports: [], photos: [], help: [] },
   summary: { posts: 0, photos: 0, help: 0, items: 0, held: 0, heldBytes: 0, errors: 0 },
   entries: [],
@@ -135,7 +137,7 @@ export async function load() {
   state.placesWiped = m.placesWiped ?? null;
   if (m.mineOpen && typeof m.mineOpen === 'object') state.mineOpen = { ...state.mineOpen, ...m.mineOpen };
   if (!state.user) {
-    Object.assign(state, { projects: [], serverEntries: [], history: [], drafts: [], outbox: { reports: [], photos: [], help: [] }, entries: [], todo: [] });
+    Object.assign(state, { projects: [], serverEntries: [], history: [], drafts: [], helpDraft: null, outbox: { reports: [], photos: [], help: [] }, entries: [], todo: [] });
     state.summary = await queueSummary(null);
     return;
   }
@@ -151,7 +153,10 @@ export async function load() {
   state.projects = projects.sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.id - b.id);
   state.serverEntries = serverEntries;
   state.history = history.filter((x) => x.userId === state.user.id);
-  state.drafts = drafts.filter((d) => d.userId === state.user.id);
+  // The Contact us draft (screens-menu.js) shares the store but is not a post's draft.
+  const own = drafts.filter((d) => d.userId === state.user.id);
+  state.drafts = own.filter((d) => d.form !== 'help');
+  state.helpDraft = own.find((d) => d.form === 'help') ?? null;
   state.outbox = outbox;
   state.summary = summary;
   derive();

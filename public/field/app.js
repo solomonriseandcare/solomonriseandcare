@@ -38,7 +38,7 @@ import { renderForm, openAddSheet, flushDraft, formOpen, closeForm, migrateOldDr
 import { fixFormOf } from './form-rules.js';
 import { detailTitleKey } from './entries.js';
 import { entryHashFor } from './todo.js';
-import { drawMenu, openMenu, renderTodo, renderMine, renderSettings, renderContact, menuNeedsYou } from './screens-menu.js';
+import { drawMenu, openMenu, renderTodo, renderMine, renderSettings, renderContact, menuNeedsYou, flushContact } from './screens-menu.js';
 
 // The site's sign-in page, which sends the person back to /field/ afterwards.
 const LOGIN_URL = '/login?next=%2Ffield%2F';
@@ -159,6 +159,7 @@ async function doRoute({ focus = true, force = false } = {}) {
   // already drawn.
   if (!force && prev.name && prev.hash === (location.hash || '#projects')) return;
   await flushDraft();
+  await flushContact();
   if (prev.name) scrollMemo.set(prev.hash, window.scrollY);
   const next = { ...parseRoute(), hash: location.hash || '#projects' };
   for (const id of ['menu', 'add-sheet', 'photo-viewer']) if ($(`#${id}`).open) $(`#${id}`).close();
@@ -389,6 +390,7 @@ async function signOut() {
     if (!ok) return;
   }
   await flushDraft();
+  await flushContact();
   let ended = false;
   try {
     const res = await fetchSoon('/api/auth/session');
@@ -681,7 +683,10 @@ function wire() {
   window.addEventListener('offline', renderChrome);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') autoSync('visible');
-    else flushDraft();
+    else {
+      flushDraft();
+      flushContact();
+    }
   });
 }
 

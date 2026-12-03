@@ -402,14 +402,62 @@ export function renderSettings(el) {
 // ---------------------------------------------------------------------------------
 // Contact us
 
-// The Contact us form's state, in memory only (not IndexedDB): its phone, message and
-// one picture. It is kept while the person moves around the app and dropped once sent
-// or when another person signs in. The phone number starts as the account's phone or
-// the last one used on this phone.
+// The Contact us form's state: its phone, message and one picture. It is kept in memory
+// while the person moves around the app, and in the drafts store as
+// { key: '<userId>:help', form: 'help', userId, phone, message, photos }, as the forms'
+// drafts are (idb.js drafts): Android often kills the browser while the camera is open,
+// and a message held only in page memory would be lost with it. state.js load() reads
+// the signed-in person's copy into state.helpDraft (each person only ever sees their
+// own); it goes once the message is in outbox_help. The phone number starts as the
+// account's phone or the last one used on this phone.
 let contact = null;
+const helpDraftKey = (userId) => `${userId}:help`;
 function contactDraft() {
-  if (!contact || contact.userId !== state.user?.id) contact = { userId: state.user?.id, phone: state.boot.user?.phone ?? state.lastHelpPhone ?? '', message: '', photos: [] };
+  if (!contact || contact.userId !== state.user?.id) {
+    const kept = state.helpDraft;
+    contact =
+      kept && kept.userId === state.user?.id
+        ? { userId: kept.userId, phone: kept.phone ?? '', message: kept.message ?? '', photos: Array.isArray(kept.photos) ? kept.photos : [] }
+        : { userId: state.user?.id, phone: state.boot.user?.phone ?? state.lastHelpPhone ?? '', message: '', photos: [] };
+  }
   return contact;
+}
+
+// Write the Contact us draft (or delete it once it holds no message and no picture):
+// at once after a picture is added or taken off, otherwise after 300 ms of quiet;
+// flushContact (app.js, on route changes and when the page hides) writes a pending one
+// at once. A draft marked `gone` (its message is in the outbox) is never written again.
+let contactTimer = null;
+let contactWrite = null;
+function saveContact({ now = false } = {}) {
+  const c = contact;
+  if (!c || c.userId == null) return Promise.resolve();
+  const write = async () => {
+    if (c.gone) return;
+    const key = helpDraftKey(c.userId);
+    if (String(c.message ?? '').trim() || c.photos.length) {
+      await tx(S.drafts, 'readwrite', (s) => s[S.drafts].put({ key, form: 'help', userId: c.userId, phone: c.phone ?? '', message: c.message ?? '', photos: c.photos, updatedAt: Date.now() }));
+    } else await tx(S.drafts, 'readwrite', (s) => s[S.drafts].delete(key));
+  };
+  clearTimeout(contactTimer);
+  if (now) {
+    contactWrite = null;
+    return write();
+  }
+  contactWrite = write;
+  contactTimer = setTimeout(() => {
+    contactWrite = null;
+    write();
+  }, 300);
+  return Promise.resolve();
+}
+
+/** Write a Contact us draft change still waiting (route changes, the page hiding). */
+export function flushContact() {
+  clearTimeout(contactTimer);
+  const write = contactWrite;
+  contactWrite = null;
+  return write ? write() : Promise.resolve();
 }
 
 // Contact us (brief §1.7): name and email (read-only, from the account), phone
@@ -441,6 +489,7 @@ export function renderContact(el) {
                 click: () => {
                   releaseBlob(`help:${ph.id}`);
                   c.photos.length = 0;
+                  saveContact({ now: true });
                   drawGrid();
                   $('#add-photo')?.focus();
                 },
@@ -455,7 +504,7 @@ export function renderContact(el) {
       h('p', { class: 'add-photos__busy', id: 'photo-busy', role: 'status', hidden: true }),
     );
   drawGrid();
-  setPhotoTarget({ photos: c.photos, existing: 0, max: 1, opts: { maxPx: 1280, quality: 0.7 }, save: async () => {}, redraw: drawGrid });
+  setPhotoTarget({ photos: c.photos, existing: 0, max: 1, opts: { maxPx: 1280, quality: 0.7 }, save: () => saveContact({ now: true }), redraw: drawGrid });
   const field = (id, key, input, extra) => [h('label', { class: 'f', for: id }, t(key), extra ?? null), input];
   fill(
     el,
@@ -466,14 +515,14 @@ export function renderContact(el) {
     field(
       'contact-phone',
       'contact.phone',
-      h('input', { id: 'contact-phone', class: 't', type: 'tel', autocomplete: 'tel', maxlength: 40, value: c.phone ?? '', data: { testid: 'contact-phone' }, on: { input: (e) => (c.phone = e.currentTarget.value) } }),
+      h('input', { id: 'contact-phone', class: 't', type: 'tel', autocomplete: 'tel', maxlength: 40, value: c.phone ?? '', data: { testid: 'contact-phone' }, on: { input: (e) => ((c.phone = e.currentTarget.value), saveContact()) } }),
       h('span', { class: 'f__optional', text: ` ${t('contact.optional')}` }),
     ),
     h('p', { class: 'field__error', id: 'contact-phone-err', hidden: true }),
     field(
       'message',
       'contact.message',
-      h('textarea', { id: 'message', class: 't', required: true, maxlength: HELP_MAX, placeholder: t('contact.messageHint'), value: c.message, data: { testid: 'contact-message' }, on: { input: (e) => (c.message = e.currentTarget.value) } }),
+      h('textarea', { id: 'message', class: 't', required: true, maxlength: HELP_MAX, placeholder: t('contact.messageHint'), value: c.message, data: { testid: 'contact-message' }, on: { input: (e) => ((c.message = e.currentTarget.value), saveContact()) } }),
       requiredMark(),
     ),
     h('p', { class: 'field__error', id: 'message-err', hidden: true }),
@@ -561,7 +610,7 @@ async function deleteHelp(x) {
 let savingHelp = false;
 // Send on Contact us: check the message and phone (form-rules.js helpProblems), check
 // the phone still belongs to this person, then save the message, with its picture, to
-// outbox_help in one transaction and go back.
+// outbox_help in one transaction, which also deletes its draft, and go back.
 async function saveHelp() {
   if (savingHelp) return;
   savingHelp = true;
@@ -616,15 +665,20 @@ async function saveHelp() {
       attempts: 0,
       lastError: null,
     };
+    clearTimeout(contactTimer);
+    contactWrite = null;
     try {
-      await tx([S.help, S.meta], 'readwrite', (s) => {
+      await tx([S.help, S.meta, S.drafts], 'readwrite', (s) => {
         s[S.help].put(row);
         if (phone) s[S.meta].put(phone, 'lastHelpPhone');
+        s[S.drafts].delete(helpDraftKey(c.userId));
       });
     } catch {
       toast(t('form.failed'));
       return;
     }
+    // In the outbox now: a picture still being prepared must not write it back.
+    c.gone = true;
     if (pic) releaseBlob(`help:${pic.id}`);
     contact = null;
     setPhotoTarget(null);
