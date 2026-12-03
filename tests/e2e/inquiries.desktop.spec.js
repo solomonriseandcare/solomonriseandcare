@@ -12,7 +12,7 @@
 //      then ✕ on the old email removes it (the page script disables the ticked row).
 //   6. Archive (final polish R7; Merge was removed): the contact leaves the list, shows
 //      under Show archived, and a new form from the same address brings it back.
-//   7. An editor sees no Delete.
+//   7. A viewer sees no Delete (since R23 a Website editor does not open Contacts at all).
 //
 // Desktop, because §1.1 puts US staff on desktops. Everything goes through the real
 // pages; the database is only read, to check what was stored.
@@ -20,6 +20,7 @@
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { staffSession } from './helpers/admin.js';
+import { addAccount } from './helpers/accounts.js';
 import { query, closeDb } from './helpers/db.js';
 import { loggedEmail } from './helpers/email.js';
 
@@ -100,9 +101,10 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
   });
 
   const admin = await staffSession(browser, 'admin', { baseURL });
-  const editor = await staffSession(browser, 'editor', { baseURL });
+  addAccount('inqviewer', { roles: ['viewer'], displayName: 'Test Inquiries Viewer' });
+  const editor = await staffSession(browser, 'inqviewer', { baseURL });
   watch(admin.page, 'admin');
-  watch(editor.page, 'editor');
+  watch(editor.page, 'viewer');
   try {
     const a = admin.page;
 
@@ -207,9 +209,9 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       expect(back.archived_at).toBeNull();
     });
 
-    await test.step('an editor sees no Delete', async () => {
+    await test.step('a viewer sees no Delete', async () => {
       await editor.page.goto(`/admin/inquiries/contacts/${inquiry.record_id}`);
-      await expect(editor.page.locator('form[data-contact-form]')).toBeVisible();
+      await expect(editor.page.locator('#contact-detail')).toBeVisible();
       await expect(editor.page.getByText('Delete this contact…')).toHaveCount(0);
     });
 

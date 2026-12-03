@@ -6,6 +6,7 @@
 // (R30) and the Indicators filter (R31) from the keyboard.
 
 import { test, expect } from '@playwright/test';
+import { addAccount } from './helpers/accounts.js';
 import { signIn } from './helpers/auth.js';
 import { seriousViolations } from './helpers/axe.js';
 
@@ -99,13 +100,19 @@ test.describe('Data and Spending & traffic on a desktop', () => {
     expect(await seriousViolations(page)).toEqual([]);
   });
 
-  test('an editor sees the insights but no downloads, Tables or Spending & traffic', async ({ page }) => {
-    await signIn(page, 'editor', { next: '/admin/data' });
+  // R23: a Website editor does not open Data at all; View only reads the insights.
+  test('a viewer sees the insights but no downloads or Tables; a Website editor opens neither Data nor Spending', async ({ page }) => {
+    addAccount('dataviewer', { roles: ['viewer'], displayName: 'Test Data Viewer' });
+    await signIn(page, 'dataviewer', { next: '/admin/data' });
     await page.goto('/admin/data');
     await expect(page.locator('main h1')).toHaveText('Data');
     await expect(page.locator('main a[href^="/admin/data/download/"]')).toHaveCount(0);
     await expect(page.locator('main a[href="/admin/data/tables"]')).toHaveCount(0);
     await expect(page.locator('main')).toContainText('Spreadsheet downloads are for admins.');
+    // A Website editor opens neither Data nor Spending & traffic (R23).
+    await page.context().clearCookies();
+    await signIn(page, 'editor', { next: '/admin/website' });
+    expect((await page.request.get('/admin/data', { maxRedirects: 0 })).status()).toBe(403);
     expect((await page.request.get('/admin/spending', { maxRedirects: 0 })).status()).toBe(403);
   });
 
