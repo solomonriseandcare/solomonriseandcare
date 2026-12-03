@@ -18,6 +18,14 @@
 //   POST   /documents/:id/unpublish → {changed, document}
 //   POST   /documents/:id/move      {direction: 'up'|'down'} → {moved, document}
 //   DELETE /documents/:id           → {deleted: true}
+//
+// Capabilities, as on the screen: website.view reads, website.edit adds, changes,
+// moves and deletes, website.publish publishes and takes off; the service also asks
+// for website.publish before a change visitors would see at once (403
+// approval_required). Ids are not parsed here: the service functions check them and
+// answer 404 for a bad one. Errors (ZodError 422, HttpError) become JSON
+// {error: {code, message, ...}} through the shared error handler. Every success clears
+// this instance's CMS cache, so the public pages list the change on the next request.
 
 import { Router } from 'express';
 import { requireCan } from '../../../middleware/auth.js';
@@ -39,12 +47,16 @@ const router = Router();
 const canView = requireCan('website.view');
 const canEdit = requireCan('website.edit');
 const canPublish = requireCan('website.publish');
+// multer through the media API's uploadParts: one file, kept in memory, size-capped.
 const oneFile = uploadParts(1);
 
+// Only these form fields reach the service; anything else posted is ignored. A field
+// left out stays undefined, which the update service reads as "keep".
 const FIELDS = ['title', 'category', 'periodYear', 'periodLabel', 'documentDate', 'description', 'mediaId'];
 const fileOf = (req) => req.files?.file?.[0]?.buffer ?? null;
 const fieldsOf = (req) => Object.fromEntries(FIELDS.map((k) => [k, req.body?.[k]]));
 
+// The whole list with the section choices and counts, for the editor's summary panel.
 router.get('/documents', canView, async (req, res) => {
   const documents = await listDocuments();
   const published = documents.filter((d) => d.isPublished).length;

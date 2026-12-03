@@ -12,6 +12,13 @@
 //              (public/js/site/share.js), else download the flyer and copy the caption.
 // The link people share is always on this site (share_kit.link is a path, checked by
 // the settings schema), so a changed setting can never send a share elsewhere.
+//
+// Pure functions: no database, no network. Callers: the public footer and /share page
+// (through the CMS locals that build the share section), the Share kit screen
+// (src/routes/admin/website.js: captionOf, xLength), and services/share-kit.js
+// (SHARE_BUTTONS). Every piece of user-editable text is passed through
+// encodeURIComponent before it goes into a URL, so a caption with "&" or "#" can't
+// break or extend the platform address. DECISIONS §132 and §133.
 
 /** Every share button, in the order the footer shows them (Julian added LinkedIn). */
 export const SHARE_BUTTONS = Object.freeze(['facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'linkedin']);
@@ -31,7 +38,11 @@ export const APP_HOMES = Object.freeze({
   linkedin: 'https://www.linkedin.com/',
 });
 
-/** Hashtags as one line: "#SolomonIslands #SRCA" (a missing # is added). */
+/**
+ * Hashtags as one line: "#SolomonIslands #SRCA" (a missing # is added).
+ * Takes an array or one string split on spaces (the CMS block is one line of text).
+ * @param {string[]|string|null|undefined} hashtags
+ */
 export function hashtagLine(hashtags) {
   const list = Array.isArray(hashtags) ? hashtags : String(hashtags ?? '').split(/\s+/);
   return list
@@ -66,11 +77,15 @@ export function xLength(caption) {
  */
 export function shareLinks({ origin, link = '/', caption }) {
   const base = String(origin).replace(/\/+$/, '');
+  // A second guard behind the settings schema: anything that is not a plain path
+  // (a full address, or "//host" which a browser reads as another site) becomes '/'.
   const path = typeof link === 'string' && link.startsWith('/') && !link.startsWith('//') ? link : '/';
   const page = `${base}${path}`;
   const sharePage = `${base}/share`;
   const enc = encodeURIComponent;
   const words = String(caption ?? '').trim();
+  // Facebook and LinkedIn get the share page (its Open Graph tags carry the flyer);
+  // X and WhatsApp get the chosen link with the words.
   return {
     link: page,
     sharePage,

@@ -26,6 +26,19 @@
 //   POST /admin/website/documents/:id          save (multipart)
 //   POST /admin/website/documents/:id/publish | /unpublish | /move | /delete
 //   GET  /admin/website/documents/:id          303 to the list at that row (old links)
+//
+// Flow of an upload: the form posts multipart -> `upload` (multer through uploadParts,
+// one file in memory, size-capped) -> createDocument/updateDocument in
+// services/media.js, which validates the words (zod), checks the PDF (pdf-safety.js:
+// not encrypted, nothing that runs, launches, carries files or submits forms; an
+// untagged PDF is saved with a note), stores the bytes (media, media_blobs) and the
+// public_documents row, and writes an audit row -> clearCache() drops this instance's
+// cached CMS content (other instances catch up within its 30 s lifetime) -> 303 back
+// to the row with a flash. Nothing goes on the website until Publish.
+//
+// Tables (through services/media.js): public_documents, media, media_blobs, audit_log;
+// quarterly_reports is read for the optional "from a sent report" starting values.
+// DECISIONS §138 records the feature's decisions.
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
@@ -64,9 +77,13 @@ const ID_RE = /^\d{1,15}$/;
 // The Admin guide's "Reports & documents" heading (docs/ADMIN_GUIDE.md, under Website).
 const GUIDE = 'reports-documents';
 
+// A one-time message shown on the next page (renderPage takes it out of the session).
 const flash = (req, type, message) => {
   req.session.flash = { type, message };
 };
+// Form values arrive as a string, an array (a field sent twice) or nothing. These keep
+// only the first string, so a doubled field can't turn into an array the service
+// doesn't expect.
 const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
 const str = (v) => (typeof firstOf(v) === 'string' ? firstOf(v) : undefined);
 
@@ -83,6 +100,7 @@ function fieldsOf(req) {
     mediaId: str(b.mediaId),
   };
 }
+// The uploaded PDF's bytes (multer keeps them in memory), or null when none was chosen.
 const fileOf = (req) => req.files?.file?.[0]?.buffer ?? null;
 
 // One PDF per form. A refused upload (413, an unreadable body) is kept on the request
@@ -98,6 +116,7 @@ function upload(req, res, next) {
   });
 }
 
+// The form's own boxes: a message for any other path goes to the top of the form.
 const FIELD_NAMES = new Set(['file', 'mediaId', 'title', 'category', 'periodYear', 'periodLabel', 'documentDate', 'description']);
 
 /** A refusal as field errors ({field: message}), or null when it is not the form's to show. */
@@ -116,11 +135,17 @@ function formErrors(err) {
   }
   return null;
 }
+// The status a refused form answers with: the service's own (409, 413, 422), or 422
+// for a validation error.
 const statusOf = (err) => (err instanceof HttpError ? err.status : 422);
 
 // ---------------------------------------------------------------------------------
 // The list
 
+// GET the list (website.view): every document, published or not, grouped by the
+// public page's sections and, for yearly sections, by year, in the public order, so
+// Move up and Move down here match the order visitors see. ?focus= is passed to the
+// view only when it is one of the four known actions (website-documents.js reads it).
 router.get('/website/documents', canView, async (req, res) => {
   const documents = await listDocuments();
   const sections = DOCUMENT_SECTIONS.map((s) => {
@@ -165,21 +190,34 @@ async function fromReport(req) {
   if (!raw || !ID_RE.test(raw) || !can(req.user, 'news.manage')) return null;
   const r = await db('quarterly_reports').where({ id: Number(raw), status: 'sent' }).first('title', 'preview', 'period_start', 'period_end', 'finished_at');
   if (!r) return null;
+  // period_start and period_end are calendar days ('YYYY-MM-DD', src/db.js), so they
+  // are split as text and never pass through a time zone.
   const [sy, sm] = r.period_start.split('-').map(Number);
   const [ey, em] = r.period_end.split('-').map(Number);
   const MONTH = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
   const monthName = (y, m) => MONTH.format(new Date(Date.UTC(y, m - 1, 1)));
+  // A calendar quarter (Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec of one year) is named "Q2
+  // 2026"; any other span is spelled out, "March 2026 to May 2026".
   const quarter = sy === ey && em - sm === 2 && sm % 3 === 1 ? `Q${(sm + 2) / 3} ${ey}` : null;
   return {
     title: r.title,
     category: 'donor_report',
     periodYear: String(ey),
     periodLabel: quarter ?? `${monthName(sy, sm)} ${sy} to ${monthName(ey, em)} ${ey}`,
+    // The day the report was finished, in the staff time zone (Honiara), not UTC.
     documentDate: r.finished_at ? toStaffDay(new Date(r.finished_at)) : '',
     description: r.preview ? r.preview.replace(/\s+/g, ' ').trim().slice(0, 300) : '',
   };
 }
 
+/**
+ * Draw the add or change form (views/admin/website/documents/form.ejs).
+ * `files` lists the PDFs already in the library, so a document can reuse one instead of
+ * uploading it again. People without website.edit see the same form read-only.
+ * @param {{doc?: object|null, values?: object, errors?: Record<string, string>,
+ *   status?: number, fileSent?: boolean}} [opts] fileSent: a file came with the refused
+ *   post, so the file box says to choose it again
+ */
 async function renderForm(req, res, { doc = null, values = {}, errors = {}, status = 200, fileSent = false } = {}) {
   const files = await listDocumentFiles();
   const hasErrors = Object.keys(errors).length > 0;
@@ -209,16 +247,21 @@ async function renderForm(req, res, { doc = null, values = {}, errors = {}, stat
   );
 }
 
+// GET the empty form (website.view), optionally filled from a sent quarterly report.
 router.get('/website/documents/new', canView, async (req, res) => {
   const values = (await fromReport(req)) ?? {};
   return renderForm(req, res, { values });
 });
 
+// POST a new document (website.edit). The file or a library PDF (mediaId) is required.
+// Success: 303 to the new row, still off the website. Refused: the form again with
+// the messages and the status the service gave (413 too big, 422 otherwise).
 router.post('/website/documents', canEdit, upload, async (req, res) => {
   const values = fieldsOf(req);
   const file = fileOf(req);
   if (req.uploadError) return renderForm(req, res, { values, errors: { file: req.uploadError.message }, status: req.uploadError.status, fileSent: true });
   try {
+    // requireYear: a yearly section (annual reports, financials) must have its year.
     const doc = await createDocument(values, { file, req, requireYear: true });
     clearCache();
     flash(req, 'success', `“${doc.title}” added. It is not on the website until someone puts it there.${doc.untaggedPdf ? ` ${UNTAGGED_NOTE}` : ''}`);
@@ -232,11 +275,14 @@ router.post('/website/documents', canEdit, upload, async (req, res) => {
   }
 });
 
+// The :id from the address as a number, or a 404. Checked before any query, and before
+// any redirect builds a Location from it.
 function docId(req) {
   if (!ID_RE.test(req.params.id)) throw new HttpError(404, 'not_found', 'We could not find that document. It may have been removed.');
   return Number(req.params.id);
 }
 
+// GET the form for one document (website.view; read-only without website.edit).
 router.get('/website/documents/:id/edit', canView, async (req, res) => {
   const doc = await getDocument(docId(req));
   const values = {
@@ -253,6 +299,10 @@ router.get('/website/documents/:id/edit', canView, async (req, res) => {
   return renderForm(req, res, { doc, values });
 });
 
+// POST changes to one document (website.edit). A new file replaces the PDF; no file
+// keeps the old one. If the document is on the website, the service also asks for
+// website.publish (liveChangesNeedAdmin): a change visitors would see at once needs
+// someone who may publish.
 router.post('/website/documents/:id', canEdit, upload, async (req, res) => {
   const doc = await getDocument(docId(req));
   const values = fieldsOf(req);
@@ -274,6 +324,13 @@ router.post('/website/documents/:id', canEdit, upload, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Row actions: each answers with a flash and 303 back to the row.
 
+/**
+ * Run one row action. Success clears the CMS cache (the public pages list documents);
+ * a refusal the person can act on (an HttpError under 500 other than 404, such as 403
+ * approval_required or 422) becomes an error flash. A 404 or a server error goes to
+ * the error page. The caller then redirects back to the row either way.
+ * @param {(id: number) => Promise<void>} run sets its own success flash
+ */
 async function rowAction(req, res, run) {
   const id = docId(req);
   try {
@@ -285,6 +342,10 @@ async function rowAction(req, res, run) {
   }
 }
 
+// Put on the website / take off (website.publish). The PDF is checked again at publish
+// (pdf-safety.js on the stored bytes). Afterwards focus goes to the opposite button,
+// which is the one now on the row. From the moment the commit lands, /media/<id>
+// serves or refuses the PDF accordingly.
 router.post('/website/documents/:id/publish', canPublish, async (req, res) => {
   await rowAction(req, res, async (id) => {
     const out = await publishDocument(id, { req });
@@ -301,6 +362,11 @@ router.post('/website/documents/:id/unpublish', canPublish, async (req, res) => 
   return res.redirect(303, rowHref(req.params.id, 'publish'));
 });
 
+// Move up or down within its group (website.edit; when any document in the group is
+// published it also needs website.publish, since visitors see the new order at once).
+// The service refuses any
+// direction but 'up' or 'down' (422, shown as a flash); only a valid one is put in
+// ?focus=.
 router.post('/website/documents/:id/move', canEdit, async (req, res) => {
   const direction = str(req.body?.direction);
   await rowAction(req, res, async (id) => {
@@ -310,6 +376,11 @@ router.post('/website/documents/:id/move', canEdit, async (req, res) => {
   return res.redirect(303, rowHref(req.params.id, direction === 'up' || direction === 'down' ? direction : null));
 });
 
+// Delete the row (website.edit). Taking something down never waits, so even a
+// published document needs no website.publish here (services/media.js). The row is
+// removed for good (no Recently deleted for documents) and audited; its PDF stays in the
+// media library, so the document can be added again from there. The "Are you sure?"
+// is the shell's data-confirm dialog.
 router.post('/website/documents/:id/delete', canEdit, async (req, res) => {
   const id = docId(req);
   const doc = await getDocument(id);
@@ -325,7 +396,8 @@ router.post('/website/documents/:id/delete', canEdit, async (req, res) => {
   }
 });
 
-// An old link to one document lands on its row in the list.
+// An old link to one document lands on its row in the list. A non-numeric :id falls
+// through (next) to the admin 404, so the redirect only ever carries digits.
 router.get('/website/documents/:id', canView, (req, res, next) => {
   if (!ID_RE.test(req.params.id)) return next();
   return res.redirect(303, rowHref(req.params.id));
