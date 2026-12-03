@@ -3,6 +3,23 @@
 // lost the link), the List-Unsubscribe headers on the SES command, the opaque link, the
 // suppression list, the "mail not ready" hold (house rule 19), and the new caps.
 
+// How sending works (src/services/email.js sendEmail): pick the template, render its CMS
+// words with the data, add the category's line after the footer, check the
+// suppression list and the caps, then either log it (EMAIL_MODE=log, the default in
+// development and tests) or hand it to Amazon SES. Every outcome writes an email_log
+// row: logged, sent, suppressed, capped, held or failed.
+//
+// The categories decide who may stop an email: news, project updates and automatic
+// replies have a one-click stop link and List-Unsubscribe headers (what Gmail and
+// Yahoo require of bulk senders); service emails (an applicant's decision) and account
+// emails (invites, security alerts) cannot be stopped, and say why; staff alerts link to
+// their own settings.
+//
+// Set-up: one database with seed-demo.sql. beforeEach puts the transport back to log
+// mode; tests that need to read what SES would receive install fakeSes(), which
+// records each command (and can fail on demand). Recipients use a made-up domain,
+// because addresses at example.org are always only logged, never sent. No real email
+// leaves the machine: the SES client is always the fake.
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -19,6 +36,8 @@ const { default: config } = await import('../../src/config.js');
 const { createUser } = await import('../helpers/auth.js');
 
 /** Publish words for a CMS key the way the CMS does: a version, the pointer, a cache clear. */
+// Written straight to the CMS tables (not through versions.js) so a test can store words
+// the editor would refuse, such as a line without its {unsubscribe_link} token.
 async function publish(key, textValue) {
   const decl = REGISTRY_BY_KEY.get(key);
   let block = await db('content_blocks').where({ key }).first();
@@ -51,6 +70,8 @@ function fakeSes(fail = null) {
   };
 }
 
+// Fill every token a template declares: URL tokens with a plausible link, the rest with
+// V_<name>, so a missing or misplaced token is easy to spot in the output.
 const sampleData = (tpl) => Object.fromEntries(Object.entries(tpl.tokens).map(([name, d]) => [name, d.url ? `https://solomonriseandcare.org/x/${name}` : `V_${name}`]));
 const lineDefault = (kind) => REGISTRY_BY_KEY.get(UNSUBSCRIBE_LINES[kind]).default;
 const headerMap = (input) => Object.fromEntries((input.Content.Simple.Headers ?? []).map((h) => [h.Name, h.Value]));
@@ -66,6 +87,11 @@ after(() => {
   caps.setEmailCapsForTests(false);
 });
 
+// Every template is sent once through the fake SES client and checked: its category's
+// line in both text and HTML, a stop link whose token reads back to the right category
+// (or staff account), and List-Unsubscribe headers only where a stop is allowed. The
+// link is built in code, so even CMS words that lost the token still get it, and the
+// token is encrypted with a fresh IV: no address or address hash can be read from it.
 describe('the line after the footer, by category (D5)', () => {
   test('every template renders its category’s line in text and HTML, with a working link where it has one', async () => {
     const ses = fakeSes();
@@ -181,6 +207,9 @@ describe('for the quarterly report (email/report’s requests)', () => {
   });
 });
 
+// A stop is stored as a hash of the address (email_suppressions), never the address,
+// and matched without case. "all" stops the optional categories only; emails a person
+// needs (decisions, invites, security alerts, a staff reply) still go.
 describe('the suppression list (D5)', () => {
   test('a suppressed address gets status suppressed, an email_log row and no send', async () => {
     const to = 'stopped-news@srca-mail-test.org';
@@ -227,6 +256,9 @@ describe('the suppression list (D5)', () => {
   });
 });
 
+// Before SES is out of its sandbox or MAIL_FROM is set, sends are "held" (logged with a
+// reason) rather than thrown, so a public form or a job never fails because email is
+// not ready. Only errors that mean "not ready" are held; others are real failures.
 describe('mail not ready (house rule 19, call 32)', () => {
   test('MAIL_FROM blank: held and logged, in either mode, never thrown', async () => {
     for (const mode of ['log', 'ses']) {
@@ -263,6 +295,10 @@ describe('mail not ready (house rule 19, call 32)', () => {
   });
 });
 
+// Caps stop a bug or a stolen session from flooding anyone: three security alerts an
+// hour about one account, three project updates a day to one address. Suppressed and
+// held sends use none of the allowance. Caps are off by default in tests and switched
+// on per test with setEmailCapsForTests(true).
 describe('caps (R11)', () => {
   beforeEach(() => caps.setEmailCapsForTests(true));
 

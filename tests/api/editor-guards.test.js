@@ -121,7 +121,6 @@ async function session(roles) {
 
 /** A placeholder address, with a real table and download kind so Data's own 404 for
  * an unknown one does not hide its guard. */
-// (:table and :kind get real values so Data's own 404 does not answer before its guard.)
 const urlFor = (path) => sample(path.replace(':table', 'projects').replace(':kind', 'projects'));
 
 function send(s, route) {
