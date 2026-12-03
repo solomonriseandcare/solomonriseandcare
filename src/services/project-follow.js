@@ -40,7 +40,7 @@ export async function recordFollow(trx, { projectId, contactId, inquiryId = null
   if (!pid || !cid) throw new TypeError('recordFollow needs a project id and a contact id');
   const iid = inquiryId == null ? null : positiveId(inquiryId);
 
-  const project = await trx('projects as p').where('p.id', pid).whereRaw(LIVE_PROJECT_SQL).andWhere('p.is_example', false).first('p.id');
+  const project = await trx('projects as p').where('p.id', pid).whereRaw(LIVE_PROJECT_SQL).andWhere('p.is_example', false).andWhere('p.is_published', true).first('p.id');
   if (!project) return { followed: false, reason: 'not_followable' };
 
   const before = await trx('project_followers').where({ project_id: pid, contact_id: cid }).forUpdate().first('id', 'stopped_at');

@@ -31,6 +31,7 @@ import {
 import db from '../../db.js';
 import { bulkBarLocals, bulkConfirmChoice, bulkRequest, finishBulk, freshCodeOk, needsFreshCode, runBulk } from '../../admin/bulk.js';
 import { flash, formErrors, isId, lastOf, screenLocals } from '../../admin/inquiries-screen.js';
+import { contactEmailPrefs } from './inquiries-email-prefs.js';
 
 const router = Router();
 const canView = requireCan('crm.view');
@@ -106,6 +107,9 @@ async function renderContacts(req, res, { contact = null, form = null, errors = 
       prevHref: list.page > 1 ? `/admin/inquiries/contacts${keep({ page: String(list.page - 1) })}` : null,
       nextHref: list.page < list.pageCount ? `/admin/inquiries/contacts${keep({ page: String(list.page + 1) })}` : null,
       contact,
+      // "Emails they get" inside the panel (email-mail R15; the same partial is also its
+      // own page at /admin/inquiries/contacts/:id/email-prefs).
+      emailPrefs: contact ? await contactEmailPrefs(contact.id) : null,
       form,
       errors,
       values,
@@ -237,7 +241,15 @@ router.post('/inquiries/contacts/:id/email', canEdit, async (req, res, next) => 
   const values = { to: lastOf(req.body?.to), emailBody: lastOf(req.body?.body) };
   try {
     const r = await sendContactEmail(req.params.id, { toEmailId: values.to, body: values.emailBody }, { req });
-    flash(req, 'success', r.status === 'logged' ? 'Email saved in the history. This server writes emails to its log instead of sending them.' : `Email sent to ${r.to}. It is kept in the history.`);
+    flash(
+      req,
+      'success',
+      r.status === 'held'
+        ? 'Saved in the history. Email isn’t set up yet, so it was not sent.'
+        : r.status === 'logged'
+          ? 'Email saved in the history. This server writes emails to its log instead of sending them.'
+          : `Email sent to ${r.to}. It is kept in the history.`,
+    );
     return res.redirect(303, `/admin/inquiries/contacts/${req.params.id}#history`);
   } catch (err) {
     return redrawContact(req, res, err, 'email', values);

@@ -35,7 +35,7 @@ describe('Notifications', () => {
     const viewer = await session(['viewer']);
     assert.deepEqual(switches((await viewer.get('/admin/settings/notifications').expect(200)).text), { inquiries: false, weekly_summary: false });
     const editor = await session(['editor']);
-    assert.deepEqual(Object.keys(switches((await editor.get('/admin/settings/notifications').expect(200)).text)).sort(), ['applications', 'entries', 'inquiries', 'weekly_summary']);
+    assert.deepEqual(Object.keys(switches((await editor.get('/admin/settings/notifications').expect(200)).text)).sort(), ['applications', 'entries', 'inquiries'], 'no weekly summary for a Website editor (D4)');
   });
 
   test('the form saves every switch; JSON saves one; nothing is audited', async () => {

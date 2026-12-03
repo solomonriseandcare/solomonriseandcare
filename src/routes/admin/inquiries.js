@@ -181,7 +181,12 @@ router.post('/inquiries/messages/:id/reply', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'reply',
     run: (m) => sendContactEmail(m.recordId, { toEmailId: lastOf(req.body.to), body: lastOf(req.body.body), inquiryId: m.id }, { req }),
-    ok: (r) => (r.status === 'logged' ? `Reply saved with the message. This server writes emails to its log instead of sending them.` : `Reply sent to ${r.to}. It is kept with the message.`),
+    ok: (r) =>
+      r.status === 'held'
+        ? 'Saved in the history. Email isn’t set up yet, so it was not sent.'
+        : r.status === 'logged'
+          ? `Reply saved with the message. This server writes emails to its log instead of sending them.`
+          : `Reply sent to ${r.to}. It is kept with the message.`,
   }),
 );
 

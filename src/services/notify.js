@@ -90,6 +90,15 @@ export async function staffRecipients(kind, { trx } = {}) {
 }
 
 /**
+ * The staff unsubscribe line's target (email-mail R11): an account's own off link, or the
+ * team inbox's line when the recipient is the shared inbox (no account).
+ * @param {number|null|undefined} userId
+ */
+function staffLine(userId) {
+  return userId ? { userId } : { teamInbox: true };
+}
+
+/**
  * Send a staff email of `kind` to everyone who gets it. Call after commit. Never throws:
  * a failure is logged and the result is the statuses ('sent', 'logged', 'failed', or
  * 'capped' for a person over the hourly staff alert cap) of what was tried, in
@@ -102,7 +111,7 @@ export async function notifyStaff(kind, { data = {}, related, templateKey } = {}
   try {
     const recipients = await staffRecipients(kind);
     const key = templateKey ?? NOTIFY_TEMPLATES[kind];
-    const results = await Promise.all(recipients.map(({ to }) => sendEmail({ to, templateKey: key, data, related })));
+    const results = await Promise.all(recipients.map(({ to, userId }) => sendEmail({ to, templateKey: key, data, related, unsubscribe: staffLine(userId) })));
     return results.map((r) => r.status);
   } catch (err) {
     logger.error({ err: { name: err?.name, code: err?.code, message: err?.message }, kind }, 'notify: could not send staff emails');
@@ -157,7 +166,7 @@ export async function sendEntriesNotice({ now = new Date() } = {}) {
       out.skipped += 1;
       continue;
     }
-    const res = await sendEmail({ to: r.to, templateKey: 'entries_to_review', data: { count: out.count, link: `${publicBaseUrl}${TO_REVIEW_PATH}` }, related });
+    const res = await sendEmail({ to: r.to, templateKey: 'entries_to_review', data: { count: out.count, link: `${publicBaseUrl}${TO_REVIEW_PATH}` }, related, unsubscribe: staffLine(r.userId) });
     if (res.status === 'failed') out.failed += 1;
     else if (res.status === 'capped') out.capped += 1;
     else out.sent += 1;
@@ -275,6 +284,7 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
     const name = r.name?.trim() || oneLine(words.get(DIGEST_LINES.sharedInboxGreeting));
     out.push({
       to: r.to,
+      userId: r.userId,
       name,
       counts: c,
       data: { name, summary: blocks.join('\n\n'), inquiry_count: c.inquiriesWaiting, checkin_count: c.checkins, link: `${publicBaseUrl}/admin` },
@@ -302,8 +312,11 @@ export async function sendWeeklySummary({ now = new Date() } = {}) {
       continue;
     }
     // One at a time: a handful of staff, and SES's per-second limit is low.
-    const res = await sendEmail({ to: r.to, templateKey: 'overdue_digest', data: r.data, related });
+    const res = await sendEmail({ to: r.to, templateKey: 'overdue_digest', data: r.data, related, unsubscribe: staffLine(r.userId) });
+    // held (mail not ready) and capped are tried again by the next run (only sent and
+    // logged count in alreadySent), so they are not counted as sent.
     if (res.status === 'failed') out.failed += 1;
+    else if (res.status === 'held' || res.status === 'capped') out.held = (out.held ?? 0) + 1;
     else out.sent += 1;
   }
   return out;

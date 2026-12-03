@@ -422,14 +422,16 @@ describe('digest.send', () => {
     assert.deepEqual(logged.map((r) => r.status), ['failed', 'sent']);
   });
 
-  test('a rejected send leaves the address out of the application log, and keeps it in email_log', async () => {
+  // MessageRejected is "mail not ready" since the email lane (house rule 19): the send is
+  // held, not failed (the next test). Another SES error still fails.
+  test('a failed send leaves the address out of the application log, and keeps it in email_log', async () => {
     email.setEmailTransportForTests({
       mode: 'ses',
       sesClient: {
         async send(cmd) {
           const to = cmd.input.Destination.ToAddresses[0];
           throw Object.assign(new Error(`Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: ${to}`), {
-            name: 'MessageRejected',
+            name: 'TooManyRequestsException',
             $metadata: { httpStatusCode: 400 },
           });
         },
@@ -457,6 +459,41 @@ describe('digest.send', () => {
       assert.ok(row, 'the log line points at its email_log row');
       assert.ok(row.error.includes(row.to_email), 'email_log keeps the full reason');
     }
+  });
+
+  test('a send SES refuses as not ready (MessageRejected) is held: a warning without the address, email_log keeps the reason', async () => {
+    email.setEmailTransportForTests({
+      mode: 'ses',
+      sesClient: {
+        async send(cmd) {
+          const to = cmd.input.Destination.ToAddresses[0];
+          throw Object.assign(new Error(`Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: ${to}`), {
+            name: 'MessageRejected',
+            $metadata: { httpStatusCode: 400 },
+          });
+        },
+      },
+    });
+    const warned = [];
+    const original = logger.warn;
+    logger.warn = (...args) => warned.push(args);
+    let out;
+    try {
+      // Two weeks on, so the rows of the tests above are untouched.
+      out = await notify.sendWeeklySummary({ now: new Date(Date.now() + 14 * 86_400_000) });
+    } finally {
+      logger.warn = original;
+    }
+    assert.equal(out.failed, 0, 'held is not failed');
+    const lines = warned.filter(([, msg]) => msg === 'email: held, Amazon SES is not ready to send');
+    assert.ok(lines.length >= 2);
+    for (const [obj] of lines) {
+      const text = JSON.stringify(obj);
+      for (const to of [owner.email, admin.email]) assert.ok(!text.includes(to), 'no recipient address in the log');
+    }
+    const rows = await db('email_log').where({ template_key: 'overdue_digest', related_id: out.date, status: 'held' });
+    assert.ok(rows.length >= 2, 'held rows in email_log');
+    for (const row of rows) assert.ok(row.error.includes(row.to_email), 'email_log keeps the full reason');
   });
 
   test('every word of the list is the owner\'s to change (§8.1, §13)', async () => {

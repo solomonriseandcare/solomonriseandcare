@@ -60,6 +60,19 @@ what we need to do that.
 tick before sending. We send you news only if you also tick the box asking for it, and
 you can ask us to stop at any time.
 
+**Emails we send you.** When you send a form, we send you an automatic reply. If a form
+is about one project and you tick "Email me updates on" that project, we email you when
+there is news from it, at most once a day. Every email we send has a link at the bottom
+to stop emails like it, or every news, project update and automatic email from us, and
+your email program's own unsubscribe button works too. Emails about your own application
+to our University board, and security emails for SRCA staff accounts, are about your own
+application or account, so they still come; to stop an application email, reply to it.
+
+**When you ask us to stop.** We keep a scrambled form of your email address (a SHA-256
+hash) on a list of addresses we must not email, so that we never email you again by
+mistake, even after your other details are deleted. The list holds no names or other
+details, and the scrambled form cannot simply be turned back into your address.
+
 **Internet addresses.** When you send a form, we keep your internet (IP) address only in
 a scrambled form (a salted hash) that cannot be turned back into the address. We use it
 to protect our forms from spam and abuse.
@@ -89,7 +102,10 @@ step. This website does not pass your information to anyone else.
 
 **Services we use.** This website and its database are hosted by Amazon Web Services
 (AWS) in Sydney, Australia. Emails we send, such as the automatic reply to your
-message, go through Amazon's email service.
+message, go through Amazon's email service. To help us write our quarterly report, the
+public figures and the text of stories already published on our website, without names,
+are sent to Anthropic to draft a quarterly report that a staff member edits. Your
+messages, contact details and other personal information are never sent to Anthropic.
 
 **How long we keep it.** We keep your messages and contact details for as long as we
 need them to work with you, and you can ask us to delete them at any time. When we
@@ -105,8 +121,10 @@ removed from the website straight away. Project locations are shown at area leve
 exact locations recorded by our field staff are seen only by our staff.
 
 **Your choices.** You can ask us what information we hold about you, ask us to correct
-or delete it, or ask us to stop sending you news. Please use the form on our
-[Contact page](/contact) and tell us what you would like us to do.
+or delete it, or ask us to stop sending you news. To stop emails, use the link at the
+bottom of any email from us, or reply to it with the word "unsubscribe". For anything
+else, please use the form on our [Contact page](/contact) and tell us what you would
+like us to do.
 
 **Changes to this policy.** When this policy changes, we will update this page.
 

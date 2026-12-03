@@ -1151,7 +1151,12 @@ export async function sendContactEmail(recordId, input, opts = {}) {
     throw new HttpError(429, 'email_capped', 'SRCA has sent a lot of email in the last hour, so this reply was not sent and nothing was saved. Your reply is still below: try again later.', { field: 'body' });
   }
   const logged = sent.id ? await db('email_log').where({ id: sent.id }).first('subject') : null;
-  const notDelivered = sent.status === 'logged' ? `\n\n(Not delivered: ${sent.error ? 'the address is an example that cannot receive email' : 'this server writes emails to its log instead of sending them'}.)` : '';
+  const notDelivered =
+    sent.status === 'logged'
+      ? `\n\n(Not delivered: ${sent.error ? 'the address is an example that cannot receive email' : 'this server writes emails to its log instead of sending them'}.)`
+      : sent.status === 'held'
+        ? '\n\n(Not sent: email isn’t set up yet.)'
+        : '';
   return db.transaction(async (trx) => {
     const rec = await lockRecord(trx, rid);
     const target = await inquiriesAnswered(trx, rid, v.inquiryId ?? 'all');
