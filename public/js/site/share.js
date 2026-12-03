@@ -2,7 +2,8 @@
 // which the share page shows too, like every page. Without this script every button is a plain
 // link (the platform's share address, or the share page's steps for Instagram and
 // TikTok) and the link to share is shown in a box to copy by hand. With it:
-//   - Copy link copies the link (Clipboard API) and says so;
+//   - Copy link copies the link (Clipboard API) and says so; if the browser refuses,
+//     the box with the link comes back, focused and selected, for copying by hand;
 //   - Instagram and TikTok: no website can fill in a post. Where the browser can share
 //     files (navigator.canShare), the button copies the caption and opens the phone's
 //     share sheet with the flyer, then says "Caption copied: paste it in your post…".
@@ -70,14 +71,25 @@ function setup(root) {
     }
   };
 
-  // Copy link: shown only where the browser can copy; the box stays for copying by hand.
+  // Copy link: shown only where the browser can copy, and the box for copying by hand is
+  // then hidden. If the browser still refuses the write (a WebView or a setting that
+  // denies the clipboard), the box comes back with the link focused and selected, so the
+  // visitor can copy it by hand and a screen reader announces the labelled field.
   const copyButton = root.querySelector('[data-share-copy]');
   if (copyButton && navigator.clipboard?.writeText) {
     copyButton.hidden = false;
     const line = root.querySelector('[data-share-link-line]');
     if (line) line.hidden = true;
     copyButton.addEventListener('click', async () => {
-      if (await copy(data.link)) say(status, data.linkCopied);
+      if (await copy(data.link)) {
+        say(status, data.linkCopied);
+        return;
+      }
+      if (!line) return;
+      line.hidden = false;
+      const input = line.querySelector('input');
+      input?.focus();
+      input?.select();
     });
   }
 
