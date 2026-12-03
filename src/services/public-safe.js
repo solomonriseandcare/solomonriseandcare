@@ -478,10 +478,13 @@ export function scrubNames(text, names, replacement = 'a community member') {
  * clock (the staff_time_zone setting, else STAFF_TZ, the zone srca_today() reads).
  * Report periods are staff calendar days; compared with a bare 'YYYY-MM-DD',
  * published_at (timestamptz) would be cut at midnight in the database session's time
- * zone (UTC), 11 hours off Honiara's day.
+ * zone (UTC), 11 hours off Honiara's day. Also used by quarterly-reports.js
+ * (notOnWebsite), so Send checks the same stories the draft was written from. Inside a
+ * transaction (`conn` is not the pool) the setting is read on that connection, as
+ * staffToday does, never on a second pooled one.
  */
-async function storyWindow(conn, periodStart, periodEnd) {
-  const tz = (await getSetting('staff_time_zone')) || config.staffTz;
+export async function storyWindow(conn, periodStart, periodEnd) {
+  const tz = (await getSetting('staff_time_zone', conn === db ? undefined : { trx: conn })) || config.staffTz;
   return {
     publishedFrom: conn.raw('(?::date)::timestamp at time zone ?', [periodStart, tz]),
     publishedTo: conn.raw('(?::date + 1)::timestamp at time zone ?', [periodEnd, tz]),

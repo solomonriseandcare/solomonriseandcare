@@ -59,7 +59,7 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
-import { collectFacts, forAi, listPublicProjects, listPublicStories } from './public-safe.js';
+import { collectFacts, forAi, listPublicProjects, listPublicStories, storyWindow } from './public-safe.js';
 import { getSetting } from './settings.js';
 import { staffToday } from './due-state.js';
 import { MADE_BY_ITS_FIRST_INQUIRY } from './crm-model.js';
@@ -819,9 +819,9 @@ async function notOnWebsite(report, conn) {
     }
   }
 
-  // Stories published in the report's period (staff calendar days, as collectFacts reads them).
-  const from = conn.raw('(?::date)::timestamp at time zone ?', [report.periodStart, config.staffTz]);
-  const to = conn.raw('(?::date + 1)::timestamp at time zone ?', [report.periodEnd, config.staffTz]);
+  // Stories published in the report's period: the window collectFacts reads them by
+  // (storyWindow: staff calendar days on the staff_time_zone setting, else STAFF_TZ).
+  const { publishedFrom: from, publishedTo: to } = await storyWindow(conn, report.periodStart, report.periodEnd);
   const stories = await conn('stories as s')
     .join('story_versions as v', 'v.id', 's.published_version_id')
     .where('s.is_example', false)
