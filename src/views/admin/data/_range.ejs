@@ -4,6 +4,9 @@
   form with two date boxes and Show (no script, no auto-submit). A bad range shows the
   default period and one error here. Locals: ranges [{ key, label, current, href }],
   custom { from, to, min, max, error }.
+  Included by insights.ejs. The date boxes' min and max are a hint only: the server
+  checks the range again (services/insights.js parseCustomRange). "the last 3 months"
+  below matches DEFAULT_RANGE there.
 %>
 <nav class="range-chips" aria-label="Period">
   <ul>

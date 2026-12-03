@@ -6,6 +6,8 @@
   show as removable chips inside the form, so a folded phone toolbar opens and counts
   them. Locals: indicators { rows, filters, narrowed }, choices { projects, pillars },
   indicatorFilters { chips, clearHref }, win, periodQuery, dayText.
+  Included by insights.ejs; built by GET /admin/data. A dash shown for "no value" is
+  aria-hidden, with words for screen readers beside it.
 %><%
   const f = indicators.filters;
   const sel = (a, b) => (String(a ?? '') === String(b ?? '') ? ' selected' : '');
@@ -15,6 +17,7 @@
   <h2 id="ind-title" class="card__title data-card__title">Indicators</h2>
   <p class="muted">Every number SRCA tracks, as it stood on <%= dayText(win.to) %>, from approved field entries.</p>
 
+<%# The filters: hidden inputs keep the page's period, so filtering never resets it. -%>
   <form class="toolbar ind-filters" method="get" action="/admin/data#indicators" role="search" aria-label="Filter the indicators">
     <input type="hidden" name="range" value="<%= win.key %>">
     <% if (win.key === 'custom') { %><input type="hidden" name="from" value="<%= win.from %>"><input type="hidden" name="to" value="<%= win.to %>"><% } %>
@@ -50,6 +53,10 @@
   <% if (!indicators.rows.length) { %>
   <p class="muted"><%= filtered ? 'No indicator matches these filters.' : 'No indicators yet. Add them in Projects → Tags & indicators.' %></p>
   <% } else { %>
+<%#
+  One block per indicator: its figures in a description list, and each project's reading
+  in a folded table.
+-%>
   <ul class="ind-list" aria-label="Indicators">
     <% for (const r of indicators.rows) { %>
     <li class="ind">

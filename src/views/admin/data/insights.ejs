@@ -6,17 +6,23 @@
   stats, data, inquiriesChart, entriesChart, viewsChart, sources, projectViews,
   downloads, canTables, firstViewDay; final polish: custom (the custom range form,
   R30), indicators, choices, periodQuery (the Indicators section, R31).
+  Rendered by GET /admin/data (routes/admin/data.js, insights.view). Nothing here needs
+  JavaScript: the tooltips script at the bottom only adds hover tips. Empty periods get
+  a sentence instead of an empty chart.
 %>
 <%- include('../../partials/admin/page-header', { title: 'Data', lede: 'How SRCA’s work is going, in numbers. Choose a period.' }) %>
 
+<%# The period chips and the custom From/To form, then the period in words. -%>
 <%- include('_range', { ranges, custom, dayText }) %>
 <p class="muted data-period"><%= win.label %>: <%= win.text %><% if (win.key === 'custom') { %> (<%= win.days === 1 ? '1 day' : `${win.days} days` %>)<% } %></p>
 
+<%# The four headline numbers, each with its change on the period before. -%>
 <section class="data-stats" aria-label="This period at a glance">
   <% for (const s of stats) { %><%- include('../../partials/admin/charts/stat', { label: s.label, value: s.value, change: s.change }) %><% } %>
 </section>
 
 <div class="ins-grid">
+<%# Card 1: inquiries by week or month, stacked by kind, with every kind in a table. -%>
   <section class="card data-card" aria-labelledby="ins-inq-title">
     <h2 id="ins-inq-title" class="card__title data-card__title">Inquiries by <%= data.inquiries.unit %>, by kind</h2>
     <% if (data.inquiries.total === 0) { %>
@@ -39,6 +45,7 @@
     <p class="field__help">Messages sent from the website’s forms, not counting suspected spam.</p>
   </section>
 
+<%# Card 2: reply speed (mean, median, share on time) and where inquiries came from. -%>
   <section class="card data-card" aria-labelledby="ins-reply-title">
     <h2 id="ins-reply-title" class="card__title data-card__title">How fast the team replies</h2>
     <% if (data.reply.averageDays === null) { %>
@@ -57,6 +64,7 @@
     <p class="field__help">Working days (Monday to Friday, not counting public holidays) from when a message arrived to the team’s first reply. The average is the mean over the messages answered in this period<% if (data.reply.medianDays !== null) { %>; the median is <%= data.reply.medianDays.toLocaleString('en-US') %> working <%= data.reply.medianDays === 1 ? 'day' : 'days' %><% } %>. The Dashboard shows the median over the last 30 days. Messages not answered in <%= data.reply.limitDays %> working days count as late.</p>
   </section>
 
+<%# Card 3: field entries per week or month (approved, sent back), with received and waiting in its table. -%>
   <section class="card data-card" aria-labelledby="ins-ent-title">
     <h2 id="ins-ent-title" class="card__title data-card__title">Field entries per <%= data.entries.unit %></h2>
     <% if (data.entries.buckets.every((b) => b.received === 0)) { %>
@@ -67,6 +75,10 @@
     <p class="field__help">Entries received from field staff. Approved: approved now. Sent back: sent back for changes at least once.</p>
   </section>
 
+<%#
+  Card 4: each field worker's entries, on-time share and sent-back count. A dash is
+  hidden from screen readers, which hear "Not measured" instead.
+-%>
   <section class="card data-card" aria-labelledby="ins-workers-title">
     <h2 id="ins-workers-title" class="card__title data-card__title">Field workers</h2>
     <% if (data.workers.length) { %>
@@ -92,6 +104,10 @@
     <p class="field__help">On time: of the entries that answered a To do item, the share made on the phone on or before its last day. “–” means none answered a To do item.</p>
   </section>
 
+<%#
+  Card 5: each live project's progress today (not the period). A <progress> bar for a
+  goal, named with the project and its reading.
+-%>
   <section class="card data-card" aria-labelledby="ins-prog-title">
     <h2 id="ins-prog-title" class="card__title data-card__title">Project progress</h2>
     <p class="muted">Today, whatever the period.</p>
@@ -114,6 +130,7 @@
     <% } %>
   </section>
 
+<%# Card 6: page views, the most-viewed projects and every page. -%>
   <section class="card data-card" aria-labelledby="ins-web-title">
     <h2 id="ins-web-title" class="card__title data-card__title">Website page views by <%= win.monthlyBucket %></h2>
     <% if (data.views.total === 0) { %>
@@ -144,6 +161,7 @@
   </section>
 </div>
 
+<%# Below the grid: Indicators, the downloads, and the link to Tables for admins. -%>
 <%- include('_indicators', { indicators, choices, win, periodQuery, dayText }) %>
 
 <%- include('_downloads', { downloads }) %>

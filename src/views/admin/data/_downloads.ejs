@@ -1,8 +1,11 @@
 <%#
-  "Download a spreadsheet" (brief 2.9, prototype #a-data): the four CSV files, each
+  "Download a spreadsheet" (brief 2.9, prototype #a-data): the CSV files (inquiries,
+  contacts, field entries, projects, hosting costs: services/exports.js), each listed
   only for someone allowed it (admins). Each link opens a confirmation page that says
   how many rows the file will have. Locals: downloads [{ kind, title, description,
   rangeNote, href }].
+  Included by insights.ejs. The visually hidden words make each link's name unique
+  ("Download CSV of contacts"), not five links called "Download CSV".
 %>
 <section class="card data-card data-downloads-card" id="downloads" aria-labelledby="downloads-title">
   <h2 id="downloads-title" class="card__title data-card__title">Download a spreadsheet</h2>

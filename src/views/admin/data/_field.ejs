@@ -5,6 +5,10 @@
   A reference to a small table is a dropdown; to a big one it is a text box for the
   row's number with a search list that public/js/admin/data.js fills as you type
   (without JavaScript, the number from the linked list works the same).
+  Included by form.ejs once per field. Accessibility: every input has a <label for>;
+  help and the error are tied to it with aria-describedby, and an error also sets
+  aria-invalid. The attribute strings built below are fixed text plus ids made from
+  column names, which is why they are printed with the unescaped output tag.
 %><%
   const ids = [];
   if (f.help || f.search) ids.push(`${f.id}-help`);
@@ -13,6 +17,7 @@
   const invalid = f.error ? ' aria-invalid="true"' : '';
   const req = f.required ? ' required' : '';
 %>
+<%# A tick box: the label follows the box, as the shared .check style expects. -%>
 <% if (f.type === 'boolean') { %>
 <div class="check field">
   <input type="checkbox" id="<%= f.id %>" name="<%= f.name %>"<%= f.checked ? ' checked' : '' %><%- invalid %><%- describedBy %>>
@@ -24,14 +29,20 @@
 <div class="field">
   <label class="field__label" for="<%= f.id %>"><%= f.label %><%= f.required ? '' : ' (optional)' %></label>
   <% if (f.help || f.search) { %><span class="field__help" id="<%= f.id %>-help"><%= f.help ?? '' %><% if (f.search) { %><%= f.help ? ' ' : '' %>Type a few letters to search, or the number shown in <a href="<%= f.search.listHref %>">the list</a>.<% if (f.search.label) { %> Now: <%= f.search.label %>.<% } %><% } %></span><% } %>
+<%#
+  A list of choices (a choice column, or a reference to a small table): a <select> whose
+  first option is empty, worded by blankLabel (Choose…, The usual, or (none)).
+-%>
   <% if (f.options) { %>
   <select class="control" id="<%= f.id %>" name="<%= f.name %>"<%- req %><%- invalid %><%- describedBy %>>
     <option value=""><%= f.blankLabel %></option>
     <% for (const o of f.options) { %><option value="<%= o.value %>"<%= String(o.value) === String(f.value) ? ' selected' : '' %>><%= o.label %></option><% } %>
   </select>
+<%# A reference to a big table: the row's number, with a datalist public/js/admin/data.js fills. -%>
   <% } else if (f.search) { %>
   <input class="control" id="<%= f.id %>" name="<%= f.name %>" type="text" autocomplete="off" value="<%= f.value %>" list="<%= f.id %>-options" data-ref-search="<%= f.search.url %>"<%- req %><%- invalid %><%- describedBy %>>
   <datalist id="<%= f.id %>-options"></datalist>
+<%# Long text and JSON: a textarea. -%>
   <% } else if (f.type === 'longtext' || f.type === 'json') { %>
   <textarea class="control" id="<%= f.id %>" name="<%= f.name %>" rows="<%= f.type === 'json' ? 4 : 5 %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><%- req %><%- invalid %><%- describedBy %>><%= f.value %></textarea>
   <% } else { %>
