@@ -20,7 +20,7 @@
 // CSRF check on every POST (app.js). Each handler adds its own capability:
 //   GET  /admin/website                      website.view  the editor screen
 //   POST /admin/website/projects             website.publish  Projects on the website
-//   POST /admin/website/example-projects     settings.manage  the example-projects switch
+//   POST /admin/website/example-projects     settings.manage  the example-projects switches
 //   GET  /admin/website/key-figures          website.view  JSON for the figure panel
 //   POST /admin/website/key-figures          settings.manage  choose a headline figure
 //   POST /admin/website/share-kit            website.publish  link and buttons
@@ -37,7 +37,7 @@ import { TOKENS, declarationFor, isDeclared } from '../../services/cms.js';
 import { destinationPages } from '../../services/approvals-website.js';
 import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
 import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, countExampleProjects, framingStaleText, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
-import { getSetting, setSetting } from '../../services/settings.js';
+import { getSetting, setSettings } from '../../services/settings.js';
 import { chooseKeyFigure, indicatorChoices, keyFigureSlots, pillarChoices } from '../../services/key-figures.js';
 import multer from 'multer';
 import QRCode from 'qrcode';
@@ -89,6 +89,7 @@ async function render(req, res, current, views, { projects = null, exampleProjec
   const perms = permissions(req.user);
   const onProjects = current.kind === 'projects';
   const showExampleProjects = onProjects ? Boolean(await getSetting('show_example_projects')) : false;
+  const labelExampleProjects = onProjects ? Boolean(await getSetting('label_example_projects')) : true;
   const [keyFigures, indicators, pillars] = onProjects ? await Promise.all([keyFigureSlots(), indicatorChoices(), pillarChoices()]) : [null, null, null];
   const shareKit = current.kind === 'share-kit' ? await shareKitLocals(req) : null;
   const groups = VIEW_GROUPS.map((g) => ({ ...g, views: views.filter((v) => v.group === g.id) })).filter((g) => g.views.length);
@@ -122,6 +123,7 @@ async function render(req, res, current, views, { projects = null, exampleProjec
       cardTextMax: CARD_TEXT_MAX,
       waitingForEntryText: WAITING_FOR_ENTRY_TEXT,
       showExampleProjects,
+      labelExampleProjects,
       keyFigures,
       indicators,
       pillars,
@@ -329,19 +331,43 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
 });
 
 // ---------------------------------------------------------------------------------
-// Show example projects on the website (final polish R56, D7): admins only
-// (settings.manage), audited settings.update by the settings service. A Website editor
-// sees the switch read-only and this route answers them 403.
+// The Example projects card: "Show example projects on the website" (final polish R56,
+// D7) and "Mark example projects with an Example label" (Julian, 2026-12-03, DECISIONS
+// §151). Admins only (settings.manage), audited settings.update by the settings service.
+// A Website editor sees the switches read-only and this route answers them 403.
+//
+// Lost updates (as Settings → Organization, routes/admin/settings.js): the card posts
+// the values it was drawn with as was_show and was_label, and only a switch this person
+// flipped is written, so a page opened before another admin's save never puts back the
+// old value of the other switch. A post without was_show (a page from before this card
+// had two switches) writes Show as before; the label is written only by a page that drew
+// its box (was_label present), so such an old page leaves it alone.
+
+const ticked = (v) => firstOf(v) === '1';
+const flipped = (b, name) => !Object.hasOwn(b, `was_${name}`) || ticked(b[name]) !== ticked(b[`was_${name}`]);
 
 router.post('/website/example-projects', requireCan('settings.manage'), async (req, res) => {
-  const on = firstOf(req.body?.show) === '1';
-  await setSetting('show_example_projects', on, req.user, { req });
-  // Public pages read the switch in SQL on every request; the content cache holds no
-  // projects, so nothing else needs clearing.
-  req.session.flash = {
-    type: 'success',
-    message: on ? 'Example projects now show on the website, each with its Example label.' : 'Example projects no longer show on the website.',
-  };
+  const b = req.body ?? {};
+  const patch = {};
+  if (flipped(b, 'show')) patch.show_example_projects = ticked(b.show);
+  if (Object.hasOwn(b, 'was_label') && flipped(b, 'label')) patch.label_example_projects = ticked(b.label);
+  const changed = await setSettings(patch, req.user, { req });
+  // Public pages read Show in SQL on every request and the label through the settings
+  // cache (this server's is cleared on a change; another server's within 10 s); the
+  // content cache holds no projects, so nothing else needs clearing.
+  if (!changed.length) {
+    req.session.flash = { type: 'info', message: 'Nothing changed.' };
+    return res.redirect(303, viewUrl('projects'));
+  }
+  const [show, label] = await Promise.all([getSetting('show_example_projects'), getSetting('label_example_projects')]);
+  const message = show
+    ? label
+      ? 'Example projects now show on the website, each with its Example label.'
+      : 'Example projects now show on the website, without an Example label.'
+    : changed.includes('label_example_projects')
+      ? `Saved. Example projects don’t show on the website; when they do, they will ${label ? 'carry an Example label' : 'have no Example label'}.`
+      : 'Example projects no longer show on the website.';
+  req.session.flash = { type: 'success', message };
   return res.redirect(303, viewUrl('projects'));
 });
 

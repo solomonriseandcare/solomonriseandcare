@@ -58,6 +58,8 @@ describe('defaults', () => {
         { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees', pillar: null },
       ],
       show_example_projects: false,
+      // Julian, 2026-12-03 (DECISIONS §151): on unless an admin turns it off, no row needed.
+      label_example_projects: true,
       share_kit: {
         text: null,
         hashtags: [],

@@ -518,6 +518,7 @@ const SETTING_LABELS = Object.freeze({
   require_mfa_for_field: 'Require sign-in codes for field accounts',
   // Final polish (D5, D7, R14, R32, R41).
   show_example_projects: 'Show example projects on the website',
+  label_example_projects: 'Mark example projects with an Example label',
   key_figures: 'The three impact numbers',
   share_kit: 'Share kit',
   news_sending_enabled: 'Send news (quarterly reports)',
