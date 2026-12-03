@@ -1992,14 +1992,19 @@ export async function setPictureFraming(trx, mediaId, focalX, focalY, { req, use
 
 /**
  * The Website editor's "Show on website" switch (Projects on the website): the same
- * column as the project page's switch, with the same permission and audit.
+ * column as the project page's switch, with the same permission and audit. With
+ * `opts.trx` it runs in the caller's transaction (project-website.js saves a project's
+ * framing, this switch and its map pin as one change), else in its own.
+ * @param {number|string} projectId
+ * @param {boolean} on
+ * @param {{req?: object, user?: object, trx?: import('knex').Knex.Transaction}} [opts]
  * @returns {Promise<{changed: boolean}>}
  */
 export async function setProjectShown(projectId, on, opts = {}) {
   const id = parseProjectId(projectId);
   const user = actor(opts);
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what the website shows.');
-  return db.transaction(async (trx) => {
+  const run = async (trx) => {
     const before = await lockProject(trx, id);
     if (Boolean(before.is_published) === Boolean(on)) return { changed: false };
     // A draft or a project in Recently deleted is never on the website (R18, R19; the
@@ -2009,7 +2014,8 @@ export async function setProjectShown(projectId, on, opts = {}) {
     await trx('projects').where({ id }).update({ is_published: Boolean(on) });
     await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: { is_published: before.is_published }, after: { is_published: Boolean(on) } }, trx);
     return { changed: true };
-  });
+  };
+  return opts.trx ? run(opts.trx) : db.transaction(run);
 }
 
 

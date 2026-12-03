@@ -17,9 +17,10 @@
 // admin/website/_projects.ejs. Needs website.publish (admins and Website editors);
 // checked here as well as at the route. Tables: projects, project_versions, media,
 // map_pins, map_pin_versions and v_project_progress (read); writes go through
-// projects.js (is_published, media framing) and pins.js (map_pins), each audited there.
-// "Live at once": there is no draft step for these switches; the CMS snapshot is
-// cleared after a framing change so public pages pick it up.
+// projects.js (is_published, media framing) and pins.js (map_pins), each audited there,
+// all in one transaction per project (saveProjectWebsite). "Live at once": there is no
+// draft step for these switches; the CMS snapshot is cleared after a framing change
+// (after commit) so public pages pick it up.
 
 import db from '../db.js';
 import { can } from '../middleware/roles.js';
@@ -149,12 +150,25 @@ export const framingStaleText = (name) => `Someone changed the framing of ${name
 export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
   const actor = user ?? req?.user;
   if (!can(actor, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
-  // Read the row as the list shows it (outside a transaction). The stale checks below
-  // compare with the screen's tokens; each write after them takes its own lock and
-  // transaction (framing, then Show on website, then the pin), so they are not one
-  // atomic change: a failure in a later step leaves the earlier ones saved.
-  const all = await listWebsiteProjects();
-  const row = all.find((p) => p.id === Number(projectId));
+  const id = Number(projectId);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(404, 'not_found', 'That project was not found. It may have been removed.');
+  // One transaction: the project row is locked first (the order the project page's Save
+  // uses: project, then the picture, then the pin), the row is read as the list shows
+  // it under that lock and compared with the screen's tokens, then the framing, Show on
+  // website and the pin are written. A refusal in any step (a stale token, a pin the map
+  // refuses) rolls back the whole project's change.
+  const out = await db.transaction((trx) => saveProjectWebsiteIn(trx, id, input, actor, req));
+  if (out.framed) clearCmsCache();
+  return { changed: out.changed };
+}
+
+/** saveProjectWebsite's body, inside its transaction; `framed` says the CMS cache needs clearing after commit. */
+async function saveProjectWebsiteIn(trx, projectId, input, actor, req) {
+  // The lock checkins.lockProject takes (FOR NO KEY UPDATE), with this screen's 404.
+  const locked = await trx('projects').where({ id: projectId }).forNoKeyUpdate().first('id');
+  if (!locked) throw new HttpError(404, 'not_found', 'That project was not found. It may have been removed.');
+  const all = await listWebsiteProjects({ trx });
+  const row = all.find((p) => p.id === projectId);
   if (!row) throw new HttpError(404, 'not_found', 'That project was not found. It may have been removed.');
   if (input.expectedUpdatedAt && !sameTime(input.expectedUpdatedAt, row.updatedAt)) throw stale(row.name);
   if (input.expectedPinUpdatedAt && row.pinUpdatedAt && !sameTime(input.expectedPinUpdatedAt, row.pinUpdatedAt)) throw stale(row.name);
@@ -170,19 +184,19 @@ export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
   if (onMap && !cardText) throw new HttpError(422, 'text_required', 'Add the text shown on the map card: one short sentence.', { field: 'cardText' });
 
   let changed = false;
+  let framed = false;
   // The framing first (a stale one refuses before anything else is written), only onto
   // the picture the screen showed (not one changed since), and only over the framing
   // the screen showed (`expected`, when given: else 409).
   if (input.framing && input.framing.mediaId === row.thumbMediaId) {
     const { focalX, focalY, expected } = input.framing;
     const framingOpts = { req, user: actor, reason: 'Framing set in Projects on the website', expected, staleMessage: framingStaleText(row.name) };
-    const framed = await db.transaction((trx) => setPictureFraming(trx, row.thumbMediaId, focalX, focalY, framingOpts));
-    if (framed) clearCmsCache();
+    framed = await setPictureFraming(trx, row.thumbMediaId, focalX, focalY, framingOpts);
     changed = changed || framed;
   }
   if (show !== row.showOnWebsite) {
-    // The project page's own switch (projects.setProjectShown): one audit row, the lock.
-    const out = await setProjectShown(row.id, show, { req, user: actor });
+    // The project page's own switch (projects.setProjectShown): one audit row, in this transaction.
+    const out = await setProjectShown(row.id, show, { req, user: actor, trx });
     changed = changed || out.changed;
   }
   const textChanged = cardText !== String(row.cardText ?? '').trim();
@@ -191,10 +205,10 @@ export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
   if (onMap !== row.onMap || (textChanged && (onMap || (row.pinId && cardText)))) {
     // The project page's Featured switch (pins.setProjectFeature): on = published at
     // once, hidden publicly until an approved entry; off = back to draft, text kept.
-    const out = await db.transaction((trx) => setProjectFeature(trx, row.id, { featured: onMap, cardText }, { req, user: actor }));
+    const out = await setProjectFeature(trx, row.id, { featured: onMap, cardText }, { req, user: actor });
     changed = changed || out.changed;
   }
-  return { changed };
+  return { changed, framed };
 }
 
 /**
