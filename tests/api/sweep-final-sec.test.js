@@ -8,7 +8,9 @@
 //     only to people who may open Projects;
 //   - an approved field photo stops being public (/media/:id) once its project is in
 //     Recently deleted or hidden from the website, unless a live website record of
-//     another live project (or a website image) still shows it.
+//     another live project (or a website image) still shows it;
+//   - a quarterly report whose words still name a project or story that left the
+//     website after the draft was made cannot be sent until that part is taken out.
 //
 // Set-up: one database with seed-demo.sql (a withdrawn story, a photo waiting for
 // review, pins); sessions from signedInCookie().
@@ -320,5 +322,64 @@ describe('a field photo leaves the public with its project (DECISIONS §104)', (
     // Once that project leaves the website too, nothing live shows it.
     await projects.setProjectShown(other.id, false, { user: adminUser });
     await visitor(photo).expect(404);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('a quarterly report that names something no longer on the website is not sent', () => {
+  test('a deleted project and a withdrawn story block Send until their words are taken out', async () => {
+    const qr = await import('../../src/services/quarterly-reports.js');
+    const projects = await import('../../src/services/projects.js');
+    const [admin, field] = await Promise.all([signedInCookie(['admin']), signedInCookie(['field'])]);
+    const adminUser = { id: admin.id, roles: ['admin'] };
+    const req = { ip: '203.0.113.91', id: `final-sec-${randomBytes(3).toString('hex')}`, get: () => undefined, headers: {}, session: null, user: adminUser };
+
+    // Last quarter: a real published project with an approved visit and a published story.
+    const period = (await qr.quarterOptions())[1];
+    const mid = `${period.start.slice(0, 8)}15`;
+    const project = await makeProject({ name: `Final sweep kitchen ${process.pid}` });
+    const keep = await makeProject({ name: `Final sweep garden ${process.pid}` });
+    for (const p of [project, keep]) {
+      await db('field_reports').insert({ id: randomUUID(), project_id: p.id, entry_type: 'visit', submitted_by: field.id, device_created_at: new Date(), visit_date: mid, gps_status: 'skipped', status: 'approved', reviewed_by: admin.id, reviewed_at: new Date(), client_app_version: 'test' });
+    }
+    const [consent] = await db('consent_records')
+      .insert({ consenter_name: 'Story teller', relationship: 'self', subject_kind: 'adult', allows_story: true, method: 'signed_paper', obtained_by: field.id, obtained_at: new Date(`${mid}T00:00:00Z`) })
+      .returning('id');
+    const [story] = await db('stories').insert({ project_id: keep.id, consent_record_id: consent.id, status: 'published', published_at: new Date(`${mid}T02:00:00Z`), published_by: admin.id }).returning('id');
+    const storyTitle = `A morning at the garden ${process.pid}`;
+    const [version] = await db('story_versions').insert({ story_id: story.id, version_no: 1, title: storyTitle, body: 'We planted.', created_by: admin.id }).returning('id');
+    await db('stories').where({ id: story.id }).update({ published_version_id: version.id });
+
+    const id = await qr.createReport({ quarter: period.key }, { req });
+    let report = await qr.getReport(id);
+    const text = qr.reportText(report);
+    assert.ok(text.includes(project.name) && text.includes(`“${storyTitle}”`), 'the template names the project and the story');
+    await db('quarterly_reports').where({ id }).update({ test_sent_at: db.fn.now(), test_sent_to_user: admin.id, edited_after_test: false });
+    const notPublic = async () => (await qr.sendBlockers(await qr.getReport(id), { numbers: { remaining: 1, done: 0 } })).filter((b) => b.code === 'not_public');
+    assert.deepEqual(await notPublic(), [], 'nothing is blocked while both are on the website');
+
+    // After the test: the project is deleted and the story's consent withdrawn.
+    await projects.deleteProject(project.id, { user: adminUser });
+    await db('consent_records').where({ id: consent.id }).update({ withdrawn_at: db.fn.now(), withdrawn_by: admin.id, withdrawal_reason: 'Asked in person' });
+    const blocked = await notPublic();
+    assert.deepEqual(blocked.map((b) => b.text).sort(), [
+      `“${project.name}” is no longer on the website. Take it out of the report, then send a new test to yourself.`,
+      `“${storyTitle}” is no longer on the website. Take it out of the report, then send a new test to yourself.`,
+    ].sort());
+
+    // Send itself is refused with the same reasons.
+    await db.raw('insert into settings (key, value) values (?, ?::jsonb) on conflict (key) do update set value = excluded.value', ['news_sending_enabled', 'true']);
+    const { clearSettingsCache } = await import('../../src/services/settings.js');
+    clearSettingsCache();
+    await assert.rejects(qr.startSend(id, { req }), (err) => err.status === 409 && err.details.blockers.some((b) => b.code === 'not_public'));
+
+    // Take both out (the project's section; the story line in the garden's section).
+    report = await qr.getReport(id);
+    const sections = report.body.sections
+      .filter((sec) => sec.project !== project.name)
+      .map((sec) => ({ ...sec, body: sec.body.split('\n\n').filter((part) => !part.includes(storyTitle)).join('\n\n') }));
+    await qr.saveReport(id, { title: report.title, subject: report.subject, preview: report.preview, intro: report.body.intro, closing: report.body.closing, sections }, { req });
+    assert.deepEqual(await notPublic(), []);
   });
 });
