@@ -14,7 +14,7 @@
 import { S, tx, get, meta } from './idb.js';
 import { runSync, registerBackgroundSync, canTellWifi } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
-import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, requiredMark, formatTime, todayISO } from './ui.js';
+import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, requiredMark, formatLastSent, todayISO } from './ui.js';
 import { icon } from './icons.js';
 import { state, hooks, projectById, me, load } from './state.js';
 import { mineGroups, fixCount as fixCountOf } from './entries.js';
@@ -397,7 +397,7 @@ export function renderSettings(el) {
         )
       : h('p', { class: 'note-line', data: { testid: 'wifi-unknown' }, text: t('settings.wifiUnknown') }),
     state.installPrompt ? h('button', { type: 'button', class: 'btn btn--ghost', data: { testid: 'install' }, on: { click: () => hooks.install() } }, t('settings.install')) : null,
-    h('p', { class: 'note-line' }, state.lastSyncedAt ? `${t('settings.lastSync', { time: formatTime(state.lastSyncedAt) })} · ` : '', t('app.version', { v: APP_VERSION })),
+    h('p', { class: 'note-line' }, state.lastSyncedAt ? `${t('settings.lastSync', { time: formatLastSent(state.lastSyncedAt) })} · ` : '', t('app.version', { v: APP_VERSION })),
   );
 }
 

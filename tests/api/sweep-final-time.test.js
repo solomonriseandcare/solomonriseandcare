@@ -11,6 +11,8 @@
 //      the link works, not only the day: it expires to the second, 7 days after it was
 //      made (routes/admin/team.js formatter().until; Activity's record of the invite,
 //      views/admin/activity/_detail.ejs).
+//   5. Field Settings' "Last sent" gives the day when the last good run was not today
+//      (public/field/ui.js formatLastSent, used by screens-menu.js).
 //
 // Pure field modules are imported straight into Node, as tests/api/field-client.test.js
 // does; they touch no DOM. The rest runs on this file's own database (createTestApp),
@@ -21,6 +23,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { localCoverage, todoItems } from '../../public/field/todo.js';
+import * as fieldUi from '../../public/field/ui.js';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
@@ -135,6 +138,23 @@ describe('field To do: a sent post whose photos are still queued is compared wit
   test('a phone with no finished run yet keeps counting a sent report as pending', () => {
     const covered = localCoverage({ projects, today: TODAY, reports: [sentReport('2026-12-01T09:00:00.000Z')], lastSyncAt: '2026-12-01T23:00:00.000Z', lastSyncedAt: 0 });
     assert.deepEqual([...covered], ['12'], 'never compared with the server clock');
+  });
+});
+
+describe('field Settings: "Last sent" says which day when it was not today', () => {
+  // Phone-local times: the phone's own calendar and clock decide "today".
+  const now = new Date(2026, 11, 3, 16, 5);
+
+  test('three days ago: the day and the time', () => {
+    const monday = new Date(2026, 10, 30, 10, 42).getTime();
+    const text = fieldUi.formatLastSent?.(monday, now);
+    assert.equal(text, `${fieldUi.formatDay(monday)}, ${fieldUi.formatTime(monday)}`);
+    assert.notEqual(text, fieldUi.formatTime(monday), 'not just "10:42"');
+  });
+
+  test('earlier today: the time alone', () => {
+    const morning = new Date(2026, 11, 3, 0, 15).getTime();
+    assert.equal(fieldUi.formatLastSent?.(morning, now), fieldUi.formatTime(morning));
   });
 });
 
