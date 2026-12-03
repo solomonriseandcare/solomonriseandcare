@@ -11,13 +11,15 @@
 //     covered by the sticky header, the Post bar or a sheet (2.4.11). In the admin, on
 //     the top bar areas and the open Menu (the desktop walk tabs through the rest).
 //
-// Field app states: the sign-in page with an error and "Have an invite?", /mfa, the
-// "this account can't use the field app" gate, Home, Projects with a search, a
-// project, the form for each kind of update, the Write sheet, the "Something else"
-// picker, the photo consent sheet for an adult and for a child (guardian), the sheet
-// refusing a person with nothing ticked, Saved on phone with the offline banner, Home
-// with the queue badge, the sign-out warning, the "You are signed out" gate after the
-// server ended the session, and the "Update ready" bar.
+// Field app states (the 2026-12 redesign, field app 2.2.0): the sign-in page with an
+// error, "Have an invite?", /mfa and /mfa/recovery; the "this account can't use the
+// field app" gate; the Menu and each of its screens (To do, Your entries, Settings,
+// Contact us); a form opened from a To do row; Projects with a search; a project; the
+// Add entry sheet; the Entry form (empty, refused, with a photo) and the Story form;
+// the same in Pijin and in high contrast with large text; Saved on phone with the
+// offline banner; the sign-out warning; the "You are signed out" gate after the
+// server ended the session; and the "Update ready" bar. (The phone asks nothing about
+// people in a photo any more, brief §1.4, so the old consent sheets are gone.)
 //
 // The field app runs as an account of this spec's own on one example project, so the
 // demo field account's projects and outbox stay exactly as offline.spec.js expects.
@@ -58,6 +60,9 @@ async function checkScreen(page, log, label, { min = 24, focus = true } = {}) {
   return problems;
 }
 
+// Some staff check the admin on a phone, where the sidebar becomes a Menu drawer.
+// walkAdmin (helpers/axe.js) follows the admin's own links from the Dashboard, so every
+// screen reachable by links is scanned without listing them here.
 test.describe('the staff admin on a phone', () => {
   test('every screen an admin reaches by links, and the open Menu', async ({ page }, testInfo) => {
     test.setTimeout(5 * 60_000);
@@ -100,6 +105,8 @@ test.describe('the staff admin on a phone', () => {
 });
 
 test.describe('the field app (§10)', () => {
+  // The sign-in pages are the field worker's first screens, so they get the field app's
+  // 48 px rule. A wrong password is typed on purpose to see the page with its error.
   test('the sign-in pages field staff use, at 48 px', async ({ page }, testInfo) => {
     const log = scanLog(testInfo);
     const problems = [];
@@ -130,6 +137,8 @@ test.describe('the field app (§10)', () => {
     expect(problems).toEqual([]);
   });
 
+  // An editor has no field role: /field/ shows a gate that explains this instead of an
+  // empty app.
   test('a staff account the field app is not for gets the gate', async ({ page }, testInfo) => {
     const log = scanLog(testInfo);
     await signIn(page, 'editor');
@@ -140,6 +149,10 @@ test.describe('the field app (§10)', () => {
     expect(problems).toEqual([]);
   });
 
+  // One field account of this spec's own (a11yfield), put on the first demo project
+  // through the real Field team control. The walk ends with the account signed out on
+  // the server, so its one offline entry stays in the outbox and is never sent: no demo
+  // check-in is used up.
   test('every screen, sheet and banner of the field app, online and offline, in English, Pijin and high contrast', async ({ page, context, browser, baseURL }, testInfo) => {
     test.setTimeout(5 * 60_000);
     const log = scanLog(testInfo);

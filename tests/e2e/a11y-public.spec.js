@@ -20,6 +20,11 @@
 // button and form control at least 24×24 px, after the criterion's inline, label and
 // spacing exceptions (helpers/axe.js smallTargets). Focus and the keyboard are
 // keyboard.desktop.spec.js.
+//
+// Set-up: no account; a signed-out visitor with the demo seed's published example
+// projects and businesses. The crawl uses Playwright's `request` fixture (plain HTTP,
+// fast) to find the pages, then the browser `page` to render and scan each one. The
+// file runs in the phone project and its desktop block switches to 1440 px.
 
 import { test, expect } from '@playwright/test';
 import { parse } from 'node-html-parser';
@@ -77,6 +82,9 @@ async function publicPages(request) {
   return found;
 }
 
+// The crawl's own sanity checks first (every §6.3 page, at least one project page and
+// one business page were found), then one test step per page so the report names the
+// page that failed. Problems are collected and asserted once at the end.
 async function scanAll(page, request) {
   test.setTimeout(10 * 60_000);
   const paths = await publicPages(request);
@@ -117,6 +125,8 @@ test.describe('every public page on a phone (Pixel 7)', () => {
     await log.report();
   });
 
+  // With JavaScript on, the script stops the empty form and draws the error summary in
+  // the page; the desktop block below covers the server's own error page.
   test('the inquiry form showing its errors, on Donate with its steps', async ({ page }) => {
     const log = scanLog(test.info());
     await page.goto('/get-involved/donate');
@@ -148,6 +158,9 @@ test.describe('every public page on a desktop', () => {
     await log.report();
   });
 
+  // The POST carries the page's own Origin and CSRF token, like the real form, so it
+  // passes the CSRF check and reaches the server's validation; the server redirects
+  // back (303) and the next GET draws the form with its errors.
   test('the inquiry form as the server sends it back with errors (the no-JavaScript path, §6.3)', async ({ page, baseURL }) => {
     const log = scanLog(test.info());
     // Posted straight to the server with the page's own session and token, because the
@@ -164,6 +177,9 @@ test.describe('every public page on a desktop', () => {
     await log.report();
   });
 
+  // Two WCAG 2.2 criteria a scanner cannot judge, checked on the raw HTML of every
+  // crawled page: 3.2.6 consistent help (one footer with the same links everywhere) and
+  // 3.3.7 redundant entry (no form asks for the same information twice).
   test('help is in the same place on every page, and no form asks for the same thing twice (3.2.6, 3.3.7)', async ({ request }) => {
     const paths = await publicPages(request);
     const footers = new Map();

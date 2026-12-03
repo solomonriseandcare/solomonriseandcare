@@ -28,6 +28,11 @@
 // and every sign-in page (/login with an error, /mfa, /mfa/recovery, /invite,
 // /invite/:token, MFA set-up and the recovery codes), with their autocomplete tokens
 // and a sign-in done entirely by pasting (3.3.8).
+//
+// Set-up: the desktop project, the run's admin and editor test accounts, plus accounts
+// this spec makes for itself (a viewer, a field poster, a paste tester) so the shared
+// demo accounts stay as other specs expect. The admin's walk visits real confirmation
+// pages with GET only, so nothing is deleted or disabled by looking at them.
 
 import { execFileSync } from 'node:child_process';
 import { test, expect, devices } from '@playwright/test';
@@ -89,6 +94,9 @@ async function walkAs(page, role, testInfo, { focusAll = true, first = [] } = {}
   return { problems, visited };
 }
 
+// Each role sees different controls on the same screens (§4), so each role is walked.
+// The admin's walk must also reach the main screens listed below, which proves the
+// walk itself did not quietly stop early.
 test.describe('every admin screen, as each kind of staff account (§4)', () => {
   test('an admin', async ({ page }, testInfo) => {
     test.setTimeout(5 * 60_000);
@@ -220,6 +228,9 @@ test.describe('admin states a walk by links does not reach', () => {
     expect(problems).toEqual([]);
   });
 
+  // The "two versions" screen exists for one race: staff edit an entry while the phone,
+  // which only saw the earlier version, sends its fix. The test makes that race happen for
+  // real, through the phone and the admin, then scans the screen that resolves it.
   test('field entries with photos, and an entry with two versions to choose from', async ({ page, browser, baseURL }, testInfo) => {
     test.setTimeout(3 * 60_000);
     const log = scanLog(testInfo);
@@ -417,6 +428,9 @@ test.describe('the sign-in pages', () => {
     await page.waitForURL((url) => url.pathname === '/admin/website');
   });
 
+  // The invite page sets autocomplete tokens (username, new-password) so a password
+  // manager can fill and save the password (WCAG 1.3.5, 3.3.8). A mismatched confirmation
+  // is typed once on purpose to scan the page with its error.
   test('/invite, an invite link, MFA set-up and the recovery codes', async ({ page, baseURL }, testInfo) => {
     const log = scanLog(testInfo);
     const problems = [];
