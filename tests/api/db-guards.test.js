@@ -6,7 +6,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { ROOT_DIR } from '../../scripts/lib/dbsetup.mjs';
+import { ROOT_DIR, envValue } from '../../scripts/lib/dbsetup.mjs';
 
 const NOWHERE = 'postgres://nobody:nothing@127.0.0.1:9/postgres';
 const run = (script, args, env) =>
@@ -63,5 +63,39 @@ describe('srca_redesign_dev is protected (house rule 6)', () => {
       SRCA_MASTER_PASSWORD: 'nothing',
     });
     assert.doesNotMatch(check.stderr, /holds real content/);
+  });
+});
+
+// db-reset.mjs and db-migrate.mjs read the environment as src/config.js does: an empty
+// DB_NAME= or DB_USERNAME= (what `cp .env.example .env` leaves) is unset, so the default
+// applies, rather than an empty database name or role.
+describe('an empty .env value is unset in the database scripts (as in src/config.js)', () => {
+  test('envValue: empty and blank are unset; a value is trimmed', () => {
+    const name = `SRCA_ENV_VALUE_TEST_${process.pid}`;
+    try {
+      for (const v of ['', '   ']) {
+        process.env[name] = v;
+        assert.equal(envValue(name, 'fallback'), 'fallback', JSON.stringify(v));
+        assert.equal(envValue(name), undefined);
+      }
+      process.env[name] = ' srca_x ';
+      assert.equal(envValue(name, 'fallback'), 'srca_x');
+      delete process.env[name];
+      assert.equal(envValue(name, 'fallback'), 'fallback');
+    } finally {
+      delete process.env[name];
+    }
+  });
+
+  test('db:reset with DB_NAME= and DB_USERNAME= empty resets the default database', () => {
+    const res = run('scripts/db-reset.mjs', [], { DB_NAME: '', DB_USERNAME: '' });
+    assert.notEqual(res.status, 0, 'and then fails only to connect here');
+    assert.match(res.stdout, /Resetting database "srca"/);
+  });
+
+  test('db:migrate with DB_NAME= empty reads the default database', () => {
+    const res = run('scripts/db-migrate.mjs', ['--check'], { DB_NAME: '' });
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /database "srca" on 127\.0\.0\.1:9/);
   });
 });
