@@ -124,7 +124,7 @@ describe('uniform errors (no framework hints)', () => {
     assert.equal(field.text, '');
     // …and /field/ itself is the app, not another redirect (routing is not strict).
     const shell = await request.get('/field/').expect(200).expect('Content-Type', /html/);
-    assert.match(shell.text, /<title>SRCA Field<\/title>/);
+    assert.match(shell.text, /<title>Rise On The Go<\/title>/);
     await request.get('/field/?x=1').expect(200);
     assert.equal((await request.get('/x').expect(404)).headers['x-powered-by'], undefined);
   });
