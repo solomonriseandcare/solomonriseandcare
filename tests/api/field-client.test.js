@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { entryProblems, storyProblems, helpProblems, stepValue, parseValue, indicatorsOf, fromOldDraft, draftKey, fixDraftKey, entryTypeFor, formOfEntryType, fixFormOf, legacyForm, convertPhotosDrafts, FORMS, MAX_PHOTOS } from '../../public/field/form-rules.js';
 import { mergeEntries, projectEntries, mineGroups, fixCount, detailTitleKey, flaggedProjects, initialsOf, statusOf, unitSuffix } from '../../public/field/entries.js';
 import { todoItems, projectTag, projectRows, needsYou, localCoverage, whatOf, formOf, formOfPost, checkinHref, entryHashFor } from '../../public/field/todo.js';
-import { placesExpired, lastSyncMs, withoutPlace, hasPlace, withoutMapKey, PLACES_KEEP_DAYS } from '../../public/field/places.js';
+import { placesExpired, lastSyncMs, withoutPlace, hasPlace, withoutMapKey, hasGps, withoutGps, PLACES_KEEP_DAYS } from '../../public/field/places.js';
 import { t, setLanguage, isDraft, LANGUAGES, allStrings } from '../../public/field/strings.js';
 // Namespaces for what field app 2.1.1 added, so each of those tests fails on its own
 // against an older module instead of the whole file failing to load.
@@ -61,6 +61,18 @@ describe('form-rules.js: the Entry, Story and Contact us forms', () => {
     assert.deepEqual(p('', 1), [], 'a photo only: the Entry that replaces the Photos form');
     assert.deepEqual(p('', MAX_PHOTOS + 1), ['form.tooManyPhotos']);
     assert.deepEqual(FORMS, ['entry', 'story'], 'no Photos form in 2.2.0');
+  });
+  test('a photos update (photos, no number) is spared the required numbers unless its check-in asks for numbers', () => {
+    const ind = [
+      { metricId: 1, label: 'Children', valueType: 'integer', required: true },
+      { metricId: 2, label: 'Meals', valueType: 'integer', required: true },
+    ];
+    const p = (o) => entryProblems({ visitDate: TODAY, today: TODAY, indicators: ind, values: {}, note: '', photoCount: 0, ...o }).problems.map((x) => x.key);
+    assert.deepEqual(p({ photoCount: 1 }), [], 'photos alone');
+    assert.deepEqual(p({ photoCount: 1, note: 'The new roof.' }), [], 'photos and a note');
+    assert.deepEqual(p({ note: 'Visited.' }), ['form.needsValue', 'form.needsValue'], 'a note alone still needs them');
+    assert.deepEqual(p({ photoCount: 1, values: { 1: '4' } }), ['form.needsValue'], 'one number given: all of them');
+    assert.deepEqual(p({ photoCount: 1, numbersAsked: true }), ['form.needsValue', 'form.needsValue'], 'linked to a numbers check-in');
   });
   test('Story needs its text; Contact us needs a message', () => {
     assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: '  ' }).map((x) => x.key), ['form.needStory']);
@@ -213,6 +225,22 @@ describe('entries.js: what the project screens and Your entries show', () => {
     const withdrawn = mineGroups(mergeEntries({ server: [{ ...server[3], id: 'w', status: 'withdrawn' }], user }));
     assert.deepEqual(withdrawn[0].notUsed.map((e) => e.id), ['w']);
   });
+  test('a sent-back entry whose project left the phone is not counted: it cannot be fixed here', () => {
+    const list = mergeEntries({ server, user });
+    const sentBack = list.filter((e) => e.mine && e.status === 'sentBack');
+    assert.ok(sentBack.length > 0);
+    const everywhere = [...new Set(list.map((e) => String(e.projectId)))];
+    assert.equal(fixCount(list, { projectIds: everywhere }), fixCount(list), 'every project still there: the same count');
+    const without = everywhere.filter((id) => id !== String(sentBack[0].projectId));
+    const [fix] = mineGroups(list, { projectIds: without });
+    assert.ok(!fix.entries.some((e) => e.id === sentBack[0].id));
+    const card = fix.notUsed.find((e) => e.id === sentBack[0].id);
+    assert.equal(card?.gone, true, 'shown at Fix\'s foot with why');
+    assert.equal(fixCount(list, { projectIds: without }), fixCount(list) - sentBack.filter((e) => String(e.projectId) === String(sentBack[0].projectId)).length);
+    // Couldn't send entries still count (Delete is the worker's to tap).
+    const refused = mergeEntries({ server: [], reports: [{ id: 'x', userId: user.id, projectId: 404, createdAt: '2026-11-30T00:00:00Z', state: 'error', lastError: 'not_assigned', payload: { form: 'entry', entryType: 'visit', visitDate: '2026-11-30', note: 'n' } }], user });
+    assert.equal(fixCount(refused, { projectIds: [] }), 1);
+  });
   test('the entry screen is titled with the entry\'s kind (R46)', () => {
     const list = mergeEntries({ server, user });
     assert.equal(detailTitleKey(list.find((e) => e.id === 'a')), 'title.detail');
@@ -314,6 +342,14 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     assert.deepEqual(late([post('entry', 'a', day), post('entry', 'b', day), post('entry', 'c', day, ['p1', 'p2'])]), ['71', '72', '73']);
     assert.deepEqual(late([post('entry', 'a', day), post('entry', 'b', day), post('photos', 'c', day, ['p1'])]), ['71', '72'], 'one photo is not the two it asks for');
     assert.deepEqual(late([post('entry', 'a', day), post('entry', 'b', day), post('photos', 'c', day, ['p1', 'p2'])]), ['71', '72', '73']);
+    // A photos update (photos, no number) never covers a check-in that asks for numbers:
+    // with "Monthly numbers" (it asks for one) due first, it takes the photos one.
+    const numbers = { ...mixed, checkins: mixed.checkins.map((c) => (c.id === 71 || c.id === 72 ? { ...c, metricIds: [5] } : c)) };
+    const withNumbers = (x) => [...localCoverage({ projects: [numbers], today: day, reports: x })];
+    assert.deepEqual(withNumbers([post('photos', 'a', day, ['p1', 'p2'])]), ['73'], 'an older phone\'s Photos post');
+    assert.deepEqual(withNumbers([post('entry', 'a', day, ['p1', 'p2'])]), ['73'], 'a photo-only Entry');
+    assert.deepEqual(withNumbers([{ ...post('entry', 'a', day, ['p1', 'p2']), payload: { ...post('entry', 'a', day, ['p1', 'p2']).payload, metrics: { 5: 3 } } }]), ['71'], 'with a number it takes the earliest');
+    assert.deepEqual(withNumbers([post('entry', 'a', day, ['p1'])]), [], 'one photo is not the two it asks for, and the numbers ones are not its');
     assert.equal(formOfPost({ form: 'photos', entryType: 'photos' }), 'entry');
     assert.equal(formOfPost({ entryType: 'photos' }), 'entry');
     assert.equal(formOfPost({ entryType: 'story' }), 'story');
@@ -558,6 +594,27 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     assert.equal(hasPlace(withoutPlace(p)), false);
     const boot = { settings: { photoMaxPx: 1600, mapTiles: { url: 'https://tiles.example/{z}?key=SECRET', attribution: 'x' } }, today: '2026-12-02' };
     assert.deepEqual(withoutMapKey(boot), { settings: { photoMaxPx: 1600, mapTiles: null }, today: '2026-12-02' });
+    // The history of sent posts loses the exact position each was sent from (2.1.x kept
+    // it there); its status stays, and a record without one is left as it is.
+    const sent = { id: 'r1', payload: { form: 'entry', noAutoLink: true, photoIds: ['a'], gps: { status: 'captured', lat: -9.43217, lon: 159.95123, accuracy: 8 } } };
+    assert.equal(hasGps(sent), true);
+    assert.deepEqual(withoutGps(sent), { id: 'r1', payload: { form: 'entry', noAutoLink: true, photoIds: ['a'], gps: { status: 'captured' } } });
+    assert.equal(hasGps(withoutGps(sent)), false);
+    const none = { id: 'r2', payload: { gps: { status: 'denied' } } };
+    assert.equal(withoutGps(none), none);
+    assert.equal(withoutGps({ id: 'r3', payload: {} }).payload.gps, undefined);
+  });
+
+  test('sent posts keep no exact position in history; the 30-day wipe clears what 2.1.x kept (R46)', () => {
+    const sync = readFileSync(path.join(FIELD_DIR, 'sync.js'), 'utf8');
+    assert.match(sync, /gps: payload\.gps \? \{ status: payload\.gps\.status \} : payload\.gps/);
+    const st = readFileSync(path.join(FIELD_DIR, 'state.js'), 'utf8');
+    const wipe = st.slice(st.indexOf('export async function wipeStalePlaces'));
+    assert.match(wipe, /S\.history/);
+    assert.match(wipe, /withoutGps/);
+    assert.match(wipe, /delete\('bootstrapEtag'\)/);
+    // The service worker's graph stays sw.js → sync.js → idb.js, version.js (decision 10).
+    assert.deepEqual([...sync.matchAll(/^import .* from '(.+)';$/gm)].map((m) => m[1]).sort(), ['./idb.js', './version.js']);
   });
 
   test('no file of the field app reads a server To do list from the bootstrap (R46)', () => {

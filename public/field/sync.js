@@ -600,7 +600,13 @@ async function finishPosts(userId) {
           createdAt: old?.createdAt ?? r.createdAt,
           checkins: r.checkins ?? old?.checkins ?? [],
           thumbs: [...(old?.thumbs ?? []), ...mine.map((p) => p.thumb)],
-          payload: { ...payload, photoIds: [...new Set([...(old?.payload?.photoIds ?? []), ...(payload.photoIds ?? [])])] },
+          // Not the exact position it was sent from (house rule 9: staff-only); nothing
+          // here reads it, and a phone that stops syncing keeps its history for weeks.
+          payload: {
+            ...payload,
+            gps: payload.gps ? { status: payload.gps.status } : payload.gps,
+            photoIds: [...new Set([...(old?.payload?.photoIds ?? []), ...(payload.photoIds ?? [])])],
+          },
           serverStatus: r.serverStatus ?? 'pending_review',
           reviewComment: null,
           version: r.serverVersion ?? (old ? (old.version ?? 1) + 1 : 1),

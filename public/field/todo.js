@@ -40,6 +40,14 @@ export const formOfPost = (payload) => legacyForm(payload?.form) ?? legacyForm(f
 /** The photos a post declares (its photoIds; a Fix lists those it keeps too). */
 const photosOfPost = (payload) => new Set(payload?.photoIds ?? []).size;
 
+/**
+ * A photos update: a post (not a Story) with photos and no number, a photo-only Entry or
+ * an older phone's Photos post. Without a link it covers only a check-in that asks for
+ * no number, as the server links it (services/sync.js isPhotosUpdate, autoLinkCheckin).
+ */
+const isPhotosUpdate = (payload) =>
+  formOfPost(payload) === 'entry' && photosOfPost(payload) > 0 && !Object.values(payload?.metrics ?? {}).some((v) => v !== null && v !== undefined && v !== '');
+
 /** The check-in's name as the admin wrote it (`ruleName`; `name` from servers before 2026-12-02). */
 export const nameOf = (c) => String(c?.ruleName ?? c?.name ?? '').trim();
 
@@ -156,13 +164,15 @@ export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
  * Check-ins this phone already covers but the server does not know yet: those a post
  * still in the outbox (or sent since the last download) is linked to, and the one a new
  * post without a link will take on the server: the earliest due or late check-in of
- * the same type (Entry, Photos or Story) at or before its date (DECISIONS overnight
+ * the same type (Entry or Story) at or before its date (DECISIONS overnight
  * "auto-link", extended to every type on 2026-12-02). A post the server refused (state
  * 'error', "Couldn't send") covers nothing: it never reached SRCA. One sent with
  * `noAutoLink` (the form's ×) covers only what it is linked to. A post without a link
  * covers only a check-in whose photos it gives (photosRequired at most the photos it
  * declares), as the server links it (field app 2.2.0, FE §1.3 point 9): a numbers-only
- * Entry never quietly takes "Quarterly photos" ahead of the monthly update.
+ * Entry never quietly takes "Quarterly photos" ahead of the monthly update; and a photos
+ * update (isPhotosUpdate) covers only a check-in that asks for no number, so it never
+ * clears "Monthly business numbers" without one.
  * @param {{projects: object[], reports: object[], history?: object[], lastSyncAt?: string|null, today: string}} input
  * @returns {Set<string>} check-in ids
  */
@@ -180,8 +190,10 @@ export function localCoverage({ projects = [], reports = [], history = [], lastS
     const form = formOfPost(x.payload);
     const until = (x.payload.visitDate ?? today) < today ? x.payload.visitDate : today;
     const photos = photosOfPost(x.payload);
+    const photosOnly = isPhotosUpdate(x.payload);
     const next = (p?.checkins ?? [])
       .filter((c) => !covered.has(String(c.id)) && c.dueDate && c.dueDate <= until && formOf(c) === form && (Number(c.photosRequired) || 0) <= photos)
+      .filter((c) => !photosOnly || !(c.metricIds ?? []).length)
       .sort(byDue)[0];
     if (next) covered.add(String(next.id));
   }

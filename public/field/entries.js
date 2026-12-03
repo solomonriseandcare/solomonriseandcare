@@ -182,23 +182,30 @@ const STATUS_ORDER = { sentBack: 0, error: 1, waiting: 0, onPhone: 1, approved: 
  *   approved  green.
  * Rejected and withdrawn entries ("Not used") are not a fourth group: they sit at the
  * foot of Fix as read-only cards (`notUsed`), outside its count and the badge, so no
- * entry disappears from the list.
+ * entry disappears from the list. So does a sent-back entry whose project is no longer
+ * on the phone (a draft or deleted project, D8, or the worker taken off its team): it
+ * cannot be fixed here, so it never counts as needing the worker (`gone: true`, its
+ * card says why). A Couldn't send entry still counts: Delete is for the worker to tap.
  * @param {object[]} list merged display entries (mergeEntries)
+ * @param {{projectIds?: Iterable<string|number>}} [opts] the projects on this phone
+ *   (state.projects); without it every project counts as there
  * @returns {Array<{key:'fix'|'waiting'|'approved', entries:object[], notUsed:object[], count:number}>}
  */
-export function mineGroups(list = []) {
-  const mine = list.filter((e) => e.mine);
+export function mineGroups(list = [], { projectIds } = {}) {
+  const listed = projectIds ? new Set([...projectIds].map(String)) : null;
+  const gone = (e) => e.status === 'sentBack' && listed !== null && !listed.has(String(e.projectId));
+  const mine = list.filter((e) => e.mine).map((e) => (gone(e) ? { ...e, gone: true } : e));
   const inGroup = (key) =>
-    mine.filter((e) => GROUP_OF[e.status] === key).sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || newestFirst(a, b));
+    mine.filter((e) => !e.gone && GROUP_OF[e.status] === key).sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || newestFirst(a, b));
   return MINE_GROUPS.map((key) => {
     const entries = inGroup(key);
-    const notUsed = key === 'fix' ? mine.filter((e) => e.status === 'notUsed').sort(newestFirst) : [];
+    const notUsed = key === 'fix' ? mine.filter((e) => e.status === 'notUsed' || e.gone).sort(newestFirst) : [];
     return { key, entries, notUsed, count: entries.length };
   });
 }
 
 /** What needs the worker in Your entries (the Menu's badge): the Fix group's count. */
-export const fixCount = (list) => mineGroups(list)[0].count;
+export const fixCount = (list, opts) => mineGroups(list, opts)[0].count;
 
 /**
  * The words a screen about one entry is titled with: its kind (R46, LE C.1 #15), so a

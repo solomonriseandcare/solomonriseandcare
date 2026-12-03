@@ -27,11 +27,12 @@ import { LIMITS, getMediaInfo, insertMedia, sha256Hex, validateUpload } from './
 import { assertUploadReserved, lockUploads } from './field-quota.js';
 // One definition of "the numbers a check-in asks for" (entry-type defaults plus its
 // own, §5.2) for the admin's requirement lines, the bootstrap and the check below.
-import { ENTRY_TYPES, checkinFormOf, checkinFormSql, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
+import { ENTRY_TYPES, ENTRY_TYPE_DEFAULT_METRIC_KEYS, checkinFormOf, checkinFormSql, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
 import { progressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
 import { hasRole } from '../middleware/roles.js';
-// D8: a draft or deleted project leaves the field app (bootstrap, posts, photos).
+// D8: a draft or deleted project leaves the field app (bootstrap and posts); the photos
+// of a post accepted before still arrive (storeFieldPhoto, field decision 13).
 import { LIVE_PROJECT_SQL } from './project-state.js';
 // R22 (F9): one rule for "late" (before today on the staff clock).
 import { dueState } from './due-state.js';
@@ -317,6 +318,38 @@ async function assertRequirementsMet(conn, projectId, p, catalog) {
 const givenMetricIds = (p) => new Set(Object.entries(p.metrics).filter(([, v]) => v !== null).map(([k]) => Number(k)));
 
 /**
+ * A photos update (field app 2.2.0, call 23: "at least text or at least an image"): an
+ * Entry that gives photos and no number, the Photos form's replacement, or a Photos post
+ * an older phone still sends. Like the Photos form it replaces, it is not held to the
+ * project's required numbers, unless a check-in it is linked to asks for numbers
+ * (photosUpdateWaives), and without a link it covers only a check-in that asks for no
+ * number (autoLinkCheckin), so it never clears a numbers check-in with none.
+ * @param {{form?: string, photoIds: string[], metrics: object}} p
+ */
+const isPhotosUpdate = (p) => (p.form === 'entry' || p.form === 'photos') && new Set(p.photoIds).size > 0 && givenMetricIds(p).size === 0;
+
+/** Rule entry types whose check-ins ask for no number unless the rule adds its own (checkins.js). */
+const NUMBERLESS_TYPES = Object.freeze(Object.keys(ENTRY_TYPE_DEFAULT_METRIC_KEYS).filter((k) => !ENTRY_TYPE_DEFAULT_METRIC_KEYS[k].length));
+
+/**
+ * Whether a photos update is spared the project's required numbers (assertIndicatorsMet):
+ * none of the check-ins it is linked to (the ones it ticks, and on a Fix the ones the
+ * entry keeps) asks for a number. The phone does the same (form-rules.js entryProblems).
+ * @param {number[]} [storedIds] a Fix: the check-ins the entry is linked to already
+ */
+async function photosUpdateWaives(conn, p, ticked, catalog, storedIds = []) {
+  if (!isPhotosUpdate(p)) return false;
+  const asks = (r) => requiredMetricIds({ entryType: r.entry_type, metricIds: (r.own_metric_ids ?? []).map(Number) }, catalog).length > 0;
+  if (ticked.ids.some((id) => asks(ticked.byId.get(id)))) return false;
+  if (!storedIds.length) return true;
+  const stored = await conn('checkins as c')
+    .join('project_checkin_rules as r', 'r.id', 'c.rule_id')
+    .whereIn('c.id', storedIds)
+    .select('r.entry_type', conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as own_metric_ids'));
+  return !stored.some(asks);
+}
+
+/**
  * The half of assertRequirementsMet both paths share: drop ticked ids that vanished
  * (kept post, see above), 422 `checkin_not_in_project` for one on another project.
  * `vanished`: the ticked ids that no longer exist (dropped, see above).
@@ -563,17 +596,23 @@ async function dropPhotosLeftOut(trx, reportId, user, p) {
  * photos, and a Photos post an older phone still sends links as an Entry; and a post
  * covers only a check-in whose photos it gives (photos_required at most the photos it
  * declares), so a numbers-only Entry never quietly takes "Quarterly photos" ahead of
- * the monthly update. The phone's To do does the same (todo.js localCoverage).
+ * the monthly update; and a photos update (photos and no number: a photo-only Entry,
+ * or an older phone's Photos post, `photosOnly`) covers only a check-in that asks for
+ * no number, as the Photos form only ever covered Photos check-ins, so it never clears
+ * "Monthly business numbers" without a number. The phone's To do does the same
+ * (todo.js localCoverage).
  * Runs inside the insert transaction; an advisory lock per project serialises
  * concurrent posts so two entries never take the same check-in. (`r.is_active or
  * c.due_date <= r.end_date` is v_checkins.is_tracked without its coverage clauses,
  * which `not exists` replaces.)
  * @param {'entry'|'photos'|'story'} form
  * @param {number} photoCount the photos the post declares
+ * @param {boolean} [photosOnly] a photos update (isPhotosUpdate)
  * @returns {Promise<number|null>} the check-in linked
  */
-async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoCount) {
+async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoCount, photosOnly = false) {
   const want = form === 'story' ? 'story' : 'entry';
+  const numberless = NUMBERLESS_TYPES.map(() => '?').join(', ');
   await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-field-autolink', projectId]);
   const row = (
     await trx.raw(
@@ -588,13 +627,15 @@ async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoC
           and (r.is_active or c.due_date <= r.end_date)
           and (case when ${checkinFormSql('r')} = 'story' then 'story' else 'entry' end) = ?
           and r.photos_required <= ?
+          and (not ?::boolean or (r.entry_type in (${numberless})
+                                  and not exists (select 1 from project_checkin_rule_metrics rm where rm.rule_id = r.id)))
           and not exists (select 1 from field_report_checkins frc
                             join field_reports fr on fr.id = frc.report_id
                            where frc.checkin_id = c.id
                              and fr.status in ('pending_review', 'needs_changes', 'approved'))
         order by c.due_date, c.id
         limit 1`,
-      [projectId, visitDate, want, photoCount],
+      [projectId, visitDate, want, photoCount, photosOnly, ...NUMBERLESS_TYPES],
     )
   ).rows[0];
   if (!row) return null;
@@ -747,7 +788,7 @@ export async function createReport(user, input) {
     const ticked = await checkinsOfProject(db, p.projectId, p);
     p.checkinIds = ticked.ids;
     await assertNumbersOnProject(db, p.projectId, p, catalog, { ticked });
-    if (p.form === 'entry') await assertIndicatorsMet(db, p.projectId, p, catalog);
+    if (p.form === 'entry' && !(await photosUpdateWaives(db, p, ticked, catalog))) await assertIndicatorsMet(db, p.projectId, p, catalog);
   } else {
     p.checkinIds = await assertRequirementsMet(db, p.projectId, p, catalog);
   }
@@ -776,7 +817,7 @@ export async function createReport(user, input) {
       return reportRepeat(await trx('field_reports').where({ id: p.id }).first('submitted_by', 'status'), user, p.id);
     }
     await writeLinks(trx, p.id, p);
-    if (p.form && !p.checkinIds.length && onTeam && !p.noAutoLink) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form, new Set(p.photoIds).size);
+    if (p.form && !p.checkinIds.length && onTeam && !p.noAutoLink) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p));
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
   });
@@ -837,7 +878,10 @@ export async function createRevision(user, reportId, input) {
     const ticked = await checkinsOfProject(db, report.project_id, p);
     p.checkinIds = ticked.ids;
     await assertNumbersOnProject(db, report.project_id, p, catalog, { ticked, reportId });
-    if (p.form === 'entry') await assertIndicatorsMet(db, report.project_id, p, catalog);
+    if (p.form === 'entry') {
+      const stored = await db('field_report_checkins').where({ report_id: reportId }).pluck('checkin_id');
+      if (!(await photosUpdateWaives(db, p, ticked, catalog, stored))) await assertIndicatorsMet(db, report.project_id, p, catalog);
+    }
   } else {
     if (!p.gps) throw new HttpError(400, 'invalid_input', 'The location status is missing.');
     p.checkinIds = await assertRequirementsMet(db, report.project_id, p, catalog);
@@ -903,7 +947,7 @@ export async function createRevision(user, reportId, input) {
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
     if (p.form && onTeam && !p.noAutoLink && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
-      await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form, new Set(p.photoIds).size);
+      await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p));
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);
     await dropPhotosLeftOut(trx, reportId, user, p);

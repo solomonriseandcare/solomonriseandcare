@@ -74,8 +74,8 @@ export async function openProject(page, projectId) {
 /**
  * Project → Add entry → one of the two forms, and wait for its Send button. Field app
  * 2.2.0 has no Photos form: 'photos' (from a spec written before it) opens the Entry
- * form and fills its required numbers with 1, so that, as the Photos form was, it can
- * be sent with photos alone.
+ * form, which, like the Photos form, can be sent with photos alone (a photos update is
+ * spared the required numbers: form-rules.js entryProblems).
  * @param {import('@playwright/test').Page} page
  * @param {number|string} projectId
  * @param {'entry'|'story'|'photos'} choice
@@ -89,9 +89,6 @@ export async function openForm(page, projectId, choice = 'entry') {
   await sheet.getByTestId(`choose-${form}`).click();
   await expect(page.getByTestId(`screen-${form}`)).toBeVisible();
   await expect(currentScreen(page).getByTestId('send')).toBeVisible();
-  if (choice === 'photos') {
-    for (const box of await currentScreen(page).locator('[data-testid="indicator"][data-required="1"] [data-testid="indicator-input"]').all()) await box.fill('1');
-  }
 }
 
 /** Menu → Sign out (answering the "items not sent yet" question with Sign out). */

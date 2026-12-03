@@ -816,7 +816,11 @@ async function savePost() {
     : postLinks(p, d, form, { photoCount });
   let problems;
   let metrics = {};
-  if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount, photosNeeded }));
+  // A photos update is spared the required numbers unless a check-in it goes linked to
+  // asks for numbers (form-rules.js entryProblems). A Fix sends no link; the server
+  // checks the ones the entry keeps.
+  const numbersAsked = links.checkinIds.some((id) => (p.checkins ?? []).some((c) => String(c.id) === String(id) && (c.metricIds ?? []).length > 0));
+  if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount, photosNeeded, numbersAsked }));
   else problems = storyProblems({ visitDate: d.visitDate, today, text: d.note, photoCount, photosNeeded });
   showProblems(problems);
   if (problems.length) return;

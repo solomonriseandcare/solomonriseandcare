@@ -247,6 +247,25 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect(page).toHaveURL(new RegExp(`#p/${plain.id}/entry$`));
   });
 
+  await test.step('on a project with required numbers, photos alone are enough too (a photos update, fix round)', async () => {
+    const [{ n }] = await query('select count(*)::int as n from project_indicators pi join metric_definitions md on md.id = pi.metric_definition_id where pi.project_id = $1 and pi.required and md.retired_at is null', [projectId]);
+    expect(n, 'the first demo project has required numbers').toBeGreaterThan(0);
+    await openForm(page, projectId, 'entry');
+    const form = currentScreen(page);
+    await expect(form.locator('[data-testid="indicator"][data-required="1"]')).toHaveCount(n);
+    await addPhoto(page, cameraPhoto(411));
+    const sent = await postAndSend(page, projectId);
+    expect(sent.payload.metrics).toEqual({});
+    expect(await query('select entry_type, note from field_reports where id = $1', [sent.id])).toEqual([{ entry_type: expect.stringMatching(/^(visit|business_metrics)$/), note: null }]);
+    expect(await query('select count(*)::int as n from field_metric_values where report_id = $1', [sent.id])).toEqual([{ n: 0 }]);
+    // A note alone still needs them.
+    await openForm(page, projectId, 'entry');
+    await currentScreen(page).getByTestId('notes').fill('Visited (test).');
+    await currentScreen(page).getByTestId('send').click();
+    await expect(currentScreen(page).getByTestId('form-problems')).toContainText('required');
+    await currentScreen(page).getByTestId('notes').fill('');
+  });
+
   await test.step('Story: who, the text and one photo; its screen is titled "Story"', async () => {
 
     await openForm(page, projectId, 'story');
@@ -326,6 +345,9 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect(waitingBar).toHaveAttribute('aria-expanded', 'false');
     await expect(waitingBar).toBeFocused();
     await expect(page.locator('#mine-list-waiting')).toBeHidden();
+    // The choice is written to IndexedDB without being waited for (screens-menu.js
+    // saveOpen): reload only once it is there, or the unload can drop the write.
+    await expect.poll(async () => (await metaValue(page, 'mineOpen'))?.waiting, { message: 'meta mineOpen is written' }).toBe(false);
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
     await expect(page.getByTestId('screen-mine')).toBeVisible();
@@ -422,6 +444,81 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
   });
 
   expect(pageErrors).toEqual([]);
+});
+
+let restorePlace = null;
+test.afterEach(async () => {
+  if (restorePlace) await restorePlace();
+  restorePlace = null;
+});
+
+test('a phone that has not synced for 30 days forgets exact places and where its posts were sent from (R46)', async ({ page, context }) => {
+  test.setTimeout(3 * 60_000);
+  const w = addAccount('fieldwipe', { roles: ['field'], displayName: 'Test Field Wipe' });
+  // The demo project gets an exact point for this test, and loses it again after.
+  const projectId = testUser('field').projectIds[0];
+  const [before] = await query('select exact_lat, exact_lon, public_lat, public_lon from projects where id = $1', [projectId]);
+  const [project] = await query('update projects set exact_lat = -9.4312, exact_lon = 159.9421 where id = $1 returning id, exact_lat', [projectId]);
+  restorePlace = () =>
+    query('update projects set exact_lat = $2, exact_lon = $3, public_lat = $4, public_lon = $5 where id = $1', [projectId, before.exact_lat, before.exact_lon, before.public_lat, before.public_lon]);
+  await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [project.id, w.id]);
+  await signIn(page, 'fieldwipe', { next: '/field/' });
+  await openFieldApp(page, { projects: 1 });
+  const cached = async () => (await readStore(page, 'projects')).find((p) => String(p.id) === String(project.id));
+  expect((await cached()).exactLat).toBeCloseTo(Number(project.exact_lat), 5);
+
+  // A post sent from the project, with the phone's position: history keeps only its status.
+  await openForm(page, project.id, 'entry');
+  await addPhoto(page, cameraPhoto(412));
+  const sent = await postAndSend(page, project.id);
+  expect(sent.payload.gps).toEqual({ status: 'captured' });
+  expect(await query('select gps_lat from field_reports where id = $1', [sent.id])).toEqual([{ gps_lat: expect.anything() }]);
+  // As a 2.1.x phone left it: the position in the history record too.
+  await page.evaluate(
+    (id) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('srca-field');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const t = db.transaction('history', 'readwrite');
+          const store = t.objectStore('history');
+          store.get(id).onsuccess = (e) => {
+            const h = e.target.result;
+            store.put({ ...h, payload: { ...h.payload, gps: { status: 'captured', lat: -9.43217, lon: 159.95123, accuracy: 8 } } });
+          };
+          t.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          t.onerror = () => reject(t.error);
+        };
+      }),
+    sent.id,
+  );
+  await waitForSyncIdle(page);
+
+  // 31 days without a sync, then opened with no signal.
+  await context.setOffline(true);
+  const old = Date.now() - 31 * 24 * 60 * 60 * 1000;
+  await metaValue(page, 'lastSyncedAt', old);
+  await metaValue(page, 'lastSyncAt', new Date(old).toISOString());
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
+  await openMenuItem(page, 'home');
+  await expect(page.getByTestId('places-note')).toBeVisible();
+  expect(await cached()).toMatchObject({ exactLat: null, exactLon: null, address: null });
+  const history = await readStore(page, 'history');
+  expect(history.map((h) => h.payload?.gps)).toEqual([{ status: 'captured' }]);
+  expect(JSON.stringify(history)).not.toContain('159.95123');
+  expect(await metaValue(page, 'bootstrapEtag'), 'the next download is a full one').toBeUndefined();
+
+  // The next sync brings the places back, and the note goes.
+  await context.setOffline(false);
+  await page.getByTestId('sync-now').click();
+  await waitForSyncIdle(page);
+  await expect.poll(async () => (await cached())?.exactLat, { timeout: 30_000 }).toBeCloseTo(Number(project.exact_lat), 5);
+  await expect(page.getByTestId('places-note')).toBeHidden();
 });
 
 /** One value of the app's IndexedDB `meta` store; `set` writes it (to stand in for time passing). */

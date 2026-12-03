@@ -21,7 +21,9 @@ import { APP_VERSION } from './version.js';
 
 export const todoCount = () => state.todo.length;
 /** The Menu's count on Your entries: the Fix group's entries that need the worker (not "Not used"). */
-export const fixCount = () => fixCountOf(state.entries);
+/** The projects on this phone, for Your entries' groups (a sent-back entry of another can't be fixed). */
+const onPhone = () => ({ projectIds: state.projects.map((p) => p.id) });
+export const fixCount = () => fixCountOf(state.entries, onPhone());
 /** The Menu's dot (brief §1.1): something needs the worker. */
 export const menuNeedsYou = () => needsYou(state.todo, todayISO()) || state.summary.errors > 0 || state.authState === 'signed_out';
 
@@ -139,7 +141,7 @@ function saveOpen() {
  */
 export function renderMine(el) {
   const focused = document.activeElement?.closest?.('[data-testid="mine-group-toggle"]')?.dataset.group ?? null;
-  const groups = mineGroups(state.entries);
+  const groups = mineGroups(state.entries, onPhone());
   fill(
     el,
     groups.map((g) => {
@@ -162,7 +164,11 @@ export function renderMine(el) {
             g.notUsed.length
               ? [
                   h('h3', { class: 'mgroup__sub', id: 'mine-not-used', data: { testid: 'mine-not-used' }, text: t('mine.notUsed') }),
-                  h('ul', { class: 'entries entries--mine entries--notused', role: 'list', 'aria-labelledby': 'mine-not-used' }, g.notUsed.map((e) => entryCard(e, { showProject: true }))),
+                  h(
+                    'ul',
+                    { class: 'entries entries--mine entries--notused', role: 'list', 'aria-labelledby': 'mine-not-used' },
+                    g.notUsed.map((e) => entryCard(e, { showProject: true, extra: e.gone ? h('p', { class: 'why__text', data: { testid: 'entry-gone' }, text: t('mine.notAssigned') }) : null })),
+                  ),
                 ]
               : null,
           );

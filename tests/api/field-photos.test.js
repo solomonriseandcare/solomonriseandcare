@@ -236,6 +236,25 @@ describe('what is stored', () => {
   });
 });
 
+describe('D8: a project made a draft or deleted after its post was accepted', () => {
+  test('the photos of that post still arrive (decided: a post is never left half-sent, and none is lost if the project comes back)', async () => {
+    const projectId = await projectFor(worker);
+    const post = await me.postReport(projectId);
+    await db('projects').where({ id: projectId }).update({ deleted_at: db.fn.now() });
+    const id = randomUUID();
+    const res = await me.put(id, { meta: metaFor(post) }).expect(201);
+    assert.deepEqual(res.body, { id, reviewStatus: 'pending' });
+    // A new post to it is refused (field-forms.test.js covers D8 for posts and revisions).
+    const refused = await request
+      .post('/api/field/reports')
+      .set('Cookie', worker.cookie)
+      .set('X-SRCA-Client', 'field')
+      .send({ id: randomUUID(), projectId, entryType: 'visit', visitDate: today, deviceCreatedAt: new Date().toISOString(), note: 'After', checkinIds: [], metrics: {}, gps: { status: 'unavailable' }, consentIds: [], photoIds: [], appVersion: 'test-1' })
+      .expect(403);
+    assert.equal(refused.body.error.code, 'not_assigned');
+  });
+});
+
 describe('byte checks (§10.4, §15)', () => {
   test('a JPEG that still has EXIF (GPS) is refused with 422 and nothing is stored', async () => {
     const id = randomUUID();

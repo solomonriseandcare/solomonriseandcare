@@ -179,6 +179,79 @@ describe('field app 2.2.0: an Entry with a number, a note or a photo; older phon
   });
 });
 
+describe('field app 2.2.0: a photos update (photos and no number) on a project with required numbers', () => {
+  // Required numbers (attendance, people served); an overdue numbers check-in due first
+  // ("Monthly numbers": people served plus its own attendance) and an overdue Photos
+  // check-in ("Quarterly photos", a visit asking for one photo) due after it.
+  async function photosProject() {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }, { key: 'people_served', required: true }], photosDue: [-3] });
+    const [rule] = await db('project_checkin_rules')
+      .insert({ project_id: p.id, schedule: 'monthly', start_date: addDays(today, -90), name: 'Monthly numbers', entry_type: 'people_served' })
+      .returning('id');
+    await db('project_checkin_rule_metrics').insert({ rule_id: rule.id, metric_definition_id: attendance });
+    const [c] = await db('checkins').insert({ rule_id: rule.id, due_date: addDays(today, -10) }).returning('id');
+    return { ...p, numbersCheckin: c.id };
+  }
+
+  test('a photo-only Entry is kept without the required numbers and covers the Photos check-in, not the numbers one', async () => {
+    const p = await photosProject();
+    const f = field(worker.cookie);
+    const photoOnly = post(p.id, { appVersion: '2.2.0', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', photoOnly).expect(201);
+    assert.deepEqual(await linksOf(photoOnly.id), [p.photosCheckins[0]]);
+    // With a note too it is still a photos update.
+    const captioned = post(p.id, { appVersion: '2.2.0', note: 'The new roof.', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', captioned).expect(201);
+    assert.deepEqual(await linksOf(captioned.id), [], 'the Photos check-in is taken; the numbers one is never covered without its numbers');
+    // A note alone, or one number of the two, is still held to the required numbers.
+    const noteOnly = await f.post('/api/field/reports', post(p.id, { appVersion: '2.2.0', note: 'Visited.' })).expect(422);
+    assert.equal(noteOnly.body.error.code, 'indicators_missing');
+    const oneNumber = await f.post('/api/field/reports', post(p.id, { appVersion: '2.2.0', metrics: { [attendance]: 5 }, photoIds: [randomUUID()] })).expect(422);
+    assert.deepEqual(oneNumber.body.error.details.metrics.map((m) => m.metricId), [served]);
+  });
+
+  test('linked to a check-in that asks for numbers, a photo-only Entry still needs the required numbers', async () => {
+    const p = await photosProject();
+    const res = await field(worker.cookie)
+      .post('/api/field/reports', post(p.id, { appVersion: '2.2.0', checkinIds: [p.numbersCheckin], photoIds: [randomUUID()] }))
+      .expect(422);
+    assert.equal(res.body.error.code, 'indicators_missing');
+    // Linked to the Photos check-in it is kept, and covers it.
+    const linked = post(p.id, { appVersion: '2.2.0', checkinIds: [p.photosCheckins[0]], photoIds: [randomUUID()] });
+    await field(worker.cookie).post('/api/field/reports', linked).expect(201);
+    assert.deepEqual(await linksOf(linked.id), [p.photosCheckins[0]]);
+  });
+
+  test('an older phone\'s Photos post covers the Photos check-in, never the numbers one due before it', async () => {
+    const p = await photosProject();
+    const body = post(p.id, { form: 'photos', entryType: 'photos', appVersion: '2.1.0', photoIds: [randomUUID()] });
+    await field(worker.cookie).post('/api/field/reports', body).expect(201);
+    assert.deepEqual(await linksOf(body.id), [p.photosCheckins[0]]);
+    // With the Photos check-in covered, the next one finds nothing it may cover.
+    const next = post(p.id, { form: 'photos', entryType: 'photos', appVersion: '2.1.0', photoIds: [randomUUID()] });
+    await field(worker.cookie).post('/api/field/reports', next).expect(201);
+    assert.deepEqual(await linksOf(next.id), []);
+  });
+
+  test('a Fix of a photo-only Entry keeps it photos only; one of an entry linked to a numbers check-in needs them', async () => {
+    const p = await photosProject();
+    const f = field(worker.cookie);
+    const photos = [randomUUID()];
+    const original = post(p.id, { appVersion: '2.2.0', photoIds: photos });
+    await f.post('/api/field/reports', original).expect(201);
+    await db('field_reports').where({ id: original.id }).update({ status: 'needs_changes', review_comment: 'Which side is this?' });
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'Roof, from the east.', checkinIds: [], metrics: {}, photoIds: photos, appVersion: '2.2.0' };
+    await f.post(`/api/field/reports/${original.id}/revisions`, fix).expect(201);
+    // An entry sent with its numbers for "Monthly numbers", fixed to photos alone: refused.
+    const numbers = post(p.id, { appVersion: '2.2.0', checkinIds: [p.numbersCheckin], metrics: { [attendance]: 4, [served]: 9 }, photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', numbers).expect(201);
+    await db('field_reports').where({ id: numbers.id }).update({ status: 'needs_changes', review_comment: 'Check the numbers.' });
+    const bare = { ...fix, revisionId: randomUUID(), photoIds: numbers.photoIds };
+    const refused = await f.post(`/api/field/reports/${numbers.id}/revisions`, bare).expect(422);
+    assert.equal(refused.body.error.code, 'indicators_missing');
+  });
+});
+
 describe('Story form', () => {
   test('text, an optional first name and one optional photo; the name is stored, staff only', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }] });
