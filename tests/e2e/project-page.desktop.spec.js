@@ -86,3 +86,44 @@ test('set up a project on its page, then find it in All projects', async ({ brow
     await admin.close();
   }
 });
+
+// Moving the project's start in the browser carries along the check-ins on the old
+// start (project-page.js), but not a one-time check-in kept on its own day before the
+// start (data-ck-keep: field staff sent it before the start moved past its day, and
+// its entry was rejected since, so its check-in is open again there). The Save keeps it
+// on that day (services/checkins.js followProjectStart).
+test('moving the start carries its check-ins along, but not one kept on its own day before the start', async ({ browser, baseURL }) => {
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const page = admin.page;
+  const day = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+  try {
+    const start = day(-40);
+    const { id } = await createProject(page, { name: `Kept day e2e ${Date.now()}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Honiara', startDate: start, published: false });
+    // As a start move leaves it: its rule counts from the old start, its day is before the new one.
+    const [kept] = await query(
+      `insert into project_checkin_rules (project_id, name, entry_type, schedule, first_due_offset_days, start_date, sort_order)
+       values ($1, 'Opening', 'visit', 'once', 10, $2, 2) returning id`,
+      [id, day(-60)],
+    );
+    const [open] = await query('insert into checkins (rule_id, due_date) values ($1, $2) returning id', [kept.id, day(-50)]);
+    await page.goto(`/admin/projects/${id}`);
+    await expect(page.locator('#ckStart-1')).toHaveValue(start);
+    await expect(page.locator('#ckStart-2')).toHaveValue(day(-50));
+    await expect(page.locator('#ckStart-2')).toHaveAttribute('data-ck-keep', '');
+
+    await page.locator('#proj-start').fill(day(-35));
+    await page.locator('#proj-start').dispatchEvent('change');
+    await expect(page.locator('#ckStart-1')).toHaveValue(day(-35));
+    await expect(page.locator('#ckStart-2')).toHaveValue(day(-50));
+    await page.locator('.proj-savebar button[type="submit"]').click();
+    await page.waitForURL((url) => url.pathname === `/admin/projects/${id}`);
+    await expect(page.locator('#form-errors')).toHaveCount(0);
+    await expect(page.locator('#ckStart-2')).toHaveValue(day(-50));
+
+    const [rule] = await query('select start_date::text, first_due_offset_days from project_checkin_rules where id = $1', [kept.id]);
+    expect(rule).toEqual({ start_date: day(-60), first_due_offset_days: 10 });
+    expect((await query('select due_date::text from checkins where id = $1', [open.id]))[0].due_date).toBe(day(-50));
+  } finally {
+    await admin.close();
+  }
+});

@@ -449,7 +449,9 @@ html.cms-editing .page-hero__intro:empty::before {
 .editor-image__now {
   margin: 0;
 }
-/* The pad is exactly the picture's size (the point is a % of it), at most 18rem tall. */
+/* The pad is exactly the picture's size (the point is a % of it), at most 18rem tall.
+   A finger that swipes on it scrolls the page (or zooms it with two); a tap sets the
+   point (framing.js). A mouse or pen still drags the point. */
 .editor-framing__pad {
   position: relative;
   width: fit-content;
@@ -457,7 +459,7 @@ html.cms-editing .page-hero__intro:empty::before {
   margin: 0.5rem 0;
   border-radius: 8px;
   cursor: crosshair;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
 }
 .editor-framing__pad:focus-visible {

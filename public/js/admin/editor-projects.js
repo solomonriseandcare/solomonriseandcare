@@ -10,7 +10,8 @@
 //     shared framing control (framing.js, as in the Website editor and the project
 //     page), with previews of its card and banner (and its map card, for the newest
 //     photo of a project with no cover); Done fills the row's hidden fields and the
-//     thumbnail follows.
+//     thumbnail follows, on every row that shows the same picture (one framing per
+//     picture: the server refuses two).
 // Nothing is saved until Save: the order goes with the form's hidden order fields.
 
 import { SHAPES, framingControl } from './framing.js';
@@ -116,6 +117,15 @@ function showFraming(cell) {
   if (thumb) thumb.style.objectPosition = x == null ? '' : `${x}% ${y ?? 50}%`;
 }
 
+const pictureOf = (cell) => cell.querySelector('input[name$="[framingFor]"]')?.value ?? '';
+
+/** This row's picture cell and every other row's that shows the same picture. */
+function cellsShowing(cell) {
+  const picture = pictureOf(cell);
+  const cells = [...form.querySelectorAll('[data-project-row] .web-projects__pic')].filter((c) => c !== cell && picture && pictureOf(c) === picture && c.querySelector('[data-focal="x"]'));
+  return [cell, ...cells];
+}
+
 function framingDialog() {
   const dialog = document.createElement('dialog');
   dialog.className = 'editor-dialog web-frame-dialog';
@@ -158,9 +168,15 @@ function openFraming(link, dialog) {
   };
   done.addEventListener('click', () => {
     const before = `${xIn.value}|${yIn.value}`;
-    xIn.value = chosen.x == null ? '' : String(chosen.x);
-    yIn.value = chosen.x == null ? '' : String(chosen.y ?? 50);
-    showFraming(cell);
+    const x = chosen.x == null ? '' : String(chosen.x);
+    const y = chosen.x == null ? '' : String(chosen.y ?? 50);
+    // The framing belongs to the picture: every project showing the same picture (one
+    // library picture chosen as two covers) follows, as Save will frame it once.
+    for (const other of cellsShowing(cell)) {
+      other.querySelector('[data-focal="x"]').value = x;
+      other.querySelector('[data-focal="y"]').value = y;
+      showFraming(other);
+    }
     if (`${xIn.value}|${yIn.value}` !== before) form.dispatchEvent(new Event('change', { bubbles: true }));
     close();
   });

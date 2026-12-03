@@ -4,11 +4,17 @@
   so a row's fields stay together whatever the browser sends. A saved row carries its id
   (ckId); a row the page adds carries ckAdd. A one-time check-in field staff already sent
   is finished: only its name can change, so its other fields are words here and travel
-  as hidden fields.
-  Locals: r (n, id, isNew, name, type, every, currentText, startOn, finished, extras,
-  startLabel, remove), n (the row number, or __N__ in the script's template), errors, choices
-  ({types, every, names}), ro, blank (the row offered without JavaScript, added only
-  when it has a name).
+  as hidden fields. A one-time check-in whose day passed before workers were asked
+  (neverAsked, services/checkins.js projectCheckins) has no check-in and never will: its
+  note says so and how to ask it (today is asked only on an active project), and its day
+  field points to the note. A one-time check-in kept on its own day before the project's
+  start (beforeStart: field staff sent it before the start moved, and its entry was
+  rejected since) carries data-ck-keep, so the page's script leaves its day where it is
+  when the start moves.
+  Locals: r (n, id, isNew, name, type, every, currentText, startOn, finished, neverAsked,
+  beforeStart, extras, startLabel, remove), n (the row number, or __N__ in the script's
+  template), errors, choices ({types, every, names}), ro, active (the project is Active
+  now), blank (the row offered without JavaScript, added only when it has a name).
 %><%
   const err = (f) => errors[`${f}-${n}`];
   const invalid = (f) => (err(f) ? ' aria-invalid="true"' : '');
@@ -21,7 +27,7 @@
   const defaultName = choices.names[r.type]?.[r.every] ?? '';
   const isOnce = r.every === 'once';
   const noteId = `ckNote-${n}`;
-  const hasNote = Boolean(r.extras || r.finished || blank);
+  const hasNote = Boolean(r.extras || r.finished || r.neverAsked || blank);
 %>
 <li class="proj-ck<%= r.remove ? ' is-removed' : '' %>" data-ck-row data-n="<%= n %>"<%- r.isNew ? ' data-ck-new' : '' %>>
   <fieldset class="proj-ck__set">
@@ -61,7 +67,7 @@
       </div>
       <div class="field proj-ck__start">
         <label class="field__label" for="ckStart-<%= n %>" data-ck-start-label><%= isOnce ? 'On' : 'Starting' %></label>
-        <input class="control" id="ckStart-<%= n %>" name="ckStart-<%= n %>" type="date" value="<%= r.startOn ?? '' %>" data-ck-start<%- invalid('ckStart') %><%- described('ckStart') %>>
+        <input class="control" id="ckStart-<%= n %>" name="ckStart-<%= n %>" type="date" value="<%= r.startOn ?? '' %>" data-ck-start<%- r.beforeStart ? ' data-ck-keep' : '' %><%- invalid('ckStart') %><%- described('ckStart', r.neverAsked ? noteId : null) %>>
         <% if (err('ckStart')) { %><p class="field__error" id="ckStart-<%= n %>-error"><%= err('ckStart') %></p><% } %>
       </div>
       <% } %>
@@ -77,6 +83,7 @@
     <p class="field__help proj-ck__note" id="<%= noteId %>"><%
       if (blank) { %>Type a name to add it.<% }
       else if (r.finished) { %>Field staff sent it, so only its name can change.<% }
+      else if (r.neverAsked) { %>Workers were never asked for this: its day had already passed.<% if (!ro) { %><%= active ? ' Move it to today or a later day to ask them, or remove it.' : ' Move it to a later day to ask them once the project is Active, or remove it.' %><% } %><% }
       if (r.extras) { %> <%= r.extras %><% if (!r.finished) { %> Changing its type clears this.<% } %><% } %></p>
     <% } %>
     <% if (!r.isNew && !ro) { %><p class="field__help proj-ck__removed-note" data-ck-removed-note<%= r.remove ? '' : ' hidden' %>>Removed when you save. Its past check-ins are kept.</p><% } %>

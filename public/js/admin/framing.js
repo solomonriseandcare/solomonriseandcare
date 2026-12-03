@@ -8,8 +8,9 @@
 //
 //   framingControl({src, x, y, usual, shapes, editable, onChange})
 //       the whole control: the picture with the point kept in view (click or drag on
-//       it; once selected, the arrow keys move it, Shift + arrow further, Home centres
-//       it), Across and Down sliders, Centre and "Use the usual framing", where the
+//       it with a mouse or pen, tap it on a touch screen; once selected, the arrow keys
+//       move it, Shift + arrow further, Home centres it), Across and Down sliders,
+//       Centre and "Use the usual framing" (both leave focus on the picture), where the
 //       point is in words, and previews of how the picture is cropped in the shapes
 //       that place uses. Returns {el, set(x, y), setSource(src, usual), setUsual(usual),
 //       get(), focus()}. x/y are % from the left/top; null = the usual framing (`usual`:
@@ -29,6 +30,8 @@
 // aspect-ratio), which the CSP allows; no inline style attributes are written in markup.
 
 const clamp = (v) => Math.min(100, Math.max(0, Math.round(Number(v))));
+// A finger that moves further than this (CSS px) is a swipe, not a tap.
+const TAP_SLOP = 10;
 let seq = 0;
 const uid = (p) => `${p}-${++seq}`;
 
@@ -169,15 +172,45 @@ export function framingPad({ src, x = null, y = null, usual = null, shapes = SHA
       if (!r.width || !r.height) return;
       change(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
     };
+    // A finger only sets the point with a tap: a swipe that starts on the picture
+    // scrolls the page (touch-action in editor.css), so it never reframes the picture
+    // or saves a draft. Two fingers (a pinch) are not a tap either. A mouse or a pen
+    // sets it where it presses and drags it.
+    const tap = { id: null, x: 0, y: 0, fingers: 0 };
+    const far = (e) => Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP;
+    const lift = (e) => {
+      tap.fingers = Math.max(0, tap.fingers - 1);
+      const mine = e.pointerId === tap.id;
+      if (mine) tap.id = null;
+      return mine;
+    };
     pad.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      if (e.pointerType === 'touch') {
+        // The first finger of a new touch starts the count again.
+        tap.fingers = e.isPrimary ? 1 : tap.fingers + 1;
+        Object.assign(tap, tap.fingers === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : { id: null });
+        return;
+      }
       e.preventDefault();
       pad.focus({ preventScroll: true });
       pad.setPointerCapture?.(e.pointerId);
       fromPointer(e);
     });
     pad.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') {
+        if (e.pointerId === tap.id && far(e)) tap.id = null;
+        return;
+      }
       if (pad.hasPointerCapture?.(e.pointerId)) fromPointer(e);
+    });
+    pad.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch' || !lift(e) || far(e)) return;
+      pad.focus({ preventScroll: true });
+      fromPointer(e);
+    });
+    pad.addEventListener('pointercancel', (e) => {
+      if (e.pointerType === 'touch') lift(e);
     });
     pad.addEventListener('keydown', (e) => {
       const step = e.shiftKey ? 10 : 1;
@@ -225,7 +258,7 @@ export function framingControl({ src, x = null, y = null, usual = null, shapes =
   const help = el('p', 'field__help', {
     id: helpId,
     textContent: editable
-      ? 'Where the website crops this picture, the part under the ring stays in view. Click or drag on the picture, or select it and use the arrow keys.'
+      ? 'Where the website crops this picture, the part under the ring stays in view. Click or drag on the picture (on a phone, tap it), or select it and use the arrow keys.'
       : 'Where the website crops this picture, the part under the ring stays in view.',
   });
   const words = el('p', 'editor-framing__words', { id: wordsId });
@@ -266,7 +299,12 @@ export function framingControl({ src, x = null, y = null, usual = null, shapes =
   if (editable) {
     across.input.addEventListener('input', () => change(Number(across.input.value), fy ?? usualPoint?.y ?? 50));
     down.input.addEventListener('input', () => change(fx ?? usualPoint?.x ?? 50, Number(down.input.value)));
-    centre.addEventListener('click', () => change(50, 50));
+    // Centre hides itself once the point is centred (as "Use the usual framing" does
+    // once it is the usual): focus goes to the picture, never lost to the page.
+    centre.addEventListener('click', () => {
+      change(50, 50);
+      view.pad.focus();
+    });
     reset.addEventListener('click', () => {
       change(null, null);
       view.pad.focus();

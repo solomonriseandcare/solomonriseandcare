@@ -27,6 +27,7 @@ import {
   listProjectsTable,
   newProjectDefaults,
   parseProjectPageForm,
+  projectCoverChoices,
   saveProjectPage,
 } from '../../services/projects.js';
 import { CHECKIN_DEFAULT_NAMES, CHECKIN_TYPE_LABELS, CHECKIN_TYPES, SCHEDULE_CHOICES, defaultCheckinName } from '../../services/checkins.js';
@@ -98,7 +99,18 @@ function checkinValues(page, posted, startDate) {
   }
   return posted.map((r) => {
     const was = r.id != null ? saved.get(String(r.id)) : null;
-    return { ...(was ?? {}), ...r, isNew: r.id == null, name: r.name, finished: Boolean(was?.finished) };
+    // The saved row's notes and marks are about its saved day: a row posted as another
+    // day, or no longer one-time, drops them.
+    const sameDay = Boolean(was) && r.every === 'once' && r.startOn === was.startOn;
+    return {
+      ...(was ?? {}),
+      ...r,
+      isNew: r.id == null,
+      name: r.name,
+      finished: Boolean(was?.finished),
+      neverAsked: sameDay && Boolean(was.neverAsked),
+      beforeStart: sameDay && Boolean(was.beforeStart),
+    };
   });
 }
 
@@ -166,9 +178,20 @@ function valuesFrom(page, body) {
     isPublished: f.isPublished === '1',
     featured: f.featured === '1',
     cardText: f.cardText ?? '',
-    coverMediaId: f.coverMediaId ?? '',
-    coverFocalX: f.coverFocalX ?? '',
-    coverFocalY: f.coverFocalY ?? '',
+    // No radio posted (none was checked): the Save kept the saved cover, so the page
+    // shows it again; "No cover" ('' or 'none') stays chosen.
+    coverMediaId: f.coverMediaId === undefined ? (page.website.coverId ?? '') : f.coverMediaId === 'none' ? '' : (f.coverMediaId ?? ''),
+    // The framing fields as posted, with the picture they were drawn for, read as the
+    // Save reads it (coverFramingFor, else the saved cover); null when the page sent
+    // none (no radio checked, or "No cover": the page's script turns them off).
+    // renderPage puts them back only once the picture finally chosen is known.
+    coverFramingPosted:
+      f.coverFramingSent === '1' || f.coverFramingSent === true
+        ? {
+            for: f.coverFramingFor || page.website.coverId || '',
+            fields: { coverFocalX: f.coverFocalX ?? '', coverFocalY: f.coverFocalY ?? '', coverFocalXWas: f.coverFocalXWas, coverFocalYWas: f.coverFocalYWas },
+          }
+        : null,
   };
 }
 
@@ -176,7 +199,21 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
   const page = projectId == null ? await newProjectDefaults({ user: req.user }) : await getProjectPage(projectId, { user: req.user });
   if (status) res.status(status);
   else if (Object.keys(errors).length) res.status(422);
-  const values = valuesFrom(page, body);
+  const { coverFramingPosted, ...values } = valuesFrom(page, body);
+  // A refused Save keeps a cover chosen through "upload one" (a library picture, not
+  // one of the project's photos) on offer and chosen; one that can't be shown on the
+  // website is not offered, and the saved cover is chosen again (what a Save keeps).
+  if (body && values.coverMediaId && !page.website.coverChoices.some((c) => c.id === values.coverMediaId)) {
+    page.website.coverChoices = await projectCoverChoices(page.project.id ?? null, { currentId: page.website.coverId, extraId: values.coverMediaId });
+    if (!page.website.coverChoices.some((c) => c.id === values.coverMediaId)) values.coverMediaId = page.website.coverId ?? '';
+  }
+  // The framing typed, and the framing the page first drew (kept so the next Save still
+  // tells a reframe from an untouched picture), go back on the page only when they were
+  // drawn for the picture now chosen. Otherwise (a picture refused and the saved cover
+  // chosen again, framing drawn for another picture, or none posted) the chosen
+  // picture's own framing is drawn afresh, the numbers and the copy alike, so the next
+  // Save can't put one picture's framing on another or reset it.
+  if (coverFramingPosted?.for && coverFramingPosted.for === values.coverMediaId) Object.assign(values, coverFramingPosted.fields);
   // A refused Save keeps the people the person moved onto or off the team.
   if (body) {
     const everyone = new Map([...page.team, ...page.candidates].map((p) => [p.id, p]));
@@ -233,10 +270,19 @@ router.post('/projects/:id', canEdit, async (req, res, next) => {
     return res.redirect(303, `/admin/projects/${projectId}`);
   } catch (err) {
     if (err instanceof HttpError && err.status === 409 && err.code === 'stale_update') {
+      // The cover's framing, set elsewhere since the page was opened (Photos & files,
+      // Projects on the website, another project that shows the same picture): nobody
+      // saved this project, so the page says what did change, and the framing says it too.
+      const framingStale = err.details?.field === 'coverFocalX';
       return renderPage(req, res, {
         projectId,
         body: { ...req.body, expectedUpdatedAt: req.body.expectedUpdatedAt },
-        errors: { _form: 'Someone else saved this project while you were working. Your changes are below and were not saved. Reload to see theirs.' },
+        errors: {
+          _form: framingStale
+            ? 'Someone else changed the cover picture’s framing while you were working. Your changes are below and were not saved. Reload to see it.'
+            : 'Someone else saved this project while you were working. Your changes are below and were not saved. Reload to see theirs.',
+          ...(framingStale ? { coverFocalX: err.message } : {}),
+        },
         status: 409,
         stale: true,
       });

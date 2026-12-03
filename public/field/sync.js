@@ -339,6 +339,9 @@ function reportBody(r) {
   // have no form and take the old path unchanged.
   if (p.form) body.form = p.form;
   if (p.form === 'story') body.aboutName = p.aboutName || null;
+  // The worker took the check-in off with the form's × (or a 1.0 draft ticked its own,
+  // todo.js postLinks): the server links it to no other. Older outbox rows leave it out.
+  if (p.noAutoLink === true) body.noAutoLink = true;
   if (p.revisionOf) Object.assign(body, { revisionId: p.revisionId, baseVersion: p.baseVersion });
   return body;
 }

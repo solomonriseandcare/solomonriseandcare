@@ -15,11 +15,12 @@ import { query } from './db.js';
  * Add one check-in (a rule) to a project, with the dates given already written (as the
  * nightly generator would), and return its ids.
  * @param {number|string} projectId
+ * metricIds: numbers an older Entry rule asks for of its own (never on Photos or Story).
  * @param {{name: string, form: 'entry'|'photos'|'story', schedule?: 'once'|'weekly'|'monthly'|'quarterly',
- *   every?: number, dueDates: string[], photosRequired?: number, reportRequired?: boolean}} c
+ *   every?: number, dueDates: string[], photosRequired?: number, reportRequired?: boolean, metricIds?: number[]}} c
  * @returns {Promise<{ruleId: number, checkinIds: number[]}>}
  */
-export async function addCheckin(projectId, { name, form, schedule = 'once', every = 1, dueDates, photosRequired, reportRequired = false }) {
+export async function addCheckin(projectId, { name, form, schedule = 'once', every = 1, dueDates, photosRequired, reportRequired = false, metricIds = [] }) {
   const entryType = form === 'story' ? 'story' : 'visit';
   const photos = form === 'photos' ? Math.max(1, photosRequired ?? 1) : (photosRequired ?? 0);
   const [rule] = await query(
@@ -27,6 +28,9 @@ export async function addCheckin(projectId, { name, form, schedule = 'once', eve
      values ($1, $2, $3, $4, $5, $6, $7, $8::date, 50) returning id`,
     [projectId, name, entryType, schedule, every, photos, form === 'photos' ? false : reportRequired, dueDates[0]],
   );
+  if (form === 'entry') {
+    for (const m of metricIds) await query('insert into project_checkin_rule_metrics (rule_id, metric_definition_id) values ($1, $2)', [rule.id, m]);
+  }
   const checkinIds = [];
   for (const due of dueDates) {
     const [row] = await query('insert into checkins (rule_id, due_date) values ($1, $2::date) returning id', [rule.id, due]);

@@ -11,12 +11,19 @@
 //   2. Projects on the website: Framing opens the picture a project's cards show; Done
 //      and Save put it on the project's banner. The project's Website section: choose a
 //      different cover, frame it at once, Save, and the banner shows the new cover with
-//      that framing.
+//      that framing. Two projects whose cover is the same picture: Done on one fills
+//      both, and Save frames the picture once.
+//   3. A project's Website section after a refused Save: a cover chosen through
+//      "upload one" is still there and chosen; "No cover" clears the cover; a Save
+//      with no cover radio checked keeps it.
+//
+// Centre, pressed from the keyboard, leaves focus on the picture (both places). On a
+// phone, a swipe over the picture scrolls: tests/e2e/website-framing.spec.js.
 //
 // The public side is read by a visitor in a context of its own.
 
 import { test, expect } from '@playwright/test';
-import { staffSession } from './helpers/admin.js';
+import { createProject, staffSession } from './helpers/admin.js';
 import { closeDb, query } from './helpers/db.js';
 
 test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
@@ -97,6 +104,14 @@ test('the Website editor: change a picture, choose what stays in view, Preview, 
     const box = await pad.boundingBox();
     await page.mouse.click(box.x + box.width * 0.15, box.y + box.height * 0.85);
     await expect(words).toContainText('towards the left, towards the bottom');
+    // Centre with the keyboard: it hides once the point is centred, and focus goes to
+    // the picture, not to the page.
+    const centre = field.getByRole('button', { name: 'Centre' });
+    await centre.focus();
+    await page.keyboard.press('Enter');
+    await expect(words).toContainText('on the centre: 50% across, 50% down');
+    await expect(centre).toBeHidden();
+    await expect(pad).toBeFocused();
     // The keyboard: Home centres it, arrows move it by 1 (Shift: by 10).
     await pad.press('Home');
     await pad.press('ArrowRight');
@@ -191,6 +206,12 @@ test('project pictures: Framing in Projects on the website, and a new cover fram
     await expect(dialog.locator('.editor-framing__crop figcaption')).toHaveText(['Project card', 'Map card on a phone', 'Banner on a computer', 'Banner on a phone']);
     const pad = dialog.locator('.editor-framing__pad');
     await expect(pad).toBeFocused();
+    // Centre in the dialog keeps focus in it, on the picture.
+    await pad.press('Shift+ArrowLeft');
+    await dialog.getByRole('button', { name: 'Centre' }).focus();
+    await page.keyboard.press('Space');
+    await expect(dialog.locator('.editor-framing__words')).toContainText('50% across, 50% down');
+    await expect(pad).toBeFocused();
     await pad.press('Home');
     for (let i = 0; i < 3; i += 1) await pad.press('Shift+ArrowLeft');
     await pad.press('Shift+ArrowUp');
@@ -248,6 +269,145 @@ test('project pictures: Framing in Projects on the website, and a new cover fram
     expect(cover.position).toBe('70% 50%');
     expect(errors).toEqual([]);
   } finally {
+    await admin.close();
+  }
+});
+
+test('a project’s cover after a refused Save: an uploaded cover stays chosen; no radio keeps the cover; “No cover” clears it', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const { page } = admin;
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const liveCover = async (id) =>
+    (await query('select pv.cover_media_id from projects p join project_versions pv on pv.id = p.published_version_id where p.id = $1', [id]))[0]?.cover_media_id ?? null;
+  const save = async () => {
+    await Promise.all([page.waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame() }), page.locator('[data-savebar] button[type="submit"]').click()]);
+    await page.waitForLoadState();
+  };
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const { id } = await createProject(page, { name: `Cover refusal e2e ${Date.now()}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Honiara', startDate: today });
+    await page.goto(`/admin/projects/${id}#website`);
+
+    // "upload one" (the media picker): choose a website image already uploaded.
+    await page.locator('[data-cover-upload]').click();
+    const picker = page.locator('dialog[open]');
+    await picker.getByLabel('Show').selectOption('site_image');
+    const first = picker.locator('fieldset label').first();
+    await expect(first).toBeVisible();
+    await first.click();
+    await picker.getByRole('button', { name: 'Use this picture' }).click();
+    await expect(picker).toHaveCount(0);
+    const chosen = page.locator('#proj-cover input[data-cover-radio]:checked');
+    const pictureId = await chosen.getAttribute('value');
+    expect(pictureId).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(page.locator('#proj-framing')).toHaveAttribute('data-cover-framing', pictureId);
+
+    // A framing number out of range: refused, in the app's own words; the uploaded
+    // picture is still offered and chosen, with its framing.
+    await page.locator('#proj-focal-x').fill('150');
+    await save();
+    await expect(page.locator('#form-errors')).toContainText('Use a whole number from 0 to 100.');
+    await expect(page.locator('#proj-framing-error')).toHaveText('Use a whole number from 0 to 100.');
+    await expect(page.locator(`#proj-cover input[value="${pictureId}"]`)).toBeChecked();
+    await expect(page.locator('#proj-framing')).toBeVisible();
+    await expect(page.locator('#proj-framing')).toHaveAttribute('data-cover-framing', pictureId);
+    expect(await liveCover(id)).toBeNull();
+
+    // Fixed: the uploaded picture is the cover, framed.
+    await page.locator('#proj-focal-x').fill('30');
+    await save();
+    await expect(page.locator('.toast--error:visible, .notice--error:visible')).toHaveCount(0);
+    expect(await liveCover(id)).toBe(pictureId);
+    const [framed] = await query('select focal_x, focal_y from media where id = $1', [pictureId]);
+    expect([framed.focal_x, framed.focal_y]).toEqual([30, 50]);
+
+    // A Save in which no cover radio is checked keeps the cover.
+    await page.evaluate(() => {
+      for (const r of document.querySelectorAll('[data-cover-radio]')) r.checked = false;
+    });
+    await save();
+    await expect(page.locator('.toast--error:visible, .notice--error:visible')).toHaveCount(0);
+    expect(await liveCover(id)).toBe(pictureId);
+
+    // "No cover" posts its empty value: the cover is cleared, and nothing about
+    // framing is sent.
+    await page.locator('#proj-cover input[data-cover-radio][value=""]').check({ force: true });
+    await expect(page.locator('#proj-framing')).toBeHidden();
+    await save();
+    await expect(page.locator('.toast--error:visible, .notice--error:visible')).toHaveCount(0);
+    expect(await liveCover(id)).toBeNull();
+    await expect(page.locator('#proj-cover input[data-cover-radio][value=""]')).toBeChecked();
+    const [kept] = await query('select focal_x, focal_y from media where id = $1', [pictureId]);
+    expect([kept.focal_x, kept.focal_y]).toEqual([30, 50]);
+    expect(errors).toEqual([]);
+  } finally {
+    await admin.close();
+  }
+});
+
+test('Projects on the website: two projects showing the same picture follow one framing, saved once', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const { page } = admin;
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const today = new Date().toISOString().slice(0, 10);
+  const ids = [];
+  let picture = null;
+  let was = null;
+  try {
+    // Two projects (not shown on the website) whose cover is the same library picture.
+    const stamp = Date.now();
+    for (const letter of ['A', 'B']) {
+      const { id } = await createProject(page, { name: `Shared picture ${letter} e2e ${stamp}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Honiara', startDate: today, published: false, example: false });
+      ids.push(id);
+    }
+    [{ id: picture }] = await query(
+      `select m.id from media m join v_media_public_usable u on u.media_id = m.id
+        where m.kind = 'site_image' and m.deleted_at is null order by m.created_at, m.id limit 1`,
+    );
+    [was] = await query('select focal_x, focal_y from media where id = $1', [picture]);
+    for (const id of ids) {
+      const [v] = await query('insert into project_versions (project_id, version_no, summary, cover_media_id) values ($1, 1, $2, $3) returning id', [id, 'The same picture.', picture]);
+      await query('update projects set published_version_id = $1, draft_version_id = $1 where id = $2', [v.id, id]);
+    }
+    const audits = async () => Number((await query(`select count(*)::int as n from audit_log where action = 'media.update' and entity_id = $1 and reason = 'Framing set in Projects on the website'`, [picture]))[0].n);
+    const before = await audits();
+
+    await page.goto('/admin/website?page=projects');
+    const [rowA, rowB] = ids.map((id) => page.locator(`tr[data-project-row="${id}"]`));
+    for (const row of [rowA, rowB]) await expect(row.locator('[data-project-thumb]')).toHaveAttribute('src', new RegExp(`/media/${picture}\\?size=thumb`));
+
+    // Framing on A: Done fills B too, since the framing belongs to the picture.
+    await rowA.getByRole('button', { name: /^Framing/ }).click();
+    const dialog = page.locator('dialog.web-frame-dialog');
+    const pad = dialog.locator('.editor-framing__pad');
+    await expect(pad).toBeFocused();
+    await pad.press('Home');
+    for (let i = 0; i < 3; i += 1) await pad.press('Shift+ArrowLeft');
+    await pad.press('Shift+ArrowUp');
+    await expect(dialog.locator('.editor-framing__words')).toContainText('20% across, 40% down');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+    for (const row of [rowA, rowB]) await expect(row.locator('[data-project-thumb]')).toHaveCSS('object-position', '20% 40%');
+    await expect(rowB.locator(`input[name="rows[${ids[1]}][focalX]"]`)).toHaveValue('20');
+    await expect(rowB.locator(`input[name="rows[${ids[1]}][focalY]"]`)).toHaveValue('40');
+
+    // Save: framed once, and no word of anyone else's change.
+    await page.locator('[data-editor-toolbar] button[type="submit"]').click();
+    await expect(page.getByText('Saved. The website shows it now.')).toBeVisible();
+    await expect(page.getByText(/Someone changed|show the same picture/)).toHaveCount(0);
+    const [now] = await query('select focal_x, focal_y from media where id = $1', [picture]);
+    expect([now.focal_x, now.focal_y]).toEqual([20, 40]);
+    expect(await audits()).toBe(before + 1);
+    for (const id of ids) await expect(page.locator(`tr[data-project-row="${id}"] [data-project-thumb]`)).toHaveCSS('object-position', '20% 40%');
+    expect(errors).toEqual([]);
+  } finally {
+    // Leave the demo picture and the project list as they were.
+    if (picture && was) await query('update media set focal_x = $1, focal_y = $2 where id = $3', [was.focal_x, was.focal_y, picture]);
+    if (ids.length) await query('update projects set is_example = true where id = any($1::bigint[])', [ids]);
     await admin.close();
   }
 });

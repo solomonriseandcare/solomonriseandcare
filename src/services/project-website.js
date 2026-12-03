@@ -100,12 +100,15 @@ function stale(name) {
   return new HttpError(409, 'stale_update', `Someone changed ${name} while you were working. Reload to see it.`);
 }
 
+/** Said when a project's picture was framed elsewhere while this screen was open. */
+export const framingStaleText = (name) => `Someone changed the framing of ${name}’s picture while you were working. Reload to see it.`;
+
 /**
  * Save one project's website switches, card text and the framing of the picture its
  * cards show; live at once.
  * @param {number} projectId
  * @param {{showOnWebsite?: boolean, onMap?: boolean, cardText?: string,
- *   framing?: {mediaId: string, focalX: number|null, focalY: number|null},
+ *   framing?: {mediaId: string, focalX: number|null, focalY: number|null, expected?: {x: number, y: number}|null},
  *   expectedUpdatedAt?: string|Date, expectedPinUpdatedAt?: string|Date|null}} input
  * @param {{req?: object, user?: object}} [opts]
  * @returns {Promise<{changed: boolean}>}
@@ -130,6 +133,16 @@ export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
   if (onMap && !cardText) throw new HttpError(422, 'text_required', 'Add the text shown on the map card: one short sentence.', { field: 'cardText' });
 
   let changed = false;
+  // The framing first (a stale one refuses before anything else is written), only onto
+  // the picture the screen showed (not one changed since), and only over the framing
+  // the screen showed (`expected`, when given: else 409).
+  if (input.framing && input.framing.mediaId === row.thumbMediaId) {
+    const { focalX, focalY, expected } = input.framing;
+    const framingOpts = { req, user: actor, reason: 'Framing set in Projects on the website', expected, staleMessage: framingStaleText(row.name) };
+    const framed = await db.transaction((trx) => setPictureFraming(trx, row.thumbMediaId, focalX, focalY, framingOpts));
+    if (framed) clearCmsCache();
+    changed = changed || framed;
+  }
   if (show !== row.showOnWebsite) {
     // The project page's own switch (projects.setProjectShown): one audit row, the lock.
     const out = await setProjectShown(row.id, show, { req, user: actor });
@@ -141,13 +154,6 @@ export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
     // once, hidden publicly until an approved entry; off = back to draft, text kept.
     const out = await db.transaction((trx) => setProjectFeature(trx, row.id, { featured: onMap, cardText }, { req, user: actor }));
     changed = changed || out.changed;
-  }
-  // The framing, only onto the picture the screen showed (not one changed since).
-  if (input.framing && input.framing.mediaId === row.thumbMediaId) {
-    const { focalX, focalY } = input.framing;
-    const framed = await db.transaction((trx) => setPictureFraming(trx, row.thumbMediaId, focalX, focalY, { req, user: actor, reason: 'Framing set in Projects on the website' }));
-    if (framed) clearCmsCache();
-    changed = changed || framed;
   }
   return { changed };
 }
