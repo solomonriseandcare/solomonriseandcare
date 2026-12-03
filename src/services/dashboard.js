@@ -11,9 +11,24 @@
 // list agree. Links go through the area link builders (src/admin/nav.js adminLinks),
 // so they follow each area to its final address.
 //
-// Tables the redesign migration adds (page_view_counts, aws_cost_cache,
-// aws_cost_fetches, field_help_messages) may be missing on an older database: the
-// card then shows its "not yet" state instead of failing.
+// Failure handling: every card loads on its own (loadDashboard uses Promise.allSettled),
+// so a card whose query fails (a missing table on an older database, a slow AWS copy,
+// a bad setting) is drawn in its error state with its link, and the rest of the page
+// still opens. The cost and views cards have their own "not connected" and "no views
+// yet" states for an empty table; a missing table is an error like any other.
+//
+// Who calls it: src/routes/admin/dashboard.js (GET /admin) calls loadDashboard(user)
+// and renders src/views/admin/dashboard/index.ejs, which picks one partial per card
+// kind (_list-card, _metric-card, _cost-card, _views-card).
+//
+// Who sees which card: each card names one capability (src/middleware/roles.js). Admins
+// see all eight; a View only account sees six (not Check-ins overdue, not Team);
+// Website editors never reach the Dashboard (the route sends them to the Website).
+//
+// Tables read (never written): inquiries, crm_contacts, inquiry_types, field_reports,
+// media, users, projects, v_checkins (the check-in states view), field_help_messages,
+// audit_log, and through other services aws_cost_cache, aws_cost_fetches and
+// page_view_counts.
 
 import db from '../db.js';
 import logger from '../logger.js';
@@ -24,6 +39,8 @@ import { liveProjectSql } from './project-state.js';
 import { responseOverdueCutoff } from './holidays.js';
 import { actionLabel } from './activity-labels.js';
 
+// The example rule on a table alias: example rows count only while the "show example
+// data" switch is on (srca_show_example_data() reads that setting in the database).
 const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
 
 /**
@@ -37,7 +54,13 @@ const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
  * @property {(user) => ({label: string, href: string}|null)} more
  */
 
-/** @type {ReadonlyArray<Readonly<DashboardCard>>} */
+/**
+ * The cards, in the order the page shows them (left to right, top to bottom in the
+ * three-column grid). `more` is a function of the user because the link must point at
+ * a screen that person can open; it returns null when there is none (the card then has
+ * no link). `kind` picks the partial view.
+ * @type {ReadonlyArray<Readonly<DashboardCard>>}
+ */
 export const DASHBOARD_CARDS = Object.freeze([
   { key: 'inquiries', title: 'Inquiries', icon: 'i-inquiries', capability: 'crm.view', kind: 'list', more: () => ({ label: 'All inquiries', href: adminLinks.inquiries.home() }) },
   {
@@ -91,15 +114,28 @@ export const DASHBOARD_CARDS = Object.freeze([
 // ---------------------------------------------------------------------------------
 // Dates in the staff time zone
 
+// A `date` column (visit_date) as 'YYYY-MM-DD'. src/db.js makes the pg driver hand
+// date columns over as strings, so the string branch is the normal one; the Date branch
+// only guards a caller that passes one.
 const isoDay = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
 // ---------------------------------------------------------------------------------
 // Loaders (each returns the card's data; a throw becomes that card's error state)
 
-/** Inquiries nobody has answered yet, newest first (the Inquiries badge's rule). */
+/**
+ * Inquiries nobody has answered yet, newest first (the Inquiries badge's rule).
+ * Shape: { count, overdue, items: [{ id, name, kindLabel, receivedAt, overdue, href }] }.
+ * "Late" means past the reply limit in business days (Settings → Inquiry response
+ * limit, Solomon Islands public holidays skipped): services/holidays.js turns that rule
+ * into one instant, so SQL can count the late ones with `submitted_at < ?`.
+ * Card capability: crm.view (admins and View only). Contact names reach only those
+ * staff; nothing here is public.
+ */
 export async function dashboardInquiries({ limit = 4, now = new Date() } = {}) {
   const where = INQUIRIES_WAITING_WHERE;
   const cut = await responseOverdueCutoff({ now });
+  // INQUIRIES_WAITING_WHERE is a code constant (no request data), so pasting it into raw
+  // SQL is safe; the cut-off instant goes in as a bound parameter.
   const [counts] = (
     await db.raw(
       `select count(*)::int as count, (count(*) filter (where i.submitted_at < ?))::int as overdue from inquiries i where ${where}`,
@@ -138,13 +174,23 @@ export async function dashboardInquiries({ limit = 4, now = new Date() } = {}) {
  * Shape: { reply: replySpeed(), onSchedule: { pct, kept, overdue }, from, to }.
  */
 export async function dashboardMetric({ now = new Date() } = {}) {
+  // Imported when needed rather than at the top, as for costs.js and pageViews.js below:
+  // it keeps the Dashboard's module graph light and avoids import cycles between the
+  // services (insights.js already refers back to this file).
   const [{ rangeWindow, replySpeed }, { overallOnSchedule }] = await Promise.all([import('./insights.js'), import('./progress.js')]);
   const win = await rangeWindow('30d', { now });
   const [reply, onSchedule] = await Promise.all([replySpeed(win), overallOnSchedule()]);
   return { reply, onSchedule, from: win.from, to: win.to };
 }
 
-/** Field entries waiting for review, newest first (the Projects badge's entries rule). */
+/**
+ * Field entries waiting for review, newest first (the Projects badge's entries rule).
+ * Shape: { count, items: [{ id, projectName, workerName, entryDate, thumbUrl, href }] }.
+ * The thumbnail is the entry's first field photo by upload order, served through
+ * /media/:id?size=thumb, which decides for itself who may see a photo not yet approved
+ * (src/routes/media.js: reviewers, entries.view). Card capability: entries.view
+ * (admins and View only).
+ */
 export async function dashboardEntries({ limit = 4 } = {}) {
   const [{ count }] = (await db.raw(`select ${BADGE_SOURCES.entries.sql()} as count`)).rows;
   const rows = await db('field_reports as fr')
@@ -183,6 +229,11 @@ export async function dashboardEntries({ limit = 4 } = {}) {
  * Shape: { count, projects, items: [{ id, projectName, overdue, oldestDue, href }] }.
  */
 export async function dashboardCheckins({ limit = 4 } = {}) {
+  // v_checkins works out each check-in's state on every read (skipped, done, submitted,
+  // overdue, due, upcoming), from the plan, the entries that cover it and today in the
+  // staff time zone; nothing is stored. 'overdue' means the due date plus the rule's
+  // window has passed with no approved or waiting entry. The same filters build both the
+  // totals and the list, so the two agree.
   const base = () =>
     db('v_checkins as c')
       .join('projects as p', 'p.id', 'c.project_id')
@@ -230,7 +281,12 @@ export async function dashboardViews({ days = 7, now = new Date() } = {}) {
   return (await import('./pageViews.js')).dashboardViews({ days, now });
 }
 
-/** Field app help messages nobody has answered, newest first (the Team badge's rule). */
+/**
+ * Field app help messages nobody has answered, newest first (the Team badge's rule).
+ * Shape: { count, items: [{ id, name, initials, excerpt, receivedAt, href }] }; the
+ * excerpt is the message on one line, cut at 80 characters. Card capability:
+ * team.manage (admins).
+ */
 export async function dashboardHelp({ limit = 3 } = {}) {
   const where = `h.status = 'new' and ${SHOW('h')}`;
   const [{ count }] = (await db.raw(`select count(*)::int as count from field_help_messages h where ${where}`)).rows;
@@ -257,11 +313,20 @@ export async function dashboardHelp({ limit = 3 } = {}) {
   };
 }
 
+// Audit actions that count as a website change: CMS blocks (content.*) and public
+// documents (document.*).
 const WEBSITE_ACTIONS_SQL = "(a.action like 'content.%' or a.action like 'document.%')";
 
 /**
  * The latest website changes people made (not the system), one item per request (a
  * publish of several blocks is one change).
+ *
+ * The inner query groups audit_log rows by who and by request id (rows written by one
+ * request share it; an old row without one stands alone), keeps the newest six groups,
+ * and the outer query adds the person's name. Rows with no actor (jobs, the system) are
+ * left out. Each item reads like "Mary published a block (3 changes)", and links to the
+ * newest audit row of its group only for people who may open Activity.
+ * Card capability: website.view (admins and View only on the Dashboard).
  */
 export async function latestWebsiteChanges({ limit = 6, user = null } = {}) {
   const rows = (
@@ -297,6 +362,8 @@ export async function latestWebsiteChanges({ limit = 6, user = null } = {}) {
   };
 }
 
+// The loader for each card key. Tests replace some of them through loadDashboard's
+// `loaders` option (to force an error state, for example).
 export const DEFAULT_LOADERS = Object.freeze({
   inquiries: ({ now }) => dashboardInquiries({ now }),
   metric: ({ now }) => dashboardMetric({ now }),
@@ -316,6 +383,8 @@ export const DEFAULT_LOADERS = Object.freeze({
 export async function loadDashboard(user, { now = new Date(), loaders = {} } = {}) {
   const all = { ...DEFAULT_LOADERS, ...loaders };
   const cards = DASHBOARD_CARDS.filter((c) => can(user, c.capability));
+  // Promise.resolve().then(...) turns a loader that throws synchronously into a
+  // rejection too, so allSettled catches every failure and no card can break the page.
   const results = await Promise.allSettled(cards.map((c) => Promise.resolve().then(() => all[c.key]({ user, now }))));
   return cards.map((c, i) => {
     const r = results[i];

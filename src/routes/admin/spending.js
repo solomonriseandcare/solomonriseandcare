@@ -11,6 +11,14 @@
 // the Hosting costs CSV (Data's download, /admin/data/download/hosting-costs).
 //
 // Overnight decision "Roles": Spending & traffic is for admin and view-only accounts.
+//
+// Mounted under /admin by src/app.js (with every file in src/routes/admin), after the
+// admin-site role check; the POST also passes the app's CSRF check (the form carries
+// _csrf). Reads: services/costs.js (aws_cost_cache, aws_cost_fetches),
+// services/pageViews.js (page_view_counts), services/insights.js shareClicks (the share
+// button presses). Writes: only through Check now (aws_cost_fetches, aws_cost_cache and
+// an audit_log row data.cost_refresh). The page is a plain server-rendered form page:
+// it works without JavaScript; admin/charts.js only adds the chart tooltips.
 
 import { Router } from 'express';
 import { requireCan } from '../../middleware/auth.js';
@@ -26,13 +34,22 @@ const router = Router();
 const canView = requireCan('spending.view');
 const canRefresh = requireCan('spending.refresh');
 
+// The message shown after Check now, by outcome ([flash type, words]). 'not_connected'
+// and 'failed' are built from the outcome's own plain detail below.
 const FLASH = {
   ok: ['success', 'Costs copied from AWS.'],
   off: ['info', 'Cost Explorer is switched off on this server.'],
 };
 
+/**
+ * GET /admin/spending (spending.view: admins and View only). Loads everything in
+ * parallel, then shapes the charts with src/admin/charts.js (columnChart, barList),
+ * which return plain data the chart partials draw as accessible tables and bars. Never
+ * calls AWS. "Check now" and the CSV link appear only to admins.
+ */
 router.get('/spending', canView, async (req, res) => {
   const now = new Date();
+  // The last 30 SRCA days, today included (page views are dated in Solomon Islands time).
   const today = pageViewDay(now);
   const from = addDays(today, -29);
   const [costs, days, pages, clock, firstDay, shares] = await Promise.all([
@@ -43,6 +60,7 @@ router.get('/spending', canView, async (req, res) => {
     firstCountedDay(),
     shareClicks({ from, to: today }),
   ]);
+  // "Updated …" times are shown in the staff time zone (the CRM clock's calendar).
   const tz = clock.calendar.tz;
   const whenFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' });
 
@@ -72,6 +90,7 @@ router.get('/spending', canView, async (req, res) => {
     costs.current.categories.map((c) => ({ label: c.label, value: c.amount, note: c.help })),
     { valueFormat: money },
   );
+  // A named page shows its address underneath; an unnamed one is already its address.
   const pageRows = barList(pages.map((p) => ({ label: p.label, value: p.views, note: p.label === p.path ? null : p.path })));
   const shareRows = barList(shares.map((x) => ({ label: x.label, value: x.clicks })));
 
@@ -101,6 +120,14 @@ router.get('/spending', canView, async (req, res) => {
   );
 });
 
+/**
+ * POST /admin/spending/check ("Check now"; spending.refresh: admins only). Asks the
+ * gate first (switch on, nothing tried in the last hour, copy missing or over 20 hours
+ * old); a refusal only explains why. Otherwise one AWS call (shared with any call
+ * already running in this process), an audit row with the outcome, and a flash
+ * message. Always answers 303 back to the page (post/redirect/get), so a reload never
+ * asks AWS again.
+ */
 router.post('/spending/check', canRefresh, async (req, res) => {
   const gate = await checkNow();
   if (!gate.allowed) {

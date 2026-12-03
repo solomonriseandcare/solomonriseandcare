@@ -1,3 +1,12 @@
+<%#
+  Included by dashboard/index.ejs for the card of kind 'views' (insights.view: admins
+  and View only). c.data is services/pageViews.js dashboardViews(): { available, total,
+  previous, days: [{ day, label, views }] } for today and the six days before (Solomon
+  Islands days). fmt.change words the change on the week before ("up 18% on the week
+  before"), or nothing when that week had no views. The sparkline partial draws the
+  seven days as an SVG with role="img" and every value in its label (no inline style,
+  so the CSP allows it).
+-%>
 <%# Website visits, last 7 days (brief §2.2): counted by the site itself (page_view_counts). %><%
   const d = c.data ?? { total: 0, previous: 0, days: [] };
   const change = fmt.change(d.total, d.previous);

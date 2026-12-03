@@ -215,7 +215,7 @@ describe('connected', () => {
     assert.deepEqual(Object.keys(d).sort(), ['asOf', 'budget', 'connected', 'currency', 'estimate', 'monthStart', 'monthToDate']);
     assert.equal(d.connected, true);
     assert.equal(d.monthToDate, s.monthToDate);
-    assert.equal(d.estimate, s.estimate ?? s.monthToDate);
+    assert.equal(d.estimate, s.estimate);
     assert.equal(d.monthStart, monthStart(0));
   });
 });

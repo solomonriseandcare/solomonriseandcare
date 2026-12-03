@@ -1,11 +1,18 @@
 <%#
-  "Where does this number come from?" (§9.7 provenance, admin-only): the approved
+  "Where does this number come from?" (§9.7 provenance, staff with metrics.view:
+  admins and View only): the approved
   field entries behind a public figure, for Our impact, (with ?projectId=) one
   project's figure, or (with ?pillarId=) a pillar's share on its Our work page. The
   list is read from the same view as the figure, so the two always agree.
   Locals: metric, project ({id, name} or null), pillar ({id, name} or null), figure ({value, asOfText, sourceCount,
   isExample} or null), entries [{reportId, value, visitDateText, projectName,
   submittedByName, isExample}].
+  Rendered by src/routes/admin/metrics.js (GET /admin/projects/numbers/:id/sources)
+  with data from services/metrics.js metricSources(). The page header and back link
+  come from the Projects area's _head partial. "Shown as" prints the raw stored value
+  with the unit (not the public site's rounded format). The table's first cell of each
+  row is a row header (the visit date), and each "Open entry" link carries hidden words
+  naming its row, so a screen reader's link list is not a column of identical links.
 %>
 <%- include('../projects/_head', { head: {
   title: `Where “${metric.label}” comes from`,
@@ -13,6 +20,7 @@
   lede: `${project ? `The figure for ${project.name}.` : pillar ? `The figure on the ${pillar.name} page of Our work, counted over that area’s projects.` : 'The figure on Our impact.'} Every public number is worked out from approved field entries; these are the ones it uses.`,
 } }) %>
 
+<%# The figure itself, or why the website shows none (not approved or switched off; or no approved entries yet). -%>
 <section class="admin-section panel" aria-labelledby="sources-figure-title">
   <h2 id="sources-figure-title">The figure</h2>
   <% if (figure && figure.value != null) { %>
@@ -29,6 +37,7 @@
   <% } %>
 </section>
 
+<%# The entries the figure counts, newest visit first, each linking to its entry page. -%>
 <section class="admin-section" aria-labelledby="sources-list-title">
   <h2 id="sources-list-title">Entries used (<%= entries.length %>)</h2>
   <% if (entries.length) { %>

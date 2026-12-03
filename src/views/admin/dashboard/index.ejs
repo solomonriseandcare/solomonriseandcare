@@ -3,6 +3,11 @@
   per area that has something to show this person, each linking to its area. Cards and
   data: src/services/dashboard.js (loadDashboard); a card that could not be loaded
   says so and keeps its link.
+  Rendered by src/routes/admin/dashboard.js (GET /admin) in the admin layout. Locals:
+  cards (in order, only the ones this person may see) and fmt (dates, money and numbers
+  in the staff time zone). Each card's partial is chosen by its kind: 'list' →
+  _list-card, 'metric' → _metric-card, 'cost' → _cost-card, 'views' → _views-card. The
+  page has no script of its own.
 %>
 <%- include('../../partials/admin/page-header', { title: 'Dashboard', tabs: false, help: 'dashboard', actions: [], lede: null, back: null, meta: null }) %>
 <div class="card-grid card-grid--3" data-dashboard>

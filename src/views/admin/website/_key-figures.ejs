@@ -4,6 +4,11 @@
   area of work. Admins (settings.manage) change a figure here (one form per figure, works
   without JavaScript; the Website editor's figure panel does the same); others see the
   choice read-only. Indicators not approved for the website are listed but disabled.
+  A figure whose indicator has left the list (retired, made an example, or deleted)
+  keeps it as its selected, disabled first option, "(No longer on the website)": the
+  browser would otherwise show the first indicator as the figure's choice, and a Save
+  that only changed the area would quietly switch to it. A disabled option is not
+  sent, so that Save is refused (422 "Choose an indicator SRCA tracks.") instead.
   Locals: keyFigures (keyFigureSlots()), indicators, pillars, canManageSettings, csrfToken.
 -%>
 <section class="web-figures" id="key-figures" aria-labelledby="web-figures-title">
@@ -21,6 +26,9 @@
         <div class="field">
           <label class="field__label" for="figure-<%= f.id %>-metric">This figure shows</label>
           <select class="control" id="figure-<%= f.id %>-metric" name="metric">
+<% if (!indicators.some((i) => i.key === f.metric)) { -%>
+            <option value="<%= f.metric %>" selected disabled><%= f.label %> (No longer on the website)</option>
+<% } -%>
 <% for (const i of indicators) { -%>
             <option value="<%= i.key %>"<% if (i.key === f.metric) { %> selected<% } %><% if (!i.isPublic && i.key !== f.metric) { %> disabled<% } %>><%= i.label %><%= i.isPublic ? '' : ' (Not on the website yet)' %></option>
 <% } -%>

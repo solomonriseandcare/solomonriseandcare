@@ -226,16 +226,18 @@ describe('hosting cost', () => {
     const cost = await dashboard.dashboardCost();
     assert.equal(cost.connected, true);
     assert.equal(cost.monthToDate, 48.2);
-    assert.ok(cost.estimate >= 48.2);
+    // Null on the first UTC day of a month, before AWS has reported a whole day.
+    assert.ok(cost.estimate === null || cost.estimate >= 48.2);
     // The very figures Spending & traffic shows.
     const { costSummary } = await import('../../src/services/costs.js');
     const s = await costSummary();
     assert.equal(cost.monthToDate, s.monthToDate);
-    assert.equal(cost.estimate, s.estimate ?? s.monthToDate);
+    assert.equal(cost.estimate, s.estimate);
     const res = await page('viewer').expect(200);
     const card = cardHtml(res.text, 'cost');
     assert.match(card, /<p class="stat">\$48\.20<\/p>/);
-    assert.match(card, /on track for about \$[\d,.]+ · budget alert at \$70\.00/);
+    if (cost.estimate === null) assert.match(card, /to today · budget alert at \$70\.00/);
+    else assert.match(card, /on track for about \$[\d,.]+ · budget alert at \$70\.00/);
   });
 });
 
