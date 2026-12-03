@@ -6,6 +6,14 @@
 // archived messages, and entries of drafts and projects in Recently deleted, are not
 // waiting (D2, D8).
 
+// What a badge is: the small number beside Inquiries, Projects and Team in the sidebar,
+// saying how much is waiting for someone. src/services/badges.js builds all four counts
+// in one SQL statement (tagged with the comment admin-badges, which the cost tests
+// look for) and only for people who can act on them.
+//
+// Set-up: one database with seed-demo.sql; four sessions from signedInCookie().
+// listCounts() below rewrites each area's own rule independently, so if badges.js and
+// an area's list ever disagree, the test shows the difference.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +35,7 @@ before(async () => {
   }
 });
 
+// Switch the show_example_data setting and clear the cache so the next query sees it.
 const showExamples = async (on) => {
   await setSetting('show_example_data', on, null);
   clearSettingsCache();
@@ -125,6 +134,8 @@ async function aHelpMessage({ status = 'new', example = false } = {}) {
   return id;
 }
 
+// A badge is a call to act, so a role that cannot act on a list gets no count for it
+// (null, not 0) and pays nothing for the query.
 describe('who sees which badge (only people who can act on it)', () => {
   test('admins see all four; a Website editor (R23) and viewers none; no applications count (R34)', async () => {
     const admin = await badgeCounts(people.admin.user);
@@ -146,6 +157,10 @@ describe('who sees which badge (only people who can act on it)', () => {
   });
 });
 
+// With example data hidden (as in production), only real rows count; spam, answered,
+// sent-back and decided rows never do; archived messages and entries of drafts or
+// Recently deleted projects are not waiting. Each kind of excluded row is added here
+// and the counts must move by exactly one per kind that should count.
 describe('what counts', () => {
   before(() => showExamples(false));
   after(() => showExamples(true));
@@ -186,6 +201,8 @@ describe('what counts', () => {
   });
 });
 
+// The per-project Waiting column must add up to the badge, including a real entry on
+// an example project (it counts, because the entry itself is real).
 describe('All projects’ Waiting column (LC-2)', () => {
   before(() => showExamples(false));
   after(() => showExamples(true));
@@ -205,6 +222,8 @@ describe('All projects’ Waiting column (LC-2)', () => {
   });
 });
 
+// How the numbers are drawn: a visible number hidden from screen readers plus words
+// for them ("3 to review, 1 story to confirm"), and a dot on the phone Menu button.
 describe('in the sidebar', () => {
   test('Projects shows entries + stories, with the words for screen readers; Team only for admins; viewers see none', async () => {
     const c = await badgeCounts(people.admin.user);
@@ -239,6 +258,9 @@ describe('in the sidebar', () => {
   });
 });
 
+// Badges are on every admin page, so their cost matters: exactly one statement per
+// GET page, none on error pages, JSON, POSTs or for viewers. A count that fails (here a
+// broken SQL fragment swapped in) must leave the page working, just without badges.
 describe('cost', () => {
   const counting = () => {
     const seen = [];
