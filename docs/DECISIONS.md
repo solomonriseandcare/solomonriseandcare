@@ -8236,6 +8236,13 @@ visitor reads or hears, against an explicit allow-list (the forms' "for example"
 `@example.org` placeholders and the full demo's sample indicator). Every earlier test runs with the
 default and stays as it was, apart from two pinned lists: the defaults in
 `tests/api/settings.test.js` gain the new key, and `tests/api/docs.test.js` counts this section.
+`tests/api/example-labels-invariants.test.js` (integration, 2026-12-03) proves on production's
+set-up, against real-only numbers the test writes itself, that the switch changes labels only:
+the totals, the three figures, Our impact's list on every page, the map, the quarterly report's
+facts, Donate and the forms' choices, "Help with this project" and the social tags are the same
+with the labels off and on, and no example counts in them. Our impact's count line counts the
+cards the list shows, so while example projects are shown it includes them; the switch does not
+change it.
 
 ## 154. Our impact shows 12 projects a page (Julian, 2026-12-03)
 
