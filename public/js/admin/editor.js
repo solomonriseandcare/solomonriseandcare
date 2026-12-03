@@ -63,7 +63,9 @@
 // handlers or style attributes are written (CSP); sizes go through the CSSOM.
 //
 // There is no offline mode here (unlike the field app): a save that fails says why in
-// the part's status line, and leaving the page with a save still waiting asks first.
+// the part's status line and is held to be tried again at the next save; leaving the
+// page, or opening something that redraws the panel, with a save still waiting or
+// held asks first (settleEditors).
 
 import { adminFetch, confirmAction, toast } from './shell.js';
 import { attachOverlay, DOCUMENTS_PART, DOCUMENTS_SECTION } from './editor-overlay.js';
