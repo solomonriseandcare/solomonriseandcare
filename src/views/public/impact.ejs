@@ -6,7 +6,8 @@
     The tag chips, the page numbers, Previous and Next are plain links
     (?tag=…&page=…#our-work) answered by the server, with or without JavaScript: only
     the current page's cards are drawn, so there is one answer to which cards show
-    (DECISIONS §154).
+    (DECISIONS §154). Above the cards, a line says which page this is ("Page 2 of 3")
+    and never how many projects there are (DECISIONS §155).
 
     Route: GET /about/impact[?tag=<slug>][&page=<n>] (src/routes/public.js,
     impactData()). Locals:
@@ -16,11 +17,9 @@
       chips    "All" first (label null), then one per tag that some shown project
                carries, so no chip ever filters to nothing; `current` marks the
                chosen one (aria-current="true"); a chip always opens page 1
-      total    how many projects the filter keeps, for the count line
-      from, to the first and last of them on this page (1-based)
       pager    null when they fit on one page; else { page, pageCount, prev, next,
                items: [{ n, href, current } or { gap: true }] } (prev/next null at
-               the ends)
+               the ends); the count line reads its page and pageCount
       stories  the three newest public stories
     An unknown or malformed ?tag= is ignored (zod .catch), so the page shows "All"; a
     malformed ?page= is page 1 and one past the end is the last page.
@@ -59,15 +58,14 @@
       </ul>
     </nav>
 <% } -%>
-<%# The count line states the filter's total: "Projects shown: 8" when they fit on one
-    page, "Showing 13 to 24 of 30 projects" when they take several, and "Showing
-    project 25 of 25" on a last page that holds one. -%>
-<% if (pager && from === to) { -%>
-    <p class="impact-projects__count"><%- cms.text('impact.projects.range_one', { vars: { from, count: total } }) %></p>
-<% } else if (pager) { -%>
-    <p class="impact-projects__count"><%- cms.text('impact.projects.range', { vars: { from, to, count: total } }) %></p>
-<% } else { -%>
-    <p class="impact-projects__count"><%- cms.text('impact.projects.count', { vars: { count: total } }) %></p>
+<%# The count line says which page of the list this is, "Page 2 of 3", and only when
+    the filter's projects take more than one page: never how many projects there are,
+    since example projects shown beside SRCA's own would make that total read as SRCA's
+    number of projects (Julian, 2026-12-03; DECISIONS §155, amending §154). Only
+    {page} and {pages} are filled, so no wording can bring a total back. Plain text,
+    not a live region: the whole page loads with it, so there is nothing to announce. -%>
+<% if (pager) { -%>
+    <p class="impact-projects__count"><%- cms.text('impact.projects.position', { vars: { page: pager.page, pages: pager.pageCount } }) %></p>
 <% } -%>
     <div class="card-grid impact-projects">
 <% for (const p of cards) { -%>

@@ -99,7 +99,7 @@ const parsePage = (html) => parse(html, { comment: false, blockTextElements: { s
 const TOKEN = /\{([a-z_]+)\}/gi;
 // Tokens that only ever hold a number from data (§8.2), so "{count} photos" accepts
 // "3 photos" but not "Some photos".
-const NUMBER_TOKENS = new Set(['count', 'n', 'year']);
+const NUMBER_TOKENS = new Set(['count', 'n', 'year', 'page', 'pages']);
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -691,8 +691,12 @@ test('the real CMS matchers reject words no block holds, even with blocks made o
   // businesses.profile.meta_title): as a matcher that accepted every string.
   for (const words of ['Hard-coded words', 'Site footer', 'Main page content', 'x']) assert.equal(isCmsText(words), false, words);
   assert.equal(isCmsText('Show the About menu'), true, 'a block with a {token} still matches when filled in');
-  assert.equal(isCmsText('Projects shown: 4'), true, 'a {count} takes a number');
-  assert.equal(isCmsText('Projects shown: several'), false, 'a {count} takes only a number');
+  assert.equal(isCmsText('Field entries to review: 4'), true, 'a {count} takes a number');
+  assert.equal(isCmsText('Field entries to review: several'), false, 'a {count} takes only a number');
+  // Our impact's count line (impact.projects.position, DECISIONS §155): the page and the
+  // number of pages are numbers too.
+  assert.equal(isCmsText('Page 2 of 6'), true, 'a {page} and {pages} take numbers');
+  assert.equal(isCmsText('Page 2 of 24 projects'), false, '{pages} takes only a number');
 
   const site = squash(REGISTRY.find((d) => d.key === 'global.brand.full_name').default);
   const pattern = REGISTRY.find((d) => d.key === 'global.meta.title_pattern').default;

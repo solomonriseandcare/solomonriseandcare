@@ -14,9 +14,12 @@
 //     all when everything fits on one page;
 //   * each number's name is a CMS word and then the number shown ("Page 2"), so it
 //     holds the number whatever an editor makes of the word;
-//   * the count line states the filter's total ("Showing 13 to 24 of 61 projects",
-//     "Showing project 61 of 61" for a last page of one); the tab title is the same on
-//     every page; a page view is counted once per path, whatever the query.
+//   * the count line says where the visitor is in the list, never how many projects it
+//     holds (Julian, 2026-12-03; DECISIONS §155): "Page 2 of 6" when the filter's
+//     projects take several pages, with or without a tag, and no count line at all when
+//     they fit on one; no total of projects anywhere on Our impact, and an editor's own
+//     wording keeps both numbers; the tab title is the same on every page; a page view
+//     is counted once per path, whatever the query.
 //
 // Set-up: this file's own database (schema and seed, no demo data, so no other project
 // is published) with 61 projects made through the projects service, named "Paging 01"
@@ -30,6 +33,7 @@ import assert from 'node:assert/strict';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser } from '../helpers/auth.js';
+import { impactPages, projectTotals } from '../helpers/impact.js';
 
 const { request, db } = await createTestApp();
 const { createProject } = await import('../../src/services/projects.js');
@@ -51,8 +55,11 @@ const squash = (s) => s.replace(/\s+/g, ' ').trim();
 /** The project names on the page, in the order shown. */
 const names = (doc) => doc.querySelectorAll('.impact-card .content-card__title a').map((a) => squash(a.text));
 
-/** The count line's words. */
+/** The count line's words ('' when the page has none). */
 const countLine = (doc) => squash(doc.querySelector('.impact-projects__count')?.text ?? '');
+
+/** The CMS key behind the count line's words. */
+const countKey = (doc) => doc.querySelector('.impact-projects__count [data-cms-key]')?.getAttribute('data-cms-key');
 
 /**
  * The pager as plain data, or null when the page has none: its name, the Previous and
@@ -119,7 +126,8 @@ describe('pages of 12', () => {
   test('page 1 shows the first 12 projects in the list’s order, with Next and no Previous', async () => {
     const doc = await get('/about/impact');
     assert.deepEqual(names(doc), range(1, 12));
-    assert.equal(countLine(doc), `Showing 1 to 12 of ${TOTAL} projects`);
+    assert.equal(countLine(doc), 'Page 1 of 6');
+    assert.equal(countKey(doc), 'impact.projects.position');
     const p = pagerOf(doc);
     assert.ok(p, 'a pager when the projects take several pages');
     assert.equal(p.label, 'Project pages');
@@ -133,7 +141,7 @@ describe('pages of 12', () => {
   test('page 2 shows projects 13 to 24; its Previous goes to page 1 without a page parameter', async () => {
     const doc = await get('/about/impact?page=2');
     assert.deepEqual(names(doc), range(13, 24));
-    assert.equal(countLine(doc), `Showing 13 to 24 of ${TOTAL} projects`);
+    assert.equal(countLine(doc), 'Page 2 of 6');
     const p = pagerOf(doc);
     assert.equal(p.prev, '/about/impact#our-work');
     assert.equal(p.next, '/about/impact?page=3#our-work');
@@ -152,9 +160,9 @@ describe('pages of 12', () => {
   test('the last page shows what is left, with Previous and no Next', async () => {
     const doc = await get('/about/impact?page=6');
     assert.deepEqual(names(doc), range(61, 61));
-    // One project: not "Showing 61 to 61".
-    assert.equal(countLine(doc), `Showing project 61 of ${TOTAL}`);
-    assert.equal(doc.querySelector('.impact-projects__count [data-cms-key]').getAttribute('data-cms-key'), 'impact.projects.range_one');
+    // A last page of one project reads like any other page.
+    assert.equal(countLine(doc), 'Page 6 of 6');
+    assert.equal(countKey(doc), 'impact.projects.position');
     const p = pagerOf(doc);
     assert.equal(p.next, null, 'no Next on the last page');
     assert.equal(p.prev, '/about/impact?page=5#our-work');
@@ -177,6 +185,7 @@ describe('pages of 12', () => {
       const doc = await get(`/about/impact?page=${n}`);
       assert.deepEqual(names(doc), range(61, 61), `?page=${n}`);
       assert.deepEqual(pagerOf(doc).items, ['1', '…', '5', '[6]'], `?page=${n}`);
+      assert.equal(countLine(doc), 'Page 6 of 6', `?page=${n}: the page shown, not the one asked for`);
     }
   });
 
@@ -185,6 +194,7 @@ describe('pages of 12', () => {
       const doc = await get(`/about/impact?${q}`);
       assert.deepEqual(names(doc), range(1, 12), `?${q}`);
       assert.deepEqual(pagerOf(doc).items.slice(0, 1), ['[1]'], `?${q}`);
+      assert.equal(countLine(doc), 'Page 1 of 6', `?${q}`);
     }
   });
 
@@ -200,15 +210,16 @@ describe('the filter and the pages together', () => {
   test('a tag pages through its own projects, and its pager links keep the tag', async () => {
     const one = await get(`/about/impact?tag=${tags.even.slug}`);
     assert.deepEqual(names(one), evens(1, 24));
-    assert.equal(countLine(one), 'Showing 1 to 12 of 30 projects');
-    assert.equal(one.querySelector('.impact-projects__count [data-cms-key]').getAttribute('data-cms-key'), 'impact.projects.range');
+    // The tag's own pages: 30 projects are 3 pages, and the line says so, not "30".
+    assert.equal(countLine(one), 'Page 1 of 3');
+    assert.equal(countKey(one), 'impact.projects.position');
     const p = pagerOf(one);
     assert.equal(p.next, `/about/impact?tag=${tags.even.slug}&page=2#our-work`);
     assert.deepEqual(p.items, ['[1]', '2', '3']);
 
     const three = await get(`/about/impact?tag=${tags.even.slug}&page=3`);
     assert.deepEqual(names(three), evens(50, 60));
-    assert.equal(countLine(three), 'Showing 25 to 30 of 30 projects');
+    assert.equal(countLine(three), 'Page 3 of 3');
     const q = pagerOf(three);
     assert.equal(q.prev, `/about/impact?tag=${tags.even.slug}&page=2#our-work`);
     assert.equal(q.links['1'], `/about/impact?tag=${tags.even.slug}#our-work`);
@@ -219,6 +230,7 @@ describe('the filter and the pages together', () => {
   test('a page past the end of a tag shows that tag’s last page', async () => {
     const doc = await get(`/about/impact?tag=${tags.even.slug}&page=9`);
     assert.deepEqual(names(doc), evens(50, 60));
+    assert.equal(countLine(doc), 'Page 3 of 3');
   });
 
   test('every chip starts its tag at page 1, and the chosen chip stays marked', async () => {
@@ -233,17 +245,112 @@ describe('the filter and the pages together', () => {
   test('an unknown tag is "All", and its page still applies', async () => {
     const doc = await get('/about/impact?tag=no-such-tag&page=2');
     assert.deepEqual(names(doc), range(13, 24));
+    assert.equal(countLine(doc), 'Page 2 of 6');
     assert.equal(pagerOf(doc).links['1'], '/about/impact#our-work');
   });
 });
 
 describe('no pager when everything fits', () => {
-  test('exactly 12 projects: one page, the plain count line and no pager', async () => {
+  test('exactly 12 projects: one page, no count line and no pager', async () => {
     for (const path of [`/about/impact?tag=${tags.dozen.slug}`, `/about/impact?tag=${tags.dozen.slug}&page=2`, `/about/impact?tag=${tags.dozen.slug}&page=x`]) {
       const doc = await get(path);
       assert.deepEqual(names(doc), range(1, 12), path);
-      assert.equal(countLine(doc), 'Projects shown: 12', path);
+      // "Page 1 of 1" would say nothing, and a number of projects is what the line must
+      // never state: the element is left out (Julian, 2026-12-03; DECISIONS §155).
+      assert.equal(doc.querySelector('.impact-projects__count'), null, `${path}: no count line`);
       assert.equal(pagerOf(doc), null, `${path}: no pager`);
+      assert.deepEqual(projectTotals(doc), [], `${path}: no number of projects`);
+    }
+  });
+});
+
+// Julian, 2026-12-03 (DECISIONS §155): "Showing 1 to 12 of 24 projects" read as SRCA's
+// number of projects while 16 of the 24 were example projects. The line now says only
+// where the visitor is in the list.
+describe('the count line says the page, never a number of projects', () => {
+  test('no page of Our impact, with or without a tag, states a number of projects', async () => {
+    for (const tag of [undefined, tags.even.slug, tags.dozen.slug]) {
+      const pages = await impactPages(request, { tag });
+      for (const [i, doc] of pages.entries()) {
+        assert.deepEqual(projectTotals(doc), [], `${doc.path}: no number of projects`);
+        if (pages.length > 1) assert.equal(countLine(doc), `Page ${i + 1} of ${pages.length}`, doc.path);
+        else assert.equal(doc.querySelector('.impact-projects__count'), null, `${doc.path}: one page, no count line`);
+      }
+      assert.equal(pages.length, tag === tags.dozen.slug ? 1 : tag ? 3 : 6, `${tag ?? 'All'}: the pages walked`);
+    }
+  });
+
+  test('the count line is plain text: no live region, and only its CMS words', async () => {
+    const doc = await get('/about/impact?page=3');
+    const line = doc.querySelector('.impact-projects__count');
+    assert.equal(line.tagName, 'P');
+    for (const el of [line, ...line.querySelectorAll('*')]) {
+      for (const attr of ['role', 'aria-live', 'aria-atomic']) assert.equal(el.getAttribute(attr), undefined, `${attr} on the count line`);
+    }
+    assert.equal(line.querySelectorAll('[data-cms-key]').length, 1);
+    assert.equal(countKey(doc), 'impact.projects.position');
+    assert.equal(countLine(doc), 'Page 3 of 6');
+  });
+
+  test('the old count words are retired: their keys are no longer declared, and no page prints them', async () => {
+    for (const key of ['impact.projects.count', 'impact.projects.range', 'impact.projects.range_one']) {
+      assert.equal(cms.isDeclared(key), false, `${key} is still declared`);
+    }
+    for (const path of ['/about/impact', '/about/impact?page=6', `/about/impact?tag=${tags.dozen.slug}`]) {
+      const doc = await get(path);
+      assert.equal(doc.querySelectorAll('[data-cms-key^="impact.projects.count"], [data-cms-key^="impact.projects.range"]').length, 0, path);
+    }
+  });
+
+  test('an editor’s own words for the line keep both numbers, and can’t bring a total back', async () => {
+    await cms.syncRegistry();
+    const block = await db('content_blocks').where({ key: 'impact.projects.position' }).first('id');
+    assert.ok(block, 'the line is a CMS block');
+    const publish = async (textValue) => {
+      await versions.saveDraft('content_block', block.id, { textValue }, { user });
+      await versions.publish('content_block', block.id, { user });
+      cms.clearCache();
+    };
+    try {
+      await publish('You are on page {page} of {pages}');
+      assert.equal(countLine(await get('/about/impact?page=2')), 'You are on page 2 of 6');
+      assert.equal(countLine(await get(`/about/impact?tag=${tags.even.slug}&page=3`)), 'You are on page 3 of 3');
+      // Either order.
+      await publish('{pages} pages: this is page {page}');
+      assert.equal(countLine(await get('/about/impact?page=4')), '6 pages: this is page 4');
+      // {count} is not filled on this line, so typing it shows the placeholder (a
+      // mistake the editor can see) and never the number of projects.
+      await publish('Page {page} of {pages} ({count})');
+      const doc = await get('/about/impact?page=2');
+      assert.equal(countLine(doc), 'Page 2 of 6 ({count})');
+      assert.doesNotMatch(countLine(doc), new RegExp(`\\b${TOTAL}\\b`));
+      // One page still has no line, whatever the words.
+      assert.equal((await get(`/about/impact?tag=${tags.dozen.slug}`)).querySelector('.impact-projects__count'), null);
+    } finally {
+      await publish(cms.declarationFor('impact.projects.position').default);
+    }
+    assert.equal(countLine(await get('/about/impact?page=2')), 'Page 2 of 6', 'put back');
+  });
+
+  test('the Website editor warns when the words drop either number', async () => {
+    const website = await import('../../src/services/approvals-website.js');
+    await cms.syncRegistry();
+    try {
+      for (const [words, missing] of [
+        ['Page {page}', 'number of pages'],
+        ['Out of {pages} pages', 'this page’s number'],
+      ]) {
+        await website.saveBlock('impact.projects.position', { textValue: words }, { user });
+        const summary = await website.publishSummary({ keys: ['impact.projects.position'] }, { user });
+        const warned = summary.warnings.filter((w) => w.code === 'missing_token').map((w) => w.message);
+        assert.equal(warned.length, 1, `${words}: ${warned}`);
+        assert.match(warned[0], new RegExp(missing), words);
+      }
+      await website.saveBlock('impact.projects.position', { textValue: 'Page {page} of {pages} here' }, { user });
+      const ok = await website.publishSummary({ keys: ['impact.projects.position'] }, { user });
+      assert.deepEqual(ok.warnings.filter((w) => w.code === 'missing_token'), [], 'both kept: no warning');
+    } finally {
+      await website.discardBlock('impact.projects.position');
     }
   });
 });
@@ -316,11 +423,13 @@ describe('the pager’s markup', () => {
     }
   });
 
-  test('the Website editor names every placeholder in the list’s words, not "{from}"', async () => {
+  test('the Website editor names every placeholder in the list’s words, not "{pages}"', async () => {
     const { REGISTRY } = await import('../../src/content/registry.js');
     const words = REGISTRY.filter((d) => d.key.startsWith('impact.projects.') && typeof d.default === 'string');
     const tokens = new Set(words.flatMap((d) => [...d.default.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1])));
-    assert.deepEqual([...tokens].sort(), ['count', 'from', 'to']);
+    // The page and the number of pages, and no number of projects ({count}).
+    assert.deepEqual([...tokens].sort(), ['page', 'pages']);
+    assert.equal(cms.declarationFor('impact.projects.position').default, 'Page {page} of {pages}');
     for (const t of tokens) assert.ok(cms.TOKENS[t], `{${t}} has a friendly name in TOKENS (src/services/cms.js)`);
   });
 
