@@ -17,6 +17,20 @@
  * use var(--accent) / var(--on-accent) instead of the prototype's fixed coral, so the
  * Brand setting recolours them (§6.4, §7.12 rule 10). The card pill keeps §6.4's
  * fixed #a8392a on #ffe8e2.
+ *
+ * Who loads it: Home only (routes/public.js homeData puts it in the layout's `styles`,
+ * so it arrives in <head> and the stage is styled on first paint). The markup is
+ * src/views/partials/public/tour-stage.ejs; public/js/map/tour.js moves things with
+ * inline transforms and opacity written through the CSSOM (allowed by the CSP, unlike
+ * style attributes in the HTML).
+ *
+ * Order of the file: page-level pieces (skip link, chip, MapLibre's few rules), the
+ * stage and hero, the pins and dots, the cards, the rail, the HUD, the outro, the
+ * (now unused) Featured list, the toast, the porting additions, media queries, reduced
+ * motion, and last the static layout for the editor and for visitors without script.
+ *
+ * Without JavaScript (html:not(.js)) the stage stops being a 1000vh scroll track and
+ * becomes an ordinary section, so nothing on Home depends on the script.
  */
 
 /* Port: the illustrations' shared <defs> lived in an <svg style="…">; the CSP refuses
@@ -40,6 +54,9 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .maplibregl-canvas-container.maplibregl-interactive{cursor:grab}
 .maplibregl-canvas-container.maplibregl-interactive:active{cursor:grabbing}
 
+/* The scroll track and its sticky stage. .story's 1000vh is only the first guess:
+   tour.js sets the real height from the number of stops (core.js storyHeight). The
+   stage sticks to the top of the window while the track scrolls past under it. */
 .story{position:relative;height:1000vh}
 .stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:radial-gradient(ellipse 80% 70% at 50% 45%,var(--neutral-ocean-3),var(--brand-ocean) 60%,var(--neutral-ocean-dark))}
 /* Port (§7.11): clip, not hidden, where the browser has it. overflow:hidden still makes
@@ -50,14 +67,19 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 #ov{pointer-events:none}
 .veil{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 70% 60% at 50% 50%,rgba(18,58,82,.55),rgba(18,58,82,.2))}
 
+/* The hero over the map at the start of the tour: headline, mission line and lede.
+   pointer-events:none lets clicks through to the pins under it. */
 .hero{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:0 5vw;pointer-events:none}
 .kick{margin:0;font-weight:600;font-size:15px;color:var(--lagoon)}
 .hero h1{margin:.08em 0 .14em;font:700 clamp(56px,11vw,176px)/.95 var(--font-display,"Noto Sans",sans-serif);letter-spacing:-.02em;display:flex;flex-wrap:wrap;justify-content:center;column-gap:.22em;color:var(--text);text-shadow:0 4px 40px rgba(14,46,66,.6)}
 .hero h1 span{display:inline-block;will-change:transform,opacity}
 .lede{margin:0;max-width:36ch;font-size:clamp(16px,1.6vw,19px);color:var(--text2)}
-/* Port: the pills became links to the Our work pages (§7.1), so they take pointer
-   events back from the hero (which lets the map's pins be clicked through it), and,
-   like every control in the tour, are at least 44 px tall (§7.11). */
+/* The scroll hint (its CMS words and a falling line) at the foot of the stage.
+   It stays through the tour and fades as the closing card arrives; on phones tour.js
+   lifts it above the bottom sheet (cue.style.bottom). It takes no clicks. The text
+   shadow keeps the light words readable over any part of the map.
+   (A comment here once described the hero's focus-area pills as links; those pills
+   are gone, and the rule it described with them.) */
 .cue{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:grid;justify-items:center;gap:8px;font-size:13px;color:var(--text2);pointer-events:none;text-shadow:0 1px 3px var(--deep),0 0 8px var(--deep)}
 .cue i{width:1px;height:42px;background:linear-gradient(var(--lagoon),transparent);transform-origin:top;animation:cue 1.9s ease-in-out infinite}
 @keyframes cue{0%{transform:scaleY(0);opacity:1}55%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
@@ -76,6 +98,9 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .dot:hover .tip{opacity:1;pointer-events:auto}
 .tips-off .dot .tip{opacity:0;pointer-events:none}
 @media (hover:none){.dot{pointer-events:none}}
+/* A pin is a 44 px button (the tap target, WCAG 2.5.8 and §7.11) around a 22 px dot
+   drawn by ::before; tour.js places it with a translate3d each frame, so left/top stay
+   0 and the negative margins centre it on its point. ::after is the active pin's ping. */
 .pin{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center;pointer-events:auto;visibility:hidden;transition:opacity .3s}
 .pin::before{content:attr(data-n);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--highlight);color:var(--on-highlight);font:700 12px/1 var(--font-body,"Noto Sans",sans-serif);box-shadow:0 0 0 3px var(--brand-ocean),0 3px 10px rgba(0,0,0,.45);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
 .pin::after{content:"";position:absolute;left:11px;top:11px;width:22px;height:22px;border-radius:50%;border:2px solid var(--highlight);opacity:0}
@@ -98,6 +123,10 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 /* WCAG 1.4.13 "dismissible": Escape hides a hover or focus label (tour.js onKey). */
 .tips-off .pin:not(.on) .tip{opacity:0;pointer-events:none}
 
+/* The project cards: a light panel at the left of the stage (a bottom sheet on phones,
+   below). --base is the vertical offset tour.js adds into its transform: -50% centres
+   the card on desktop, 0% keeps the sheet at the bottom. Hidden until tour.js opens it
+   with the shutter (clip-path inset), so it is never seen half-built. */
 .card{--base:-50%;position:absolute;left:max(4vw,24px);top:50%;width:min(420px,40vw);max-height:calc(100svh - 120px);display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border-radius:var(--r);overflow:hidden;box-shadow:0 34px 70px -24px rgba(0,0,0,.65);visibility:hidden;transform:translate3d(0,var(--base),0);will-change:transform,clip-path,opacity}
 .card figure{margin:0;flex:none;aspect-ratio:5/3;overflow:hidden;background:var(--media-bg)}
 /* Port: scoped to the three places the prototype draws a figure (tour card, list
@@ -147,6 +176,9 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .card::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px var(--accent);opacity:0;pointer-events:none;transition:opacity .2s}
 .card.hl::after{opacity:1}
 
+/* The stop rail at the right edge (desktop only): one button per stop, its place name
+   showing on hover, focus or when active. tour.js fitRail may shrink the rows or hide
+   the rail when there are many stops; see the comment there. */
 .rail{position:absolute;right:max(2.4vw,14px);top:50%;transform:translateY(-50%);display:grid;gap:2px;opacity:0;visibility:hidden}
 .rail button{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-height:36px;border:0;padding:0 4px;background:none;color:var(--text2);font-size:13px;font-weight:500;cursor:pointer}
 .rail .l{opacity:0;translate:6px 0;transition:.25s;white-space:nowrap;background:rgba(18,58,82,.85);padding:3px 9px;border-radius:99px}
@@ -154,10 +186,15 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .rail button:hover .l,.rail button:focus-visible .l,.rail button.on .l{opacity:1;translate:0 0}
 .rail button.on{color:var(--text)}.rail button.on i{background:var(--highlight);transform:scale(1.5)}
 
+/* The HUD: the scale bar and the camera's position, bottom right. Decorative (the
+   markup marks it aria-hidden) and click-through. */
 .hud{position:absolute;right:max(2.4vw,14px);bottom:20px;display:flex;gap:18px;align-items:flex-end;font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums;pointer-events:none;white-space:nowrap;text-shadow:0 1px 3px var(--deep),0 0 8px var(--deep)}
 .bar{display:grid;gap:3px;justify-items:start}
 .bar i{display:block;height:6px;border:1.5px solid var(--text2);border-top:0}
 
+/* The closing panel at the end of the tour: a heading, a sentence and three buttons
+   (Get involved, See the projects, Back to the start), on a blurred dark glass so its
+   light text keeps 4.5:1 over the map. */
 .outro{position:absolute;left:50%;bottom:max(6svh,20px);width:min(600px,calc(100% - 24px));padding:24px clamp(18px,3vw,32px) 26px;text-align:center;visibility:hidden;transform:translateX(-50%);background:rgba(18,58,82,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(234,242,243,.12);border-radius:22px}
 .outro h2,.list h2{margin:0 0 8px;font:700 clamp(32px,4.2vw,50px)/1.08 var(--font-display,"Noto Sans",sans-serif)}
 /* Port: site.css tightens and balances every h2; these keep the prototype's setting,
@@ -175,7 +212,9 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 
 /* Port: the list is a light content section on the real site (§6.4), where the
    prototype's dark-page note and empty colours (#a7c3c1) would fall below 4.5:1, so
-   it sets its own surface and they use ink. */
+   it sets its own surface and they use ink.
+   Home no longer renders this Featured list (.list, .item, .grid, .go, .empty); the
+   rules stay for now and match nothing on the live page. */
 .list{padding:clamp(56px,8vw,110px) max(5vw,16px) clamp(40px,6vw,80px);background:var(--sand);color:var(--ink)}
 .list:focus{outline:none}
 /* Headings that take focus after a tour button moves the visitor (tour.js
@@ -194,6 +233,7 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .go:hover{background:var(--note-bg)}
 .empty{color:var(--ink)}
 
+/* The pin editor's save toast (§9.5), kept with the shared rules; nothing on Home uses it. */
 .toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);z-index:60;background:var(--paper);color:var(--ink);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.35);opacity:0;transition:.25s;pointer-events:none;max-width:calc(100% - 32px)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
