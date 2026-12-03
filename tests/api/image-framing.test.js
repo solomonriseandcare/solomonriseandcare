@@ -370,3 +370,12 @@ describe('Projects on the website: the picture each project’s cards show', () 
     await post(people.viewer, row(p, { framingFor: picture, focalX: '20', focalY: '20' })).expect(403);
   });
 });
+
+// Final polish R57 (web-requests 5): the founders are a CMS list now, so the list's photo
+// keys (about.founders.items.<id>.photo) frame as portraits, like the fixed blocks did.
+test('a founder list item’s photo frames as a portrait, like the fixed founder blocks', async () => {
+  const { shapesForKey, SHAPES } = await import('../../public/js/admin/framing.js');
+  assert.equal(shapesForKey('about.founders.items.7.photo'), SHAPES.portrait);
+  assert.equal(shapesForKey('about.founders.corey.photo'), SHAPES.portrait);
+  assert.equal(shapesForKey('board.members.items.7.photo'), SHAPES.circle, 'other people lists keep the small circle');
+});

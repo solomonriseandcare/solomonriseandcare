@@ -164,6 +164,14 @@ describe('show_example_projects on (production: show_example_data off)', () => {
     assert.ok(work.querySelector('a[href="/projects/wex-example-tank"]'), 'card on Our work');
   });
 
+  test('its approved updates show on its page (public-safe listApprovedUpdates follows the switch; integration, web-requests 3)', async () => {
+    const { listApprovedUpdates } = await import('../../src/services/public-safe.js');
+    const site = await listApprovedUpdates(ctx.example, { site: true });
+    assert.deepEqual(site.map((u) => u.id), [ctx.exampleEntry], 'the example project\'s update, for the website');
+    await assert.rejects(listApprovedUpdates(ctx.example, { includeExamples: true }), 'never for emails, the report or flyers');
+    assert.deepEqual(await listApprovedUpdates(ctx.example), [], 'real-only outside the website');
+  });
+
   test('its business profile shows', async () => {
     await request.get('/our-businesses/wex-example-co').expect(200);
   });
@@ -187,6 +195,8 @@ describe('show_example_projects off', () => {
     assert.equal(await resultsTotal(), 4);
     // The real project is unaffected.
     await request.get('/projects/wex-real-tank').expect(200);
+    const { listApprovedUpdates } = await import('../../src/services/public-safe.js');
+    assert.deepEqual(await listApprovedUpdates(ctx.example, { site: true }), [], 'no example update on the website');
   });
 });
 

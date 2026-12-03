@@ -1852,6 +1852,14 @@ body.bare:has(.auth) .bare-brand {
   height: 40px;
 }
 
+/* The full white logo above the sign-in card (as in the top bar, at least 180 px wide). */
+.bare-brand__full {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 54px;
+}
+
 .bare-brand__names {
   display: grid;
   gap: 2px;

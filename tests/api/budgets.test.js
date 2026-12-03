@@ -224,6 +224,21 @@ describe('§16: each public page’s first load is under 1 MB', () => {
   }
 });
 
+describe('the inquiry form’s script loads after the first paint (LE C.1 #16)', () => {
+  test('Contact, Get involved and Donate link forms-boot.js, never forms.js itself; forms-boot imports forms.js', async () => {
+    for (const page of ['/contact', '/get-involved', '/get-involved/donate']) {
+      const res = await get(page);
+      assert.equal(res.status, 200, page);
+      const doc = parse(res.body.toString());
+      const boot = doc.querySelectorAll('script[src*="/js/site/forms-boot.js"]');
+      assert.equal(boot.length, 1, `${page}: one forms-boot.js`);
+      assert.match(boot[0].getAttribute('src'), /\/js\/site\/forms-boot\.js\?v=[0-9a-f]+$/, `${page}: versioned`);
+      assert.equal(doc.querySelectorAll('script[src*="/js/site/forms.js"]').length, 0, `${page}: forms.js is not in the page`);
+    }
+    assert.match(readFileSync(path.join(PUBLIC_DIR, 'js/site/forms-boot.js'), 'utf8'), /import\('\.\/forms\.js'\)/);
+  });
+});
+
 describe('§10.12: the field app’s first load is at most 250 KB', () => {
   test('the shell the service worker precaches, and the worker itself', async (t) => {
     const sw = readFileSync(path.join(PUBLIC_DIR, 'field', 'sw.js'), 'utf8');

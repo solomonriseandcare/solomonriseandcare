@@ -79,7 +79,7 @@ export function shapesForKey(key) {
   if (k === 'home.hero.image') return SHAPES.screen;
   if (k.endsWith('.hero.image')) return SHAPES.banner;
   if (k === 'about.history.photo') return SHAPES.circle;
-  if (/^about\.founders\.[^.]+\.photo$/.test(k)) return SHAPES.portrait;
+  if (/^about\.founders\.(?:items\.\d+|[^.]+)\.photo$/.test(k)) return SHAPES.portrait;
   // People's photos in lists (board members, people to contact): a small circle.
   if (k.endsWith('.photo')) return SHAPES.circle;
   return SHAPES.any;

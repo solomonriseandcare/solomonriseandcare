@@ -68,7 +68,7 @@ export const SETTING_DEFAULTS = Object.freeze({
     text: null, // null: the CMS default wording
     hashtags: Object.freeze([]),
     link: '/',
-    buttons: Object.freeze({ facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, copy: true }),
+    buttons: Object.freeze({ facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, linkedin: true, copy: true }),
     flyers: Object.freeze({ square: null, tall: null, link: null }),
   }),
   // Going live (D5, call 32, section 13): news and project-update emails stay off until
@@ -219,7 +219,7 @@ export const SETTING_SCHEMAS = Object.freeze({
         return path;
       }),
       buttons: z
-        .object({ facebook: z.boolean(), whatsapp: z.boolean(), instagram: z.boolean(), tiktok: z.boolean(), x: z.boolean(), copy: z.boolean() })
+        .object({ facebook: z.boolean(), whatsapp: z.boolean(), instagram: z.boolean(), tiktok: z.boolean(), x: z.boolean(), linkedin: z.boolean().default(true), copy: z.boolean() })
         .strict(),
       flyers: z.object({ square: flyerSchema, tall: flyerSchema, link: flyerSchema }).strict(),
     })
