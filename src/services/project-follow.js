@@ -194,6 +194,8 @@ export async function countFollowers(projectId, { trx } = {}) {
 export const PROJECT_UPDATES_CATCH_UP_DAYS = 7;
 /** MessageRejected answers in a row that stop a run (SES is refusing everything). */
 export const REJECTED_IN_A_ROW = 5;
+/** The most updates one email lists; past it the email ends with the "more" line. */
+export const MAX_UPDATES_LISTED = 50;
 const DAY_MS = 86_400_000;
 const DONE = ['sent', 'logged'];
 /** The held reason (sendEmail's `reason`) that may be about one message only. */
@@ -265,9 +267,11 @@ async function lastSentRun(followerId) {
 
 /**
  * The {updates} list of one email, line by line from the owner's words
- * (src/content/pages/emails.js PROJECT_UPDATE_LINES).
+ * (src/content/pages/emails.js PROJECT_UPDATE_LINES). `more`: there were more updates
+ * than the email lists, so the "more" line ends the list (the template's project link
+ * follows it).
  */
-function updatesText(updates, { words, kinds, fillLine, keys, figureValue, photoUrl }) {
+function updatesText(updates, { words, kinds, fillLine, keys, figureValue, photoUrl, more = false }) {
   const say = (name, vars) => fillLine(words.get(keys[name]), vars);
   const blocks = [];
   // Oldest first: the email reads as what happened since the last one.
@@ -281,6 +285,7 @@ function updatesText(updates, { words, kinds, fillLine, keys, figureValue, photo
     for (const photo of u.photos) lines.push(`  ${photoUrl(photo.id)}`);
     blocks.push(lines.join('\n'));
   }
+  if (more) blocks.push(say('moreLine', {}));
   return blocks.join('\n\n');
 }
 
@@ -353,9 +358,14 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
     if (after < floor) after = floor;
     // The public-safe list: approved, public kinds only, figures through
     // v_public_metrics, photos only when v_media_public_usable allows them, never an
-    // example. Up to 50, newest visit first; more than 50 in one window would leave the
-    // oldest out of the email (the project page still shows them).
-    const updates = await listApprovedUpdates([Number(f.project_id)], { approvedAfter: after, approvedThrough: T, limit: 50 });
+    // example. Up to MAX_UPDATES_LISTED, newest visit first: one more is asked for, and
+    // when it comes back the email lists the newest MAX_UPDATES_LISTED and ends with the
+    // "more" line (moreLine), so nobody is left thinking that was all. The watermark
+    // still moves to T: the list is ordered by visit date, not approval time, so the
+    // ones left out cannot be told apart for a later email (the project page shows them).
+    const found = await listApprovedUpdates([Number(f.project_id)], { approvedAfter: after, approvedThrough: T, limit: MAX_UPDATES_LISTED + 1 });
+    const more = found.length > MAX_UPDATES_LISTED;
+    const updates = more ? found.slice(0, MAX_UPDATES_LISTED) : found;
     if (!updates.length) {
       await moveTo(f.id, T);
       out.nothing += 1;
@@ -364,7 +374,7 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
     // The first email this follower ever gets for this project starts with the "You
     // asked for updates on …, not you?" note (anyone can type an address into a form).
     const first = !sentRun && !(await db('email_log').where({ template_key: 'project_update', related_type: 'project_update' }).where('related_id', 'like', `${f.id}:%`).whereIn('status', DONE).first('id'));
-    const list = updatesText(updates, { words, kinds, fillLine, keys: PROJECT_UPDATE_LINES, figureValue, photoUrl });
+    const list = updatesText(updates, { words, kinds, fillLine, keys: PROJECT_UPDATE_LINES, figureValue, photoUrl, more });
     const res = await email.sendEmail({
       to: f.email,
       templateKey: 'project_update',

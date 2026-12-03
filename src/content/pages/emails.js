@@ -732,6 +732,13 @@ const PROJECT_UPDATE_LINE_DECLS = [
     default: '- 1 new photo on the project’s page',
     help: 'Used instead of the line above when there is one photo.',
   },
+  {
+    name: 'moreLine',
+    key: 'more_line',
+    label: 'Line after the updates when there are too many to list',
+    default: 'And more updates on the project’s page.',
+    help: 'An email lists at most 50 updates (the newest). When there are more, this line follows them, above the link to the project’s page.',
+  },
 ];
 /** @type {Readonly<Record<string, string>>} a project update's line phrases: name → CMS key */
 export const PROJECT_UPDATE_LINES = Object.freeze(

@@ -52,7 +52,8 @@ const NEWS_ACTIONS = Object.freeze(['spoken_yes', 'stop_news', 'unsubscribe_requ
  * @param {number|string} recordId
  * @returns {Promise<{recordId: number, people: Array<{id: number, name: string, email: string|null,
  *   news: {on: boolean, source: 'form'|'staff'|null, at: Date|null, by: string|null},
- *   stopped: {all: boolean, news: boolean, automatic: boolean, projectUpdates: boolean, since: Date|null, sources: string[]},
+ *   stopped: {all: boolean, news: boolean, automatic: boolean, projectUpdates: boolean,
+ *     projects: Array<{id: number, name: string}>, since: Date|null, sources: string[]},
  *   follows: Array<{id: number, projectId: number, projectName: string, since: Date}>}>}>}
  */
 export async function contactEmailPrefs(recordId) {
@@ -64,11 +65,14 @@ export async function contactEmailPrefs(recordId) {
     .select('c.id', 'c.name', 'c.email', 'c.newsletter_opt_in', 'c.newsletter_opt_in_at', 'c.newsletter_opt_in_source', 'u.display_name as opt_in_by');
   const people = [];
   // Per person (a record holds few): the stops for their address's hash, and their
-  // current follows. Only the "every project" project-update stop is shown as stopped;
-  // a stop for one project shows only as that follow being gone.
+  // current follows. A project-update stop is either for every project (projectUpdates)
+  // or for one project (projects, by name: the project_id foreign key keeps a stop only
+  // while its project exists, so each one has a name).
   for (const r of rows) {
     const stops = r.email ? await suppressionsFor(emailHash(r.email)) : [];
     const has = (cat) => stops.some((s) => s.category === cat);
+    const projectIds = stops.filter((s) => s.category === 'project_updates' && s.projectId !== null).map((s) => s.projectId);
+    const projects = projectIds.length ? await db('projects').whereIn('id', projectIds).orderBy('name').select('id', 'name') : [];
     people.push({
       id: Number(r.id),
       name: r.name,
@@ -79,6 +83,7 @@ export async function contactEmailPrefs(recordId) {
         news: has('news'),
         automatic: has('automatic'),
         projectUpdates: stops.some((s) => s.category === 'project_updates' && s.projectId === null),
+        projects: projects.map((p) => ({ id: Number(p.id), name: p.name })),
         since: stops.length ? stops.at(-1).createdAt : null,
         sources: [...new Set(stops.map((s) => s.source))],
       },

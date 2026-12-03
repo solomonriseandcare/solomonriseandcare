@@ -3,7 +3,8 @@
   above the history with the panel's locals (c, perms, fmt, csrfToken), and rendered
   as its own page by src/routes/admin/inquiries-email-prefs.js (standalone: true).
   Per person: "Gets news: Yes (ticked the box on {date}) / Yes (spoken yes recorded by
-  {staff} on {date}) / No / No (they asked to stop)", what they asked to stop, and for
+  {staff} on {date}) / No / No (they asked to stop)", what they asked to stop (each
+  kind, and "updates on {project}" for a stop of one project's updates), and for
   staff with crm.edit
   Record a spoken yes, Stop news and Record an unsubscribe request; then each
   "Follows {project} since {date}" with Stop.
@@ -38,7 +39,7 @@
 <% } else if (!prefs.people.length) { -%>
   <p class="muted">No people on this contact.</p>
 <% } else { -%>
-<% for (const p of prefs.people) { const stops = Object.entries(STOP_WORDS).filter(([k]) => p.stopped[k]); const newsStopped = p.stopped.news || p.stopped.all; -%>
+<% for (const p of prefs.people) { const stops = [...Object.entries(STOP_WORDS).filter(([k]) => p.stopped[k]).map(([, words]) => words), ...(p.stopped.projects ?? []).map((pr) => `updates on ${pr.name}`)]; const newsStopped = p.stopped.news || p.stopped.all; -%>
   <div class="inq-email-prefs__person">
 <% if (prefs.people.length > 1) { -%>
     <p class="inq-email-prefs__name"><strong><%= p.name %></strong><% if (p.email) { %> (<%= p.email %>)<% } %></p>
@@ -57,7 +58,7 @@
 <% } -%>
       </dd></div>
 <% if (stops.length) { -%>
-      <div><dt>Asked to stop</dt><dd><%= stops.map(([, words]) => words).join('; ') %><% if (p.stopped.sources.length) { %> (<%= p.stopped.sources.map((s) => SOURCE_WORDS[s] ?? s).join(', ') %>)<% } %></dd></div>
+      <div><dt>Asked to stop</dt><dd><%= stops.join('; ') %><% if (p.stopped.sources.length) { %> (<%= p.stopped.sources.map((s) => SOURCE_WORDS[s] ?? s).join(', ') %>)<% } %></dd></div>
 <% } -%>
       <div><dt>Project updates</dt><dd>
 <% if (!p.follows.length) { -%>
