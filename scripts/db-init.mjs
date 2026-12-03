@@ -532,6 +532,7 @@ async function existingRelations(client) {
   return rows.map((r) => r.relname);
 }
 
+/** Whether a cluster-wide role exists (pg_roles is readable by every user, the master included). */
 async function roleExists(client, role) {
   const { rows } = await client.query('select 1 from pg_roles where rolname = $1', [role]);
   return rows.length > 0;

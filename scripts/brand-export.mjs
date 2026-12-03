@@ -554,6 +554,7 @@ export function buildSources() {
 /** PNG widths §6.5 asks for. A full logo is sized by width, the way its minimum is given. */
 export const PNG_WIDTHS = [16, 32, 48, 180, 192, 512, 1024];
 
+/** The outer <svg>'s viewBox as numbers; throws when it has none (every source must). */
 export function viewBoxOf(svg) {
   const m = /<svg\b[^>]*\bviewBox="([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)"/.exec(svg);
   if (!m) throw new Error('SVG has no viewBox');

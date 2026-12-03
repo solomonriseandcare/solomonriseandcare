@@ -192,7 +192,9 @@ export async function startFront({ port = DEFAULT_PORT, backend = DEFAULT_BACKEN
   };
 }
 
-// Run as a script (not when imported by perf-all.mjs).
+// Run as a script. (perf-all.mjs does not import this file: run the front yourself and
+// point BASE at it.) It listens on 127.0.0.1 only, so nothing outside this machine can
+// reach it.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.argv[2] ?? DEFAULT_PORT);
   const backend = process.argv[3] ?? process.env.BACKEND ?? DEFAULT_BACKEND;

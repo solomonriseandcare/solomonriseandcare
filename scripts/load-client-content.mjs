@@ -161,6 +161,8 @@ function plain(html) {
     .trim();
 }
 
+// Report helpers: shorten a text to a line, quote it, format a count, pad a column, and
+// turn a timestamp into milliseconds so two readings of updated_at compare exactly.
 const cut = (text, max = 100) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const quote = (text) => (text ? `“${cut(text)}”` : '(empty)');
 const num = (n) => n.toLocaleString('en-GB');
@@ -308,6 +310,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
     log(USAGE);
     return { ...empty, help: true };
   }
+  // The photo list is read (and checked) before the database is touched, so a missing
+  // or malformed photos.json stops the run at once.
   const manifest = opts.textOnly ? null : readManifest(opts.contentDir);
   if (opts.listFiles) {
     const files = filesToRead(opts.contentDir, manifest);
@@ -361,6 +365,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
     throw new Error(`Not in the database yet: ${missing.join(', ')}. Start the app once against this database (it adds every block when it starts), then run this again.`);
   }
 
+  // Each block's plan is made from its live version, its draft (if any) and who wrote
+  // the live version. Nothing is written in this loop.
   const blocks = [];
   for (const b of prepared) {
     const block = await website.getBlock(b.key);
