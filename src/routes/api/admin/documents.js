@@ -68,18 +68,21 @@ router.get('/documents', canView, async (req, res) => {
   });
 });
 
+// Add (website.edit): 201 with the new document, not on the website yet.
 router.post('/documents', canEdit, oneFile, async (req, res) => {
   const document = await createDocument(fieldsOf(req), { file: fileOf(req), req, requireYear: true });
   clearCache();
   res.status(201).json({ document });
 });
 
+// Change (website.edit; website.publish too when the document is on the website).
 router.patch('/documents/:id', canEdit, oneFile, async (req, res) => {
   const document = await updateDocument(req.params.id, fieldsOf(req), { file: fileOf(req), req, requireYear: true });
   clearCache();
   res.json({ document });
 });
 
+// Put on / take off the website (website.publish). {changed: false} when it already was.
 router.post('/documents/:id/publish', canPublish, async (req, res) => {
   const out = await publishDocument(req.params.id, { req });
   clearCache();
@@ -92,12 +95,15 @@ router.post('/documents/:id/unpublish', canPublish, async (req, res) => {
   res.json(out);
 });
 
+// Move within its group (website.edit; website.publish when the group holds a
+// published document). {moved: false} at either end.
 router.post('/documents/:id/move', canEdit, async (req, res) => {
   const out = await moveDocument(req.params.id, req.body?.direction, { req });
   clearCache();
   res.json(out);
 });
 
+// Delete the row for good (website.edit), audited; its PDF stays in the library.
 router.delete('/documents/:id', canEdit, async (req, res) => {
   await deleteDocument(req.params.id, { req });
   clearCache();

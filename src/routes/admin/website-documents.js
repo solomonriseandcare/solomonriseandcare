@@ -150,6 +150,9 @@ const statusOf = (err) => (err instanceof HttpError ? err.status : 422);
 // view only when it is one of the four known actions (website-documents.js reads it).
 router.get('/website/documents', canView, async (req, res) => {
   const documents = await listDocuments();
+  // listDocuments returns the public order already (section, year newest first, then
+  // the group's order), so grouping is one pass: a new year group starts whenever the
+  // year changes. Sections with no documents are left out.
   const sections = DOCUMENT_SECTIONS.map((s) => {
     const docs = documents.filter((d) => d.category === s.category);
     const years = [];

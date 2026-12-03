@@ -65,6 +65,8 @@ function initTopBar(header) {
   /** @type {Map<HTMLElement, {timer: number|undefined, by: 'hover'|'focus'|'toggle'|null}>} */
   const state = new Map(items.map((item) => [item, { timer: undefined, by: null }]));
 
+  // ":scope >" keeps each lookup to the item's own row, so a parent never picks up the
+  // chevron or link of a submenu nested inside it.
   const toggleOf = (item) => item.querySelector(':scope > .site-nav__row > [data-nav-toggle]');
   const linkOf = (item) => item.querySelector(':scope > .site-nav__row > a');
   const isOpen = (item) => item.classList.contains('is-open');
