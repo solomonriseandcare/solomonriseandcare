@@ -1,0 +1,12 @@
+<%#
+  One automatic email's wording on its own screen (final polish R9; was drawn under the
+  signature at the bottom of Automatic emails, where "Saved." was out of view). The
+  Inquiries header and tabs, "Back to Automatic emails", then the editor
+  (_email-editor.ejs). The outcome of a save is beside Save, not at the top.
+  Locals: tabs, currentTab, editor, values, errors, perms.
+%>
+<%- include('../../partials/admin/page-header', { title: 'Inquiries', tabs, currentTab: locals.currentTab, help: locals.guideAnchor ?? 'answering-an-inquiry', back: { href: '/admin/inquiries/emails', label: 'Back to Automatic emails' } }) %>
+
+<%- include('_email-editor', { ed: editor, values, errors, perms }) %>
+
+<script type="module" src="<%= asset('/js/admin/inquiries.js') %>"></script>

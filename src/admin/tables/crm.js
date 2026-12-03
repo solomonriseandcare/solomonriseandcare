@@ -20,7 +20,7 @@ import {
 } from './helpers.js';
 
 /** Contacts and their addresses are changed in Inquiries → Contacts, never by hand here. */
-export const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact and merges keep everything together.';
+export const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact.';
 const RETIRED = 'No longer used (2026-12 redesign).';
 
 export const CRM_TABLES = [
@@ -68,7 +68,7 @@ export const CRM_TABLES = [
     actions: { create: VIEW_ONLY_CRM, update: VIEW_ONLY_CRM, delete: VIEW_ONLY_CRM },
     columns: [
       idKey(),
-      ref('record_id', 'Contact', 'crm_records', { required: true, fixed: true, help: 'To join two contacts, tick both in Inquiries → Contacts and Merge.' }),
+      ref('record_id', 'Contact', 'crm_records', { required: true, fixed: true, help: 'Which contact this person belongs to. Change contacts in Inquiries → Contacts.' }),
       text('name', 'Name', 200, { required: true }),
       col('email', 'Email address', 'email', { maxLength: 254, help: 'Kept in step with the contact’s emails.' }),
       text('phone', 'Phone', 40),

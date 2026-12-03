@@ -1,52 +1,28 @@
 <%#
-  Inquiries → Automatic emails (brief 2.5, prototype #inq-emails): Reply settings (the
-  thank-you reply on/off, reply within n working days), the list of emails (the four
-  main ones, then the others), the team signature with its live preview, and, when one
-  email is open, its wording editor (_email-editor.ejs).
-  Locals: tabs, rows {main, other}, sender {from, replyTo}, settings {autoReply,
-  replyWithin}, signature {text, logo, preview, me}, editor|null, values, errors, perms.
+  Inquiries → Automatic emails (brief 2.5, prototype #inq-emails; final polish R8, R9):
+  the list of emails (the four main ones, then the others) with where they are sent
+  from, and the team signature with its live preview. Each email opens on its own
+  screen (email-edit.ejs). The reply settings moved to Settings → Organization (R8).
+  Locals: tabs, rows {main, other}, sender {from, replyTo}, signature {text, logo,
+  preview, me}, errors, perms.
 %><% const e = errors; const sigErr = e.signature || e.logo; %>
 <%- include('_header', { tabs }) %>
 
-<div class="inq-grid-2">
-  <section class="card inq-card" id="reply-settings" aria-labelledby="reply-settings-title">
-    <h2 class="card__title" id="reply-settings-title">Reply settings</h2>
-    <p class="inq-note-box">Emails are sent from <strong><%= sender.from %></strong>, and replies come back to <strong><%= sender.replyTo %></strong>.</p>
-    <% if (perms.canManageSettings) { %>
-    <form method="post" action="/admin/inquiries/emails/settings" novalidate>
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <div class="switch-row inq-switch-row">
-        <input class="switch inq-switch" type="checkbox" role="switch" id="auto-reply" name="autoReply" value="on"<% if (settings.autoReply) { %> checked<% } %>>
-        <label for="auto-reply"><strong>Send an automatic reply when someone fills in a form</strong></label>
-      </div>
-      <div class="field">
-        <label class="field__label" for="reply-within">Reply to every inquiry within</label>
-        <div class="inq-inline"><input class="control field__input inq-days" id="reply-within" name="replyWithin" type="number" min="1" max="30" inputmode="numeric" value="<%= settings.replyWithin %>" aria-describedby="reply-within-help<%= e.replyWithin ? ' reply-within-error' : '' %>"<% if (e.replyWithin) { %> aria-invalid="true"<% } %>> <span>working days</span></div>
-        <% if (e.replyWithin) { %><p class="field__error" id="reply-within-error"><%= e.replyWithin %></p><% } %>
-        <p class="field__help" id="reply-within-help">Working days are Monday to Friday. Inquiries waiting longer are marked Late.</p>
-      </div>
-      <button class="button button--primary" type="submit">Save</button>
-    </form>
-    <% } else { %>
-    <dl class="details-list inq-kv">
-      <div><dt>Automatic reply</dt><dd><%= settings.autoReply ? 'On' : 'Off' %></dd></div>
-      <div><dt>Reply within</dt><dd><%= settings.replyWithin %> working days</dd></div>
-    </dl>
-    <% } %>
-  </section>
-
+<div class="inq-emails-top">
   <section class="card inq-card" aria-labelledby="emails-title">
     <h2 class="card__title" id="emails-title">Emails</h2>
+    <p class="inq-note-box" id="email-sender">Emails are sent from <strong><%= sender.from %></strong>, and replies come back to <strong><%= sender.replyTo %></strong>.</p>
+    <% if (perms.canManageSettings) { %><p class="field__help">The thank-you reply and the reply limit are in <a href="/admin/settings/organization">Settings → Organization</a>.</p><% } %>
     <ul class="inq-email-list">
       <% for (const r of rows.main) { %>
-      <li><div class="inq-email-list__main"><strong><%= r.label %></strong><span class="muted">Sent to <%= r.sentTo %></span></div><a class="button button--small" href="/admin/inquiries/emails/<%= r.key %>#email-editor"><%= perms.canPublish ? 'Edit' : 'View' %><span class="visually-hidden">: <%= r.label %></span></a></li>
+      <li><div class="inq-email-list__main"><strong><%= r.label %></strong><span class="muted">Sent to <%= r.sentTo %></span></div><a class="button button--small" href="/admin/inquiries/emails/<%= r.key %>"><%= perms.canPublish ? 'Edit' : 'View' %><span class="visually-hidden">: <%= r.label %></span></a></li>
       <% } %>
     </ul>
     <details class="inq-details">
       <summary>Other automatic emails (<%= rows.other.length %>)</summary>
       <ul class="inq-email-list">
         <% for (const r of rows.other) { %>
-        <li><div class="inq-email-list__main"><strong><%= r.label %></strong><span class="muted">Sent to <%= r.sentTo %></span></div><a class="button button--small" href="/admin/inquiries/emails/<%= r.key %>#email-editor"><%= perms.canPublish ? 'Edit' : 'View' %><span class="visually-hidden">: <%= r.label %></span></a></li>
+        <li><div class="inq-email-list__main"><strong><%= r.label %></strong><span class="muted">Sent to <%= r.sentTo %></span></div><a class="button button--small" href="/admin/inquiries/emails/<%= r.key %>"><%= perms.canPublish ? 'Edit' : 'View' %><span class="visually-hidden">: <%= r.label %></span></a></li>
         <% } %>
       </ul>
     </details>
@@ -71,7 +47,7 @@
           <input class="switch inq-switch" type="checkbox" role="switch" id="sig-logo" name="logo" value="on"<% if (signature.logo) { %> checked<% } %>>
           <label for="sig-logo">Show the SRCA logo</label>
         </div>
-        <button class="button button--primary" type="submit">Save</button>
+        <button class="button button--primary" type="submit">Save signature</button>
       </form>
       <% } else { %>
       <p class="inq-message inq-sig-readonly"><%= signature.text %></p>
@@ -94,7 +70,5 @@
     </div>
   </div>
 </section>
-
-<% if (editor) { %><%- include('_email-editor', { ed: editor, values, errors, perms }) %><% } %>
 
 <script type="module" src="<%= asset('/js/admin/inquiries.js') %>"></script>

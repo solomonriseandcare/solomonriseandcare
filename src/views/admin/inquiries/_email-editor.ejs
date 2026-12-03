@@ -1,27 +1,40 @@
 <%#
-  One email's wording (prototype #emailEditor): who gets it, the words it can fill in
-  ({tokens}), subject and message (and any extra words), token warnings, Preview and
-  Save (saving puts the words in use at once), the preview with the signature, and
-  earlier versions with "Use this version".
-  Locals: ed (see routes/admin/inquiries-emails.js), values, errors, perms.
-%><% const canSave = perms.canPublish; const tpl = ed.tpl; %>
+  One email's wording (prototype #emailEditor; final polish R9): who gets it, the words
+  it can fill in ({tokens}), subject and message (and any extra words), token warnings,
+  then Save (the first and default button, so Enter in Subject saves) with the outcome
+  beside it (role="status", focused on load), and Preview; the preview with the
+  signature, and earlier versions with "Use this version". A save held for its tokens
+  shows an error summary that links to the words and takes the focus.
+  Locals: ed (see routes/admin/inquiries-emails.js renderEditor), values, errors, perms.
+%><% const canSave = ed.canSave; const tpl = ed.tpl; %>
 <section class="card inq-card inq-editor" id="email-editor" aria-labelledby="email-editor-title" tabindex="-1">
   <h2 class="card__title" id="email-editor-title"><%= tpl.label %></h2>
   <p class="muted">Sent to <%= tpl.sentTo %>.</p>
+  <% if (ed.adminOnly && !canSave) { %><p class="muted">Only an admin can change the words of staff invites and security alerts.</p><% } %>
   <% if (ed.tokens.length) { %>
   <p class="inq-tokens">You can use: <% for (const t of ed.tokens) { %><span class="inq-token"><code>{<%= t.name %>}</code> <%= t.label %></span> <% } %></p>
   <% } %>
   <%- include('_errors', { errors, fieldIds: Object.fromEntries([...ed.fields, ...(ed.extras?.fields ?? [])].map((f) => [f.key, f.anchor])) }) %>
-  <form method="post" action="/admin/inquiries/emails/<%= tpl.key %>" novalidate data-email-form>
+  <% if (ed.held && ed.warnings.length) { %>
+  <div class="notice notice--error inq-errors" role="alert" tabindex="-1" data-form-errors>
+    <p><strong>Not saved yet. Please check <%= ed.warnings.length === 1 ? 'this' : 'these' %>:</strong></p>
+    <ul>
+      <% for (const w of ed.warnings) { %><li><a href="#<%= ed.bodyField %>"><%= w %></a></li><% } %>
+    </ul>
+    <p>Change the words, or tick “Keep these words anyway” and save again.</p>
+  </div>
+  <% } %>
+  <form method="post" action="/admin/inquiries/emails/<%= tpl.key %>#email-editor" novalidate data-email-form>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <% const fieldHtml = (f) => { const bad = Boolean(errors[f.key]); %>
+    <% const fieldHtml = (f) => { const bad = Boolean(errors[f.key]); const helpId = f.help ? `${f.anchor}-help` : null; const described = [helpId, bad ? `${f.anchor}-error` : null].filter(Boolean).join(' '); %>
       <div class="field">
         <label class="field__label" for="<%= f.anchor %>"><%= f.label %></label>
         <% if (f.multiline) { %>
-        <textarea class="control field__input inq-textarea" id="<%= f.anchor %>" name="<%= f.key %>" rows="<%= f.key.endsWith('.body') ? 8 : 3 %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %><% if (bad) { %> aria-invalid="true" aria-describedby="<%= f.anchor %>-error"<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : f.key.endsWith('.body') ? 'body' : '' %>"><%= f.value %></textarea>
+        <textarea class="control field__input inq-textarea" id="<%= f.anchor %>" name="<%= f.key %>" rows="<%= f.key.endsWith('.body') ? 8 : 3 %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %><% if (bad) { %> aria-invalid="true"<% } %><% if (described) { %> aria-describedby="<%= described %>"<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : f.key.endsWith('.body') ? 'body' : '' %>"><%= f.value %></textarea>
         <% } else { %>
-        <input class="control field__input" id="<%= f.anchor %>" name="<%= f.key %>" value="<%= f.value %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %><% if (bad) { %> aria-invalid="true" aria-describedby="<%= f.anchor %>-error"<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : '' %>">
+        <input class="control field__input" id="<%= f.anchor %>" name="<%= f.key %>" value="<%= f.value %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %><% if (bad) { %> aria-invalid="true"<% } %><% if (described) { %> aria-describedby="<%= described %>"<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : '' %>">
         <% } %>
+        <% if (f.help) { %><p class="field__help" id="<%= helpId %>"><%= f.help %></p><% } %>
         <input type="hidden" name="seen.<%= f.key %>" value="<%= f.seen %>">
         <% if (bad) { %><p class="field__error" id="<%= f.anchor %>-error"><%= errors[f.key] %></p><% } %>
       </div>
@@ -35,7 +48,7 @@
     </details>
     <% } %>
     <div id="token-warnings" class="inq-token-warnings" aria-live="polite">
-      <% if (ed.warnings.length) { %>
+      <% if (ed.warnings.length && !ed.held) { %>
       <div class="notice notice--warning"><ul><% for (const w of ed.warnings) { %><li><%= w %></li><% } %></ul></div>
       <% } %>
     </div>
@@ -43,9 +56,11 @@
     <div class="check inq-check"><input type="checkbox" id="accept-tokens" name="accept_tokens" value="1"><label for="accept-tokens">Keep these words anyway</label></div>
     <% } %>
     <% if (canSave) { %>
-    <div class="button-row">
-      <button class="button" type="submit" name="action" value="preview">Preview</button>
+    <div class="button-row inq-save-row">
+      <%# Save first: the form's default button, so Enter in Subject saves (R9). %>
       <button class="button button--primary" type="submit" name="action" value="save">Save</button>
+      <button class="button" type="submit" name="action" value="preview">Preview</button>
+      <p class="inq-saved<%= ed.note && ed.note.type === 'error' ? ' inq-saved--error' : '' %>" id="email-saved" role="status" tabindex="-1"<% if (ed.note) { %> data-saved-note<% } %>><%= ed.note ? ed.note.message : '' %></p>
     </div>
     <% } %>
   </form>

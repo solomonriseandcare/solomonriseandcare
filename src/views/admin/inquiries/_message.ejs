@@ -4,8 +4,10 @@
   kept with it; then, for staff who may change things, the Reply box (signed with their
   name by the team signature), the contact's status, "Answered another way?" and Mark as
   spam. Viewers see the same without the forms.
+  Final polish R6: Mark as spam became Move to (New, Replied, Spam), with Archive /
+  Unarchive and, for admins, Delete (the Select more confirmation page, fresh code).
   Locals: m (getMessage), qs, starters, replyText, values, errors, statuses, perms, fmt,
-  canReplyByEmail.
+  canReplyByEmail, moveTargets.
 %><%
   const form = values.form;
   const err = (f) => (form === f ? errors : {});
@@ -20,6 +22,7 @@
     <h2 id="inq-detail-title" class="inq-detail__title"><%= m.contact.name %></h2>
     <% if (m.isSpam) { %><span class="badge badge--off">Spam</span><% } else if (m.isLate) { %><span class="badge badge--bad">Late</span><% } else if (m.isNew) { %><span class="badge badge--new">New</span><% } else { %><span class="badge badge--ok">Replied <%= fmt.date(m.repliedAt) %></span><% } %>
     <% if (m.isExample) { %><span class="badge badge--example">Example</span><% } %>
+    <% if (m.isArchived) { %><span class="badge badge--off">Archived</span><% } %>
   </div>
   <p class="inq-detail__meta">
     Contact: <a href="/admin/inquiries/contacts/<%= m.contact.id %>"><%= m.contact.name %></a>
@@ -57,7 +60,7 @@
 
   <% if (perms.canEdit) { %>
     <% if (m.isSpam) { %>
-    <p class="muted">This message is marked as spam, so it can't be answered. If it is real, choose Not spam below.</p>
+    <p class="muted">This message is marked as spam, so it can't be answered. If it is real, move it to New below.</p>
     <% } else if (!emails.length) { %>
     <p class="notice">This contact has no email address. <a href="/admin/inquiries/contacts/<%= m.contact.id %>">Add one on the contact</a>, or note a call below.</p>
     <% } else if (canReplyByEmail) { %>
@@ -125,11 +128,31 @@
     </details>
     <% } %>
 
-    <form class="inq-spam" method="post" action="/admin/inquiries/messages/<%= m.id %>/spam">
+    <%# Move to (R6): New, Replied or Spam by hand; Archive; Delete (admins, fresh code). %>
+    <% const moveBad = err('move')._form || err('move').to; const here = m.isSpam ? 'spam' : m.isReplied ? 'replied' : 'new'; %>
+    <form id="move" class="inq-move" method="post" action="/admin/inquiries/messages/<%= m.id %>/move<%= qs %>">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <input type="hidden" name="spam" value="<%= m.isSpam ? '0' : '1' %>">
-      <button class="button button--small<%= m.isSpam ? '' : ' button--link' %>" type="submit"><%= m.isSpam ? 'Not spam' : 'Mark as spam' %></button>
+      <% if (moveBad) { %><p class="field__error" id="move-error" role="alert"><%= moveBad %></p><% } %>
+      <label class="field__label" for="move-to">Move to</label>
+      <div class="inq-inline">
+        <select class="control field__input" id="move-to" name="to" aria-describedby="move-help<%= moveBad ? ' move-error' : '' %>">
+          <% for (const t of moveTargets) { %><option value="<%= t.key %>"<%= t.key === here ? ' disabled' : '' %><%= (here === 'spam' ? t.key === 'new' : t.key === 'spam') ? ' selected' : '' %>><%= t.label %><%= t.key === here ? ' (here now)' : '' %></option><% } %>
+        </select>
+        <button class="button" type="submit">Move</button>
+      </div>
+      <p class="field__help" id="move-help">If it was sorted wrongly. Spam is kept, never deleted; New counts it as waiting again; Replied counts it as answered now.</p>
     </form>
+    <div class="inq-row-actions">
+      <form id="archive" method="post" action="/admin/inquiries/messages/<%= m.id %>/<%= m.isArchived ? 'unarchive' : 'archive' %><%= qs %>">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <% if (err('archive')._form) { %><p class="field__error" role="alert"><%= err('archive')._form %></p><% } %>
+        <button class="button" type="submit"><% if (m.isArchived) { %><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-restore"></use></svg><% } %><%= m.isArchived ? 'Unarchive' : 'Archive' %></button>
+      </form>
+      <% if (perms.canDelete && !m.isSpam) { %>
+      <a class="button button--danger" href="/admin/inquiries/bulk/confirm?action=delete&amp;ids=<%= m.id %>&amp;back=%2Fadmin%2Finquiries"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-trash"></use></svg>Delete</a>
+      <% } %>
+    </div>
+    <% if (m.isArchived) { %><p class="muted">Archived <%= fmt.date(m.archivedAt) %>. It is left out of New, Late and the counts until it is unarchived or the person writes again.</p><% } %>
   <% } else { %>
     <p class="inq-detail__meta">Contact status: <strong><%= m.contact.statusLabel %></strong></p>
   <% } %>
