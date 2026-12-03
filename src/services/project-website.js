@@ -42,6 +42,18 @@ const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)'
  *   pinUpdatedAt: Date|null, cardText: string, tourOrder: number|null, mapBlockers: string[],
  *   waitingForEntry: boolean}>>}
  */
+/**
+ * Example projects that could be on the website (live: not drafts, not deleted), for the
+ * list's empty note: the list leaves them out while example data is off (D7), so "No
+ * projects yet" would be wrong when the demo seed's examples exist (early verification
+ * finding 4).
+ */
+export async function countExampleProjects({ trx } = {}) {
+  const conn = trx ?? db;
+  const row = await conn('projects as p').where('p.is_example', true).whereRaw(LIVE_PROJECT_SQL).count({ n: '*' }).first();
+  return Number(row?.n ?? 0);
+}
+
 export async function listWebsiteProjects({ trx } = {}) {
   const conn = trx ?? db;
   const rows = await conn('projects as p')

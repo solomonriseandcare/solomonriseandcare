@@ -1206,8 +1206,7 @@ T.push({
   about: 'The PDFs on the Reports and documents page (and the Accountability page’s short list).',
   key: ['id'],
   title: ['title'],
-  // href: /admin/website/documents once web/docs makes that screen (today it redirects).
-  mainScreen: { label: 'Website → Reports & documents', href: '/admin/website?page=accountability' },
+  mainScreen: { label: 'Website → Reports & documents', href: '/admin/website/documents' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The document comes off the Reports and documents page and its list. Its PDF file is kept for the record.',
   columns: [

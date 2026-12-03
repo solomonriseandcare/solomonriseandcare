@@ -436,8 +436,9 @@ describe('Accept 7: the public page /about/reports', () => {
     assert.equal(legal.querySelectorAll('ul').length, 1);
     // Never the unpublished one, and no script anywhere.
     assert.ok(!main.text.includes('Never published'));
-    // No script of its own: only the site-wide menu script every public page loads.
-    assert.deepEqual(doc.querySelectorAll('script[src]').map((s) => s.getAttribute('src').split('?')[0]), ['/js/site/nav.js'], 'no JavaScript of its own');
+    // No script of its own: only the site-wide scripts every public page loads (the menu,
+    // and the footer's share buttons since web's R41).
+    assert.deepEqual(doc.querySelectorAll('script[src]').map((s) => s.getAttribute('src').split('?')[0]).sort(), ['/js/site/nav.js', '/js/site/share.js'], 'no JavaScript of its own');
     assert.ok(doc.querySelector('link[rel="stylesheet"][href^="/css/reports.css"]'), 'its own stylesheet');
     assert.ok(hidden);
   });
@@ -536,10 +537,14 @@ describe('Accept 7: the public page /about/reports', () => {
     const title = doc.querySelector('title').text;
     assert.match(title, /Reports and documents/);
     assert.equal(doc.querySelector('meta[name="description"]').getAttribute('content'), cms.declarationFor('reports.meta.description').default);
-    // R41's meta-social partial draws og:* once the web lane fills it; until then the
-    // page has its own title and description, the tags' sources.
-    const og = doc.querySelectorAll('meta[property^="og:"]');
-    if (og.length) assert.ok(og.some((m) => m.getAttribute('property') === 'og:title'));
+    // R41's meta-social partial (web) draws og:* from the page's own title and
+    // description (web-docs request 24, now that both lanes are merged).
+    const ogTitle = doc.querySelector('meta[property="og:title"]');
+    const ogDescription = doc.querySelector('meta[property="og:description"]');
+    assert.ok(ogTitle, 'og:title');
+    assert.ok(ogDescription, 'og:description');
+    assert.match(ogTitle.getAttribute('content'), /Reports and documents/);
+    assert.equal(ogDescription.getAttribute('content'), cms.declarationFor('reports.meta.description').default);
     // No script of its own: none in the page body, and only the layout's shared ones in
     // the head (the same as a page with none, Accountability).
     assert.equal(doc.querySelectorAll('main script').length, 0);
@@ -591,7 +596,6 @@ describe('Review: library picks, replacements and older rows', () => {
 
   test(
     'replacing a published document’s PDF in the media library with active content is refused, and the served bytes are unchanged',
-    { todo: 'web-docs request 21: replaceLibraryFile (outside the documents section) must run checkPublicPdf for a document' },
     async () => {
       const doc = await add({ title: 'Replace target', category: 'policy' });
       await publish(doc);

@@ -702,15 +702,12 @@ export const HISTORIC_ACTIONS = Object.freeze(new Set(['crm.merge']));
 
 /**
  * Actions the final-polish foundation labelled before the lanes that write them were
- * built (FINAL_POLISH_PROMPT.md F6, D9), so every lane finds its label already here.
- * tests/api/activity.test.js accepts a label in this list that nothing writes yet;
- * integration empties the list once every lane is merged (each name is then written).
+ * built (FINAL_POLISH_PROMPT.md F6, D9), so every lane found its label already here.
+ * tests/api/activity.test.js accepts a label in this list that nothing writes yet.
+ * Empty since integration: every lane is merged and each name is written
+ * (document.reorder by web/docs' Move up / Move down, the last one).
  */
-export const PLANNED_ACTIONS = Object.freeze(
-  new Set([
-    'document.reorder',
-  ]),
-);
+export const PLANNED_ACTIONS = Object.freeze(new Set());
 
 const GROUP_BY_FAMILY = new Map(ACTIVITY_GROUPS.flatMap((g) => g.families.map((f) => [f, g])));
 

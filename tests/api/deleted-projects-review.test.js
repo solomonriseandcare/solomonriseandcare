@@ -31,6 +31,10 @@ async function session(roles) {
   return { id, cookie, csrf: res.body.csrfToken, user: { id, roles } };
 }
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
+/** A Website editor's answer after R23: 403, or 404 where the deleted project is checked first. */
+const refused = (res) => {
+  if (![403, 404].includes(res.status)) throw new Error(`expected 403 or 404, got ${res.status}`);
+};
 const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 const toastOf = async (who, url) => /class="toast__text">([^<]*)</.exec((await page(who, url).expect(200)).text)?.[1] ?? '';
 const daysAgo = (n) => new Date(Date.now() - n * 86400e3);
@@ -83,7 +87,10 @@ async function approvedEntry(projectId) {
 before(async () => {
   people.admin = await session(['admin']);
   people.admin2 = await session(['admin']);
+  // R23 (team lane): the Website editor no longer opens Projects at all (403 before any
+  // project rule); a viewer stands for the non-admins who get 404 here.
   people.editor = await session(['editor']);
+  people.projectAdmin = await session(['admin']);
   people.viewer = await session(['viewer']);
   people.field = await session(['field']);
   today = await staffToday();
@@ -110,6 +117,14 @@ describe('a deleted project is closed under its whole address (R18, D8)', () => 
 
   test('editors and viewers get 404 on its business, story and entry pages, and do not see its stories on the Stories tab', async () => {
     for (const who of [people.editor, people.viewer]) {
+      if (who === people.editor) {
+        // R23: a Website editor is refused (403, or 404 where the deleted project is
+        // checked first); never a page.
+        for (const url of [`/admin/projects/${bakery.id}/business`, `/admin/projects/${bakery.id}/stories/${story.id}`, `/admin/entries/${entryIds[0]}`, `/admin/projects/stories?project=${bakery.id}`]) {
+          await page(who, url).expect(refused);
+        }
+        continue;
+      }
       await page(who, `/admin/projects/${bakery.id}/business`).expect(404);
       await page(who, `/admin/projects/${bakery.id}/stories/${story.id}`).expect(404);
       await page(who, `/admin/entries/${entryIds[0]}`).expect(404);
@@ -131,7 +146,7 @@ describe('a deleted project is closed under its whole address (R18, D8)', () => 
     const storyBefore = await db('stories').where({ id: story.id }).first();
     // Editors: 404 (they do not see it); admins: 409, "Restore it first".
     for (const [who, status] of [
-      [people.editor, 404],
+      [people.editor, refused],
       [people.admin, 409],
     ]) {
       await form(who, `/admin/projects/${bakery.id}/business/details`, { stage: 'growing', startedOn: '2026-01-01' }).expect(status);
@@ -144,10 +159,10 @@ describe('a deleted project is closed under its whole address (R18, D8)', () => 
     // The pages that only lead to a change are refused too.
     await page(people.admin, `/admin/projects/${bakery.id}/stories/new`).expect(409);
     await page(people.admin, `/admin/projects/${bakery.id}/business/unpublish`).expect(409);
-    await page(people.editor, `/admin/projects/${bakery.id}/stories/new`).expect(404);
+    await page(people.editor, `/admin/projects/${bakery.id}/stories/new`).expect(refused);
     await form(people.admin, `/admin/projects/stories/${story.id}/website`, { on: '0', back: '/admin/projects/stories' }).expect(303);
     for (const id of entryIds) {
-      await form(people.editor, `/admin/entries/${id}/withdraw`, { reason: 'Gone', expectedVersion: '1' }).expect(404);
+      await form(people.editor, `/admin/entries/${id}/withdraw`, { reason: 'Gone', expectedVersion: '1' }).expect(refused);
       const res = await form(people.admin, `/admin/entries/${id}/withdraw`, { reason: 'Gone', expectedVersion: '1' }).expect(303);
       assert.equal(res.headers.location, `/admin/entries/${id}`);
       await assert.rejects(reports.withdrawEntry(id, { reason: 'Gone' }, { user: people.admin.user }), { status: 409, code: 'project_deleted' });
@@ -300,16 +315,16 @@ describe('a forged saveAs=draft on a live project (R19)', () => {
       startDate: '2026-06-01',
       saveAs: 'draft',
     };
-    const res = await form(people.editor, `/admin/projects/${p.id}`, { ...base, progressMode: 'goal' }).expect(422);
+    const res = await form(people.projectAdmin, `/admin/projects/${p.id}`, { ...base, progressMode: 'goal' }).expect(422);
     assert.match(res.text, /Choose the indicator the goal counts\./);
     assert.match(res.text, /Enter the target, a number above 0\./);
     // Without a status or a start date, a live project is not given Planned and today.
-    const bare = await form(people.editor, `/admin/projects/${p.id}`, { ...base, status: '', startDate: '' }).expect(422);
+    const bare = await form(people.projectAdmin, `/admin/projects/${p.id}`, { ...base, status: '', startDate: '' }).expect(422);
     assert.match(bare.text, /Choose Planned, Active or Finished\./);
     const row = await db('projects').where({ id: p.id }).first();
     assert.deepEqual([row.status, row.progress_mode, row.is_draft, row.is_published], ['active', 'ongoing', false, true]);
     // A real Save of the same project still works and leaves it live.
-    await form(people.editor, `/admin/projects/${p.id}`, { ...base, saveAs: 'live' }).expect(303);
+    await form(people.projectAdmin, `/admin/projects/${p.id}`, { ...base, saveAs: 'live' }).expect(303);
     assert.equal((await db('projects').where({ id: p.id }).first()).is_draft, false);
     void today;
   });

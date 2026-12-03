@@ -30,8 +30,10 @@
     </ul>
   </div>
 <% } -%>
-<% if (!projects.length) { -%>
-  <p>No projects yet. Add one in Projects.</p>
+<% if (!projects.length && locals.exampleProjects) { -%>
+  <p data-projects-empty>No real projects yet. The <%= exampleProjects %> example <%= exampleProjects === 1 ? 'project is' : 'projects are' %> shown or hidden on the website with “Show example projects on the website” below.</p>
+<% } else if (!projects.length) { -%>
+  <p data-projects-empty>No projects yet. Add one in Projects.</p>
 <% } else { -%>
   <div class="table-wrap">
     <table class="web-projects__table">

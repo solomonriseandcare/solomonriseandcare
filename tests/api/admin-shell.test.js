@@ -75,7 +75,8 @@ describe('the navigation model (src/admin/nav.js)', () => {
     }
     assert.deepEqual(
       ADMIN_NAV.filter((i) => i.badges.length).map((i) => [i.key, [...i.badges]]),
-      [['inquiries', ['inquiries']], ['projects', ['entries', 'stories']], ['board', ['applications']], ['team', ['help']]],
+      // R28 (board-requests 2): the board has no Applications tab or badge any more.
+      [['inquiries', ['inquiries']], ['projects', ['entries', 'stories']], ['team', ['help']]],
     );
   });
 
@@ -89,11 +90,14 @@ describe('the navigation model (src/admin/nav.js)', () => {
   });
 
   test('tabs show only when two or more are visible, and the root tab owns unclaimed pages', () => {
+    // R28: the board declares one tab (Open problems), so it has no tab row; Team's two
+    // (People, Field app help) show the rule.
     const board = ADMIN_NAV.find((i) => i.key === 'board');
-    const tabs = tabsFor({ roles: ['admin'] }, board, '/admin/board/applications/4');
-    assert.deepEqual(tabs.map((t) => [t.key, t.current]), [['applications', true], ['problems', false]]);
-    assert.deepEqual(tabsFor({ roles: ['admin'] }, board, '/admin/board/problems/2').map((t) => t.current), [false, true]);
-    assert.deepEqual(tabsFor({ roles: ['viewer'] }, board, '/admin/board'), [], 'nothing visible, no tab row');
+    assert.deepEqual(tabsFor({ roles: ['admin'] }, board, '/admin/board/applications/4'), [], 'one tab: no tab row');
+    const team = ADMIN_NAV.find((i) => i.key === 'team');
+    assert.deepEqual(tabsFor({ roles: ['admin'] }, team, '/admin/team/help').map((t) => [t.key, t.current]), [['people', false], ['help', true]]);
+    assert.deepEqual(tabsFor({ roles: ['admin'] }, team, '/admin/team/7').map((t) => t.current), [true, false], 'the root tab owns unclaimed pages');
+    assert.deepEqual(tabsFor({ roles: ['viewer'] }, team, '/admin/team'), [], 'nothing visible, no tab row');
   });
 
   test('initials and role names', () => {
@@ -223,7 +227,6 @@ describe('the sidebar shows only what the roles allow (brief §2.1, §4)', () =>
   test('the current area is marked on its own pages and deeper ones', async () => {
     const cases = [
       ['/admin', 'dashboard'],
-      ['/admin/board', 'board'],
       ['/admin/board/problems', 'board'],
       ['/admin/guide', 'guide'],
       [adminLinks.settings.home(), 'settings'],
@@ -289,13 +292,14 @@ describe('the page header', () => {
     app.set('view engine', 'ejs');
     const ejs = (await import('ejs')).default;
     const { adminShellFor, applyBadges } = await import('../../src/admin/nav.js');
-    const render = (locals) => ejs.renderFile(`${ROOT_DIR}/src/views/partials/admin/page-header.ejs`, { csrfToken: 't', currentPath: '/admin/board', ...locals });
-    const shell = applyBadges(adminShellFor({ roles: ['admin'] }, '/admin/board'), { applications: 2, inquiries: 0, entries: 0, stories: 0, help: 0 });
-    const html = await render({ title: 'University board', adminShell: shell });
-    assert.match(html, /<nav class="tabs" aria-label="University board" data-admin-tabs>/);
-    assert.match(html, /<a class="tabs__tab" href="\/admin\/board" aria-current="page">Applications<span class="tabs__count" aria-hidden="true">2<\/span><span class="visually-hidden">, 2 new<\/span><\/a>/);
-    assert.match(html, /<a class="tabs__tab" href="\/admin\/board\/problems">Open problems<\/a>/);
-    const none = await render({ title: 'University board', adminShell: shell, tabs: false });
+    // R28 (board-requests 2): Team's tabs carry the count now that the board has one tab.
+    const render = (locals) => ejs.renderFile(`${ROOT_DIR}/src/views/partials/admin/page-header.ejs`, { csrfToken: 't', currentPath: '/admin/team/help', ...locals });
+    const shell = applyBadges(adminShellFor({ roles: ['admin'] }, '/admin/team/help'), { applications: 0, inquiries: 0, entries: 0, stories: 0, help: 2 });
+    const html = await render({ title: 'Team', adminShell: shell });
+    assert.match(html, /<nav class="tabs" aria-label="Team" data-admin-tabs>/);
+    assert.match(html, /<a class="tabs__tab" href="\/admin\/team\/help" aria-current="page">Field app help<span class="tabs__count" aria-hidden="true">2<\/span><span class="visually-hidden">, 2 unanswered<\/span><\/a>/);
+    assert.match(html, /<a class="tabs__tab" href="\/admin\/team">People<\/a>/);
+    const none = await render({ title: 'Team', adminShell: shell, tabs: false });
     assert.doesNotMatch(none, /data-admin-tabs/);
     const actions = await render({
       title: 'Projects',

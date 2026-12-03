@@ -435,7 +435,7 @@ describe('current partners (About, §6.3)', () => {
 });
 
 describe('reports and documents (Accountability, §6.3)', () => {
-  test('published documents grouped by category, in a fixed order; example files follow the setting', async (t) => {
+  test('the latest annual report and a link to Reports and documents; example files follow the setting', async (t) => {
     const pdf = (n, isExample = false) => ({
       kind: 'document',
       mime_type: 'application/pdf',
@@ -459,23 +459,23 @@ describe('reports and documents (Accountability, §6.3)', () => {
       await db('media').whereIn('id', media.map((x) => x.id)).del();
     });
 
+    // R-DOCS (web-docs request 5): Accountability shows only the latest annual report and
+    // a link to Reports and documents, where the grouped list now lives
+    // (tests/api/reports-documents.test.js Accept 7).
     let m = main(await page('/about/accountability'));
     assert.equal(byKey(m, 'accountability.documents.empty_note'), null);
-    assert.deepEqual(
-      m.querySelectorAll('.doc-group > h3').map((h) => h.getAttribute('data-cms-key')),
-      ['accountability.documents.category_annual_report', 'accountability.documents.category_governance', 'accountability.documents.category_policy'],
-    );
-    const report = m.querySelector(`[data-cms-source="document:${docs[0].id}"]`);
-    assert.equal(report.querySelector('a').getAttribute('href'), `/media/${media[0].id}`);
-    assert.ok(report.text.includes('2026'), 'period label');
+    const shown = m.querySelectorAll('[data-cms-source^="document:"]');
+    assert.equal(shown.length, 1, 'one document: the featured annual report');
+    assert.equal(shown[0].getAttribute('data-cms-source'), `document:${docs[0].id}`);
+    assert.equal(shown[0].querySelector('a').getAttribute('href'), `/media/${media[0].id}`);
+    assert.ok(shown[0].text.includes('2026'), 'period label');
+    assert.equal(m.querySelector('a[href="/about/reports"]').getAttribute('data-cms-key'), 'accountability.documents.all_link');
     assert.ok(!m.text.includes('Unpublished draft'));
-    assert.ok(byKey(m.querySelector(`[data-cms-source="document:${docs[3].id}"]`), 'global.example_badge'));
 
     await setShowExamples(false);
     try {
       m = main(await page('/about/accountability'));
       assert.ok(!m.text.includes('Example policy'), 'example document hidden by the setting');
-      assert.equal(m.querySelectorAll('.doc-group').length, 2);
     } finally {
       await setShowExamples(true);
     }

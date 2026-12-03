@@ -658,7 +658,7 @@ const USE_KIND_LABELS = Object.freeze({
   content_block: 'Website page',
   project: 'Project page',
   business_profile: 'Business page',
-  public_document: 'Accountability document',
+  public_document: 'Reports & documents',
   partner_logo: 'Partner logo',
   application_file: 'University application',
   progress_report_file: 'University progress report',
@@ -685,8 +685,8 @@ export async function mediaUses(conn, mediaId) {
       kind: 'public_document',
       kindLabel: USE_KIND_LABELS.public_document,
       id: d.id,
-      label: `Accountability page document: ${d.title}${d.is_published ? '' : ' (not published)'}`,
-      href: '/admin/website?page=accountability',
+      label: `Reports & documents: ${d.title}${d.is_published ? '' : ' (not published)'}`,
+      href: `/admin/website/documents#doc-${d.id}`,
       live: d.is_published,
       draft: !d.is_published,
     });
@@ -1078,6 +1078,9 @@ export async function replaceLibraryFile(id, { data, thumb = null }, { user = nu
   const mid = parseMediaId(id);
   const actor = actorOf(user, req);
   const { kind, info } = checkLibraryUpload(data, thumb);
+  // A PDF may be (or become) a public document's file: the same check as Reports &
+  // documents' uploads (R-DOCS PDF safety), before anything is stored (web-docs request 21).
+  if (kind === 'document') checkPublicPdf(data);
   const needsAdmin = await liveChangesNeedAdmin(actor);
   const changed = await db.transaction(async (trx) => {
     const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');

@@ -234,7 +234,9 @@ router.get('/board/problems', canView, async (req, res) => {
 // unarchiveProblem), each audited board.problem_update like a row's own button. No action
 // here needs a fresh sign-in code; freshCodeOk is asked anyway, so a later change to
 // bulk.js applies here too.
-router.post('/board/problems/bulk', bulkRequest('problems'), async (req, res) => {
+// The capability first (as /projects/bulk at integration): a Website editor gets 403
+// before the form is read, never a 422 about it (editor-guards.test.js).
+router.post('/board/problems/bulk', canView, bulkRequest('problems'), async (req, res) => {
   const { ids, action, policy } = req.bulk;
   if (!freshCodeOk(req, res, { needed: needsFreshCode(policy, { count: ids.length }) })) return undefined;
   const move = BULK_PROBLEM_MOVES[action];

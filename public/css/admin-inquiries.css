@@ -640,6 +640,9 @@ html.js .js-only {
   margin: 0;
   font-weight: 700;
   color: var(--ink);
+  /* #email-saved takes focus after a Save: keep its outline, and the Save button above
+     it, in view on a phone (early verification finding 5). */
+  scroll-margin-top: 4rem;
 }
 .inq-saved:empty {
   display: none;
@@ -648,7 +651,7 @@ html.js .js-only {
   color: var(--bad);
 }
 .inq-saved:focus-visible {
-  outline: 3px solid var(--focus, #123a52);
+  outline: 3px solid var(--deep);
   outline-offset: 3px;
 }
 

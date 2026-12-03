@@ -175,10 +175,12 @@ test.describe('admin states a walk by links does not reach', () => {
     await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
     await panel.locator('[data-editor-everything]').click();
     await panel.getByRole('button', { name: 'Reports and documents', exact: true }).click();
-    await expect(panel.locator('[data-doc-add]')).toBeVisible();
-    await panel.locator('[data-doc-add]').click();
-    await expect(panel.locator('[data-doc-form]')).toBeVisible();
+    // R-DOCS: the panel is a summary now; the form is Reports & documents' own screen.
+    await expect(panel.locator('[data-doc-summary]')).toBeVisible();
     problems.push(...(await checkScreen(page, log, 'Website, Accountability documents')));
+    await page.goto('/admin/website/documents/new');
+    await expect(page.locator('[data-doc-form]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, Reports & documents form')));
 
     // Projects on the website with as many projects as production lists (6 examples and
     // 8 programmes), whatever ran before: from about 10 rows the view is taller than the

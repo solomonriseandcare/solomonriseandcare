@@ -34,6 +34,7 @@ describe('documents on the Accountability page', () => {
       .field('title', '2026 annual report')
       .field('category', 'annual_report')
       .field('periodLabel', '2026')
+      .field('periodYear', '2026') // R-DOCS Accept 3: a yearly section needs a year through the API
       .attach('file', pdf(), { filename: 'report.pdf', contentType: 'application/pdf' })
       .expect(201);
     const doc = added.body.document;
@@ -43,8 +44,9 @@ describe('documents on the Accountability page', () => {
     assert.ok(!hidden.text.includes('2026 annual report'), 'not public before it is published');
     await request.get(`/media/${doc.mediaId}`).expect(404);
 
-    // The editor sees it on the page, marked, so it can be found and published there.
-    const edit = (await request.get('/about/accountability?edit=1').set('Cookie', people.editor.cookie).expect(200)).text;
+    // The editor sees it on the page, marked, so it can be found and published there
+    // (R-DOCS: the full list is /about/reports; Accountability shows only the featured one).
+    const edit = (await request.get('/about/reports?edit=1').set('Cookie', people.editor.cookie).expect(200)).text;
     assert.match(edit, /2026 annual report[\s\S]*?cms-badge--hidden">Not on the website/);
     const preview = (await request.get('/about/accountability?preview=1').set('Cookie', people.editor.cookie).expect(200)).text;
     assert.ok(!preview.includes('2026 annual report'), 'Preview is the page as it will be: not there');
@@ -53,7 +55,8 @@ describe('documents on the Accountability page', () => {
     assert.equal(published.body.changed, true);
     const page = parse((await request.get('/about/accountability').expect(200)).text);
     const link = page.querySelector(`[data-cms-source="document:${doc.id}"] a`);
-    assert.equal(link.text, '2026 annual report');
+    // R-DOCS: the link's name includes the file note; the title is its own element.
+    assert.equal(page.querySelector(`[data-cms-source="document:${doc.id}"] .doc-item__title`).text.trim(), '2026 annual report');
     await request.get(link.getAttribute('href')).expect(200);
 
     await api(people.editor, 'post', `/api/admin/documents/${doc.id}/unpublish`).send({}).expect(200);
@@ -79,7 +82,7 @@ describe('documents on the Accountability page', () => {
 
   test('viewers look but can’t change; changes need the CSRF header', async () => {
     const list = await request.get('/api/admin/documents').set('Cookie', people.viewer.cookie).expect(200);
-    assert.equal(list.body.categories.length, 5);
+    assert.equal(list.body.categories.length, 7); // R-DOCS: seven sections
     assert.equal(list.body.pdfMb, 10);
     await api(people.viewer, 'post', '/api/admin/documents').field('title', 'x').field('category', 'policy').attach('file', pdf(), { filename: 'p.pdf', contentType: 'application/pdf' }).expect(403);
     await request.post('/api/admin/documents').set('Cookie', people.editor.cookie).field('title', 'x').field('category', 'policy').expect(403);

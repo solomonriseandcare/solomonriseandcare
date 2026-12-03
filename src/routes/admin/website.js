@@ -20,7 +20,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { TOKENS, declarationFor, isDeclared } from '../../services/cms.js';
 import { destinationPages } from '../../services/approvals-website.js';
 import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
-import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, framingStaleText, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
+import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, countExampleProjects, framingStaleText, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
 import { getSetting, setSetting } from '../../services/settings.js';
 import { chooseKeyFigure, indicatorChoices, keyFigureSlots, pillarChoices } from '../../services/key-figures.js';
 import multer from 'multer';
@@ -57,7 +57,7 @@ const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
 /** Said when two rows of one Save frame the picture they both show in different ways. */
 const sharedPictureText = (first, second) => `${first} and ${second} show the same picture, and a picture has one framing. Frame it the same way in both.`;
 
-async function render(req, res, current, views, { projects = null, errors = {}, values = {}, status = 200 } = {}) {
+async function render(req, res, current, views, { projects = null, exampleProjects = 0, errors = {}, values = {}, status = 200 } = {}) {
   const perms = permissions(req.user);
   const onProjects = current.kind === 'projects';
   const showExampleProjects = onProjects ? Boolean(await getSetting('show_example_projects')) : false;
@@ -84,6 +84,7 @@ async function render(req, res, current, views, { projects = null, errors = {}, 
       current,
       editorData,
       projects,
+      exampleProjects,
       errors,
       values,
       cardTextMax: CARD_TEXT_MAX,
@@ -124,7 +125,8 @@ router.get('/website', canView, async (req, res) => {
     return res.redirect(303, '/admin/website');
   }
   const projects = current.kind === 'projects' ? await listWebsiteProjects() : null;
-  return render(req, res, current, views, { projects });
+  const exampleProjects = projects && !projects.length ? await countExampleProjects() : 0;
+  return render(req, res, current, views, { projects, exampleProjects });
 });
 
 // ---------------------------------------------------------------------------------

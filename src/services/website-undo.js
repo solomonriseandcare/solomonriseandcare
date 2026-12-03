@@ -8,7 +8,7 @@
 //   content.list_item_publish  the item comes off the website (removed; Put back works)
 //   content.list_item_remove   the item comes back as it was (live, or a draft)
 //   content.list_reorder       the list goes back to its earlier order
-//   document.publish           the document comes off the Accountability page
+//   document.publish           the document comes off the website
 //   document.unpublish         the document goes back on it
 //
 // Only people who may publish the website may undo (website.publish: admins and
@@ -155,7 +155,7 @@ export async function undoChange(auditId, actor, { req } = {}) {
     await audit(auditRequest(req, user), { action: 'content.undo', entityType: row.entity_type, entityId: row.entity_id, before: { auditId: row.id, action: row.action }, after: { undoneAuditId: row.id } });
     const u = await db('audit_log').where({ action: 'content.undo' }).whereRaw("after->>'undoneAuditId' = ?", [String(id)]).orderBy('id', 'desc').first('id');
     clearCache();
-    return { message: row.action === 'document.publish' ? `“${out.document.title}” is off the Accountability page again.` : `“${out.document.title}” is back on the Accountability page.`, undoAuditId: u.id };
+    return { message: row.action === 'document.publish' ? `“${out.document.title}” is off the website again.` : `“${out.document.title}” is back on the website.`, undoAuditId: u.id };
   }
 
   const result = await db.transaction(async (trx) => {

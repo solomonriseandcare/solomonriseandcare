@@ -433,7 +433,7 @@ describe('dynamic content (§8.1 data-cms-source)', () => {
     const [docFile] = await db('media').insert({ kind: 'document', mime_type: 'application/pdf', byte_size: 10, sha256: randomBytes(32).toString('hex'), review_status: 'approved' }).returning('id');
     const [doc] = await db('public_documents').insert({ title: 'Example annual report', category: 'annual_report', media_id: docFile.id }).returning('id');
 
-    assert.deepEqual(await source('document', doc.id), { type: 'document', id: String(doc.id), area: 'Website → Accountability', name: 'Example annual report', href: '/admin/website?page=accountability', from: 'website' });
+    assert.deepEqual(await source('document', doc.id), { type: 'document', id: String(doc.id), area: 'Website → Reports & documents', name: 'Example annual report', href: `/admin/website/documents#doc-${doc.id}`, from: 'website' });
     assert.equal((await source('media', media)).href, null, 'a website photo has no screen of its own (Photos & files is gone)');
     assert.equal((await source('map_tour', 'all')).href, '/admin/website?page=projects');
     for (const [type, table, area] of [

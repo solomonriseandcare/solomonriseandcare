@@ -103,7 +103,7 @@ export const PAGE_ORDER = [
     kind: 'other',
     about: 'The list of businesses at /our-businesses. That address sends visitors to Our impact for now, so these words are not shown; they are kept for when the list returns.',
   },
-  { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Reports and documents are added in the page’s “Reports and documents” part.' },
+  { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Shows the latest annual report and a link to Reports and documents. Documents are managed under Website → Reports & documents.' },
   { name: 'Contact', path: '/contact', kind: 'page' },
   {
     name: 'Message form (used on many pages)',
