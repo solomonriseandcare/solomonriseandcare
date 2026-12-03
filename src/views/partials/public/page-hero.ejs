@@ -31,7 +31,7 @@
 <section class="page-hero surface-dark<%= hasPhoto ? ' page-hero--photo' : '' %><%= locals.joined ? ' page-hero--joined' : '' %>">
   <%- include('page-hero-bg', { imageKey: h.imageKey, photo: locals.photo }) %>
   <div class="wrap">
-<% if (locals.example) { -%>
+<% if (locals.exampleLabels !== false && locals.example) { -%>
     <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
 <% if (h.titleKey) { -%>

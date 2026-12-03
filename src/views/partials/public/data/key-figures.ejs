@@ -22,7 +22,7 @@
 <% if (f.asOfText) { -%>
         <%- cms.text('impact.results.as_of', { attrs: { class: 'impact-figure__asof' }, vars: { date: f.asOfText } }) %>
 <% } -%>
-<% if (f.isExample) { -%>
+<% if (locals.exampleLabels !== false && f.isExample) { -%>
         <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
       </li>

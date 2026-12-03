@@ -17,9 +17,9 @@
     <div class="content-card__media">
       <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
     </div>
-<% if (photo.caption || photo.isExample) { -%>
+<% if (photo.caption || (locals.exampleLabels !== false && photo.isExample)) { -%>
     <figcaption class="content-card__body">
-<% if (photo.isExample) { -%>
+<% if (locals.exampleLabels !== false && photo.isExample) { -%>
       <span><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></span>
 <% } -%>
 <% if (photo.caption) { -%>

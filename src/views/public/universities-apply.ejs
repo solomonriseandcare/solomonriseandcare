@@ -38,7 +38,7 @@
 <section class="page-hero surface-dark">
   <div class="wrap">
     <%- cms.text('universities.apply.kicker', { tag: 'p', attrs: { class: 'page-hero__kicker' } }) %>
-<% if (p.isExample) { -%>
+<% if (locals.exampleLabels !== false && p.isExample) { -%>
     <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
     <h1 class="page-hero__title"<%- cms.source('open_problem', p.id) %>><%= p.title %></h1>

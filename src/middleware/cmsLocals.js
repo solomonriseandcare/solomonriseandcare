@@ -9,8 +9,18 @@
 // Mounted in app.js after loadUser and csrf, for every request. Which mode a request is
 // in (public, edit or preview, and who may use the last two) is decided by cmsMode in
 // services/cms.js; a visitor adding ?edit=1 or ?preview=1 still gets the public mode.
+//
+// It also sets `exampleLabels` for the public pages: whether example projects carry
+// their "Example" label (the label_example_projects setting, Website → Projects on the
+// website; Julian, 2026-12-03, DECISIONS §151). Every public template that marks an
+// example (the global.example_badge badge, the inquiry form's "Example" group, the
+// tour's chip, closing words and note) reads it as `locals.exampleLabels !== false`, so
+// a page rendered without it (an error page, a test rendering a partial) keeps the
+// labels, the default. Home hands it to tour.js as #story's data-example-labels.
 
 import { cmsMode, helpersFor, loadContent } from '../services/cms.js';
+import { getSetting } from '../services/settings.js';
+import logger from '../logger.js';
 
 // JSON APIs and media bytes never render a page; skipping the load keeps a cold cache
 // from costing a phone's sync request or an image request a database round trip.
@@ -26,7 +36,15 @@ const NO_PAGE = /^\/(api|media)\//;
 export async function cmsLocals(req, res, next) {
   const mode = cmsMode(req);
   req.cmsMode = mode;
-  if (!NO_PAGE.test(req.path)) req.cmsContent = await loadContent({ fresh: mode !== 'public' });
+  if (!NO_PAGE.test(req.path)) {
+    req.cmsContent = await loadContent({ fresh: mode !== 'public' });
+    // Cached for 10 s like every setting (services/settings.js). If it can't be read, the
+    // labels stay on: a page never loses the label because of a database hiccup.
+    res.locals.exampleLabels = await getSetting('label_example_projects').then(Boolean, (err) => {
+      logger.warn({ err }, 'label_example_projects could not be read; example labels stay on');
+      return true;
+    });
+  }
   res.locals.cms = helpersFor(req);
   res.locals.editMode = mode === 'edit';
   res.locals.previewMode = mode !== 'public';
