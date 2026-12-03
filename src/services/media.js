@@ -8,6 +8,32 @@
 // client declared: those are claims, the magic bytes are what a browser will decode.
 // Shared by the field photo upload (§11.2) and the admin media library (§8.4, the
 // second half of this file), so both apply one definition of "an acceptable file".
+//
+// The file has three parts, top to bottom:
+//   1. Checking bytes (detectType … validateUpload) and storing them (insertMedia).
+//      Callers: services/sync.js (field photos from the PWA), services/portal.js and
+//      routes/site/universities.js (University board files), services/share-kit.js,
+//      services/field-help-intake.js (pictures sent with a field app help message), and
+//      the library below. Nothing in this part reads the database except getMediaInfo
+//      and isBoardFile.
+//   2. The media library (listLibrary … deleteLibraryItem), served as JSON by
+//      routes/api/admin/media.js to the picture picker (public/js/admin/media-picker.js),
+//      and used by services/data.js (Data → Tables) for raw edits.
+//   3. Reports & documents (listDocuments … deleteDocument), used by
+//      routes/admin/website-documents.js and routes/api/admin/documents.js, with the
+//      sort helpers that services/public-documents.js reuses for the public page.
+//
+// Tables: media (one row per file: kind, type, size, SHA-256, description, consent
+// flags, review status, soft delete), media_blobs (the bytes and an optional thumbnail),
+// media_consents (which consent records cover a picture), public_documents (the
+// Accountability page's list). Read only: v_media_public_usable (may the public see
+// it?), consent_records, field_reports, projects, and the University board tables
+// application_files and progress_report_files. Every change writes an audit row
+// (services/audit.js) in the same transaction.
+//
+// Who may do what is decided in two places: the routes check the capability
+// (website.view to look, website.edit to change), and this file adds the data rules a
+// capability can't express (field photos waiting for review, consent links, board files).
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -42,8 +68,10 @@ export const LIMITS = Object.freeze({
 
 /**
  * The largest picture accepted, in pixels (width × height) and along either side
- * (harden note F11): 40 megapixels covers a 7,700 × 5,200 camera original with room to
- * spare, and every browser can decode it. Larger is refused as unreadable_image.
+ * (harden note F11): 40 megapixels, about a 7,700 × 5,190 camera original (exactly
+ * 7,700 × 5,200 is 40.04 MP and is refused), and every browser can decode it. Larger is
+ * refused as unreadable_image. In practice the byte limits above stop most camera
+ * originals first, and the field app and the library resize in the browser anyway.
  */
 export const MAX_IMAGE_PIXELS = 40_000_000;
 export const MAX_IMAGE_SIDE = 16_384;
@@ -54,6 +82,7 @@ export const MAX_IMAGE_SIDE = 16_384;
  */
 export const UPLOAD_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 
+// The eight bytes every PNG starts with: 0x89 "PNG" CR LF 0x1A LF.
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /**
@@ -117,8 +146,12 @@ export function inspectJpeg(buf) {
   let width = null;
   let height = null;
   const metadata = [];
+  // Start after SOI (FF D8). Each pass reads one marker: FF, the marker byte, then
+  // (for most markers) a two-byte big-endian length that counts itself.
   let i = 2;
   while (i < buf.length) {
+    // Anything but FF where a marker should start means the walk lost its place:
+    // treat the file as broken rather than guess.
     if (buf[i] !== 0xff) return null;
     while (buf[i] === 0xff) i += 1; // fill bytes before a marker are legal
     if (i >= buf.length) return null;
@@ -142,6 +175,8 @@ export function inspectJpeg(buf) {
       // GPS can ride here past an APP1-only check. A canvas re-encode never writes it.
       else if (marker === 0xed) metadata.push('iptc');
     } else if (SOF_MARKERS.has(marker)) {
+      // Frame header: precision (1 byte), height (2), width (2). A file with several
+      // frames keeps the last one's size, which is what decoders show.
       if (end - start < 5) return null;
       height = buf.readUInt16BE(start + 1);
       width = buf.readUInt16BE(start + 3);
@@ -175,7 +210,11 @@ const PNG_TEXT_CHUNKS = new Set(['tEXt', 'zTXt', 'iTXt']);
  */
 const PNG_RAW_PROFILES = Object.freeze({ exif: 'exif', app1: 'exif', xmp: 'xmp', iptc: 'iptc', '8bim': 'iptc' });
 
-/** A PNG text chunk's keyword: 1-79 Latin-1 bytes ended by a NUL (PNG spec §11.3.4). */
+/**
+ * A PNG text chunk's keyword: 1-79 Latin-1 bytes ended by a NUL (PNG spec §11.3.4).
+ * Reads at most 80 bytes and never past the buffer, so a lying chunk length can't make
+ * it read far.
+ */
 function pngKeyword(buf, start, length) {
   const data = buf.subarray(start, Math.min(start + length, start + 80, buf.length));
   const nul = data.indexOf(0);
@@ -187,9 +226,14 @@ function pngKeyword(buf, start, length) {
  * (JPEG APP1 segments, PNG eXIf / XMP / raw-profile text chunks, WebP EXIF / XMP
  * chunks), JPEG APP13 and PNG raw-profile IPTC, and any data hidden after the image's
  * end (see trailerMetadata).
+ *
+ * Only the JPEG walk can answer ['unreadable']. The PNG and WebP walks stop quietly
+ * when a chunk length runs past the end of the file, and then report only what they
+ * found before that point (no 'trailing', no 'unreadable'), so a truncated PNG or WebP
+ * passes this check where a truncated JPEG is refused (a known gap, not a choice).
  * @param {Buffer} buf
  * @param {string} [mimeType] defaults to the detected type
- * @returns {string[]} e.g. ['exif'] or []; ['unreadable'] when the file can't be walked
+ * @returns {string[]} e.g. ['exif'] or []; ['unreadable'] when a JPEG can't be walked
  */
 export function findMetadata(buf, mimeType = detectType(buf)) {
   if (mimeType === 'image/jpeg') {
@@ -198,7 +242,8 @@ export function findMetadata(buf, mimeType = detectType(buf)) {
   }
   if (mimeType === 'image/png') {
     const found = [];
-    // Chunks: length(4) type(4) data crc(4), from offset 8.
+    // Chunks: length(4) type(4) data crc(4), from offset 8. The loop stops when fewer
+    // than 8 bytes remain, so a length that jumps past the end simply ends the walk.
     for (let i = 8; i + 8 <= buf.length; ) {
       const length = buf.readUInt32BE(i);
       const type = buf.toString('latin1', i + 4, i + 8);
@@ -245,6 +290,9 @@ export function hasExif(buf, mimeType) {
  * @returns {{ width: number, height: number }|null} null for PDFs and unreadable files
  */
 export function imageDimensions(buf, mimeType = detectType(buf)) {
+  // Where each format keeps its size: JPEG in its start-of-frame segment (found by the
+  // full walk), PNG in the IHDR chunk that must come first, WebP in the first chunk's
+  // header, whose layout depends on the codec (VP8 lossy, VP8L lossless, VP8X extended).
   let size = null;
   if (mimeType === 'image/jpeg') {
     const info = inspectJpeg(buf);
@@ -281,6 +329,8 @@ export function imageDimensions(buf, mimeType = detectType(buf)) {
  * @returns {{ mimeType: string, width: number|null, height: number|null, byteSize: number, sha256: string }}
  */
 export function validateUpload(buf, { allowed, maxBytes, rejectMetadata = true, label = 'file' }) {
+  // The checks run cheapest first: presence, size, type from the magic bytes, then the
+  // image walks. Nothing here touches the database, so a refusal costs no query.
   if (!Buffer.isBuffer(buf) || buf.length === 0) {
     throw new HttpError(400, 'file_missing', `The ${label} is missing.`);
   }
@@ -291,6 +341,9 @@ export function validateUpload(buf, { allowed, maxBytes, rejectMetadata = true, 
   if (!mimeType || !allowed.includes(mimeType)) {
     throw new HttpError(422, 'unsupported_file', `The ${label} is not an accepted type of file.`, { allowed });
   }
+  // A PDF has no pixel size and no image metadata to strip. Whether it is safe to put on
+  // the public website is a separate, stricter check (pdf-safety.js checkPublicPdf),
+  // run by the Reports & documents code below, not here.
   if (mimeType === 'application/pdf') {
     return { mimeType, width: null, height: null, byteSize: buf.length, sha256: sha256Hex(buf) };
   }
@@ -316,9 +369,12 @@ export function validateUpload(buf, { allowed, maxBytes, rejectMetadata = true, 
 
 /**
  * A media row without its bytes, for duplicate checks and callers that need to know
- * what is already stored under an id.
+ * what is already stored under an id. services/sync.js uses it when a phone repeats
+ * an upload: the same id with the same SHA-256 is a harmless retry, a different one a
+ * conflict. Deleted rows are returned too (deletedAt says so).
  * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
  * @param {string} id
+ * @returns {Promise<object|null>} camelCase columns, or null when no row has that id
  */
 export async function getMediaInfo(conn, id) {
   const row = await conn('media')
@@ -352,10 +408,16 @@ export async function getMediaInfo(conn, id) {
  * @returns {Promise<{ inserted: boolean, id: string|null }>} inserted false when the id already existed
  */
 export async function insertMedia(trx, media, { data, thumb = null, consentIds = [] }) {
+  // RETURNING gives no row when ON CONFLICT skipped the insert, which is how a repeat is
+  // told apart from a new file without a second query.
   const rows = await trx('media').insert(media).onConflict('id').ignore().returning('id');
   if (!rows.length) return { inserted: false, id: media.id ?? null };
   const { id } = rows[0];
+  // The bytes go in their own table so that every list and check above reads `media`
+  // without pulling a megabyte per row out of TOAST.
   await trx('media_blobs').insert({ media_id: id, data, thumb });
+  // Duplicate consent ids from the client are collapsed: the link table's primary key
+  // would refuse a repeated pair and roll back the whole upload.
   if (consentIds.length) {
     await trx('media_consents').insert([...new Set(consentIds)].map((consentId) => ({ media_id: id, consent_record_id: consentId })));
   }
@@ -364,9 +426,10 @@ export async function insertMedia(trx, media, { data, thumb = null, consentIds =
 
 /**
  * University board files (§9.10: proposal PDFs, progress-report files and photos) are
- * private board records: §4 gives the board to admins and editors only, so they stay
- * out of the library and the Accountability document picker, and routes/media.js
- * serves them to board.view only. Either of two marks makes a file one:
+ * private board records: the board is board.view, which only admins hold now
+ * (middleware/roles.js; §4 once gave it to editors too), so they stay out of the
+ * library and the Accountability document picker, and routes/media.js serves them to
+ * board.view only. Either of two marks makes a file one:
  *   - How services/portal.js stores them: a document or site_image kept internal and
  *     never reviewed. Nothing else makes that combination (library uploads and the
  *     seed's files start approved; a consent withdrawal marks an approved website image
@@ -386,7 +449,9 @@ export const BOARD_FILE_SQL = `(${STORED_AS_BOARD_FILE_SQL}
   or exists (select 1 from progress_report_files pf where pf.media_id = m.id))`;
 
 /**
- * Is this file a University board file (BOARD_FILE_SQL)?
+ * Is this file a University board file (BOARD_FILE_SQL)? routes/media.js asks before
+ * serving a non-public file to staff without board.view; services/approvals-website.js
+ * asks too. The id is a bound parameter; BOARD_FILE_SQL is a constant, never input.
  * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
  * @param {string} mediaId
  * @returns {Promise<boolean>}
@@ -419,6 +484,7 @@ const IMAGE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp']);
 /** The grid's filters (§8.4). 'picker' is the picker dialog's: images the public may see. */
 export const LIBRARY_FILTERS = Object.freeze(['all', 'website', 'field', 'documents', 'picker']);
 
+/** media.kind as staff read it (the library's badge and its fallback label). */
 export const KIND_LABELS = Object.freeze({
   site_image: 'Website image',
   field_photo: 'Field photo',
@@ -442,15 +508,22 @@ export const LOCK_MESSAGES = Object.freeze({
 });
 
 const NOT_FOUND = 'We could not find that file. It may have been deleted.';
+// z.guid, not z.uuid: phones make their own photo ids (§10.7), and any 8-4-4-4-12 hex
+// value is accepted, whatever its version bits say.
 const idSchema = z.guid();
 
+/** A media id from a URL or form, or 404: a malformed id is "not found", never a 400. */
 function parseMediaId(value) {
   const r = idSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', NOT_FOUND);
   return r.data;
 }
 
+// '' and null mean "not given" for optional query and form values, so zod's defaults apply.
 const blank = (v) => (v === '' || v === null ? undefined : v);
+// A search box's text as an ILIKE "contains" pattern. %, _ and \ are escaped, so a
+// visitor's "50%" matches those characters instead of acting as wildcards. The text is
+// still a bound parameter: escaping is about meaning, not injection.
 const likePattern = (text) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 /**
  * A text field a PATCH may leave out (unchanged), empty (cleared) or set. Forms send
@@ -462,6 +535,11 @@ const clearableText = (max) =>
     z.string().max(max, `Use at most ${max} characters.`).nullable().optional(),
   );
 
+/**
+ * The person (or script) making a library change: the explicit user, else the
+ * request's signed-in user. Throws a plain Error (a 500) when neither is there, because
+ * that is a programming mistake in the caller, never something a visitor can cause.
+ */
 function actorOf(user, req) {
   const actor = user ?? req?.user ?? null;
   if (actor?.id) return actor;
@@ -474,11 +552,17 @@ function actorOf(user, req) {
 
 /**
  * §4 ¹ ("Require approval before publishing") for files and documents. Pages, pins,
- * stories and profiles hold an editor's change as a draft until an admin approves it;
- * public_documents and media have no draft to hold one, so a change that would reach
- * the public site at once (publishing a document, editing a published one, replacing
- * a file the website shows) is refused for an editor rather than queued. Taking
- * something down never waits (unpublishDocument, deleteDocument).
+ * stories and profiles once held an editor's change as a draft until an admin approved
+ * it; public_documents and media have no draft to hold one, so a change that would
+ * reach the public site at once (publishing a document, editing a published one,
+ * replacing or reframing a file the website shows) is refused rather than queued for
+ * anyone this answers true for. Taking something down never waits (unpublishDocument,
+ * deleteDocument).
+ *
+ * Today it is simply "lacks website.publish". Admins and Website editors both hold
+ * website.publish (middleware/roles.js), and viewers can't reach the editing routes, so
+ * in practice it is true only for a command-line script's actor (no roles), which then
+ * may change only files the live website does not show.
  * @param {{roles: string[]}} user
  * @returns {Promise<boolean>} true when this person's changes to live files need an admin
  */
@@ -496,6 +580,14 @@ const NOT_BOARD_FILE = `not ${BOARD_FILE_SQL}`;
 const NOT_HELP_PICTURE = "m.kind <> 'help_picture'";
 const LIBRARY_FILE = `${NOT_BOARD_FILE} and ${NOT_HELP_PICTURE}`;
 
+/**
+ * The columns every library read selects, over libraryFrom's joins. Besides the media
+ * row: the project a field photo came from, `usable` (in v_media_public_usable),
+ * `examples_shown` (the example data switch, for the lock reason), how many consent
+ * records are linked and whether any of them refuses photos or was withdrawn, and the
+ * Reports & documents title a PDF has. All subqueries are correlated on m.id and
+ * counted per row, so a page of 48 stays a single query.
+ */
 function librarySelect(conn) {
   return [
     'm.id',
@@ -531,6 +623,11 @@ function librarySelect(conn) {
   ];
 }
 
+/**
+ * The library's base query: live (not soft-deleted) files that are neither board files
+ * nor help pictures, left-joined to the public-usable view and to the field entry and
+ * project a photo came with. Each join is at most one row per file, so counts stay true.
+ */
 function libraryFrom(conn) {
   return conn('media as m')
     .leftJoin('v_media_public_usable as u', 'u.media_id', 'm.id')
@@ -558,6 +655,11 @@ function lockOf(r) {
   return 'no_consent';
 }
 
+/**
+ * The name a file goes by in lists and in screen-reader text: its description, else
+ * its caption, else (for a PDF) its document title, else a plain description of what it
+ * is. Never empty, so a picker button always has an accessible name.
+ */
 function labelOf(r) {
   if (r.alt_text) return r.alt_text;
   if (r.caption) return r.caption;
@@ -607,6 +709,8 @@ function toItem(r) {
   };
 }
 
+// The list's query string. Every field ends in .catch(): a hand-edited or stale URL
+// falls back to the default rather than answering 400, since the list is read-only.
 export const libraryQuerySchema = z.object({
   filter: z.preprocess(blank, z.enum(LIBRARY_FILTERS).default('all').catch('all')),
   q: z.preprocess(blank, z.string().trim().max(100).optional().catch(undefined)),
@@ -625,6 +729,10 @@ export const libraryQuerySchema = z.object({
 export async function listLibrary(input = {}) {
   const f = libraryQuerySchema.parse(input ?? {});
   const q = libraryFrom(db).modify((qb) => {
+    // Field photos appear only once approved, in every filter: pending and rejected
+    // ones are review material (Field entries, entries.view), never library items.
+    // 'picker' keeps only what the public may see (u.media_id not null), so nothing the
+    // picker offers can be refused at publish time for consent.
     if (f.filter === 'website') qb.where('m.kind', 'site_image');
     else if (f.filter === 'documents') qb.where('m.kind', 'document');
     else if (f.filter === 'field') qb.where({ 'm.kind': 'field_photo', 'm.review_status': 'approved' });
@@ -641,6 +749,8 @@ export async function listLibrary(input = {}) {
       );
     }
   });
+  // Count first, then clamp the page, so a page number past the end (an item deleted
+  // meanwhile) shows the last page instead of an empty one.
   const [{ n }] = await q.clone().count({ n: '*' });
   const total = Number(n);
   const pageCount = Math.max(1, Math.ceil(total / LIBRARY_PAGE_SIZE));
@@ -653,6 +763,7 @@ export async function listLibrary(input = {}) {
   return { items: rows.map(toItem), filter: f.filter, kind: f.kind, q: f.q, page, pageCount, total, pageSize: LIBRARY_PAGE_SIZE };
 }
 
+// "Used on" kinds as staff read them (mediaUses).
 const USE_KIND_LABELS = Object.freeze({
   map_pin: 'Map pin',
   content_block: 'Website page',
@@ -721,9 +832,15 @@ export async function mediaUses(conn, mediaId) {
  * One file with everything the detail panel shows (§8.4): the item, its consent
  * records, where it is used, and the field entry a photo came with. Consent details
  * name community members, so they are returned only with consentDetails (pass
- * can(user, 'consent.manage'); viewers get the count alone, §4).
+ * can(user, 'consent.manage'), which only admins hold; editors and viewers get the
+ * count alone, §4).
+ *
+ * Throws 404 not_found for a malformed id, a deleted file, a board file or a help
+ * picture (none is a library file), and for a field photo waiting for review when
+ * `user` is given and lacks entries.view. Callers inside this file pass no user: they
+ * have already checked.
  * @param {string} id
- * @param {{consentDetails?: boolean}} [opts]
+ * @param {{consentDetails?: boolean, user?: object|null}} [opts]
  */
 export async function getLibraryItem(id, { consentDetails = false, user = null } = {}) {
   const mid = parseMediaId(id);
@@ -855,9 +972,15 @@ export const uploadFieldsSchema = z.object({
  */
 export async function uploadLibraryFile({ data, thumb = null, fields = {} }, { user = null, req = null } = {}) {
   const actor = actorOf(user, req);
+  // Bytes and text are checked before the transaction opens, so a refused upload never
+  // holds a connection. Library PDFs are NOT run through checkPublicPdf here: that
+  // happens when a PDF becomes a document's file and again at publish.
   const { kind, info } = checkLibraryUpload(data, thumb);
   const f = uploadFieldsSchema.parse(fields ?? {});
   const result = await db.transaction(async (trx) => {
+    // Same bytes, same kind, still in the library: hand back that item. Board files are
+    // left out so an upload can never return (and so expose) a private board record's id.
+    // The duplicate keeps its own description: the new upload's text fields are dropped.
     const existing = await trx('media as m')
       .where({ 'm.sha256': info.sha256, 'm.kind': kind })
       .whereNull('m.deleted_at')
@@ -912,13 +1035,19 @@ export const libraryUpdateSchema = z
   })
   .strict();
 
-/** A framing value from a form or JSON: '' is "the usual framing" (null). */
+/**
+ * A framing value from a form or JSON: '' is "the usual framing" (null). A string
+ * becomes a number here so the schema's integer and range checks give their own
+ * messages ("abc" becomes NaN and fails as "Use a whole number").
+ */
 function focalInput(v) {
   if (v === undefined) return undefined;
   if (v === '' || v === null) return null;
   return typeof v === 'string' ? Number(v) : v;
 }
 
+// Is this file in v_media_public_usable right now (inside `conn`'s transaction, so it
+// sees that transaction's own uncommitted changes)?
 const usableNow = async (conn, id) => Boolean(await conn('v_media_public_usable').where({ media_id: id }).first('media_id'));
 
 // A field photo is part of a visit's record (final polish D4, R23; team review findings
@@ -931,7 +1060,14 @@ const usableNow = async (conn, id) => Boolean(await conn('v_media_public_usable'
 // a field photo. Command-line scripts (no person) are not asked.
 const isPerson = (actor) => actor?.id != null;
 
-/** @param {{kind: string, review_status: string}} row @param {object} actor */
+/**
+ * The review rule above, for one row. Does nothing for anything but a field photo that
+ * is not approved, and for scripts. Otherwise: 404 without entries.view (the photo "is
+ * not there"), and, when `change` is set, 403 without entries.review.
+ * @param {{kind: string, review_status: string}} row
+ * @param {object} actor
+ * @param {{change?: boolean}} [opts]
+ */
 function assertFieldPhotoReachable(row, actor, { change = false } = {}) {
   if (row.kind !== 'field_photo' || !isPerson(actor) || row.review_status === 'approved') return;
   if (!can(actor, 'entries.view')) throw new HttpError(404, 'not_found', NOT_FOUND);
@@ -948,10 +1084,18 @@ function assertFieldPhotoReachable(row, actor, { change = false } = {}) {
  * same transaction (consent.js fallBackFromMedia), as a withdrawal does (§9.9).
  * Consent links go through consent.js linkMedia / unlinkMedia, which own that rule set
  * and audit themselves; they run after the field changes commit, because each locks
- * the media row in its own transaction.
+ * the media row in its own transaction. So a request can commit its field changes and
+ * then fail on a link (a consent withdrawn in between): the response is then an error
+ * although the description was saved. Reloading shows the true state.
+ *
+ * Who may change what: website.edit to call it at all (the route); consent.manage
+ * (admins) to change consent links; entries.review or consent.manage to change who is
+ * in a field photo; entries.view to touch a field photo waiting for review at all.
+ * Answers 409 stale_update when expectedUpdatedAt no longer matches the row.
  * @param {string} id
  * @param {object} input see libraryUpdateSchema
  * @param {{ user?: {id: number, roles: string[]}, req?: import('express').Request }} opts
+ * @returns {Promise<object>} the item as getLibraryItem shows it after the change
  */
 export async function updateLibraryItem(id, input, { user = null, req = null } = {}) {
   const mid = parseMediaId(id);
@@ -963,14 +1107,20 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
     else Object.assign(patch, { focalX: patch.focalX ?? 50, focalY: patch.focalY ?? 50 });
   }
   const needsAdmin = patch.focalX !== undefined ? await liveChangesNeedAdmin(actor) : false;
+  // consent.manage is admins only today, although the message below still names editors.
   if (patch.consentIds && !can(actor, 'consent.manage')) {
     throw new HttpError(403, 'forbidden', 'Only admins and editors can link consent records.');
   }
 
   const consentChange = await db.transaction(async (trx) => {
+    // FOR UPDATE: two people saving the same file queue here, and the second one's
+    // expectedUpdatedAt then fails against the first one's change.
     const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
     assertFieldPhotoReachable(row, actor, { change: true });
+    // Optimistic locking (CONVENTIONS, Versions): the form sends the updated_at it
+    // loaded; any other value means someone saved in between. Compared as instants, so
+    // the client's ISO text and Postgres's timestamptz agree to the millisecond.
     if (patch.expectedUpdatedAt != null) {
       const expected = new Date(patch.expectedUpdatedAt).getTime();
       if (Number.isNaN(expected) || expected !== new Date(row.updated_at).getTime()) {
@@ -980,6 +1130,8 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
     if (row.kind === 'document' && (patch.peopleInPhoto || patch.consentIds?.length)) {
       throw new HttpError(422, 'not_a_picture', 'A PDF document shows nobody, so it has no people or consent records.', { field: 'peopleInPhoto' });
     }
+    // consentIds is the whole wanted set, not a delta: the difference with what is linked
+    // now decides what to add and what to remove (returned at the end, applied after commit).
     const linked = await trx('media_consents').where({ media_id: mid }).pluck('consent_record_id');
     const wanted = patch.consentIds ? [...new Set(patch.consentIds)] : linked;
     // linkMedia / unlinkMedia refuse a withdrawn consent either way; asking first means
@@ -997,6 +1149,8 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
       throw new HttpError(422, 'consent_without_people', 'This picture has consent records linked, so it shows people. Remove those links first, or choose “Yes”.', { field: 'peopleInPhoto' });
     }
 
+    // Only columns whose value really changes are written, so an unchanged Save neither
+    // bumps updated_at (which would make other open forms stale) nor writes an audit row.
     const changes = {};
     for (const [key, column] of [['altText', 'alt_text'], ['caption', 'caption'], ['credit', 'credit']]) {
       if (patch[key] !== undefined && patch[key] !== row[column]) changes[column] = patch[key];
@@ -1011,10 +1165,10 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
     }
     if (patch.focalX !== undefined && (patch.focalX !== row.focal_x || patch.focalY !== row.focal_y)) {
       if (row.kind === 'document') throw new HttpError(422, 'not_a_picture', 'A PDF document has no framing.', { field: 'focalX' });
-      // New framing shows on the website at once (media has no draft), so while
-      // approval is required only an admin reframes a picture the website shows, as
-      // with Replace (liveChangesNeedAdmin). A website image block can still be framed
-      // as a draft there, which goes through Send for approval.
+      // New framing shows on the website at once (media has no draft), so only someone
+      // who may publish the website reframes a picture the website shows, as with
+      // Replace (liveChangesNeedAdmin; admins and Website editors both may). A website
+      // image block can still be framed as a draft in the Website editor.
       if (needsAdmin) {
         const live = (await mediaUses(trx, mid)).filter((u) => u.live);
         if (live.length) {
@@ -1031,6 +1185,9 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
     }
 
     if (Object.keys(changes).length) {
+      // Asking the view before and after the update (same transaction) tells whether
+      // this change took the picture off the public site, e.g. "people: unknown" on a
+      // field photo; if so every place showing it falls back now, not at the next read.
       const before = await usableNow(trx, mid);
       await trx('media').where({ id: mid }).update(changes);
       const after = await usableNow(trx, mid);
@@ -1058,7 +1215,11 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
   return getLibraryItem(mid, { consentDetails: can(actor, 'consent.manage') });
 }
 
-/** What an editor can do instead of a refused Replace (a document has no approval step). */
+/**
+ * What to do instead of a refused Replace, appended to the 403. The wording dates from
+ * the approval queue; since the redesign only an actor without website.publish (a
+ * script, see liveChangesNeedAdmin) can be refused, so staff rarely see it.
+ */
 export const REPLACE_INSTEAD = Object.freeze({
   site_image: 'Ask an admin, or upload the new image separately and choose it in those places, then send that change for approval.',
   document: 'Ask an admin, or take the document off the website, choose the new PDF there and ask an admin to publish it again.',
@@ -1070,8 +1231,18 @@ export const REPLACE_INSTEAD = Object.freeze({
  * the SHA-256, so browsers fetch the new bytes on their next check (§11.4).
  * Only website images without consent records, and PDFs: see getLibraryItem.canReplace.
  * Because the swap is live at once, a file the website shows needs someone who may
- * publish without approval (liveChangesNeedAdmin); an editor can instead upload the new
- * file separately and choose it in each place, which goes through "Send for approval".
+ * publish the website (liveChangesNeedAdmin); anyone else can upload the new file
+ * separately and choose it in each place instead.
+ *
+ * Errors: 404 (not a library file), 422 cannot_replace (a field photo, or an image with
+ * consents), 422 wrong_type (image for PDF or the reverse), 403 approval_required, and
+ * every upload refusal of checkLibraryUpload and checkPublicPdf. The same bytes again
+ * is not an error: changed is false and nothing is written.
+ * Side effects: media and media_blobs updated, a media.replace audit row, and the CMS
+ * snapshot cleared (it holds each picture's width and height).
+ * @param {string} id
+ * @param {{ data: Buffer, thumb?: Buffer|null }} files
+ * @param {{ user?: object, req?: import('express').Request }} [opts]
  * @returns {Promise<{ item: object, changed: boolean }>}
  */
 export async function replaceLibraryFile(id, { data, thumb = null }, { user = null, req = null } = {}) {
@@ -1110,6 +1281,10 @@ export async function replaceLibraryFile(id, { data, thumb = null }, { user = nu
         );
       }
     }
+    // The new SHA-256 is also the new ETag (routes/media.js), and the public byte cache
+    // there is keyed by it, so no browser or cache keeps serving the old picture as
+    // current. A Replace without a thumbnail (no script) clears the old one: the thumb
+    // URL then serves the full file rather than a picture of the old version.
     await trx('media')
       .where({ id: mid })
       .update({ mime_type: info.mimeType, width: info.width, height: info.height, byte_size: info.byteSize, sha256: info.sha256 });
@@ -1147,6 +1322,15 @@ function listing(parts) {
  * The media row is locked first: a draft being saved elsewhere takes a key-share lock
  * on it through its foreign key, so the check and the delete can't interleave with
  * a new use.
+ *
+ * "Used" means mediaUses: a live version or an unpublished draft that shows it, a
+ * Reports & documents row (published or not), a CRM partner logo, a board link or a
+ * help message. Old versions in a record's history don't count; restoring one later
+ * finds the picture deleted and refuses to publish it (versions.js media_not_usable).
+ * Who: website.edit (the route); a field photo also needs entries.review. Nothing is
+ * ever hard-deleted here: the bytes stay in media_blobs.
+ * @param {string} id
+ * @param {{ user?: object, req?: import('express').Request }} [opts]
  */
 export async function deleteLibraryItem(id, { user = null, req = null } = {}) {
   const mid = parseMediaId(id);
@@ -1190,6 +1374,11 @@ export async function deleteLibraryItem(id, { user = null, req = null } = {}) {
 // document_date, else the year it was published, in staff time); in a standing section,
 // the whole section. Inside a group: sort_order, then the date newest first, then id.
 
+// Tables: public_documents (title, category, period_label, period_year, document_date,
+// description, sort_order, media_id, is_published, published_at, published_by) and the
+// PDF's media / media_blobs rows. The public page reads the same rows through
+// services/public-documents.js, which keeps only is_published ones.
+
 export const DOCUMENT_CATEGORIES = DOCUMENT_SECTION_KEYS;
 /** Admin wording: the sections' default headings (the public page uses its CMS text). */
 export const DOCUMENT_CATEGORY_LABELS = Object.freeze(Object.fromEntries(DOCUMENT_SECTIONS.map((s) => [s.category, s.text])));
@@ -1198,11 +1387,14 @@ export const isYearlySection = (category) => YEARLY_SECTIONS.has(category);
 
 /** The first year the form accepts; the last is next year (a report may run July to June). */
 export const DOCUMENT_YEAR_MIN = 2000;
+// "This year" is the staff time zone's (STAFF_TZ, Pacific/Guadalcanal in production), not
+// the server's UTC: on the evening of 31 December UTC it is already the new year there.
 export const documentYearMax = (now = new Date()) => Number(todayIn(config.staffTz, now).slice(0, 4)) + 1;
 
 const DOC_NOT_FOUND = 'We could not find that document. It may have been removed.';
 const docIdSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
+/** A document id from a URL or form, or 404 not_found (never a 400 or a 500). */
 function parseDocumentId(value) {
   const r = docIdSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', DOC_NOT_FOUND);
@@ -1214,11 +1406,18 @@ const emptyToNull = (v) => (typeof v === 'string' && v.trim() === '' ? null : v)
 // Plain text on one line: control characters and runs of white space become one space.
 const oneLine = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim() : v);
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+// A real calendar day: the round trip through Date rejects 2026-02-30, which the
+// pattern alone would let through (Postgres would then refuse it with errors.js's
+// generic 400 instead of this field's own message).
 const validDay = (s) => ISO_DAY_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
 const YEAR_FORMAT = 'Write the year as four digits, for example 2026.';
 const DATE_FORMAT = 'Write the date as a day, month and year, for example 30 June 2026.';
 
+// A document's form fields (Website → Reports & documents, the documents API and Data →
+// Tables). Text is folded to one line so a pasted line break can't split the public
+// list's layout; the year and date are read as typed and range-checked in
+// parseDocumentInput, which knows today's date.
 export const documentSchema = z.object({
   title: z.preprocess(oneLine, z.string({ message: 'Write a title, for example “2026 annual report”.' }).min(1, 'Write a title, for example “2026 annual report”.').max(200, 'Use at most 200 characters.')),
   category: z.enum(DOCUMENT_CATEGORIES, { message: 'Choose the section this document goes in.' }),
@@ -1274,7 +1473,11 @@ export function fileSizeText(bytes) {
   return `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
 }
 
-/** The day a document is dated: its own date, else the day it was published (staff time). */
+/**
+ * The day a document is dated: its own date, else the day it was published (staff time).
+ * document_date arrives as 'YYYY-MM-DD' text (db.js leaves DATE columns as strings), so
+ * no time zone can move it to the day before.
+ */
 export function documentDay(row) {
   if (row.document_date) return row.document_date;
   return row.published_at ? toStaffDay(new Date(row.published_at)) : null;
@@ -1311,6 +1514,7 @@ export function compareDocuments(a, b) {
   return compareInGroup(a, b);
 }
 
+/** A public_documents row (with its PDF's size and example flag) as the screens see it. */
 function toDocument(d) {
   const day = documentDay(d);
   const year = isYearlySection(d.category) ? documentYear(d) : null;
@@ -1342,6 +1546,11 @@ function toDocument(d) {
   };
 }
 
+/**
+ * Every document with its PDF's size, its example flag and who last published it. An
+ * inner join: a document always has a PDF (media_id is NOT NULL). A soft-deleted PDF
+ * still joins, and its document still lists; publishing it is refused (setPublished).
+ */
 function documentsQuery(conn) {
   return conn('public_documents as d')
     .join('media as m', 'm.id', 'd.media_id')
@@ -1362,13 +1571,18 @@ export async function listDocuments() {
   });
 }
 
+/** One document as listDocuments shows it (without the move flags); 404 when gone. */
 export async function getDocument(id) {
   const row = await documentsQuery(db).where('d.id', parseDocumentId(id)).first();
   if (!row) throw new HttpError(404, 'not_found', DOC_NOT_FOUND);
   return toDocument(row);
 }
 
-/** PDFs a document can point at: library documents, not deleted, not board files. */
+/**
+ * PDFs a document can point at: library documents, not deleted, not board files. The
+ * newest 200 only, to keep the form's select short; an older PDF can be uploaded again
+ * (its SHA-256 then finds the existing row instead of storing a copy).
+ */
 export async function listDocumentFiles() {
   const rows = await db('media as m')
     .where('m.kind', 'document')
@@ -1388,6 +1602,8 @@ export async function listDocumentFiles() {
  * `tagged` is false for an untagged PDF, null when no new PDF was chosen.
  */
 async function documentFile(trx, actor, req, { file, mediaId, currentMediaId = null }) {
+  // An uploaded file wins over a chosen one. Either way the result is a media id that is
+  // a live library document (never a board file), and the PDF has passed checkPublicPdf.
   if (file?.length) {
     const { kind, info } = checkLibraryUpload(file);
     if (kind !== 'document') throw new HttpError(422, 'wrong_type', 'Reports and documents must be PDF files. Choose a PDF.', { field: 'file' });
@@ -1407,6 +1623,8 @@ async function documentFile(trx, actor, req, { file, mediaId, currentMediaId = n
     const ok = await trx('media as m').where({ 'm.id': mediaId, 'm.kind': 'document' }).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).first('m.id');
     if (!ok) throw new HttpError(422, 'media_not_found', 'That PDF was not found. It may have been deleted.', { field: 'mediaId' });
     if (mediaId === currentMediaId) return { id: mediaId, tagged: null };
+    // The one place this file reads bytes (up to 10 MB): checking a chosen library PDF
+    // can't be done from its row alone.
     const blob = await trx('media_blobs').where({ media_id: mediaId }).first('data');
     try {
       const { tagged } = checkPublicPdf(blob?.data ?? null);
@@ -1462,6 +1680,8 @@ export async function createDocument(input, { file = null, user = null, req = nu
   return { ...(await getDocument(id)), untaggedPdf: tagged === false };
 }
 
+// The 403 for a change to a published document (or to the order of a group holding one)
+// by someone without website.publish.
 export const DOCUMENT_LIVE_MESSAGE =
   'This document is on the website. Only people who can publish the website can change a published document.';
 
@@ -1487,6 +1707,8 @@ export async function updateDocument(id, input, { file = null, user = null, req 
     const row = await trx('public_documents').where({ id: did }).forUpdate().first();
     if (!row) throw new HttpError(404, 'not_found', DOC_NOT_FOUND);
     const given = input ?? {};
+    // A PATCH sends only what changed: the stored values fill the rest, and the merged
+    // whole is validated, so a cross-field rule sees the document as it will be.
     const current = { title: row.title, category: row.category, periodLabel: row.period_label, periodYear: row.period_year, documentDate: row.document_date, description: row.description };
     const merged = Object.fromEntries(Object.keys(current).map((k) => [k, given[k] === undefined ? current[k] : given[k]]));
     // The year rule applies when the section or the year is part of the change, so a
@@ -1530,7 +1752,14 @@ export async function publishDocument(id, { user = null, req = null } = {}) {
   return { changed, document: await getDocument(did) };
 }
 
-/** Take a document off the website; its PDF answers 404 publicly at once. */
+/**
+ * Take a document off the website; its PDF answers 404 publicly at once (the PDF leaves
+ * v_media_public_usable with the commit; a browser may keep its copy up to 5 minutes).
+ * No capability check here: taking something down never waits for approval. The routes
+ * ask website.publish (routes/api/admin/documents.js, routes/admin/website-documents.js);
+ * Activity's Undo of a publish (services/website-undo.js) calls it too. Audited
+ * document.unpublish.
+ */
 export async function unpublishDocument(id, { user = null, req = null } = {}) {
   const did = parseDocumentId(id);
   const actor = actorOf(user, req);
@@ -1538,6 +1767,12 @@ export async function unpublishDocument(id, { user = null, req = null } = {}) {
   return { changed, document: await getDocument(did) };
 }
 
+/**
+ * The one writer of is_published. Locks the row, does nothing when it is already in the
+ * wanted state (returns false), and on publish re-reads and re-checks the stored PDF
+ * inside the same transaction, so a file swapped or deleted meanwhile can't go live.
+ * @returns {Promise<boolean>} whether the state changed
+ */
 async function setPublished(did, publish, actor, req) {
   return db.transaction(async (trx) => {
     const row = await trx('public_documents').where({ id: did }).forUpdate().first();
@@ -1599,6 +1834,8 @@ export async function moveDocument(id, direction, { user = null, req = null } = 
     const from = group.findIndex((r) => Number(r.id) === did);
     const to = direction === 'up' ? from - 1 : from + 1;
     if (to < 0 || to >= group.length) return false;
+    // Swap the two neighbours, then renumber the whole group 1..n. Writing only the rows
+    // whose number changes keeps updated_at (and open forms) of the others as they were.
     const before = group.map((r) => Number(r.id));
     [group[from], group[to]] = [group[to], group[from]];
     for (const [i, r] of group.entries()) {
@@ -1623,7 +1860,9 @@ export async function moveDocument(id, direction, { user = null, req = null } = 
 /**
  * Remove a document from the list (§15 "deletions" are audited). Its PDF stays in the
  * media library, unused, and can be chosen again. There is no Recently deleted (D2:
- * projects only).
+ * projects only). A hard delete of the public_documents row; the audit row keeps every
+ * field, so the Activity history can tell what it was. No capability check here (the
+ * routes require website.edit): removal never waits for approval.
  */
 export async function deleteDocument(id, { user = null, req = null } = {}) {
   const did = parseDocumentId(id);
