@@ -11,11 +11,11 @@
 // real field API (/api/field/..., with the X-SRCA-Client: field header the PWA sends),
 // using the committed test JPEGs in tests/fixtures. Every project made here is an
 // example project (is_example) in the School type with one monthly check-in due today
-// per rule. Rate limits are reset first because the file sends many requests from the
-// same address. Groups: the queue and an entry page; approve; self-approval; a viewer
-// cannot decide; needs changes; reject; withdraw; two versions of one entry
-// (conflicts); one check-in covered by two entries; a check-in kept under an earlier
-// plan.
+// per rule. Rate limits are reset first so counts left by earlier work in this process
+// never refuse the many field API calls the file makes. Groups: the queue and an
+// entry page; approve; self-approval; a viewer cannot decide; needs changes; reject;
+// withdraw; two versions of one entry (conflicts); one check-in covered by two
+// entries; a check-in kept under an earlier plan.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
