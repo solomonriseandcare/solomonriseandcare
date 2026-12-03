@@ -49,11 +49,17 @@ const ITEMS = [
 // The drawer: the person's initials, name and email, the five places (the current one
 // marked aria-current="page"), counts on To do and Your entries, and Sign out at the
 // foot. Links are plain hash links, so app.js's click handler routes them.
+// app.js redraws it on every renderChrome (each sync start and end, online/offline)
+// while it may be open: the item that had focus gets it back on its new copy, found by
+// its testid (every focusable item in the drawer has one), so keyboard and screen-reader
+// focus stays in the open dialog instead of falling to <body> (WCAG 2.4.3).
 export function drawMenu() {
   const d = $('#menu');
   const who = me();
   const current = state.route.name;
   const counts = { todo: todoCount(), mine: fixCount() };
+  const active = document.activeElement;
+  const keep = active && active !== d && d.contains(active) ? active.dataset?.testid : null;
   fill(
     d,
     h(
@@ -79,6 +85,7 @@ export function drawMenu() {
     ),
     h('div', { class: 'drawer__out' }, h('button', { type: 'button', class: 'mi mi--out', data: { testid: 'sign-out' }, on: { click: () => hooks.signOut() } }, icon('signout'), h('span', { class: 'mi__label', text: t('nav.signOut') }))),
   );
+  if (keep) d.querySelector(`[data-testid="${keep}"]`)?.focus();
 }
 
 export function openMenu() {
