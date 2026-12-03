@@ -5,6 +5,16 @@
 // `hooks` is filled by app.js (navigation, redraw, sync), so the screen modules can
 // call back into the shell without importing it.
 
+// Who calls it: app.js (load after start-up and every sync event, wipeStalePlaces at
+// start), every screen module (state, hooks, projectById, entryById, settings, me...),
+// screens-forms.js (indicatorsFor, metricDef, load after a Send).
+// What it reads: IndexedDB meta (user, authState, bootstrap, wifiOnly, lastSyncAt,
+// lastSyncedAt, nextRetryAt, lastHelpPhone, mineOpen, placesWiped), projects, entries,
+// history, drafts and the signed-in person's outboxes. Only wipeStalePlaces writes.
+// Derived lists (derive()): `entries`, the server's list merged with what is still on
+// the phone (entries.js), `covered`, the check-ins this phone already answered but the
+// server does not know yet, and `todo`, the To do rows (todo.js). Both are recomputed
+// on every load, so a post saved offline clears its To do row at once.
 import { S, tx, getAll, meta } from './idb.js';
 // Page only: the worker's graph stays sw.js → sync.js → idb.js, version.js, as 2.1 had
 // it. (An update whose sw.js was unchanged byte for byte and only version.js differed
@@ -23,6 +33,8 @@ export const DEFAULT_SETTINGS = Object.freeze({ photoMaxPx: 1600, photoQuality: 
 /** What the screens read before the first download (and after a sign-out clears it). */
 const emptyBoot = () => ({ settings: { ...DEFAULT_SETTINGS }, metricDefinitions: [], entryTypeDefaults: {}, user: {}, hasEntries: false });
 
+// The one in-memory copy every screen draws from. `route`, `search`, `swWaiting`,
+// `installPrompt`, `gps` and `sync` live only here; the rest is reloaded from IndexedDB.
 export const state = {
   user: null,
   authState: 'ok',
@@ -31,6 +43,8 @@ export const state = {
   serverEntries: [],
   history: [],
   drafts: [],
+  /** The signed-in person's Contact us draft (drafts store, form 'help'), or null. */
+  helpDraft: null,
   outbox: { reports: [], photos: [], help: [] },
   summary: { posts: 0, photos: 0, help: 0, items: 0, held: 0, heldBytes: 0, errors: 0 },
   entries: [],
@@ -58,6 +72,8 @@ export const state = {
 /** Callbacks app.js provides: go(hash), back(), render(), reload(), syncNow(), signOut(). */
 export const hooks = {};
 
+// Ids are compared as strings: route ids come from the address bar, record ids are
+// numbers (projects, server entries) or UUID strings (posts made on the phone).
 export const projectById = (id) => state.projects.find((p) => String(p.id) === String(id)) ?? null;
 export const entryById = (id) => state.entries.find((e) => String(e.id) === String(id)) ?? null;
 export const metricDef = (id) => state.boot.metricDefinitions.find((m) => String(m.id) === String(id)) ?? null;
@@ -66,6 +82,8 @@ export const settings = () => state.boot.settings;
 export const today = () => todayISO();
 
 /** The signed-in person as the screens show them: name, email, initials. */
+// The name falls back from the cached user to the bootstrap's account to the first name,
+// so the Menu never shows an empty name.
 export function me() {
   const u = state.user ?? {};
   const name = u.displayName || state.boot.user?.displayName || u.firstName || '';
@@ -81,6 +99,9 @@ function labelOf(id) {
 }
 
 /** Recompute what is derived from the stored data (entries, To do). */
+// upcomingDays is 14, as the server fixes it (src/services/sync.js FIELD_FIXED): the
+// bootstrap only lists check-ins up to 14 days ahead, so a longer window would show
+// nothing more.
 export function derive() {
   const mine = state.user?.id;
   state.entries = mergeEntries({
@@ -92,10 +113,14 @@ export function derive() {
     labelOf,
   });
   const day = today();
-  state.covered = localCoverage({ projects: state.projects, reports: state.outbox.reports, history: state.history, lastSyncAt: state.lastSyncAt, today: day });
+  state.covered = localCoverage({ projects: state.projects, reports: state.outbox.reports, history: state.history, lastSyncAt: state.lastSyncAt, lastSyncedAt: state.lastSyncedAt, today: day });
   state.todo = todoItems({ projects: state.projects, entries: state.entries, today: day, covered: state.covered, upcomingDays: 14 });
 }
 
+// Read everything the screens need from IndexedDB into `state`. With nobody signed in
+// it empties the lists, so no earlier person's projects remain in memory (§10.10).
+// Drafts and history are filtered to the current person: the stores keep other people's
+// records, which only they will ever see or send.
 export async function load() {
   const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncAt', 'lastSyncedAt', 'nextRetryAt', 'lastHelpPhone', 'mineOpen', 'placesWiped']);
   state.user = m.user ?? null;
@@ -112,7 +137,7 @@ export async function load() {
   state.placesWiped = m.placesWiped ?? null;
   if (m.mineOpen && typeof m.mineOpen === 'object') state.mineOpen = { ...state.mineOpen, ...m.mineOpen };
   if (!state.user) {
-    Object.assign(state, { projects: [], serverEntries: [], history: [], drafts: [], outbox: { reports: [], photos: [], help: [] }, entries: [], todo: [] });
+    Object.assign(state, { projects: [], serverEntries: [], history: [], drafts: [], helpDraft: null, outbox: { reports: [], photos: [], help: [] }, entries: [], todo: [] });
     state.summary = await queueSummary(null);
     return;
   }
@@ -128,7 +153,10 @@ export async function load() {
   state.projects = projects.sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.id - b.id);
   state.serverEntries = serverEntries;
   state.history = history.filter((x) => x.userId === state.user.id);
-  state.drafts = drafts.filter((d) => d.userId === state.user.id);
+  // The Contact us draft (screens-menu.js) shares the store but is not a post's draft.
+  const own = drafts.filter((d) => d.userId === state.user.id);
+  state.drafts = own.filter((d) => d.form !== 'help');
+  state.helpDraft = own.find((d) => d.form === 'help') ?? null;
   state.outbox = outbox;
   state.summary = summary;
   derive();

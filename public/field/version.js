@@ -5,4 +5,8 @@
 // /js/map/coastline.js). There is no build step to hash the files (§3), and a service
 // worker only updates when sw.js or a module it imports changes byte for byte, so this
 // line is what tells phones a new shell exists.
+// Also read by: app.js (stored in meta appVersion), sync.js (appVersion in every report
+// and help message, so staff and the server can tell which shell sent a post),
+// screens-menu.js (Settings shows it) and tests/api/field-client.test.js, which checks
+// it matches the "Shell" line in sw.js.
 export const APP_VERSION = '2.2.0';

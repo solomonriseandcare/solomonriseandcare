@@ -6,6 +6,29 @@
 // app that kills the browser loses nothing), then on Send one transaction moves it
 // into the outbox, and sync.js sends it when there is signal.
 
+// Who calls it: app.js (renderForm from drawScreen; openAddSheet through hooks;
+// flushDraft and closeForm on route changes; migrateOldDrafts, convertPhotosDraftsOnce
+// and checkStorage at start; onPhotoFiles from the three hidden file inputs) and
+// screens-menu.js (photoTiles and setPhotoTarget for Contact us).
+//
+// The life of a post:
+//   1. Add entry > Entry or Story (or a To do / "Due now" / "Next" row, which links the
+//      form to its check-in through the address #p/:id/entry/c/:checkinId).
+//   2. renderForm reads the draft (IndexedDB drafts, key "user:project:form", or
+//      "user:fix:entryId" for a Fix) or starts a new one, and asks for the GPS position
+//      in the background.
+//   3. Every keystroke and photo updates the draft object; saveDraft writes it after
+//      300 ms (photos at once), and flushDraft writes the rest when the screen changes or
+//      the app goes to the background.
+//   4. Send: the rules in form-rules.js (date, required numbers, something present, the
+//      photos the check-in asks for). Problems are listed at the top, each a button that
+//      moves focus to its field (WCAG 3.3.1).
+//   5. One IndexedDB transaction writes outbox_reports, outbox_photos and
+//      outbox_consents and deletes the draft. The post is now safe on the phone.
+//   6. The app goes back, and sync.js sends the post at once when there is signal (the
+//      toast says "Sent" or "Saved").
+// What the post carries for the server: see sync.js reportBody and
+// src/routes/api/field.js. GPS is the worker's own position (staff-only, never public).
 import { S, tx, get, del, getAll, meta, update } from './idb.js';
 import { runSync, registerBackgroundSync } from './sync.js';
 import { preparePhoto, PhotoError, MAX_INPUT_BYTES } from './photo.js';
@@ -34,6 +57,9 @@ import {
   planShown,
 } from './form-rules.js';
 
+// Free space for this site: under 50 MB the banner warns that the phone is nearly full;
+// under 15 MB no new photo is added (the banner and the photo buttons say so), so the
+// phone keeps room for the posts and photos already waiting.
 const MB = 1024 * 1024;
 const STORAGE_LOW = 50 * MB;
 const STORAGE_FULL = 15 * MB;
@@ -97,6 +123,8 @@ export function openAddSheet(projectId) {
 // ---------------------------------------------------------------------------------
 // Storage and GPS (as before the redesign: §10.4, §10.5, §10.9)
 
+// navigator.storage.estimate() for this site: quota minus usage. Called at start, before
+// each batch of photos, and its result drives the storage banner (app.js).
 export async function checkStorage() {
   try {
     const { quota, usage } = await navigator.storage.estimate();
@@ -108,6 +136,7 @@ export async function checkStorage() {
   return state.storage;
 }
 
+// A position counts for a post for 60 seconds after it was taken.
 const freshFix = (g) => g.status === 'captured' && Date.now() - (g.at ?? 0) < GPS_OPTIONS.maximumAge;
 
 /** Ask for the phone's position silently (staff-only, as today); never blocks a post. */
@@ -129,6 +158,10 @@ export function locate(onFix) {
   );
 }
 
+// The `gps` part of a post: the fresh position rounded to 6 decimals and its accuracy in
+// metres, or no position with why ('denied', 'unavailable', or 'skipped' while still
+// waiting). It goes to the server only (field_reports.gps_*, staff-only) and leaves the
+// phone's history once the post is sent (sync.js finishPosts).
 function gpsPayload(g = state.gps) {
   if (freshFix(g)) return { lat: Number(g.lat.toFixed(6)), lon: Number(g.lon.toFixed(6)), accuracy: Math.round(g.accuracy * 10) / 10, status: 'captured' };
   const status = g.status === 'denied' || g.status === 'unavailable' ? g.status : 'skipped';
@@ -138,14 +171,22 @@ function gpsPayload(g = state.gps) {
 // ---------------------------------------------------------------------------------
 // Drafts
 
+// The debounce: one pending write at a time. pendingWrite is the write still waiting, so
+// flushDraft can run it at once.
 let saveTimer = null;
 let pendingWrite = null;
 
+// Write the open form's draft to IndexedDB, or delete it when it holds nothing (a new
+// form with nothing typed is not kept; a Fix draft always is). `now` writes at once (a
+// photo added or taken off); otherwise after 300 ms of quiet. A draft marked `gone` (sent
+// to the outbox, or deleted) is never written again: a photo still being prepared when it
+// went would otherwise put it back in the drafts store, holding photos already queued.
 function saveDraft({ now = false, draft = open?.draft } = {}) {
   const d = draft;
   if (!d) return Promise.resolve();
   d.updatedAt = Date.now();
   const write = async () => {
+    if (d.gone) return;
     if (draftHasContent(d) || d.mode === 'fix') await tx(S.drafts, 'readwrite', (s) => s[S.drafts].put(d));
     else await del(S.drafts, d.key);
   };
@@ -211,6 +252,7 @@ export async function convertPhotosDraftsOnce() {
   await meta.set('draftsV3', true);
 }
 
+// A new draft. The visit date starts as today on the phone's calendar.
 function newDraft(project, form, checkinId) {
   return {
     key: draftKey(state.user.id, project.id, form),
@@ -230,6 +272,8 @@ function newDraft(project, form, checkinId) {
   };
 }
 
+// A Fix starts from the entry as the phone has it: its date, numbers, words and the
+// photos it keeps. checkinIds stay empty: the server keeps the entry's own links.
 function fixDraft(entry) {
   return {
     key: fixDraftKey(state.user.id, entry.id),
@@ -259,6 +303,8 @@ function label(forId, text, extra) {
   return h('label', { class: 'f', for: forId }, text, extra ?? null);
 }
 
+// The visit date: a native date picker that cannot go past today (`max`). form-rules.js
+// checks the same again on Send, since a typed date can get around `max`.
 function dateField(d) {
   const input = h('input', {
     type: 'date',
@@ -278,6 +324,9 @@ function dateField(d) {
   return [label('visit-date', t('form.date')), input, h('p', { class: 'field__error', id: 'visit-date-err', hidden: true })];
 }
 
+// One number with − and + buttons around a text box (inputmode numeric or decimal, so
+// the phone shows a number keypad but a comma or a stray letter can still be typed and
+// is then explained by the form, not silently dropped).
 function indicatorField(d, ind) {
   const id = `n-${ind.metricId}`;
   const input = h('input', {
@@ -423,6 +472,8 @@ export function photoTiles({ one = false, testids = ['add-photo-camera', 'add-ph
   ];
 }
 
+// True while photos are being shrunk. The photo tiles are disabled meanwhile and a
+// status line says "Getting the photo ready…".
 let preparing = false;
 const PICKERS = { camera: '#photo-camera', one: '#photo-input-one', many: '#photo-input' };
 function pickPhotos(which) {
@@ -434,6 +485,9 @@ function pickPhotos(which) {
 }
 
 /** Files from either picker, for whichever form (or Contact us) is open. */
+// `photoTarget` says where the photos go: the open form's draft or Contact us. Each file
+// is checked (storage, the form's photo limit, 25 MB), shrunk by photo.js, given a new
+// UUID (the id the server will store it under) and saved with the draft right away.
 export async function onPhotoFiles(e) {
   const input = e.currentTarget;
   const files = [...(input.files ?? [])];
@@ -490,6 +544,9 @@ function setPreparing(on) {
  * Draw a form. route: { form: 'entry'|'story', projectId, checkinId, unlinked } for a
  * new one, or { fixId } for a Fix (an old Photos entry is fixed in the Entry form).
  */
+// Draws into the screen-entry or screen-story section. Answers "not found" when the
+// project is not on the phone (a draft or deleted project, or one the worker no longer
+// works on) or the entry to fix is not this person's.
 export async function renderForm(el, route) {
   let entry = null;
   let project;
@@ -727,6 +784,7 @@ const photosLabel = (words, photosNeeded) => h('p', { class: 'f', id: 'photos-la
 /** The photo slots' error line (F17), outside the grid so a redraw keeps it. */
 const photoError = () => h('p', { class: 'field__error', id: 'add-photo-err', hidden: true });
 
+// "Delete draft" on a new form (asks first). The draft's photo blobs go with it.
 async function deleteDraft() {
   if (!open) return;
   const ok = await ask({ title: t('form.deleteTitle'), message: '', yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'delete-confirm', danger: true });
@@ -734,6 +792,8 @@ async function deleteDraft() {
   clearTimeout(saveTimer);
   pendingWrite = null;
   for (const ph of open.draft.photos) releaseBlob(`photo:${ph.id}`);
+  // A photo still being prepared must not write the deleted draft back (saveDraft).
+  open.draft.gone = true;
   await del(S.drafts, open.draft.key);
   hooks.render();
 }
@@ -741,6 +801,9 @@ async function deleteDraft() {
 // ---------------------------------------------------------------------------------
 // Send
 
+// The problem list (#form-problems, role alert) and each field's own error line, linked
+// with aria-describedby and aria-invalid; then focus moves to the list so a screen
+// reader reads it.
 function showProblems(problems) {
   const box = $('#form-problems');
   for (const el of document.querySelectorAll('#main [aria-invalid]')) el.removeAttribute('aria-invalid');
@@ -784,9 +847,16 @@ function showProblems(problems) {
   box.focus();
 }
 
+// A double tap on Send must not save the post twice. Nor does Send go while photos are
+// still being prepared: the post would leave without them, and the photos still coming
+// would land in a draft already moved to the outbox.
 let sending = false;
 async function send() {
   if (sending || !open) return;
+  if (preparing) {
+    toast(t('form.preparing'));
+    return;
+  }
   sending = true;
   try {
     await savePost();
@@ -795,6 +865,9 @@ async function send() {
   }
 }
 
+// Send. Validate, check the phone still belongs to the person who drew the form, then
+// move the draft into the outbox in one transaction. Ids are UUIDs made here: the
+// server is idempotent on them, so a retry can never create a second entry.
 async function savePost() {
   const { draft: d, project: p, entry, form, indicators, planAsOf: drawnAt } = open;
   const today = todayISO();
@@ -894,6 +967,8 @@ async function savePost() {
     toast(t('form.failed'));
     return;
   }
+  // The draft is in the outbox now: nothing may write it back (saveDraft).
+  d.gone = true;
   // A position that arrives while the post is still on the phone fills in one it went
   // without (§10.5); a Fix keeps the original visit's.
   if (!entry) locate((fix) => update(S.reports, id, (r) => (r && r.state === 'saved' && r.payload.gps && r.payload.gps.status !== 'captured' ? { ...r, payload: { ...r.payload, gps: gpsPayload(fix) } } : r)));
@@ -922,6 +997,7 @@ async function sendAndSay(reportId, historyId) {
  * True once the server has the post: its outbox row is 'sent' (the report goes before
  * any photo, sync.js), or the row moved to history. False when the run ends without it.
  */
+// Polls IndexedDB every 250 ms for up to 30 s while the follow-up run works.
 async function reached(reportId, historyId, run) {
   let done = false;
   run.then(

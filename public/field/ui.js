@@ -4,6 +4,8 @@
 // inline handlers and style attributes, so listeners are attached here and dynamic
 // sizes use element.style.
 
+// Who calls it: every screen module and app.js. It holds no state of its own besides the
+// toast timer and the object URL map.
 import { t, intlLocale } from './strings.js';
 
 /**
@@ -27,6 +29,9 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+// Children may be nested arrays, strings, numbers or nodes; null, undefined and false are
+// skipped, so screens can write `cond ? h(...) : null` inline. Strings become text nodes,
+// never markup.
 function append(el, children) {
   for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
@@ -168,6 +173,8 @@ export function formatSize(bytes) {
 export const formatTime = (ms) => new Intl.DateTimeFormat(intlLocale(), { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
 
 /** "30 Nov" for a YYYY-MM-DD or ISO string. */
+// A bare YYYY-MM-DD is read as a local calendar day (fromISODate), never as UTC midnight,
+// which would show the day before on a phone west of Greenwich.
 export function formatDay(value) {
   const d = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? fromISODate(value) : new Date(value);
   return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short' }).format(d);

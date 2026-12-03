@@ -4,6 +4,16 @@
 // outbox and the sent history the next bootstrap has not caught up with). Pure: no
 // DOM, no IndexedDB, no strings, so `node --test` imports it.
 
+// Who calls it: state.js derive() (mergeEntries), screens-projects.js (projectEntries,
+// flaggedProjects, unitSuffix), screens-menu.js (mineGroups, fixCount), app.js
+// (detailTitleKey), screens-forms.js (unitSuffix). Tested in
+// tests/api/field-client.test.js.
+// The display statuses: approved, waiting (at the office), sentBack (needs a fix),
+// notUsed (rejected or withdrawn), onPhone (not sent yet) and error (refused on the way,
+// "Couldn't send").
+// Privacy: the server only sends other people's entries once approved, and without GPS,
+// "Who is it about?" or review comments (src/routes/api/field.js). The cards still only
+// show aboutName for the person's own entries.
 import { formOfEntryType } from './form-rules.js';
 
 /** Status words on screen (entry.status.*), from the server's review status. */
@@ -39,6 +49,7 @@ export function unitSuffix(label, unit) {
   return ` (${u})`;
 }
 
+// An outbox payload's {metricId: value} as the display list, empty boxes left out.
 function numbersFrom(metrics, labelOf) {
   return Object.entries(metrics ?? {})
     .filter(([, v]) => v !== null && v !== undefined && v !== '')
@@ -59,6 +70,7 @@ function numbersFrom(metrics, labelOf) {
 export function mergeEntries({ server = [], reports = [], photos = [], history = [], user, labelOf = () => ({ label: '', unit: null }) }) {
   const me = { name: user?.displayName ?? user?.firstName ?? '', initials: initialsOf(user?.displayName ?? user?.firstName) };
   const byId = new Map();
+  // 1. The server's list is the base.
   for (const e of server) {
     byId.set(String(e.id), {
       id: e.id,
@@ -84,6 +96,9 @@ export function mergeEntries({ server = [], reports = [], photos = [], history =
   }
 
   // Sent and confirmed, but the bootstrap that shows it may not have arrived yet.
+  // 2. Sent posts this phone still remembers: added when the server's list does not
+  //    have them yet, and over the server's copy only when newer (a higher version),
+  //    which happens between a Fix being sent and the next download.
   for (const h of history) {
     const key = String(h.id);
     const known = byId.get(key);
@@ -115,6 +130,9 @@ export function mergeEntries({ server = [], reports = [], photos = [], history =
 
   const photosOf = (reportId) => photos.filter((ph) => ph.reportId === reportId && ph.thumb).map((ph) => ({ id: ph.id, thumb: ph.thumb }));
   const outboxStatus = (r) => (r.state === 'error' ? 'error' : r.state === 'sent' ? 'waiting' : 'onPhone');
+  // 3. Outbox reports (not sent yet, or sent with photos still on the way). A Fix in the
+  //    outbox replaces its entry on screen ("fixing"); a sent new report only adds its
+  //    local thumbnails to the server's copy.
   const ordered = [...reports].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
   for (const r of ordered) {
     const p = r.payload ?? {};
@@ -159,6 +177,8 @@ export const newestFirst = (a, b) => desc(a.visitDate ?? '', b.visitDate ?? '') 
 /** Own sent-back entries first, then newest first (brief §1.3). */
 export const fixFirst = (a, b) => (b.mine && b.status === 'sentBack') - (a.mine && a.status === 'sentBack') || newestFirst(a, b);
 
+// Own entries a project screen lists besides the approved ones: everything except
+// "Not used" (rejected or withdrawn).
 const OWN_SHOWN = new Set(['waiting', 'sentBack', 'onPhone', 'error', 'approved']);
 /**
  * A project's entries (brief §1.3): every approved entry, plus this person's own

@@ -135,7 +135,8 @@ test('a second person signing in on the same phone never sees or sends the first
     expect(await readStore(page, 'history'), 'and the history').toEqual([]);
     expect(await readStore(page, 'entries'), 'and the entries').toEqual([]);
     expect((await readStore(page, 'outbox_reports')).map((r) => r.id).sort(), 'the outbox is kept').toEqual(queuedIds);
-    expect(await metaValue(page, 'pendingLogout'), 'the server session is ended once there is signal').toBe(true);
+    // The flag names who signed out, so its run never ends a later person's session.
+    expect(await metaValue(page, 'pendingLogout'), 'the server session is ended once there is signal').toEqual({ userId: workerA.id });
   });
 
   await test.step('back in signal, A’s server session ends at once, without sending anything', async () => {

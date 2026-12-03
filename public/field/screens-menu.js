@@ -2,6 +2,15 @@
 // Settings and Contact us (brief §1.5-§1.7; field-app-prototype.html #menu, #s-todo,
 // #s-mine, #s-settings, #s-contact).
 
+// Who calls it: app.js (openMenu from the Menu button, drawMenu while it is open,
+// renderTodo, renderMine, renderSettings and renderContact from drawScreen,
+// menuNeedsYou for the dot, and flushContact next to flushDraft). The Menu is a
+// <dialog> (index.html #menu) opened as a modal, so the browser keeps focus inside it
+// and Escape closes it.
+// Writes: IndexedDB meta (mineOpen, wifiOnly, the preferences through prefs.js,
+// lastHelpPhone), outbox_reports and outbox_photos (Send again, Delete on a refused
+// post), outbox_help (Contact us, Send again, Delete) and drafts (the Contact us draft,
+// key '<userId>:help').
 import { S, tx, get, meta } from './idb.js';
 import { runSync, registerBackgroundSync, canTellWifi } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
@@ -19,10 +28,11 @@ import { APP_VERSION } from './version.js';
 // ---------------------------------------------------------------------------------
 // Counts the top bar and the menu show
 
+// The Menu's count on To do: every row (fix, late and due soon).
 export const todoCount = () => state.todo.length;
-/** The Menu's count on Your entries: the Fix group's entries that need the worker (not "Not used"). */
 /** The projects on this phone, for Your entries' groups (a sent-back entry of another can't be fixed). */
 const onPhone = () => ({ projectIds: state.projects.map((p) => p.id) });
+/** The Menu's count on Your entries: the Fix group's entries that need the worker (not "Not used"). */
 export const fixCount = () => fixCountOf(state.entries, onPhone());
 /** The Menu's dot (brief §1.1): something needs the worker. */
 export const menuNeedsYou = () => needsYou(state.todo, todayISO()) || state.summary.errors > 0 || state.authState === 'signed_out';
@@ -38,11 +48,20 @@ const ITEMS = [
   ['contact', 'contact', 'nav.contact', 'menu-contact'],
 ];
 
+// The drawer: the person's initials, name and email, the five places (the current one
+// marked aria-current="page"), counts on To do and Your entries, and Sign out at the
+// foot. Links are plain hash links, so app.js's click handler routes them.
+// app.js redraws it on every renderChrome (each sync start and end, online/offline)
+// while it may be open: the item that had focus gets it back on its new copy, found by
+// its testid (every focusable item in the drawer has one), so keyboard and screen-reader
+// focus stays in the open dialog instead of falling to <body> (WCAG 2.4.3).
 export function drawMenu() {
   const d = $('#menu');
   const who = me();
   const current = state.route.name;
   const counts = { todo: todoCount(), mine: fixCount() };
+  const active = document.activeElement;
+  const keep = active && active !== d && d.contains(active) ? active.dataset?.testid : null;
   fill(
     d,
     h(
@@ -68,6 +87,7 @@ export function drawMenu() {
     ),
     h('div', { class: 'drawer__out' }, h('button', { type: 'button', class: 'mi mi--out', data: { testid: 'sign-out' }, on: { click: () => hooks.signOut() } }, icon('signout'), h('span', { class: 'mi__label', text: t('nav.signOut') }))),
   );
+  if (keep) d.querySelector(`[data-testid="${keep}"]`)?.focus();
 }
 
 export function openMenu() {
@@ -225,6 +245,10 @@ function failedActions(e) {
   );
 }
 
+// Send again on a refused post: the same post under a new outbox id (a Fix gets a new
+// revisionId and keeps the entry it fixes), its photos moved to it and refused ones set
+// back to 'waiting'. The old row goes in the same transaction, so the post is never
+// listed twice. Then a sync starts.
 async function retryPost(outboxId) {
   const r = state.outbox.reports.find((x) => x.id === outboxId);
   if (!r) return;
@@ -249,6 +273,8 @@ async function retryPost(outboxId) {
   runSync({ trigger: 'post', ignoreBackoff: true }).catch(() => {});
 }
 
+// Delete on a refused post: asks first, then removes the post and its photos from the
+// phone for good. It never reached SRCA, so nothing on the server changes.
 async function deletePost(outboxId) {
   const ok = await ask({ title: t('mine.deleteTitle'), message: t('mine.deleteText'), yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'entry-delete-confirm', danger: true });
   if (!ok) return;
@@ -265,6 +291,10 @@ async function deletePost(outboxId) {
 // ---------------------------------------------------------------------------------
 // Settings
 
+// A row of radio buttons drawn as a segmented control (text size, language): a fieldset
+// and legend for screen readers. The radios are see-through but still there, so they
+// stay focusable and work with the arrow keys; the chosen option's label is filled and
+// the focused one outlined (field.css .seg).
 function segment(name, legendKey, options, value, onPick, iconName) {
   return h(
     'fieldset',
@@ -285,6 +315,7 @@ function segment(name, legendKey, options, value, onPick, iconName) {
   );
 }
 
+// An on/off setting: a real checkbox with role="switch" inside its label.
 function switchRow(id, labelKey, hintKey, checked, onChange, iconName, testid) {
   return h(
     'label',
@@ -295,6 +326,10 @@ function switchRow(id, labelKey, hintKey, checked, onChange, iconName, testid) {
   );
 }
 
+// Settings: text size and language (saved on the phone and queued for the account,
+// prefs.js), high contrast (this phone only), "Wi-Fi only" (only where the phone can
+// tell Wi-Fi apart), Install (when Chrome offers it), last sync time and the app
+// version. A change redraws the screen and puts focus back on the chosen option.
 export function renderSettings(el) {
   const who = me();
   const p = prefs();
@@ -369,12 +404,70 @@ export function renderSettings(el) {
 // ---------------------------------------------------------------------------------
 // Contact us
 
+// The Contact us form's state: its phone, message and one picture. It is kept in memory
+// while the person moves around the app, and in the drafts store as
+// { key: '<userId>:help', form: 'help', userId, phone, message, photos }, as the forms'
+// drafts are (idb.js drafts): Android often kills the browser while the camera is open,
+// and a message held only in page memory would be lost with it. state.js load() reads
+// the signed-in person's copy into state.helpDraft (each person only ever sees their
+// own); it goes once the message is in outbox_help. The phone number starts as the
+// account's phone or the last one used on this phone.
 let contact = null;
+const helpDraftKey = (userId) => `${userId}:help`;
 function contactDraft() {
-  if (!contact || contact.userId !== state.user?.id) contact = { userId: state.user?.id, phone: state.boot.user?.phone ?? state.lastHelpPhone ?? '', message: '', photos: [] };
+  if (!contact || contact.userId !== state.user?.id) {
+    const kept = state.helpDraft;
+    contact =
+      kept && kept.userId === state.user?.id
+        ? { userId: kept.userId, phone: kept.phone ?? '', message: kept.message ?? '', photos: Array.isArray(kept.photos) ? kept.photos : [] }
+        : { userId: state.user?.id, phone: state.boot.user?.phone ?? state.lastHelpPhone ?? '', message: '', photos: [] };
+  }
   return contact;
 }
 
+// Write the Contact us draft (or delete it once it holds no message and no picture):
+// at once after a picture is added or taken off, otherwise after 300 ms of quiet;
+// flushContact (app.js, on route changes and when the page hides) writes a pending one
+// at once. A draft marked `gone` (its message is in the outbox) is never written again.
+let contactTimer = null;
+let contactWrite = null;
+function saveContact({ now = false } = {}) {
+  const c = contact;
+  if (!c || c.userId == null) return Promise.resolve();
+  const write = async () => {
+    if (c.gone) return;
+    const key = helpDraftKey(c.userId);
+    if (String(c.message ?? '').trim() || c.photos.length) {
+      await tx(S.drafts, 'readwrite', (s) => s[S.drafts].put({ key, form: 'help', userId: c.userId, phone: c.phone ?? '', message: c.message ?? '', photos: c.photos, updatedAt: Date.now() }));
+    } else await tx(S.drafts, 'readwrite', (s) => s[S.drafts].delete(key));
+  };
+  clearTimeout(contactTimer);
+  if (now) {
+    contactWrite = null;
+    return write();
+  }
+  contactWrite = write;
+  contactTimer = setTimeout(() => {
+    contactWrite = null;
+    write();
+  }, 300);
+  return Promise.resolve();
+}
+
+/** Write a Contact us draft change still waiting (route changes, the page hiding). */
+export function flushContact() {
+  clearTimeout(contactTimer);
+  const write = contactWrite;
+  contactWrite = null;
+  return write ? write() : Promise.resolve();
+}
+
+// Contact us (brief §1.7): name and email (read-only, from the account), phone
+// (optional), the message and one picture. The picture goes through the same photo
+// pipeline as the forms, at 1280 px. On Send the message joins outbox_help and sync.js
+// posts it to /api/field/help, even with "Wi-Fi only" on (design D9). Staff find it
+// under Team > Field app help, and the team inbox gets an email without the message
+// text (src/routes/api/field.js).
 export function renderContact(el) {
   const who = me();
   const c = contactDraft();
@@ -398,6 +491,7 @@ export function renderContact(el) {
                 click: () => {
                   releaseBlob(`help:${ph.id}`);
                   c.photos.length = 0;
+                  saveContact({ now: true });
                   drawGrid();
                   $('#add-photo')?.focus();
                 },
@@ -412,7 +506,7 @@ export function renderContact(el) {
       h('p', { class: 'add-photos__busy', id: 'photo-busy', role: 'status', hidden: true }),
     );
   drawGrid();
-  setPhotoTarget({ photos: c.photos, existing: 0, max: 1, opts: { maxPx: 1280, quality: 0.7 }, save: async () => {}, redraw: drawGrid });
+  setPhotoTarget({ photos: c.photos, existing: 0, max: 1, opts: { maxPx: 1280, quality: 0.7 }, save: () => saveContact({ now: true }), redraw: drawGrid });
   const field = (id, key, input, extra) => [h('label', { class: 'f', for: id }, t(key), extra ?? null), input];
   fill(
     el,
@@ -423,14 +517,14 @@ export function renderContact(el) {
     field(
       'contact-phone',
       'contact.phone',
-      h('input', { id: 'contact-phone', class: 't', type: 'tel', autocomplete: 'tel', maxlength: 40, value: c.phone ?? '', data: { testid: 'contact-phone' }, on: { input: (e) => (c.phone = e.currentTarget.value) } }),
+      h('input', { id: 'contact-phone', class: 't', type: 'tel', autocomplete: 'tel', maxlength: 40, value: c.phone ?? '', data: { testid: 'contact-phone' }, on: { input: (e) => ((c.phone = e.currentTarget.value), saveContact()) } }),
       h('span', { class: 'f__optional', text: ` ${t('contact.optional')}` }),
     ),
     h('p', { class: 'field__error', id: 'contact-phone-err', hidden: true }),
     field(
       'message',
       'contact.message',
-      h('textarea', { id: 'message', class: 't', required: true, maxlength: HELP_MAX, placeholder: t('contact.messageHint'), value: c.message, data: { testid: 'contact-message' }, on: { input: (e) => (c.message = e.currentTarget.value) } }),
+      h('textarea', { id: 'message', class: 't', required: true, maxlength: HELP_MAX, placeholder: t('contact.messageHint'), value: c.message, data: { testid: 'contact-message' }, on: { input: (e) => ((c.message = e.currentTarget.value), saveContact()) } }),
       requiredMark(),
     ),
     h('p', { class: 'field__error', id: 'message-err', hidden: true }),
@@ -469,6 +563,8 @@ function failedHelpBox() {
   );
 }
 
+// Send again on a refused message: a fresh copy with a new id, the old one removed in
+// the same transaction.
 async function retryHelp(x) {
   const copy = { ...x, id: crypto.randomUUID(), state: 'saved', attempts: 0, lastError: null };
   try {
@@ -514,6 +610,9 @@ async function deleteHelp(x) {
 }
 
 let savingHelp = false;
+// Send on Contact us: check the message and phone (form-rules.js helpProblems), check
+// the phone still belongs to this person, then save the message, with its picture, to
+// outbox_help in one transaction, which also deletes its draft, and go back.
 async function saveHelp() {
   if (savingHelp) return;
   savingHelp = true;
@@ -568,15 +667,20 @@ async function saveHelp() {
       attempts: 0,
       lastError: null,
     };
+    clearTimeout(contactTimer);
+    contactWrite = null;
     try {
-      await tx([S.help, S.meta], 'readwrite', (s) => {
+      await tx([S.help, S.meta, S.drafts], 'readwrite', (s) => {
         s[S.help].put(row);
         if (phone) s[S.meta].put(phone, 'lastHelpPhone');
+        s[S.drafts].delete(helpDraftKey(c.userId));
       });
     } catch {
       toast(t('form.failed'));
       return;
     }
+    // In the outbox now: a picture still being prepared must not write it back.
+    c.gone = true;
     if (pic) releaseBlob(`help:${pic.id}`);
     contact = null;
     setPhotoTarget(null);

@@ -7,6 +7,11 @@
 // from zero, so the public point the database derives (round(exact_lat, 2)) is the
 // one the admin is shown before saving.
 
+// Why it is shared: the admin picker shows the public point (2 decimals, about 1 km) next
+// to the exact one before saving, and the server checks and stores the same numbers.
+// Computing both with one function in the browser and on the server means what the
+// admin sees is exactly what the database derives. Tested in
+// tests/api/satmap-math.test.js.
 export const TILE = 256;
 
 /** The box every exact project point must be in (the projects CHECKs use the same numbers). */
@@ -19,6 +24,7 @@ const clampLat = (lat) => Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
  * World pixel coordinates of a point at zoom z.
  * @returns {{x: number, y: number}}
  */
+// Latitude is clamped to Web Mercator's limit (about ±85°), where y would be infinite.
 export function project(lat, lon, z) {
   const s = TILE * 2 ** z;
   const sin = Math.sin((clampLat(lat) * Math.PI) / 180);
@@ -59,6 +65,7 @@ function origin({ cx, cy, width, height }) {
  *   x is wrapped into the world (antimeridian); key keeps the unwrapped x, so two
  *   copies of one tile side by side are two images
  */
+// Columns wrap around the world (x mod 2^z); rows past the poles are left out.
 export function tilesInView(view) {
   const { z, width, height } = view;
   const { ox, oy } = origin(view);
@@ -94,6 +101,7 @@ export function fillTemplate(template, { z, x, y }) {
   return String(template).replaceAll('{z}', String(z)).replaceAll('{x}', String(x)).replaceAll('{y}', String(y));
 }
 
+// Up to three integer digits (longitudes reach 180) and any number of decimals.
 const DECIMAL = /^-?\d{1,3}(\.\d*)?$/;
 
 /**
@@ -117,6 +125,8 @@ export function toMicro(value) {
   const negative = s.startsWith('-');
   const [int, frac = ''] = s.replace('-', '').split('.');
   const digits = frac.padEnd(7, '0');
+  // Whole micro-degrees from the first six decimals, then round on the seventh. Working on
+  // the digits as text avoids binary floating point (0.1 + 0.2 style) errors.
   let micro = Number(int) * 1e6 + Number(digits.slice(0, 6));
   if (Number(digits[6]) >= 5) micro += 1;
   return negative && micro !== 0 ? -micro : micro;
@@ -159,6 +169,7 @@ export function inBounds(lat, lon, b = SOLOMONS_BOUNDS) {
  * "-9.431234, 159.955678", "(−9.43 159.95)" (Google Maps' right-click copy) → {lat, lon},
  * or null when it is not two plausible coordinates.
  */
+// For pasting a point copied from a maps app into the admin's coordinate boxes.
 export function parseCoordPair(text) {
   if (typeof text !== 'string') return null;
   const s = text.trim().replace(/−/g, '-').replace(/^[([]\s*/, '').replace(/\s*[)\]]$/, '');
@@ -182,6 +193,7 @@ export function platformOf(userAgent = '', maxTouchPoints = 0) {
  * Opens the phone's own maps app at the spot: a geo: link on Android, Apple Maps on
  * iOS, Google Maps elsewhere. Six decimals.
  */
+// The label is URL-encoded, so a project name cannot break out of the link.
 export function directionsUrl(lat, lon, { label = '', platform = 'other' } = {}) {
   const ll = `${formatCoord(lat)},${formatCoord(lon)}`;
   const name = encodeURIComponent(label || '');

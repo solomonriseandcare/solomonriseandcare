@@ -32,6 +32,12 @@
 import { TILE, project, unproject, tilesInView, toScreen, fromScreen, fillTemplate, roundExact, formatCoord } from './tilemath.js';
 import { drawMiniMap } from './minimap.js';
 
+// Who calls it: location.js (field app, modes 'link' on the project screen and 'view' on
+// the full-screen map) and public/js/admin/location-picker.js (admin, mode 'picker').
+// The tile URL template and key come from the server's MAP_TILES_URL setting through the
+// bootstrap (field) or the page (admin); the CSP allows that host in img-src only on
+// /field and /admin pages (src/middleware/csp.js). Tests: tests/e2e/satmap.spec.js and
+// tests/api/satmap-math.test.js (tilemath.js).
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** No tile loaded this long after asking → fallback. */
 const WATCHDOG_MS = 10_000;
@@ -78,6 +84,8 @@ function usableTiles(tiles) {
  * Mount a map in `container` (a block element; its height comes from CSS:
  * .satmap--mini, .satmap--full, .satmap--picker).
  */
+// The labels' English defaults are for the admin; the field app always passes its own
+// words in the person's language (location.js labelsOf).
 export function mountSatMap(container, opts = {}) {
   const mode = ['link', 'view', 'picker'].includes(opts.mode) ? opts.mode : 'view';
   const labels = {
@@ -195,6 +203,9 @@ export function mountSatMap(container, opts = {}) {
     imgs.clear();
   }
 
+  // Add an <img> for each tile the view needs that is not there yet, move every tile to
+  // its place, and remove the ones that left the view. A watchdog falls back to the island
+  // map when no tile at all has loaded after 10 s (a slow or blocked provider).
   function renderTiles() {
     const needed = tilesInView(view());
     const keep = new Set();
@@ -241,6 +252,9 @@ export function mountSatMap(container, opts = {}) {
     }
   }
 
+  // Two failed tiles, or every tile failing, before any loaded: the provider is not
+  // reachable, so show the island map instead of grey squares. Once one tile loaded, a
+  // later failure only hides that tile.
   function onTileError(e) {
     e.target.classList.add('satmap__tile--failed');
     failed += 1;
@@ -262,6 +276,9 @@ export function mountSatMap(container, opts = {}) {
     attr.hidden = !onTiles;
     // On the fallback the zoom buttons would change nothing visible.
     zoomBox.hidden = !onTiles;
+    // The admin picker: a mouse drag pans, a tap or click places the pin, arrow keys move it
+    // 4 px (32 px with Shift), + and - zoom. Touch never pans (so the page still scrolls on
+    // a phone); the zoom buttons and the coordinate boxes are the way to move there.
     if (mode === 'picker') {
       // The island map is not the tile view: it cannot place a pin, so the map leaves
       // the tab order and the coordinate boxes are the way in.
@@ -296,6 +313,7 @@ export function mountSatMap(container, opts = {}) {
     render();
   }
 
+  // Back online after a failure: try the tiles again. Data Saver is never overridden.
   function retryTiles() {
     if (!tiles || reason === 'saveData' || state === 'tiles') return;
     state = 'tiles';
@@ -310,6 +328,7 @@ export function mountSatMap(container, opts = {}) {
     ({ x: cx, y: cy } = project(lat, lon, z));
   }
 
+  // Zoom keeps the pin (or the centre when there is no pin) at the centre of the view.
   function setZoom(next) {
     const nz = clamp(next, minZoom, maxZoom);
     if (nz === z) return;
