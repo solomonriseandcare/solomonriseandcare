@@ -1330,6 +1330,10 @@ export async function saveReview(applicationId, input = {}, opts = {}) {
   try {
     return await db.transaction(async (trx) => {
       const app = await lockUndecided(trx, aid);
+      // The rubric is read without a row lock, and the review_scores_guard trigger reads
+      // max_score without one too. A score saved while an admin's updateCriterion is
+      // lowering the maximum (between its check of the highest score and its commit)
+      // is checked against the old maximum and kept, above the new one.
       const criteria = await trx('rubric_criteria').where({ problem_id: app.problem_id }).orderBy(['sort_order', 'id']).select('id', 'max_score', 'name');
       // One review per person per application (UNIQUE in the schema): an existing one is
       // updated, otherwise one is inserted. Locked so a double click can't race itself.
@@ -1475,6 +1479,13 @@ async function emailTeam(applicationId, messages) {
     // would need a table of link hashes, where §5.2 decides one
     // applications.access_token_hash. A replaced link opens the portal's "This link no
     // longer works" page, which says why and emails a fresh link to the lead contact.
+    //
+    // Note the order: the link is replaced here, before the address is checked and
+    // before any send is tried. When no email goes out (the lead contact has no
+    // address, or the send fails, is held or capped), the team's previous link has
+    // already stopped working and no email carries the new one; and because the new
+    // link is less than a day old, "Email me a new link" from the old link's page
+    // (portal.js requestNewLink, NEW_LINK_COOLDOWN_HOURS) sends nothing for 24 hours.
     const { url: link } = await issueToken(applicationId);
     const name = greetingName(row.name) ?? helpers.value(GREETING_FALLBACK_KEY);
     prepared = { to: row.email, base: { name, problem: row.title, link }, helpers };
@@ -1676,7 +1687,8 @@ export async function createProjectForApplication(applicationId, input = {}, opt
   // Read without a lock: createProject runs its own transaction, so the project and the
   // link are two steps. The checks here are repeated by linkProject under its lock, but
   // linkProject replaces an existing link, so two posts of this form at the same moment
-  // could each create a project and the later link wins (see the bug notes).
+  // (a double click) each create a project and the later link wins: the first project
+  // is left live, planned and unlinked, with its own check-ins.
   const app = await db('applications').where({ id: aid }).first('id', 'status', 'project_id', 'is_example');
   if (!app) throw new HttpError(404, 'not_found', NO_APPLICATION);
   if (!FUNDED.includes(app.status)) throw new HttpError(409, 'not_funded', 'Only an approved team can be linked to a project.');
@@ -1972,7 +1984,8 @@ export async function reviewProgressReport(reportId, input = {}, opts = {}) {
   const out = await db.transaction(async (trx) => {
     // Lock order here is report, then milestone. The portal's submitProgressReport locks
     // milestone, then report: a team re-posting at the very moment an admin reviews could
-    // deadlock, and Postgres then cancels one of the two (see the bug notes).
+    // deadlock, and Postgres then cancels one of the two (error 40P01, an error page for
+    // whichever side it picked).
     const report = await trx('progress_reports').where({ id: rid }).forUpdate().first();
     if (!report) throw new HttpError(404, 'not_found', NO_REPORT);
     const milestone = await lockMilestone(trx, report.milestone_id);
