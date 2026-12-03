@@ -65,7 +65,8 @@ export async function projectSectionLocals(req, projectId) {
  */
 export function openProjectOnly(req, res, next) {
   if (!/^\d{1,15}$/.test(String(req.params.id ?? ''))) return next();
-  const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+  // The pages that only lead to a change (a new story, the "take it off?" question) count as one.
+  const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method) || /\/(new|unpublish)$/.test(req.path);
   return assertProjectOpen(req.params.id, { user: req.user, write }).then(() => next(), next);
 }
 

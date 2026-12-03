@@ -141,6 +141,10 @@ describe('a deleted project is closed under its whole address (R18, D8)', () => 
       await form(who, `/admin/projects/${bakery.id}/stories/${story.id}/unpublish`, {}).expect(status);
       await form(who, `/admin/projects/${bakery.id}/stories`, { consentRecordId: randomUUID(), title: 'New', body: 'New' }).expect(status);
     }
+    // The pages that only lead to a change are refused too.
+    await page(people.admin, `/admin/projects/${bakery.id}/stories/new`).expect(409);
+    await page(people.admin, `/admin/projects/${bakery.id}/business/unpublish`).expect(409);
+    await page(people.editor, `/admin/projects/${bakery.id}/stories/new`).expect(404);
     await form(people.admin, `/admin/projects/stories/${story.id}/website`, { on: '0', back: '/admin/projects/stories' }).expect(303);
     for (const id of entryIds) {
       await form(people.editor, `/admin/entries/${id}/withdraw`, { reason: 'Gone', expectedVersion: '1' }).expect(404);
