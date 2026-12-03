@@ -1,10 +1,11 @@
 // Admin → Team → People (brief §2.6, §9.11): who may open it (§4), the list (name,
 // role, projects, last active), the person panel, Invite someone (Field staff, Admin,
-// Website editor; View only is no longer offered, R23), Change role, Edit details, the MFA re-check before invites, role changes
-// and MFA resets (§15), the invite email and its link (§13), "Sign out all devices" for
-// a lost phone (§10.10), and an audit row for every change (§15). Everyone signs in
-// through the real pages, MFA included. Your account moved to Settings
-// (settings-account.test.js); Field app help has field-help.test.js.
+// Website editor; View only is no longer offered, R23), Change role, Edit details, the
+// MFA re-check before invites, role changes and MFA resets (§15), the invite email and
+// its link (§13), "Sign out all devices" for a lost phone (§10.10), and an audit row
+// for every change (§15). Everyone signs in through the real pages, MFA included. Your
+// account moved to Settings (settings-account.test.js); Field app help has
+// field-help.test.js.
 //
 // Set-up: one app and database for the file. Unlike most admin tests, accounts here
 // are made with createUser and signed in with signIn (GET /login, POST /login, /mfa
