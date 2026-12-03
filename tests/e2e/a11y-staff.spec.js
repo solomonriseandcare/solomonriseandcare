@@ -150,9 +150,9 @@ test.describe('the field app (§10)', () => {
   });
 
   // One field account of this spec's own (a11yfield), put on the first demo project
-  // through the real Field team control. The walk ends with the account signed out on
-  // the server, so its one offline entry stays in the outbox and is never sent: no demo
-  // check-in is used up.
+  // through the real Field team control. The walk ends by clearing the browser's cookies,
+  // so the server answers "not signed in": its one offline entry stays in the outbox and
+  // is never sent, and no demo check-in is used up.
   test('every screen, sheet and banner of the field app, online and offline, in English, Pijin and high contrast', async ({ page, context, browser, baseURL }, testInfo) => {
     test.setTimeout(5 * 60_000);
     const log = scanLog(testInfo);
