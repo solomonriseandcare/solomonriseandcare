@@ -874,10 +874,8 @@ describe('“Email me updates on {project}” at intake (R10)', () => {
 
 describe('a staff reply held because mail is not ready', () => {
   // sendEmail answers 'held' when mail is not ready (MAIL_FROM blank, SES sandbox or
-  // paused; email-mail request 6). The email lane is merged, so mailFromReady exists and
-  // the first test runs; the skip only guarded the time before that merge.
-  const holds = typeof emailService.mailFromReady === 'function';
-  test('the flash says it was not sent; the message stays unanswered and the contact New; the history keeps it', { skip: holds ? false : 'needs the email lane’s held status (runs once fp/email-mail is merged)' }, async () => {
+  // paused; email-mail request 6). A blank From (setEmailTransportForTests) holds it here.
+  test('the flash says it was not sent; the message stays unanswered and the contact New; the history keeps it', async () => {
     const out = await crm.receiveInquiry(inquiry());
     const addr = await db('crm_contact_emails').where({ record_id: out.recordId }).first('id');
     emailService.setEmailTransportForTests({ from: '' });
