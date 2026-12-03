@@ -359,7 +359,8 @@ describe('approval, unpublishing and versions', () => {
     assert.match((await page(people.editor, `/admin/projects/${project.id}/stories/${id}`).expect(200)).text, /Taken off the website\./);
 
     const out = await stories.publishStory(id, { user: { id: people.editor.id, roles: ['admin'] } });
-    assert.deepEqual(out, { published: true, sentForApproval: false, changed: true });
+    // projectShown: the project is on the website, so the story is public again.
+    assert.deepEqual(out, { published: true, sentForApproval: false, changed: true, projectShown: true });
     row = await storyRow(id);
     assert.equal(row.status, 'published');
     assert.equal(row.published_version_id, live);
