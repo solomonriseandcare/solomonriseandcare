@@ -1,9 +1,21 @@
-// Field entries review (§9.7): approve, needs changes and reject flows; nobody approves
-// their own entry (§4 note 2, §21.1 #4); a viewer can look but not decide; conflicting
-// versions are kept side by side until someone chooses one; staff edits are revisions;
-// the "same check-in" choice; withdrawal; and admin Home's phase 3 sections (§9.2).
-// Entries arrive through the real field API, so these tests start where the phone
-// leaves off.
+// Field entries review (§9.7): approve, needs changes and reject flows; only an admin
+// may approve their own entry, and it is flagged (final polish R20, which replaced §4
+// note 2 and §21.1 #4); a viewer can look but not decide; conflicting versions are kept
+// side by side until someone chooses one; staff edits are revisions; the "same
+// check-in" choice; withdrawal; and the waiting-entries badge count that admin Home
+// shows (§9.2). Entries arrive through the real field API, so these tests start where
+// the phone leaves off.
+//
+// Set-up: one app and database for the file. Staff sessions come from signedInCookie
+// (no /login round trip). Field workers send entries, consents and photos through the
+// real field API (/api/field/..., with the X-SRCA-Client: field header the PWA sends),
+// using the committed test JPEGs in tests/fixtures. Every project made here is an
+// example project (is_example) in the School type with one monthly check-in due today
+// per rule. Rate limits are reset first because the file sends many requests from the
+// same address. Groups: the queue and an entry page; approve; self-approval; a viewer
+// cannot decide; needs changes; reject; withdraw; two versions of one entry
+// (conflicts); one check-in covered by two entries; a check-in kept under an earlier
+// plan.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +31,8 @@ const CLEAN = readFileSync(new URL('../fixtures/photo-clean.jpg', import.meta.ur
 const THUMB = readFileSync(new URL('../fixtures/thumb-clean.jpg', import.meta.url));
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 
+// "Today" as the database sees it in the staff time zone (srca_today()), so due
+// dates line up with v_checkins whatever the machine's clock zone is.
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const metricId = async (key) => (await db('metric_definitions').where({ key }).first('id')).id;
@@ -38,6 +52,9 @@ const flashOf = async (who) => {
   return /class="toast__text">([^<]*)</.exec(res.text)?.[1] ?? '';
 };
 
+// The field app's side: posts, reads and photo uploads carry the header the PWA
+// sends, so they go through the same guards as a phone. putPhoto sends the full
+// photo, its thumbnail and the meta JSON (report id, SHA-256, people and consent).
 const field = (who) => ({
   post: (url, body) => request.post(url).set('Cookie', who.cookie).set('X-SRCA-Client', 'field').send(body),
   get: (url) => request.get(url).set('Cookie', who.cookie).set('X-SRCA-Client', 'field'),
@@ -91,6 +108,9 @@ async function makeProject({ members = [], rules = [{ name: 'Monthly check-in', 
   return { id: project.id, checkins };
 }
 
+// Sends one entry through POST /api/field/reports exactly as the phone's outbox
+// would (a client-made UUID, the device time, exact GPS) and returns the body, so a
+// test can send a revision of it later. overrides changes any field.
 async function postEntry(who, projectId, overrides = {}) {
   const body = {
     id: randomUUID(),
@@ -139,6 +159,8 @@ before(async () => {
   school = await makeProject({ members: [worker, colleague, adminInField] });
 });
 
+// What a reviewer and a viewer see before any decision: the To review list, the
+// entry page, and what a viewer must not see (decision buttons, consenters' names).
 describe('the queue and an entry (§9.7)', () => {
   test('To review lists waiting entries newest first as cards with their numbers and note; the entry page has the rest', async () => {
     const project = await makeProject({ members: [worker] });
@@ -226,6 +248,9 @@ describe('the queue and an entry (§9.7)', () => {
   });
 });
 
+// Approval is the moment field data becomes public data: the check-in is done, the
+// photo choice is applied, and audit_log records who approved. Optimistic locking
+// (expectedVersion) stops a reviewer approving a version they never saw.
 describe('approve (§9.7)', () => {
   test('approving marks the check-in done, applies the photo choice and is audited', async () => {
     const project = await makeProject({ members: [worker], rules: [{ name: 'Monthly check-in', photos: 1, metrics: ['attendance'] }] });
@@ -265,6 +290,8 @@ describe('approve (§9.7)', () => {
     assert.equal(await db('v_media_public_usable').where({ media_id: photoId }).first(), undefined);
   });
 
+  // Two reviewers on the same card: the second sees "already approved" and the first
+  // reviewer stays on the record.
   test('an entry already decided by someone else is not decided twice', async () => {
     const entry = await postEntry(worker, school.id);
     await form(editor, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
@@ -274,6 +301,8 @@ describe('approve (§9.7)', () => {
     assert.match(await flashOf(admin), /already approved/);
   });
 
+  // The phone sent a revision after the reviewer opened the page (version 2), so an
+  // approve that names version 1 is refused with a message instead of approving blind.
   test('an entry that changed since the page was opened is not approved blind', async () => {
     const entry = await postEntry(worker, school.id, { note: 'Before the fix' });
     await field(worker)
@@ -314,6 +343,9 @@ describe('approve (§9.7)', () => {
     assert.equal((await auditRows('media.review', photoId)).length, 1);
   });
 
+  // Taking a photo off the website must also take it off every published record that
+  // used it (here a project cover and a business photo): each is republished without
+  // it, and the audit row lists the records that changed.
   test('keeping a public photo internal moves the project cover and business photo off it', async () => {
     const versions = await import('../../src/services/versions.js');
     const project = await makeProject({ members: [worker] });
@@ -453,6 +485,8 @@ describe('self-approval is for admins only (R20; was §4 note 2, §21.1 #4)', ()
   });
 });
 
+// The viewer role is read-only (§4): every decision route answers 403 even when
+// the form is posted directly, and the entry stays pending_review.
 describe('a viewer cannot review (§4)', () => {
   test('every decision is refused with 403 and changes nothing', async () => {
     const entry = await postEntry(worker, school.id);
@@ -465,6 +499,8 @@ describe('a viewer cannot review (§4)', () => {
   });
 });
 
+// "Send back" asks the field worker to fix an entry. The comment is required and
+// reaches the phone through /api/field/bootstrap's myReports.
 describe('needs changes (§9.7)', () => {
   test('a comment is required', async () => {
     const entry = await postEntry(worker, school.id);
@@ -511,6 +547,8 @@ describe('needs changes (§9.7)', () => {
   });
 });
 
+// Reject is for entries that should never count (a duplicate, say). The check-in
+// returns to due so the visit can be done again, and the photos stay internal.
 describe('reject (§9.7)', () => {
   test('a reason is required; the check-in goes back to due and pending photos stay internal', async () => {
     const project = await makeProject({ members: [worker] });
@@ -532,6 +570,8 @@ describe('reject (§9.7)', () => {
   });
 });
 
+// Withdraw takes an already approved entry out of every result; only approved
+// entries can be withdrawn.
 describe('withdraw an approved entry (§9.7)', () => {
   test('it leaves the results and its check-in goes back to its time-based state', async () => {
     const project = await makeProject({ members: [worker] });
@@ -548,6 +588,9 @@ describe('withdraw an approved entry (§9.7)', () => {
   });
 });
 
+// Offline phones can send a fix for a version that staff have since edited. The
+// server keeps both versions (field_report_revisions, is_conflict) and refuses to
+// approve until a person picks one, so nobody's work is silently overwritten.
 describe('two versions of one entry (§9.7 conflicts)', () => {
   test('a staff edit is a revision, and the original is kept as version 1', async () => {
     const entry = await postEntry(worker, school.id, { note: 'Original note', metrics: { [attendance]: 10 } });
@@ -665,6 +708,9 @@ describe('two versions of one entry (§9.7 conflicts)', () => {
   });
 });
 
+// Two field workers can cover the same check-in. Both entries are kept; the
+// reviewer chooses which one completes it, and the other is still an approved entry
+// without the check-in link.
 describe('the same check-in covered by two entries (§9.7)', () => {
   test('both are kept; the reviewer chooses which completes it and the other stays a regular approved entry', async () => {
     const project = await makeProject({ members: [worker, colleague] });

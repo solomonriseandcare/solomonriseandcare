@@ -2,6 +2,12 @@
 // every 5 minutes (the shortest step src/jobs.js accepts), it sweeps AI calls stuck for
 // 10 minutes and continues reports still Sending, and running it with nothing to do
 // changes nothing.
+//
+// Set-up: one disposable database through createTestApp (the app itself is not called;
+// only its job registry is). loadJobs() registers every job the way server start-up
+// does, and runJobNow() runs one at once instead of waiting for its slot, so the test
+// needs no clock tricks. No network: the AI call is never reached because the job only
+// sweeps and continues here.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +18,9 @@ const { loadJobs, listJobs, runJobNow, nextRunAt } = await import('../../src/job
 
 await loadJobs();
 
+// The schedule is part of the contract: the send continues in 5-minute steps, so a
+// report that is half sent finishes within minutes. nextRunAt is checked against a
+// fixed instant so the test never depends on today's clock.
 test('quarterly_report.send runs every 5 minutes', async () => {
   const job = listJobs().find((j) => j.name === 'quarterly_report.send');
   assert.ok(job, 'registered');
@@ -20,6 +29,10 @@ test('quarterly_report.send runs every 5 minutes', async () => {
   assert.equal(new Date(at).toISOString(), '2026-12-02T10:05:00.000Z');
 });
 
+// A run with nothing to do must be a no-op (the job runs every 5 minutes for the life
+// of the server). Then an AI call left 'queued' for 15 minutes (a crashed worker, say)
+// is swept: the call is marked failed and its report goes back from 'drafting' to
+// 'draft', so staff can press the button again instead of waiting for ever.
 test('with nothing to do it changes nothing; a stuck call is swept', async () => {
   const first = await runJobNow('quarterly_report.send');
   assert.equal(first.ran, true);
