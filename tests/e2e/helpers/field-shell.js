@@ -231,16 +231,20 @@ const watchedContexts = new WeakSet();
 /**
  * Collect the page's uncaught errors and console errors in `errors`, and the console
  * errors of every service worker of its context (sync.js logs a failed run there with
- * console.error; a worker's console is not the page's). Failed loads are expected while
- * a spec holds the API back, so they are left out. Once per context: a second page of
- * the same context adds its own page events only.
+ * console.error). Playwright only reports a service worker's console once something
+ * listens on that worker, and then also on the pages in its scope; those copies are
+ * left to the worker's listener, which hears them on /login too. Failed loads are
+ * expected while a spec holds the API back, so they are left out. Once per context: a
+ * second page of the same context adds its own page events only. A service worker's
+ * uncaught exception reaches neither listener (Playwright 1.65 has no 'pageerror' for
+ * workers; measured with a throw in sw.js), only its console does.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} errors
  */
 export function watchErrors(page, errors) {
   const keep = (m, from = '') => m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text()) && errors.push(from + m.text());
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => keep(m));
+  page.on('console', (m) => (m.worker() && !m.page() ? null : keep(m)));
   const ctx = page.context();
   if (watchedContexts.has(ctx)) return;
   watchedContexts.add(ctx);
