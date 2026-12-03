@@ -4,6 +4,15 @@
 // publish, see earlier versions, restore), the photo must be publicly usable, stage and
 // start date save directly, and who may do what.
 
+// What a business profile is: some projects are small businesses (a bakery, a coconut
+// oil co-op). Their public page shows text staff write (name, what it does, a photo:
+// versioned like other public text) and figures (employees, progress toward
+// self-sustaining) that come only from approved field entries through the view
+// v_business_figures, so a figure on the website is always backed by a visit.
+//
+// Set-up: one database with seed-demo.sql, whose example bakery and co-op are used
+// throughout. `editor` is an admin since R23 (the name is older). Forms are posted
+// with the CSRF header, as the admin pages do.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +41,7 @@ async function profileOf(slug) {
   return { profileId: row.id, projectId: row.project_id };
 }
 
+// The published text version, and the figures the view computes from approved entries.
 const liveVersion = (profileId) =>
   db('business_profile_versions as v').join('business_profiles as b', 'b.published_version_id', 'v.id').where('b.id', profileId).first('v.*');
 const figures = (profileId) => db('v_business_figures').where({ business_profile_id: profileId }).first();
@@ -45,6 +55,9 @@ before(async () => {
   coop = await profileOf('virgin-coconut-oil-co-op');
 });
 
+// The demo seed is what judges and testers see, so its own rules are checked: every row
+// is marked example (so hiding examples hides it all), its pictures carry no metadata
+// or people, and it leaves due check-ins for the offline end-to-end test to use.
 describe('the phase 3 demo data', () => {
   test('business figures, headline results and progress come from approved example entries', async () => {
     const b = await figures(bakery.profileId);
@@ -104,6 +117,8 @@ describe('the phase 3 demo data', () => {
   });
 });
 
+// There is no form field for a figure, a posted one is ignored, and the services refuse
+// it outright (a Zod error). Only a newly approved entry moves a figure.
 describe('figures are not editable', () => {
   test('the page shows them read-only, with where each comes from', async () => {
     const res = await page(people.editor, `/admin/projects/${bakery.projectId}/business`).expect(200);
@@ -162,6 +177,9 @@ describe('figures are not editable', () => {
   });
 });
 
+// Save draft, publish, earlier versions, restore and discard, as for every public text.
+// The photo must be publicly usable when chosen and again when published, because its
+// consent or review state may change in between.
 describe('profile versions round trip', () => {
   test('save draft keeps the website as it was; publish, see earlier versions, restore', async () => {
     const original = await liveVersion(coop.profileId);
@@ -238,6 +256,9 @@ describe('profile versions round trip', () => {
   });
 });
 
+// Stage and start date are plain facts, saved at once and audited. Taking a profile off
+// the website has its own confirmation page (works without JavaScript); the retired
+// approval setting must not bring back an approval step.
 describe('stage, start date and publishing', () => {
   test('stage and start date save at once and are audited; bad values are refused', async () => {
     const base = `/admin/projects/${bakery.projectId}/business`;

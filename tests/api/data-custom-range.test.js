@@ -5,6 +5,15 @@
 // confirmation page, file name, audit, rows). Also R33's Hosting costs CSV and D2/D8's
 // marks in the files (archived marked; drafts and deleted projects left out).
 
+// Set-up: one database (plain seed). Inquiries are made through crm.receiveInquiry()
+// and then moved to fixed days relative to the staff "today" (noon in the staff time
+// zone, so no test sits on a midnight edge). Downloads are POSTs with the CSRF token,
+// read back as bytes and parsed by rowsOf(). The date rules are tested at three
+// levels: the parser in services/insights.js, the rendered Data page, and the files.
+//
+// Why the strictness: the dates come from the address bar, so anything can arrive.
+// A bad range must fall back to the default period with a plain message, never an
+// error page, and must never reach SQL as text.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -21,6 +30,7 @@ const clock = await crm.crmClock();
 const today = clock.today;
 const tz = clock.calendar.tz;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+// Noon on a staff-time day, as an instant.
 const noon = (iso) => new Date(startOfDayIn(tz, iso).getTime() + 12 * 3600_000);
 
 async function session(roles) {
@@ -35,6 +45,7 @@ const bytes = (res, cb) => {
 };
 const download = (who, path) => request.post(path).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).buffer(true).parse(bytes);
 /** RFC 4180 rows (the files' own quoting), header first. */
+// A small RFC 4180 reader for the downloads (BOM stripped), giving one object per row.
 function rowsOf(buf) {
   const text = buf.toString('utf8').replace(/^﻿/, '');
   const rows = [];
@@ -85,6 +96,8 @@ before(async () => {
   ids.before = await inquiry(40);
 });
 
+// parseCustomRange: a valid range, and each kind of bad input refused with one message.
+// The earliest allowed day is Jan 1, 2025, before which the site held no data.
 describe('parsing (R30)', () => {
   const q = (from, to) => ({ range: 'custom', from, to });
   test('a valid range', () => {
@@ -113,6 +126,9 @@ describe('parsing (R30)', () => {
   });
 });
 
+// rangeWindow turns two days into the instants the queries use (the To day included),
+// the previous period of the same length for the change lines, and the chart buckets:
+// weekly up to 92 days, monthly beyond.
 describe('the window (R30)', () => {
   const win = (from, to) => insights.rangeWindow({ key: 'custom', from, to }, { clock });
   test('days, instants and the previous period of the same length just before', async () => {
@@ -198,6 +214,8 @@ describe('the page (R30)', () => {
   });
 });
 
+// The custom dates travel through the confirmation page, the file name and the audit
+// row; archived inquiries are included but marked, and never counted as Late.
 describe('downloads for a custom range (R30)', () => {
   test('the confirmation page names the dates and posts them back', async () => {
     const from = addDays(today, -14);
@@ -237,6 +255,9 @@ describe('downloads for a custom range (R30)', () => {
   });
 });
 
+// The AWS cost lines copied by the Cost Explorer job (aws_cost_cache). Amounts are real
+// numbers, so a negative credit stays -12.34 (the formula guard applies to text cells
+// only), while a service name shaped like a formula is still neutralised.
 describe('Hosting costs CSV (R33)', () => {
   before(async () => {
     await db('aws_cost_cache').del();
@@ -301,6 +322,8 @@ describe('Hosting costs CSV (R33)', () => {
   });
 });
 
+// Drafts and Recently deleted projects must never appear in the projects or entries
+// files, even when they have approved entries in the period.
 describe('drafts and deleted projects leave the files (D8)', () => {
   test('the projects and entries files list live projects only', async () => {
     const base = await db('project_types').first('id', 'default_focus_area_id');

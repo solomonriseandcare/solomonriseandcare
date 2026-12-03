@@ -10,6 +10,17 @@
 // (emails.*), the media rule for a field photo before it is approved, and the weekly
 // summary.
 
+// How the walk works: tests/helpers/routes.js inventory() reads every route Express has
+// mounted (method and path, with its handler chain). Each admin route is called as a
+// Website editor with placeholder ids (sample() turns :id into 1), with the CSRF token
+// so a 403 can only come from the role guard. GUARD_INFO, which requireCan and
+// requireRole attach to their middleware, tells the test what each route's own guard
+// asks for, so admin-only routes inside an allowlisted area are walked as refusals too.
+//
+// Set-up: one database (plain seed, CMS registry synced); an editor and an admin session
+// from signedInCookie(). What a failure usually means: a new admin route was added
+// without a guard, or with one a Website editor passes. Add the guard, or, if editors
+// should use it, add an allowlist entry with its reason.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -31,6 +42,7 @@ await cms.syncRegistry();
  * Settings tabs (Your account, Notifications, Display) and the Admin guide"). Each entry
  * matches `METHOD /path` and needs a reason; a stale entry fails.
  */
+// Each entry is a regular expression over "METHOD /path".
 const EDITOR_ALLOWLIST = [
   { match: /^GET \/admin$/, reason: 'sends a Website editor to the Website (303), the Dashboard is not theirs' },
   { match: /^(GET|POST) \/admin\/website(\/.*)?$/, reason: 'the Website area (website.view/edit/publish)' },
@@ -87,6 +99,8 @@ const mustRefuse = (r) => MUST_REFUSE.some((m) => m.method === r.method && m.pat
 const pending = (r) => PENDING_OTHER_LANES.some((p) => p.method === r.method && p.path === r.path);
 const adminRoutes = routes.filter((r) => /^\/(api\/)?admin(\/|$)/.test(r.path) && !legacy(r));
 
+// Runs fn over the items six at a time (fast, without opening hundreds of requests at
+// once) and collects the failure messages it returns.
 async function each(items, fn, width = 6) {
   const failures = [];
   for (let i = 0; i < items.length; i += width) {
@@ -107,6 +121,7 @@ async function session(roles) {
 
 /** A placeholder address, with a real table and download kind so Data's own 404 for
  * an unknown one does not hide its guard. */
+// (:table and :kind get real values so Data's own 404 does not answer before its guard.)
 const urlFor = (path) => sample(path.replace(':table', 'projects').replace(':kind', 'projects'));
 
 function send(s, route) {
@@ -119,6 +134,8 @@ function send(s, route) {
 const editor = await session(['editor']);
 const admin = await session(['admin']);
 
+// The walk itself, plus guards on the lists (each allowlist entry must still match a
+// route, so a stale entry cannot quietly widen access).
 describe('a Website editor walking every admin route (D4)', () => {
   test('the allowlist is real: every entry matches a mounted route and has a reason', () => {
     for (const a of EDITOR_ALLOWLIST) {
@@ -192,6 +209,10 @@ describe('a Website editor walking every admin route (D4)', () => {
 const put = (s, key, text) => s.client.put(`/api/admin/content/blocks/${encodeURIComponent(key)}`).set('X-CSRF-Token', s.token).send({ textValue: text });
 const post = (s, path, body = {}) => s.client.post(path).set('X-CSRF-Token', s.token).send(body);
 
+// The content API is allowlisted, but the email words inside it are not the Website's:
+// sign-in and invite emails are account security text (settings.manage), and the
+// public emails belong to Inquiries (crm.view). A publish that includes any email key,
+// even mixed with website keys, is refused as a whole.
 describe('the content API refuses the words of emails without crm.view + website.publish (D4)', () => {
   test('a Website editor cannot save, discard, restore or publish an emails.* block', async () => {
     for (const key of ['emails.common.unsubscribe', 'emails.staff_invite.subject', 'emails.sign_in_alert.body', 'emails.unsubscribe_page.heading', 'emails.inquiry_auto_reply.subject']) {
@@ -259,6 +280,8 @@ async function makeFieldPhoto(review, { people = 'none', keepInternal = true } =
   return m.id;
 }
 
+// A field photo waiting for review may show people who have not agreed; only reviewers
+// (admins) may see it before approval.
 describe('a Website editor and field photos (D4: /media/:id)', () => {
   test('403 on a field photo that is not approved, by id; admins still see it', async () => {
     const id = await makeFieldPhoto('pending');
@@ -276,6 +299,8 @@ describe('a Website editor and field photos (D4: /media/:id)', () => {
 // who review entries (team review, findings 10 and 12). The fix is in files no lane
 // owns (src/services/media.js, src/routes/api/admin/media.js; team-requests.md item 12).
 
+// The library API is the Website's, but who is in a field photo, and whether the photo
+// exists at all, belong to the entry it came from: an editor may fix its words only.
 describe('a Website editor and field photos through the library API (D4)', () => {
   const api = (s, method, url) => s.client[method](url).set('X-CSRF-Token', s.token);
   const usable = async (id) => Boolean(await db('v_media_public_usable').where({ media_id: id }).first());
