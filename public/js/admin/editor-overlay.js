@@ -15,12 +15,35 @@
 // is ever sent to visitors; the only thing added to the framed document is editor.css,
 // a same-origin stylesheet its CSP allows. Boxes are positioned through the CSSOM.
 // Nodes belong to the iframe's realm, so checks use nodeType and closest().
+//
+// Called by editor.js WebsiteEditor.onFrameLoad on every load of the frame (Draft mode
+// only), and again after each reload: a new document gets a new overlay; the old one
+// goes with its document. Nothing here talks to the server: it reports clicks back
+// (onSelect, onBlockedLink, onEscape) and draws what it is told (preview, markDraft).
+//
+// The markers it reads, written by the server (services/cms.js) only when the page is
+// drawn in edit mode (?edit=1, website.edit) or preview mode (?preview=1, or ?edit=1
+// for someone with website.view only; cmsMode), never for visitors:
+//   data-cms-part           the part an element belongs to ("block:<key>", "list:<key>")
+//   data-cms-part-label     its name for the outline's tag ("Edit: Our mission")
+//   data-cms-part-section   its registry "<page>|<section>"
+//   data-cms-key            the content block it shows (one element per place)
+//   data-cms-source         "<type>:<id>" for something worked out from data
+//   data-cms-draft          the block has an unpublished draft
+//
+// Accessibility: each part gets exactly one Tab stop (its first visible element),
+// Enter or Space opens it, Escape clears the selection; the outline boxes and badges
+// are in an aria-hidden layer, so screen readers hear the page itself. Elements hidden
+// from assistive technology never take focus (axe aria-hidden-focus).
 
 const EDITABLE = '[data-cms-part], [data-cms-source]';
+// Elements that take focus by themselves: their tabindex is never touched, so the
+// page's own links and buttons keep working as Tab stops.
 const FOCUSABLE = 'a[href], button, input, select, textarea, summary, iframe, [contenteditable]';
 // Accountability's documents (records, not CMS blocks) open the documents panel.
 export const DOCUMENTS_PART = 'documents';
 export const DOCUMENTS_SECTION = 'Accountability|Reports and documents';
+// Header & footer blocks live on the registry page "Everywhere".
 const CHROME_SECTION = 'Everywhere|';
 
 /** Where a source type is changed, for its badge ("From projects"). */
@@ -32,6 +55,12 @@ export function fromLabel(type) {
 }
 
 /**
+ * Attach the overlay to the page now in `frame`. Returns the overlay's methods (see the
+ * object at the end), or null when the frame has no document yet. Side effects on the
+ * framed document only: editor.css linked once, html.cms-editing (and
+ * html.cms-chrome-only with `inert` on <main> for Header & footer), tabindex on part
+ * elements, an aria-hidden layer of boxes and badges, and capture-phase listeners that
+ * stop links and forms.
  * @param {HTMLIFrameElement} frame
  * @param {{
  *   cssHref: string,
@@ -45,6 +74,7 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   const doc = frame.contentDocument;
   const win = frame.contentWindow;
   if (!doc?.body || !win) return null;
+  // Escape a value for an attribute selector (keys hold dots and colons).
   const esc = (s) => (win.CSS?.escape ? win.CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'));
 
   if (!doc.getElementById('srca-editor-css')) {
@@ -60,7 +90,12 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   // and the accessibility tree.
   doc.getElementById('main')?.toggleAttribute('inert', chromeOnly);
 
-  /** The part an element belongs to, and its name. */
+  /**
+   * The part an element belongs to, and its name.
+   * An element that is only data-driven (a source and no block key) is a "source:"
+   * part, or the documents part for an Accountability document; an element with its
+   * own block or list part is that part even when it sits inside a data-driven card.
+   */
   function partInfo(el) {
     const source = el.getAttribute('data-cms-source');
     const key = el.getAttribute('data-cms-key');
@@ -89,6 +124,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     return usable(partInfo(el)) ? el : null;
   };
 
+  // Drawn on screen: not inside a screen-reader-only wrapper, at least 2×2 px, not
+  // hidden by CSS. Decides the Tab stop, the outlines and "Not shown on the page".
   function visible(el) {
     if (el.closest('.sr-only, .visually-hidden')) return false;
     const r = el.getBoundingClientRect();
@@ -97,6 +134,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   }
 
+  // Every element of a part, found again in the document each time (the page can
+  // change under the overlay: previews replace children).
   function elementsOf(part) {
     if (part.startsWith('source:')) return [...doc.querySelectorAll(`[data-cms-source="${esc(part.slice(7))}"]`)];
     if (part === DOCUMENTS_PART) return [...doc.querySelectorAll('[data-cms-source^="document:"]')];
@@ -104,6 +143,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   }
 
   // ---- parts and one Tab stop each
+  // parts: part id → {part, label, key, source, section, els, first}, in page order
+  // (querySelectorAll order). Elements of a part this view may not edit (the page
+  // body in Header & footer) lose any tabindex of their own, so they are no Tab stop.
   const parts = new Map();
   for (const el of doc.querySelectorAll(EDITABLE)) {
     const info = partInfo(el);
@@ -130,6 +172,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   }
 
   // ---- boxes
+  // One absolutely positioned layer at the top of <body>, above everything
+  // (editor.css .cms-part-layer), holding two boxes (hover and selected) and the
+  // "From projects" badges. pointer-events: none, so clicks reach the page.
   const layer = doc.createElement('div');
   layer.className = 'cms-part-layer';
   layer.setAttribute('aria-hidden', 'true');
@@ -159,6 +204,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     return { top: r.top + win.scrollY, left: r.left + win.scrollX, width: r.width, height: r.height };
   };
 
+  // The smallest rectangle round every visible element of a part, in document
+  // coordinates (scroll added), or null when none is drawn.
   function unionRect(part) {
     let top = Infinity;
     let left = Infinity;
@@ -175,6 +222,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     return top === Infinity ? null : { top: top + win.scrollY, left: left + win.scrollX, width: right - left, height: bottom - top };
   }
 
+  // Put a box round a part, 6 px outside it, with its tag ("Edit: …", or the source's
+  // name for a locked data-driven part, drawn dotted). Hidden when the part is absent.
   function place(box, part, el = null) {
     const p = part && parts.get(part);
     const r = p ? ((part.startsWith('block:') && ownRect(el)) || unionRect(part)) : null;
@@ -235,6 +284,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     });
   }
 
+  // Redraw the boxes and badges at most once per frame (scroll, resize, late images,
+  // previews): positions are in document coordinates, so a scroll only matters to the
+  // badges kept clear of the sticky top bar.
   let raf = 0;
   const redraw = () => {
     if (raf) return;
@@ -257,6 +309,7 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     place(hoverBox, part, el);
   }
 
+  // Select a part (click or Enter) and tell editor.js which one.
   function choose(el) {
     const info = partInfo(el);
     selected = info.part;
@@ -301,6 +354,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     true,
   );
   doc.addEventListener('submit', (e) => e.preventDefault(), true);
+  // Enter or Space on a part's Tab stop opens it (capture phase, so a part that is a
+  // link does not follow it); Escape anywhere in the page clears the selection.
   doc.addEventListener(
     'keydown',
     (e) => {
@@ -316,10 +371,17 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     true,
   );
 
+  // Every place a block is drawn (the same words can be in the footer and on Contact).
   const elementsFor = (key) => [...doc.querySelectorAll(`[data-cms-key="${esc(key)}"]`)];
+  // The server's badges inside an element ("Draft", "Needs SRCA content"): kept when a
+  // preview replaces the element's words.
   const badgesOf = (el) => [...el.children].filter((c) => c.classList.contains('cms-badge'));
+  // The "No image yet" words of an empty picture slot, remembered so they come back
+  // when the chosen picture is taken away again.
   const emptySlotText = new WeakMap();
 
+  // A picture chosen for a slot that had none (cms.js draws a placeholder there in edit
+  // mode): shown inside the slot as an <img> until the page reloads with the real one.
   function previewInEmptySlot(el, v, kids) {
     if (!emptySlotText.has(el)) {
       emptySlotText.set(el, [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('').trim());
@@ -376,12 +438,15 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
      *   usual?: {x: number, y: number}|null}} v
      */
     preview(key, v) {
+      // Only the framed copy changes; nothing is saved here. Words are set as text
+      // nodes; formatted text arrives already cleaned (editor.js cleanFragment).
       for (const el of elementsFor(key)) {
         const kids = badgesOf(el);
         if (v.type === 'image') {
           if (el.classList.contains('cms-empty-image')) {
             previewInEmptySlot(el, v, kids);
           } else if (el.tagName === 'IMG' && v.imageSrc) {
+            // srcset would keep showing the old picture at some widths.
             el.removeAttribute('srcset');
             if (el.getAttribute('src') !== v.imageSrc && !el.src.endsWith(v.imageSrc)) el.src = v.imageSrc;
             el.alt = v.alt ?? '';
@@ -391,6 +456,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
             const point = v.focal ?? v.usual ?? null;
             if (point) el.style.setProperty('object-position', `${point.x}% ${point.y}%`, 'important');
             else el.style.removeProperty('object-position');
+            // The server draws a saved framing as classes (cms-framed cms-fx-N
+            // cms-fy-N, site.css). Back to the usual framing: drop them, so the
+            // inline value or the placement default shows instead.
             if (!v.focal) for (const c of [...el.classList]) if (c === 'cms-framed' || /^cms-f[xy]-\d+$/.test(c)) el.classList.remove(c);
           }
         } else if (v.type === 'rich_text' && v.fragmentFrom) {
@@ -414,6 +482,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     usualFocal(key, src) {
       const el = elementsFor(key).find((e) => e.tagName === 'IMG');
       if (!el?.parentNode) return null;
+      // A shallow clone keeps the placement's classes (which carry its default
+      // object-position) but loses the framing classes, inline style and markers; it
+      // is hidden, measured and removed in the same task, so it is never painted.
       const probe = el.cloneNode(false);
       for (const c of [...probe.classList]) if (c === 'cms-framed' || /^cms-f[xy]-\d+$/.test(c)) probe.classList.remove(c);
       for (const a of ['style', 'srcset', 'data-cms-key', 'data-cms-part', 'tabindex', 'id']) probe.removeAttribute(a);
@@ -445,7 +516,12 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
       }
     },
 
-    /** Select (and scroll to) a part, as if it had been clicked; false when absent. */
+    /**
+     * Select (and scroll to) a part, as if it had been clicked; false when absent.
+     * The box is placed again after 350 ms, once the smooth scroll has moved the page.
+     * The scroll is always smooth here, even with reduced motion asked for (an
+     * explicit behavior overrides editor.css's scroll-behavior rule).
+     */
     selectPart(part) {
       const p = parts.get(part);
       if (!p) return false;
@@ -469,12 +545,13 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
       return el ? partInfo(el).section : null;
     },
 
-    /** Put keyboard focus back on a part's Tab stop (after Escape in the panel). */
+    /** Put keyboard focus back on a part's Tab stop (after Escape in the panel). Not called by editor.js at present. */
     focusPart(part) {
       const p = parts.get(part);
       (p?.first ?? p?.els[0])?.focus();
     },
 
+    // Hide the selected box (Escape, or a part opened that is not on this page).
     clearSelection() {
       selected = null;
       selectedEl = null;

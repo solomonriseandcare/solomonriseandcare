@@ -1,5 +1,8 @@
-// List + panel screens (Team → People and Field app help, University board →
-// Applications, Activity history): progressive enhancement only. Each row's link is a
+// List + panel screens: progressive enhancement only. Today only Activity history
+// (src/views/admin/activity/index.ejs, panels from GET /admin/activity/:id/panel)
+// loads this file. Team → People and Field app help moved to detail-dialog.js (a
+// pop-up, FINAL_POLISH D3), and University board → Applications no longer has
+// data-panel-link rows; board.js still allows for a panel swapped in. Each row's link is a
 // real address (?person=12#person and so on) that draws the panel on the server, so
 // everything works without this file. With it, a click fetches the panel's HTML from
 // its /panel address (a server-escaped EJS partial from this origin, never built from
@@ -7,9 +10,22 @@
 // current and moves focus to the panel's heading so keyboard and screen-reader users
 // land on what they opened. Any failure falls back to following the link.
 // No inline handlers (CSP): everything is delegated from document.
+//
+// Markup it expects: one [data-panel] element (the panel), and row links
+// <a data-panel-link data-panel-src="/…/panel" href="?…#…">. The panel route answers
+// an EJS partial that the server escaped, from this origin, with the same permission
+// checks as the full page, so putting it in with innerHTML is as safe as the page
+// itself. An error status (403, 404, 500) or a non-HTML answer falls back to the link.
+// A redirect is not caught: fetch follows it, so after the session has expired the
+// sign-in page (200, HTML) is what lands in the panel. It sends nothing but GETs and
+// changes no data.
 
+// The panel element, looked up each time (it is never replaced, but this keeps the
+// file free of start-up order).
 const panel = () => document.querySelector('[data-panel]');
 
+// aria-current="true" on the opened row's link (and .is-selected on its row) tells
+// screen readers and sighted users which item the panel shows.
 function markCurrent(link) {
   for (const el of document.querySelectorAll('[data-panel-link][aria-current]')) el.removeAttribute('aria-current');
   for (const row of document.querySelectorAll('.is-selected')) row.classList.remove('is-selected');
@@ -17,6 +33,11 @@ function markCurrent(link) {
   link.closest('tr, li')?.classList.add('is-selected');
 }
 
+// Fetch and show one row's panel. Resolves true when it worked, false when the caller
+// should follow the link instead (no panel, a network error, a non-HTML answer).
+// 'admin:panel-loaded' lets the screen's own script wire the new content. When two
+// rows are clicked quickly, whichever answer arrives last is the one shown (its
+// address and current row follow it, so they always agree).
 async function open(link) {
   const target = panel();
   const src = link.dataset.panelSrc;
@@ -45,6 +66,8 @@ async function open(link) {
   return true;
 }
 
+// A plain left click on a row link opens the panel in place. A click with a modifier
+// (open in a new tab or window) or another button keeps the browser's own behaviour.
 document.addEventListener('click', (event) => {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const link = event.target.closest?.('a[data-panel-link]');

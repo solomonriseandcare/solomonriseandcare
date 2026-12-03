@@ -5,7 +5,18 @@
 // scaled to fit. Links inside are inert. Keep editing closes it and returns focus to
 // the Preview button; Publish closes it and starts the publish summary. Sizes are set
 // through the CSSOM (the CSP allows it; no inline styles in markup).
+//
+// Constructed by editor.js (WebsiteEditor) when index.ejs drew the
+// [data-preview-dialog] markup (views with a public address). editor.js saves waiting
+// edits before open(), so the preview includes the last words typed. Server side:
+// ?preview=1 is cms.js preview mode (staff with website.view: drafts shown, the cache
+// bypassed, no edit markers) and ribbon=0 hides the "Draft" ribbon, so the page looks
+// exactly as it will once published. Nothing here writes anything.
+//
+// Known limit: a key pressed while focus is inside the framed page goes to that page,
+// so Escape closes the dialog only when focus is on the bar (Keep editing is there).
 
+// The two widths a page is laid out at, in CSS pixels: a common laptop and a phone.
 const WIDTHS = { laptop: 1100, phone: 390 };
 
 export class PreviewDialog {
@@ -26,10 +37,13 @@ export class PreviewDialog {
       opts.onPublish?.();
     });
     dialog.addEventListener('close', () => opts.returnFocus?.focus());
+    // Each load is a new document, so the click blockers are added again each time.
     this.frame.addEventListener('load', () => this.inert());
     new ResizeObserver(() => this.fit()).observe(this.stage);
   }
 
+  // Load the page fresh (a t= cache-buster, so the browser never shows an older copy
+  // with yesterday's drafts), open the modal and focus "Keep editing".
   open() {
     // Always the newest drafts: reload each time it opens.
     this.frame.src = `${this.opts.src}${this.opts.src.includes('?') ? '&' : '?'}t=${Date.now()}`;
@@ -42,6 +56,8 @@ export class PreviewDialog {
     if (this.dialog.open) this.dialog.close();
   }
 
+  // Laptop / Phone (aria-pressed toggle buttons). The frame's title names the width,
+  // so a screen reader user knows which layout is inside.
   setWidth(w) {
     if (!WIDTHS[w]) return;
     this.width = w;
@@ -50,6 +66,10 @@ export class PreviewDialog {
     this.fit();
   }
 
+  // Lay the page out at the chosen width and scale it down (never up) to fit the stage
+  // with 16 px each side, centred; the height is divided by the scale so the scaled
+  // page still fills the stage. The page's own media queries see the full width, so
+  // Phone really is the phone layout.
   fit() {
     const target = WIDTHS[this.width];
     const avail = Math.max(200, this.stage.clientWidth - 32);
@@ -63,6 +83,8 @@ export class PreviewDialog {
   }
 
   // The preview is for looking: a click on a link or a form button does nothing.
+  // Capture-phase listeners on the framed document (same origin), so they run before
+  // the page's own scripts; nodeType is checked because a click can land on a text node.
   inert() {
     const doc = this.frame.contentDocument;
     if (!doc) return;

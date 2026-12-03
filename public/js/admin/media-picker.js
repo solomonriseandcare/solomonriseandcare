@@ -23,10 +23,21 @@
 // between them and each is announced with its description; result counts and upload
 // progress are announced in a live region. Styles are set through element.style so the
 // dialog needs nothing from the page's stylesheet beyond the shared admin classes.
+//
+// Callers: editor.js (a picture block's "See all pictures", and recentPictures for
+// its row of six), project-page.js (a project's cover, imported on demand).
+// Server side: GET /api/admin/media?filter=picker (routes/api/admin/media.js) answers
+// a page of {items, page, pageCount, total}; picker items are only website images and
+// approved field photos whose people consented to the website, never board files,
+// help pictures or files in Recently deleted. Uploads go through resize.js to POST
+// /api/admin/media (website.edit there), which creates the media row and refuses a
+// file that still carries GPS. Choosing a picture saves nothing by itself: the caller
+// saves the choice (a draft for a website block).
 
 import { adminFetch } from './shell.js';
 import { kindOf, uploadToLibrary } from './resize.js';
 
+// The "Show" filter: value sent as ?kind=, and its label.
 const SHOW_OPTIONS = [
   ['', 'All pictures you can use'],
   ['site_image', 'Website images'],
@@ -35,6 +46,9 @@ const SHOW_OPTIONS = [
 
 let seq = 0;
 
+// Build an element: class, text (textContent), style (an object for the CSSOM, which
+// the CSP allows), aria-*/data-*/for/role as attributes, anything else as a property
+// (value, checked, disabled, hidden…). No HTML strings.
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -56,11 +70,16 @@ function el(tag, props = {}, ...children) {
 export function openMediaPicker({ title = 'Choose an image', selectedId = null, allowUpload = true, requireDescription = false } = {}) {
   seq += 1;
   const id = `media-picker-${seq}`;
+  // Focus goes back here when the dialog closes.
   const opener = document.activeElement;
+  // Every item drawn so far, by id, so "Use this picture" can hand back the whole item.
   const items = new Map();
   let page = 1;
   let pageCount = 1;
+  // The chosen item's id; starts as the picture already in use, so "Use this picture"
+  // is enabled at once and hands that picture back unchanged.
   let chosen = selectedId;
+  // The newest request: an older answer that arrives late is ignored.
   let loading = null;
 
   const heading = el('h2', { class: 'confirm-dialog__heading', id: `${id}-title`, text: title });
@@ -139,6 +158,8 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
     body,
   );
 
+  // Draw the chosen card's border (its radio is visually hidden) and enable "Use this
+  // picture" once something is chosen.
   function markChosen() {
     for (const option of grid.querySelectorAll('label')) {
       const radio = option.querySelector('input');
@@ -148,6 +169,10 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
     use.disabled = !chosen;
   }
 
+  // One picture as a card: a <label> holding a visually hidden radio, the thumbnail
+  // (alt="" because the label's words name it), its description or label, and what it
+  // is ("Field photo · Honiara clinic · Example"). The width and height attributes
+  // reserve its space before it loads (no layout shift).
   function option(item) {
     items.set(item.id, item);
     const radio = el('input', { type: 'radio', name: `${id}-choice`, value: item.id, checked: item.id === chosen, class: 'visually-hidden' });
@@ -197,6 +222,9 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
     return label;
   }
 
+  // Load the current page of results (a new search replaces the grid; "Show more"
+  // appends the next page) and say how many there are. The query goes in the address
+  // as URLSearchParams (encoded), and the server matches it as plain text.
   async function load({ append = false } = {}) {
     const params = new URLSearchParams({ filter: 'picker', page: String(page) });
     if (search.value.trim()) params.set('q', search.value.trim());
@@ -228,6 +256,8 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
     load();
   }
 
+  // The promise openMediaPicker returns. finish() settles it once (an item or null)
+  // and closes the dialog; the close event covers Escape and removes the dialog.
   let resolveChoice;
   const result = new Promise((resolve) => {
     resolveChoice = resolve;
@@ -263,8 +293,14 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
     if (opener instanceof HTMLElement) opener.focus();
   });
 
+  // Upload from inside the picker: only images (a PDF or SVG is refused before any
+  // work), with the description first when the caller asked for one. The new picture
+  // is added to the top of the grid, chosen and focused; the caller still has to press
+  // "Use this picture". A file already in the library (same bytes) comes back as that
+  // item (duplicate) instead of a second copy.
   uploadInput.addEventListener('change', async () => {
     const file = uploadInput.files?.[0];
+    // Cleared at once, so choosing the same file again fires 'change' again.
     uploadInput.value = '';
     if (!file) return;
     if (kindOf(file) !== 'image') {
@@ -324,6 +360,7 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
  * @returns {Promise<Array<{id: string, label: string, altText: string|null, thumbUrl: string, url: string}>>}
  */
 export async function recentPictures(limit = 6) {
+  // The first page of the picker's own list (newest first), cut to `limit`.
   const data = await adminFetch('/api/admin/media?filter=picker&page=1');
   return (data.items ?? []).slice(0, limit);
 }
