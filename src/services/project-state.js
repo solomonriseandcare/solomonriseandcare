@@ -14,6 +14,14 @@
 // map pins and business profiles only: totals, key figures, donations, follows, emails,
 // the AI report, flyers, the field app, badges, Data and the CRM never admit example
 // rows this way (public-safe.js filters `not is_example` explicitly).
+//
+// srca_show_example_data() and srca_show_example_projects() are SQL functions
+// (db/schema.sql) that read the two settings, so the rule is evaluated in the database
+// at query time and every page agrees the moment an admin flips a switch.
+//
+// Security: these helpers build SQL text by interpolation (an alias or a column name),
+// so they accept only a plain identifier and throw otherwise. They are always called
+// with constants from code, never with request input. No tables are written.
 
 import db from '../db.js';
 

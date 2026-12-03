@@ -25,6 +25,24 @@
 // in force takes a share lock on the consent row FIRST and only then locks the story,
 // the same order, so a withdrawal and a publish queue instead of deadlocking, and
 // whichever commits second sees the other's result.
+//
+// Today "publish" is immediate: the approval queue is gone (brief 2.3), so in_review and
+// approval_requested_* are only met on old rows; publishing and unpublishing clear them.
+//
+// Who calls this file: routes/admin/stories.js (a story's pages), projects-stories.js
+// (the Stories tab and its On website switch), projects-review.js (a project's Stories
+// section), services/reports.js (confirming a field story's consent: insertStoryIn,
+// publishStoryIn, createStoryFromEntry), services/review.js (consent choices), People &
+// consent's withdrawal (services/consent.js: withdrawStoriesForConsent) and the public
+// pages (routes/public.js and services/public-safe.js: listPublicStories).
+//
+// Tables: stories and story_versions (written, the versions through services/versions.js),
+// consent_records (read, share-locked), field_reports, projects, users (read), audit_log.
+//
+// Privacy: consent records name community members and children. Their names reach a
+// page only for consent.manage (admins) on the admin side; on the public side only
+// publicNameFor's name, and only when allows_name is true. A parent's or guardian's
+// name is never public.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -81,12 +99,14 @@ export const createStorySchema = z.strictObject({
   body: bodySchema,
 });
 
+/** A story id (UUID) from an address or a form, or a 404. */
 function parseStoryId(value) {
   const r = storyIdSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', 'That story was not found.');
   return r.data;
 }
 
+/** A project id from an address or a form, or a 404. */
 function parseProjectId(value) {
   const r = projectIdSchema.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', 'That project was not found.');
@@ -178,11 +198,21 @@ function forbiddenNames(consent) {
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/**
+ * The names that appear in `text` as whole words: not inside a longer word, any case,
+ * any script (\p{L} letters and \p{N} digits count as word characters, so "Ana" is not
+ * found in "Banana" but is found in "Ana's").
+ */
 function namesFoundIn(text, names) {
   return names.filter((n) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(n)}($|[^\\p{L}\\p{N}])`, 'iu').test(text));
 }
 
-/** Everything that must hold for a story to go on the website (§2.5, §8.7). */
+/**
+ * Everything that must hold for a story to go on the website (§2.5, §8.7): not
+ * withdrawn (409), consent in force and allowing stories, a title and a text, and no
+ * forbidden name in either (422 on the field to fix). `version` is the text that would
+ * be published (the draft, else the published one).
+ */
 function assertPublishable(story, consent, version) {
   if (story.status === 'withdrawn') {
     throw new HttpError(409, 'story_withdrawn', 'This story was withdrawn because its consent was withdrawn. It can’t go back on the website.');
@@ -259,6 +289,7 @@ const STORY_COLUMNS = [
   'p.is_example as project_is_example',
 ];
 
+/** stories with project, consent and working text joined (STORY_COLUMNS selects from it). */
 function storyQuery(q) {
   // The working copy: the newest saved version (after a publish, draft = published).
   return q('stories as s')
@@ -267,6 +298,7 @@ function storyQuery(q) {
     .leftJoin('story_versions as v', 'v.id', db.raw('coalesce(s.draft_version_id, s.published_version_id)'));
 }
 
+/** A storyQuery row → the story the admin screens use, with its consent and what is wrong with it (consentProblem). */
 function toStory(row) {
   const consent = toConsent({
     id: row.consent_record_id,
@@ -370,6 +402,11 @@ export function shortenForStory(text) {
   return { body: `${(atSpace > BODY_MAX * 0.8 ? cut.slice(0, atSpace) : cut).trimEnd()}…`, shortened: true };
 }
 
+/**
+ * Read a consent row with a share lock (FOR SHARE): others may read it, but a
+ * withdrawal (an UPDATE) waits until this transaction ends. Always taken before the
+ * story's lock (see the header).
+ */
 async function lockConsentForShare(trx, consentId) {
   return trx('consent_records').where({ id: consentId }).forShare().first();
 }
@@ -413,6 +450,8 @@ export async function insertStoryIn(trx, { project, report, consent, title, body
 export async function createStory(projectId, input, opts = {}) {
   const pid = parseProjectId(projectId);
   const data = createStorySchema.parse(input ?? {});
+  // One transaction: the entry is share-locked (its status can't change under us), then
+  // the consent (share lock, before the story exists: see the header), then the insert.
   return db.transaction(async (trx) => {
     const project = await trx('projects').where({ id: pid }).first('id', 'is_example');
     if (!project) throw new HttpError(404, 'not_found', 'That project was not found.');
@@ -506,6 +545,7 @@ export async function createStoryFromEntry(reportId, opts = {}) {
 // ---------------------------------------------------------------------------------
 // Editing and publishing
 
+/** The story's optimistic lock: a different updated_at than the page was drawn with is 409 stale_update. */
 function checkExpected(row, expectedUpdatedAt) {
   if (expectedUpdatedAt == null || expectedUpdatedAt === '') return;
   const expected = new Date(expectedUpdatedAt).getTime();
@@ -542,6 +582,7 @@ async function refuseDeletedProject(trx, projectId) {
   if (p?.deleted_at) throw new HttpError(409, 'project_deleted', 'This story’s project is in Recently deleted. Restore the project first.');
 }
 
+/** A withdrawn story is kept for the record and never changes again (409). */
 function refuseWithdrawn(story) {
   if (story.status === 'withdrawn') {
     throw new HttpError(409, 'story_withdrawn', 'This story was withdrawn because its consent was withdrawn, so it can’t be changed.');
@@ -597,6 +638,7 @@ export async function publishStoryIn(trx, storyId, opts = {}) {
   const working = await trx('story_versions').where({ id: story.draft_version_id ?? story.published_version_id }).first();
   assertPublishable(story, consent, working);
 
+  // Already live with no newer draft: nothing to do (no audit row, no new version).
   const nothingNew = story.status === 'published' && !hasPendingDraft(story);
   if (nothingNew) return { published: false, sentForApproval: false, changed: false };
 
@@ -679,6 +721,8 @@ export async function setStoryOnWebsite(storyId, on, opts = {}) {
 /**
  * "Discard draft": back to the published text. A story never published has nothing to
  * go back to, so that is refused rather than leaving it with no text at all.
+ * Not audited (versions.discardDraft writes no audit row): the website does not change,
+ * and the discarded text stays in the versions list.
  * @param {string} storyId
  * @param {{projectId?: number}} [opts]
  */
@@ -724,6 +768,8 @@ export async function restoreStoryVersion(storyId, versionId, opts = {}) {
  * @returns {Promise<string[]>} the ids of the stories withdrawn now
  */
 export async function withdrawStoriesForConsent(trx, consentRecordId, opts = {}) {
+  // Every story on this consent that is not withdrawn yet, published or not: a published
+  // one leaves the website at once (listPublicStories reads the status and the consent).
   const rows = await trx('stories')
     .where({ consent_record_id: consentRecordId })
     .whereNot('status', 'withdrawn')
@@ -780,6 +826,11 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
   const onlyOpenProject = (q) => {
     if (!can(user, 'projects.delete')) q.whereNull('p.deleted_at');
   };
+  // Two reads at once: field story entries that are not stories yet (waiting for consent,
+  // or sent back), and the stories themselves with their consent and source entry.
+  // Without a project filter, only live projects (D8). Waiting field stories follow the
+  // sidebar badge's example rule (example entries only while example data is on);
+  // stories themselves are listed whatever the switch, with their Example badge.
   const [waiting, stories] = await Promise.all([
     db('field_reports as fr')
       .join('projects as p', 'p.id', 'fr.project_id')
@@ -884,6 +935,9 @@ export async function listPublicStories({ projectId, pillarKey, limit = 6 } = {}
     .join('projects as p', 'p.id', 's.project_id')
     .join('focus_areas as f', 'f.id', 'p.focus_area_id')
     .join('pillars as pl', 'pl.id', 'f.pillar_id')
+    // A published project is never a draft or deleted (database CHECKs), so this is also
+    // the live rule (D8). Example stories follow show_example_data only, not the
+    // "Show example projects" switch.
     .where({ 's.status': 'published', 'c.allows_story': true, 'p.is_published': true })
     .whereNull('c.withdrawn_at')
     .whereRaw('(srca_show_example_data() or not (s.is_example or p.is_example or c.is_example))')
