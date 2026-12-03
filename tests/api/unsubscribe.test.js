@@ -6,11 +6,12 @@
 // IP are all honoured; a staff link turns off exactly one alert and never touches
 // account mail; a news unsubscribe clears newsletter_opt_in; audit rows hold no address.
 //
-// How the links work: every automatic email carries a signed token (made by
-// src/services/email-links.js) holding the address, a category (news, automatic,
-// project_updates with a project, or a staff alert) and a date, sealed so it cannot be
-// edited or forged. The address is never stored in plain text: email_suppressions
-// keeps a SHA-256 hash, and every later send checks it.
+// How the links work: every automatic email carries a token (made by
+// src/services/email-links.js) holding a SHA-256 of the address, a category (news,
+// automatic, project_updates with a project, or a staff alert) and the day it was
+// made, sealed with AES-256-GCM so it can be neither read nor changed without the key.
+// The address itself is never stored by an unsubscribe: email_suppressions keeps the
+// same hash, and every later send checks it. Links work for 400 days.
 // Set-up: createTestApp with the demo seed, one demo project made real
 // (email-mail-fixtures.js), and people and follows made per test. Tokens are made with
 // the real makePublicToken / makeStaffToken. Both rate limiters are reset before each
