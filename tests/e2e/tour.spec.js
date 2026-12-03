@@ -10,8 +10,9 @@
 //   - reduced motion works whether it comes from the system setting or from the page's
 //     own "Reduce motion" toggle and its srca_motion cookie (§7.11).
 //
-// The data is the demo seed's example pins plus whatever earlier specs in the run have
-// published (pin-flow.spec.js adds one), so nothing here assumes six stops: the number
+// The data is the demo seed's example pins (phase 2's six and phase 10's ten, R39) plus
+// whatever earlier specs in the run have published (pin-flow.spec.js adds one), so
+// nothing here assumes a number of stops: the number
 // of stops, their titles and every visitor-facing word are read from the page (the
 // tour's own data and #tour-strings, the CMS texts it prints), so an owner rewording a
 // button doesn't break the test and a missing word on the page does.
@@ -25,6 +26,8 @@
 // happen: under reduced motion, no snap arrives after the visitor stops scrolling.
 
 import { test, expect, devices } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { query, closeDb } from './helpers/db.js';
 import {
   countWord,
   expectConnector,
@@ -450,3 +453,180 @@ for (const vp of VIEWPORTS) {
     });
   });
 }
+
+// Example projects on the live site (final polish R39, D7, call 20): with example data
+// off, as in production, and "Show example projects on the website" on, the tour shows
+// the example stops beside SRCA's own, each card with its Example badge, the hero's
+// "Example data" chip, and at the end the note that says what the badge means
+// (home.outro.example_note) under the usual closing words. SRCA's own stop is a real
+// project this test adds and takes away again; the two settings are put back.
+test.describe('“Show example projects on the website” on, example data off (R39)', () => {
+  test.use({ ...DESKTOP, viewport: { width: 1440, height: 900 }, screen: { width: 1440, height: 900 } });
+  const REAL = 'e2e-real-tour-stop';
+  let saved = [];
+
+  /** One of SRCA's own projects with an approved entry and a published pin. */
+  async function addRealStop(slug, name, [lat, lon]) {
+    await query(`
+      with admin as (select ur.user_id as id from user_roles ur join roles r on r.id = ur.role_id where r.key = 'admin' order by ur.user_id limit 1),
+      p as (
+        insert into projects (slug, name, project_type_id, focus_area_id, province_id, area_label, public_lat, public_lon, status, start_date, is_published, is_example)
+        select $1, $2, pt.id, fa.id, pr.id, 'Honiara', $3, $4, 'active', current_date - 100, true, false
+          from project_types pt, focus_areas fa, provinces pr
+         where pt.name = 'Water well or tank' and fa.key = 'water' and pr.name = 'Honiara (capital territory)'
+        returning id),
+      r as (
+        insert into field_reports (id, project_id, entry_type, submitted_by, device_created_at, visit_date, gps_status, status, reviewed_at, client_app_version)
+        select gen_random_uuid(), p.id, 'visit', admin.id, now(), current_date - 10, 'unavailable', 'approved', now(), 'e2e' from p, admin
+        returning project_id),
+      mp as (
+        insert into map_pins (project_id, status, tour_order, published_at)
+        select p.id, 'published', 0, now() from p returning id),
+      v as (
+        insert into map_pin_versions (map_pin_id, version_no, card_text, art_key)
+        select mp.id, 1, 'SRCA’s own stop for this test.', 'tank' from mp returning id)
+      select count(*) from v`, [slug, name, lat, lon]);
+    // A second statement: an UPDATE can't see rows its own statement's WITH inserted.
+    await query(
+      `update map_pins m set published_version_id = v.id, draft_version_id = v.id
+         from map_pin_versions v, projects p
+        where v.map_pin_id = m.id and p.id = m.project_id and p.slug = $1`,
+      [slug],
+    );
+  }
+  async function removeStops(slugs) {
+    // The pin's versions go with it (on delete cascade).
+    await query(`delete from map_pins where project_id in (select id from projects where slug = any($1::text[]))`, [slugs]);
+    await query(`delete from field_reports where project_id in (select id from projects where slug = any($1::text[]))`, [slugs]);
+    await query(`delete from projects where slug = any($1::text[])`, [slugs]);
+  }
+
+  test.beforeAll(async () => {
+    saved = await query(`select key, value from settings where key in ('show_example_data', 'show_example_projects')`);
+    await addRealStop(REAL, 'E2E real stop', [-9.44, 159.98]);
+    await query(`update settings set value = 'false'::jsonb where key = 'show_example_data'`);
+    await query(`insert into settings (key, value) values ('show_example_projects', 'true'::jsonb)
+                 on conflict (key) do update set value = excluded.value`);
+  });
+
+  test.afterAll(async () => {
+    for (const { key, value } of saved) await query(`update settings set value = $2::jsonb where key = $1`, [key, JSON.stringify(value)]);
+    await removeStops([REAL, `${REAL}-2`, `${REAL}-3`]);
+    await closeDb();
+  });
+
+  test('example stops show beside SRCA’s own with their Example badge, and the end of the tour says what the badge means', async ({ page }) => {
+    // Reduced motion, so jumpTo below can move straight to the end (it waits for one frame).
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openTour(page);
+    const tour = await tourModel(page);
+    const examples = await query(
+      `select p.name from map_pins mp join projects p on p.id = mp.project_id
+        where mp.deleted_at is null and mp.status = 'published' and p.is_example and p.is_published`,
+    );
+    expect(examples.length, 'the demo seed’s sixteen example stops').toBeGreaterThanOrEqual(16);
+    const titles = tour.pins.map((p) => p.title);
+    for (const { name } of examples) expect(titles, `${name} is a stop`).toContain(name);
+    expect(titles).toContain('E2E real stop');
+
+    // Every example card carries the badge and offers no "Help with this project" (D7);
+    // SRCA's own card is the other way round.
+    const badge = tour.strings['global.example_badge'];
+    for (let i = 0; i < tour.n; i += 1) {
+      const isReal = tour.pins[i].title === 'E2E real stop';
+      await expect(page.locator(`#cards .card[data-i="${i}"] .badge--example`), `${tour.pins[i].title}`).toHaveCount(isReal ? 0 : 1);
+      await expect(page.locator(`#cards .card[data-i="${i}"] a.help`), `${tour.pins[i].title}`).toHaveCount(isReal ? 1 : 0);
+    }
+    await expect(page.locator('#cards .badge--example').first()).toHaveText(badge);
+    await expect(page.locator('#hero .kick .chip')).toHaveText(tour.strings['home.hero.example_chip']);
+
+    // The end of the tour: the usual words, and the note under them.
+    await expect(page.locator('#outro-p')).toHaveText(tour.strings['home.outro.text']);
+    await expect(page.locator('#outro-note')).toHaveText('Projects marked Example are samples, not real SRCA work.');
+    await expect(page.locator('#outro-note')).toHaveAttribute('data-cms-key', 'home.outro.example_note');
+    await jumpTo(page, tour.b);
+    await expectOutro(page, 'Jumping to the end');
+    await expect(page.locator('#outro-note')).toBeVisible();
+
+    const axe = await new AxeBuilder({ page }).include('#outro').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(axe.violations, 'the end of the tour passes axe').toEqual([]);
+  });
+
+  // R39 review: production shows SRCA's three stops beside the sixteen example ones,
+  // nineteen in all. On a laptop the rail must still sit between the fixed top bar and
+  // "Reduce motion" (WCAG 2.4.11 Focus Not Obscured, 2.5.8 Target Size): tour.js shrinks
+  // its rows to no less than 24 px, and hides it, as on phones, when even that won't fit.
+  test('with nineteen stops the rail stays between the top bar and the controls on a laptop, every row at least 24 px', async ({ page }) => {
+    test.setTimeout(120_000);
+    await addRealStop(`${REAL}-2`, 'E2E real stop two', [-9.43, 160.0]);
+    await addRealStop(`${REAL}-3`, 'E2E real stop three', [-9.44, 160.02]);
+    try {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      for (const [width, height, mustShow] of [[1366, 657, true], [1280, 600, false], [1440, 900, true]]) {
+        const where = `${width}×${height}`;
+        await page.setViewportSize({ width, height });
+        await openTour(page);
+        const tour = await tourModel(page);
+        expect(tour.n, 'sixteen example stops and three of SRCA’s own').toBeGreaterThanOrEqual(19);
+        // On the first stop, where the rail shows.
+        await jumpTo(page, yAt(tour, pIn(tour, (s) => s.type === 'hold' && s.a === 0, 0.5)));
+        const rail = page.locator('#rail');
+        const shown = await rail.evaluate((el) => getComputedStyle(el).display !== 'none');
+        if (mustShow) expect(shown, `${where}: room for the rail`).toBe(true);
+        if (!shown) {
+          // Hidden only when 24 px rows can't fit, and then out of the tab order too.
+          await expect(rail, where).toBeHidden();
+          continue;
+        }
+        await expect(rail, where).toBeVisible();
+        const boxes = await page.evaluate(() => {
+          const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: b.height }; };
+          const controls = [...document.querySelectorAll('.tour-ctl .tour-btn')].filter((b) => !b.hidden).map(r);
+          return { bar: r(document.querySelector('.site-top')), controls, buttons: [...document.querySelectorAll('#rail button')].map(r) };
+        });
+        expect(boxes.controls.length, `${where}: "Reduce motion" shows`).toBeGreaterThan(0);
+        const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        boxes.buttons.forEach((b, i) => {
+          expect(b.height, `${where}: rail row ${i + 1} is at least 24 px`).toBeGreaterThanOrEqual(24);
+          expect(b.top, `${where}: rail row ${i + 1} is below the top bar`).toBeGreaterThanOrEqual(boxes.bar.bottom);
+          for (const c of boxes.controls) expect(overlaps(b, c), `${where}: rail row ${i + 1} clears the controls`).toBe(false);
+        });
+        // Tabbing along the rail, every focused stop is in full view.
+        await rail.getByRole('button').first().focus();
+        for (let i = 0; i < tour.n; i += 1) {
+          if (i) await page.keyboard.press('Tab');
+          const f = await page.evaluate(() => {
+            const el = document.activeElement;
+            const b = el.getBoundingClientRect();
+            const bar = document.querySelector('.site-top').getBoundingClientRect();
+            return { inRail: el.closest('#rail') !== null, top: b.top, bottom: b.bottom, left: b.left, right: b.right, barBottom: bar.bottom, w: innerWidth, h: innerHeight };
+          });
+          expect(f.inRail, `${where}: Tab ${i} stays on the rail`).toBe(true);
+          expect(f.top >= f.barBottom && f.bottom <= f.h && f.left >= 0 && f.right <= f.w, `${where}: focused rail row ${i + 1} is in full view (${JSON.stringify(f)})`).toBe(true);
+        }
+      }
+    } finally {
+      await removeStops([`${REAL}-2`, `${REAL}-3`]);
+    }
+  });
+
+  test('without SRCA’s own stops the end of the tour says they are all examples, and switched off they leave', async ({ page }) => {
+    await query(`update map_pins set status = 'withdrawn' where project_id in (select id from projects where slug = $1)`, [REAL]);
+    try {
+      await openTour(page);
+      const tour = await tourModel(page);
+      expect(tour.pins.map((p) => p.title)).not.toContain('E2E real stop');
+      await expect(page.locator('#outro-p')).toHaveText(tour.strings['home.outro.text_example']);
+      await expect(page.locator('#outro-note')).toBeHidden();
+    } finally {
+      await query(`update map_pins set status = 'published' where project_id in (select id from projects where slug = $1)`, [REAL]);
+    }
+    await query(`update settings set value = 'false'::jsonb where key = 'show_example_projects'`);
+    await page.goto('/');
+    const stops = JSON.parse(await page.locator('#pins-data').textContent()).features.map((f) => f.properties);
+    expect(stops.map((p) => p.title)).toContain('E2E real stop');
+    expect(stops.filter((p) => p.isExample), 'no example stop is left').toEqual([]);
+    await expect(page.locator('#hero .kick .chip')).toHaveCount(0);
+    await expect(page.locator('#outro-note')).toBeHidden();
+  });
+});

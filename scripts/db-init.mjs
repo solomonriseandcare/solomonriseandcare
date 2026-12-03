@@ -7,6 +7,8 @@
 //   node scripts/db-init.mjs                       roles.sql → schema.sql → seed.sql
 //   node scripts/db-init.mjs --seed-demo           the same, then seed-demo.sql
 //   node scripts/db-init.mjs --seed-demo-only      add seed-demo.sql to a built database
+//   node scripts/db-init.mjs --seed-demo-only --phase 10
+//                                                  add only one phase of seed-demo.sql
 //   node scripts/db-init.mjs --sync-app-password   set srca_app's password from its secret
 //   node scripts/db-init.mjs --migrate db/migrations/<file>.sql
 //                                                  change a live database in place, once
@@ -23,6 +25,13 @@
 //     connecting user (here the RDS master), schema and seeds under SET ROLE srca_owner,
 //     so srca_owner owns every object. The RDS master is not a superuser; roles.sql
 //     grants it membership in srca_owner (INHERIT, SET), which is what lets it SET ROLE.
+//   * --seed-demo-only --phase N runs only the text between seed-demo.sql's "BEGIN phase
+//     N" and "END phase N" banners, in its own transaction (final polish R39). It is the
+//     only way to add example rows to a database with real content: the whole file also
+//     runs phase 9, which publishes example text on real indicators, so on a database
+//     that holds any project that is not an example, --seed-demo-only refuses (exit code
+//     2) unless --phase names a phase proven safe there (only 10). Production adds the
+//     example projects with --phase 10.
 //   * --migrate applies one file from db/migrations/ to an initialised database, in one
 //     transaction under SET ROLE srca_owner, and records its name and SHA-256 in
 //     schema_migrations (created on first use). A file already recorded there is
@@ -68,12 +77,15 @@ const HELP = `Usage: node scripts/db-init.mjs [mode] [options]
 Modes (default: initialise an empty database with roles.sql, schema.sql, seed.sql):
   --check               connect, report what is there, change nothing
   --seed-demo           initialise, then also load db/seed-demo.sql (example data)
-  --seed-demo-only      load db/seed-demo.sql into an already initialised database
+  --seed-demo-only      load db/seed-demo.sql into an already initialised database;
+                        on a database with real projects only --phase 10 is allowed
   --sync-app-password   set srca_app's password from its secret (after a rotation)
   --migrate <file>      apply one db/migrations/*.sql file to an initialised database,
                         once: it is recorded in schema_migrations and never run again
 
 Options (each falls back to the environment variable shown):
+  --phase <n>              with --seed-demo-only: load only that phase of seed-demo.sql
+                           (its "BEGIN phase n" ... "END phase n" section), e.g. 10
   --host <name>            RDS endpoint                         DB_HOST
   --port <n>               default 5432                         DB_PORT
   --database <name>        default srca                         DB_NAME
@@ -113,6 +125,7 @@ function readSettings(argv) {
       check: { type: 'boolean' },
       'seed-demo': { type: 'boolean' },
       'seed-demo-only': { type: 'boolean' },
+      phase: { type: 'string' },
       'sync-app-password': { type: 'boolean' },
       migrate: { type: 'string' },
       'no-tls': { type: 'boolean' },
@@ -130,6 +143,10 @@ function readSettings(argv) {
   if (modes.length > 1) throw new Error(`Choose one mode, not ${modes.map((m) => `--${m}`).join(' and ')}.`);
   if (values['seed-demo'] && modes.length) throw new Error('--seed-demo only goes with a full initialisation.');
   const mode = modes[0] ?? 'init';
+  if (values.phase !== undefined) {
+    if (mode !== 'seed-demo-only') throw new Error('--phase only goes with --seed-demo-only.');
+    if (!/^[1-9][0-9]{0,2}$/.test(values.phase)) throw new Error(`--phase needs a phase number of db/seed-demo.sql, e.g. --phase 10 (got "${values.phase}").`);
+  }
 
   const host = values.host ?? env('DB_HOST');
   if (!host) throw new Error('Set DB_HOST (or --host) to the RDS endpoint. infra/DB_INIT.md step 2 shows how to find it.');
@@ -149,6 +166,7 @@ function readSettings(argv) {
     mode,
     migration: mode === 'migrate' ? resolveMigration(values.migrate) : undefined,
     seedDemo: Boolean(values['seed-demo']),
+    seedPhase: values.phase === undefined ? undefined : Number(values.phase),
     host,
     port,
     database,
@@ -523,7 +541,8 @@ async function runInit(client, s, appCreds) {
       throw new Refused(
         `The database "${s.database}" already has ${existing.length} tables or views (${sample}${existing.length > 5 ? ', ...' : ''}).\n` +
           '  It looks initialised, so nothing was run and nothing was changed.\n' +
-          '  To add the demo data use --seed-demo-only; after rotating srca/prod/db-app use --sync-app-password.',
+          '  To add demo data use --seed-demo-only --phase <n> (the whole file only on a database without real projects);\n' +
+          '  after rotating srca/prod/db-app use --sync-app-password.',
       );
     }
     step('The database is empty');
@@ -556,12 +575,67 @@ async function checkOwnership(client, s) {
   step(`Checked: ${own[0].total} tables, views and sequences, all owned by ${OWNER_ROLE}`);
 }
 
+/**
+ * One phase of db/seed-demo.sql (R39): the lines from its "-- BEGIN phase N" banner to
+ * its "-- END phase N" banner. Every other line is blanked rather than cut, so a
+ * Postgres error position still names the right line of db/seed-demo.sql.
+ * @param {string} sql the whole file
+ * @param {number} phase
+ * @returns {string}
+ */
+function seedDemoPhase(sql, phase) {
+  const lines = sql.split('\n');
+  const begin = lines.findIndex((l) => new RegExp(`^-- BEGIN phase ${phase}(?![0-9])`).test(l));
+  const end = begin < 0 ? -1 : lines.findIndex((l, i) => i > begin && new RegExp(`^-- END phase ${phase}\\s*$`).test(l));
+  if (begin < 0 || end < 0) {
+    const known = lines.map((l) => /^-- BEGIN phase ([0-9]+)/.exec(l)?.[1]).filter(Boolean);
+    throw new Refused(`db/seed-demo.sql has no phase ${phase} (its phases: ${known.join(', ')}). Nothing was changed.`);
+  }
+  return lines.map((l, i) => (i >= begin && i <= end ? l : '')).join('\n');
+}
+
+// The phases of db/seed-demo.sql that may be added to a database holding real projects:
+// phase 10 (R39) reads only reference data and phase 2's example account and writes only
+// its own example rows (tests/api/example-projects.test.js compares every table).
+const SAFE_ON_REAL_DATA = new Set([10]);
+
 async function runSeedDemoOnly(client, s) {
-  const [demo] = prepareFiles(['seed-demo.sql']);
+  const file = 'seed-demo.sql';
+  let demo;
+  if (s.seedPhase === undefined) {
+    [demo] = prepareFiles([file]);
+  } else {
+    const section = seedDemoPhase(stripPsqlMeta(readSql(file), file), s.seedPhase);
+    const { sql, opened } = withoutOwnTransaction(section, file);
+    if (opened !== 1) throw new Error(`db/${file}: phase ${s.seedPhase} must be wrapped in one BEGIN … COMMIT (found ${opened}).`);
+    demo = { file: `${file} (phase ${s.seedPhase})`, sql };
+  }
   await withTransaction(client, async () => {
     const existing = await existingRelations(client);
     if (!existing.includes('users')) {
       throw new Refused(`The database "${s.database}" is not initialised (no users table). Run without --seed-demo-only first.`);
+    }
+    // A database with real content (any project that is not an example) takes only the
+    // phases proven to leave real rows alone, checked on every call: a mistyped
+    // --phase 9 would publish example text on SRCA's own indicators.
+    if (s.seedPhase === undefined || !SAFE_ON_REAL_DATA.has(s.seedPhase)) {
+      const { rows } = await client.query('select count(*)::int as n from projects where not is_example');
+      const n = rows[0].n;
+      const holds = `The database "${s.database}" holds ${n} real project${n === 1 ? '' : 's'}`;
+      if (n > 0 && s.seedPhase === undefined) {
+        throw new Refused(
+          `${holds}, so the whole of db/${file} is not loaded:\n` +
+            '  its phase 9 publishes example text on real indicators. Nothing was changed.\n' +
+            '  Load only the phase you need, e.g. the example projects: --seed-demo-only --phase 10',
+        );
+      }
+      if (n > 0) {
+        throw new Refused(
+          `${holds}, so phase ${s.seedPhase} of db/${file} is not loaded:\n` +
+            '  it may change rows that are not examples (phase 9 publishes example text on real indicators). Nothing was changed.\n' +
+            `  Only phase ${[...SAFE_ON_REAL_DATA].join(', ')} may be added to a database with real projects: --seed-demo-only --phase 10`,
+        );
+      }
     }
     await runPrepared(client, demo, OWNER_ROLE);
   });
@@ -681,7 +755,7 @@ async function main() {
   const what = {
     init: `initialise with roles.sql, schema.sql, seed.sql${s.seedDemo ? ', seed-demo.sql' : ''}`,
     check: 'check only (changes nothing)',
-    'seed-demo-only': 'add seed-demo.sql to an initialised database',
+    'seed-demo-only': s.seedPhase === undefined ? 'add seed-demo.sql to an initialised database' : `add phase ${s.seedPhase} of seed-demo.sql to an initialised database`,
     'sync-app-password': `set ${APP_ROLE}'s password from its secret`,
     migrate: `apply the migration ${s.migration?.name} once`,
   }[s.mode];
