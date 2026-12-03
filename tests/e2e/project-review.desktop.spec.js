@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID, createHash } from 'node:crypto';
 import { staffSession } from './helpers/admin.js';
 import { signIn, testUser } from './helpers/auth.js';
-import { seriousViolations, lines } from './helpers/axe.js';
+import { seriousViolations } from './helpers/axe.js';
 import { query, closeDb } from './helpers/db.js';
 
 test.afterAll(closeDb);
@@ -94,7 +94,7 @@ test('send back needs a reason; record a consent from the card; approve with it'
     await first.locator('[data-sendback-form] button[type="submit"]').click();
     await expect(first.locator('[data-sendback-error]')).toHaveText(/Write why you are sending it back/);
     await expect(reason).toHaveAttribute('aria-invalid', 'true');
-    expect(lines(await seriousViolations(page)), 'axe with the Send back box open').toEqual([]);
+    expect(await seriousViolations(page), 'axe with the Send back box open').toEqual([]);
     await reason.fill('Example: please add the number of children.');
     await first.locator('[data-sendback-form] button[type="submit"]').click();
     await page.waitForLoadState();
@@ -118,7 +118,7 @@ test('send back needs a reason; record a consent from the card; approve with it'
     await picker.selectOption('__new');
     const dialog = page.locator('#consent-dialog');
     await expect(dialog).toBeVisible();
-    expect(lines(await seriousViolations(page)), 'axe with the consent dialog open').toEqual([]);
+    expect(await seriousViolations(page), 'axe with the consent dialog open').toEqual([]);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(picker).toHaveValue('');

@@ -13,7 +13,7 @@
 import { test, expect } from '@playwright/test';
 import { createProject, staffSession } from './helpers/admin.js';
 import { selectMoreAxe, selectMoreKeyboard } from './helpers/select-more.js';
-import { seriousViolations, smallTargets, lines } from './helpers/axe.js';
+import { seriousViolations, smallTargets } from './helpers/axe.js';
 import { query, closeDb } from './helpers/db.js';
 
 test.afterAll(closeDb);
@@ -64,7 +64,7 @@ test('Select more → Delete, then Restore and Delete for good in Recently delet
     expect(await selectMoreAxe(page, list)).toEqual([]);
     for (const path of ['/admin/projects/deleted', '/admin/projects/drafts']) {
       await page.goto(path);
-      expect(lines(await seriousViolations(page)), `${path}: axe`).toEqual([]);
+      expect(await seriousViolations(page), `${path}: axe`).toEqual([]);
       expect(await smallTargets(page, { within: 'main' }), `${path}: target size`).toEqual([]);
     }
   } finally {

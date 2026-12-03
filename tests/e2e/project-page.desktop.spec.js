@@ -16,7 +16,7 @@
 import { test, expect } from '@playwright/test';
 import { addCheckinRow, addToFieldTeam, createProject, setSchedule, staffSession } from './helpers/admin.js';
 import { testUser } from './helpers/auth.js';
-import { seriousViolations, smallTargets, lines } from './helpers/axe.js';
+import { seriousViolations, smallTargets } from './helpers/axe.js';
 import { query, closeDb } from './helpers/db.js';
 
 test.afterAll(closeDb);
@@ -99,7 +99,7 @@ test('set up a project on its page, then find it in All projects', async ({ brow
 
     for (const path of ['/admin/projects', `/admin/projects/${id}`, '/admin/projects/new']) {
       await page.goto(path);
-      expect(lines(await seriousViolations(page)), `${path}: axe`).toEqual([]);
+      expect(await seriousViolations(page), `${path}: axe`).toEqual([]);
       expect(await smallTargets(page, { within: 'main' }), `${path}: target size`).toEqual([]);
     }
   } finally {
