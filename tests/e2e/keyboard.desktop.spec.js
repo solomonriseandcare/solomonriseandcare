@@ -10,7 +10,8 @@
 //   2. Donate's "Change" for the kind of inquiry opens and closes with Enter and Space
 //      (item 7; "How we count this" left the public figures, DECISIONS §49); the inquiry form's error summary takes
 //      focus and its links move focus to the field (item 6). The form is not sent
-//      here: the run shares the five-an-hour form limit with the specs that do send one.
+//      here: the run shares the per-network form limit (20 accepted an hour since
+//      final polish call 26) with the specs that do send one.
 //   3. The four §21.4 admin tasks with the keyboard alone: set up the check-in line (the project page),
 //      approve a field entry, publish an update, and the contacts list's Select more
 //      (the inquiries spreadsheet download by keyboard is in

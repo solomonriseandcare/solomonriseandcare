@@ -1,7 +1,7 @@
 // Data and Spending & traffic on a desktop (brief 2.9, 2.10): the period chips and the
 // "Show the numbers" tables work from the keyboard, a spreadsheet downloads through its
-// confirmation page with the keyboard alone, an editor sees no downloads, and both
-// screens pass axe. The cost card shows "Not connected yet" here: the e2e server never
+// confirmation page with the keyboard alone, a View only account sees no downloads
+// and a Website editor cannot open either screen (R23), and both screens pass axe. The cost card shows "Not connected yet" here: the e2e server never
 // calls AWS (COST_EXPLORER is off outside production). Final polish: the custom range
 // (R30) and the Indicators filter (R31) from the keyboard.
 //
