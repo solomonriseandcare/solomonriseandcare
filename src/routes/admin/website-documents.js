@@ -12,7 +12,8 @@
 // choose the PDF again. public/js/admin/website-documents.js only keeps focus on the
 // moved row's button after Move up / Move down.
 //
-// Who: website.view sees the list (View only: read-only); website.edit adds, changes,
+// Who: website.view sees the list and the forms (View only: read-only, nothing to
+// send); website.edit adds, changes,
 // moves and deletes; website.publish puts a document on the website or takes it off,
 // and is needed for any change to a published one (liveChangesNeedAdmin, 403
 // approval_required, shown as a flash).
@@ -202,12 +203,14 @@ async function renderForm(req, res, { doc = null, values = {}, errors = {}, stat
       yearMax: documentYearMax(),
       action: doc ? `${HOME}/${doc.id}` : HOME,
       canPublish: can(req.user, 'website.publish'),
+      // R-DOCS Accept 4: View only gets 200 on every GET; the form is drawn read-only.
+      readOnly: !can(req.user, 'website.edit'),
     },
     { layout: 'admin' },
   );
 }
 
-router.get('/website/documents/new', canEdit, async (req, res) => {
+router.get('/website/documents/new', canView, async (req, res) => {
   const values = (await fromReport(req)) ?? {};
   return renderForm(req, res, { values });
 });
@@ -235,12 +238,15 @@ function docId(req) {
   return Number(req.params.id);
 }
 
-router.get('/website/documents/:id/edit', canEdit, async (req, res) => {
+router.get('/website/documents/:id/edit', canView, async (req, res) => {
   const doc = await getDocument(docId(req));
   const values = {
     title: doc.title,
     category: doc.category,
-    periodYear: doc.periodYear != null ? String(doc.periodYear) : '',
+    // An older row of a yearly section may have no year of its own: offer the year the
+    // public page lists it under (its date's, else the year it was published), so
+    // saving it doesn't stop at a box the admin never filled (review 2026-12-02).
+    periodYear: doc.periodYear != null ? String(doc.periodYear) : doc.isYearly && doc.year != null ? String(doc.year) : '',
     periodLabel: doc.periodLabel ?? '',
     documentDate: doc.documentDate ?? '',
     description: doc.description ?? '',

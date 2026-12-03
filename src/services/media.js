@@ -1341,10 +1341,12 @@ export async function listDocumentFiles() {
 
 /**
  * The PDF a document form names: a new upload (checked, then stored now, in `trx`) or
- * a library file (checked when it is published). `tagged` is false for an untagged
- * upload, null when nothing was uploaded.
+ * a library file. A library file is checked the same way when it becomes the
+ * document's PDF (review 2026-12-02: a published document shows it at once, and
+ * library uploads are not checked), not when it is the one the document already has.
+ * `tagged` is false for an untagged PDF, null when no new PDF was chosen.
  */
-async function documentFile(trx, actor, req, { file, mediaId }) {
+async function documentFile(trx, actor, req, { file, mediaId, currentMediaId = null }) {
   if (file?.length) {
     const { kind, info } = checkLibraryUpload(file);
     if (kind !== 'document') throw new HttpError(422, 'wrong_type', 'Reports and documents must be PDF files. Choose a PDF.', { field: 'file' });
@@ -1363,7 +1365,16 @@ async function documentFile(trx, actor, req, { file, mediaId }) {
   if (mediaId) {
     const ok = await trx('media as m').where({ 'm.id': mediaId, 'm.kind': 'document' }).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).first('m.id');
     if (!ok) throw new HttpError(422, 'media_not_found', 'That PDF was not found. It may have been deleted.', { field: 'mediaId' });
-    return { id: mediaId, tagged: null };
+    if (mediaId === currentMediaId) return { id: mediaId, tagged: null };
+    const blob = await trx('media_blobs').where({ media_id: mediaId }).first('data');
+    try {
+      const { tagged } = checkPublicPdf(blob?.data ?? null);
+      return { id: mediaId, tagged };
+    } catch (err) {
+      // The same refusal, pointed at the box where the PDF was chosen.
+      if (err instanceof HttpError && err.details?.field === 'file') throw new HttpError(err.status, err.code, err.message, { field: 'mediaId' });
+      throw err;
+    }
   }
   return { id: null, tagged: null };
 }
@@ -1417,7 +1428,9 @@ const UPDATE_COLUMNS = { title: 'title', category: 'category', periodLabel: 'per
 
 /**
  * Change a document's title, section, year, period, date, description or file. A field
- * left out (undefined) stays as it is; '' or null clears an optional one. A published
+ * left out (undefined) stays as it is; '' or null clears an optional one. requireYear
+ * (the screen and the API) asks for a year in a yearly section when the section or the
+ * year is sent. A new PDF, uploaded or chosen, is checked (checkPublicPdf). A published
  * one stays published, so the change is public at once: only someone who may publish
  * can make one (liveChangesNeedAdmin; 403 approval_required). Moving it to another
  * group (section or year) puts it first-by-date there (sort_order 0).
@@ -1435,8 +1448,12 @@ export async function updateDocument(id, input, { file = null, user = null, req 
     const given = input ?? {};
     const current = { title: row.title, category: row.category, periodLabel: row.period_label, periodYear: row.period_year, documentDate: row.document_date, description: row.description };
     const merged = Object.fromEntries(Object.keys(current).map((k) => [k, given[k] === undefined ? current[k] : given[k]]));
-    const f = parseDocumentInput({ ...merged, mediaId: given.mediaId }, { requireYear });
-    const pdf = await documentFile(trx, actor, req, { file, mediaId: f.mediaId });
+    // The year rule applies when the section or the year is part of the change, so a
+    // change that leaves both out (a title-only PATCH) still works on an older row of a
+    // yearly section that has no year (review 2026-12-02; nothing was backfilled).
+    const yearInPlay = given.category !== undefined || given.periodYear !== undefined;
+    const f = parseDocumentInput({ ...merged, mediaId: given.mediaId }, { requireYear: requireYear && yearInPlay });
+    const pdf = await documentFile(trx, actor, req, { file, mediaId: f.mediaId, currentMediaId: row.media_id });
     tagged = pdf.tagged;
     const next = Object.fromEntries(Object.entries(UPDATE_COLUMNS).map(([k, col]) => [col, f[k] ?? null]));
     next.media_id = pdf.id ?? row.media_id;

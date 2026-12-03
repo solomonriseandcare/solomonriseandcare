@@ -9,8 +9,9 @@ let seq = 0;
 
 /**
  * Assemble a PDF from object bodies (object n is bodies[n - 1]). A body is a string, or
- * {dict, stream: Buffer} for a stream object (its /Length is filled in).
- * @param {Array<string|{dict: string, stream: Buffer}>} bodies
+ * {dict, stream: Buffer, keyword?} for a stream object (its /Length is filled in;
+ * keyword is what comes between ">>" and the data, "\nstream\n" by default).
+ * @param {Array<string|{dict: string, stream: Buffer, keyword?: string}>} bodies
  * @param {{trailer?: string, padTo?: number, unique?: boolean}} [opts]
  *   trailer: extra trailer entries; padTo: grow the file to this many bytes with a comment;
  *   unique (default true): a comment that makes each file's bytes (and SHA-256) new
@@ -25,7 +26,7 @@ export function buildPdf(bodies, { trailer = '', padTo = 0, unique = true } = {}
     const chunk =
       typeof body === 'string'
         ? Buffer.from(`${i + 1} 0 obj\n${body}\nendobj\n`, 'latin1')
-        : Buffer.concat([Buffer.from(`${i + 1} 0 obj\n<< ${body.dict} /Length ${body.stream.length} >>\nstream\n`, 'latin1'), body.stream, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+        : Buffer.concat([Buffer.from(`${i + 1} 0 obj\n<< ${body.dict} /Length ${body.stream.length} >>${body.keyword ?? '\nstream\n'}`, 'latin1'), body.stream, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
     parts.push(chunk);
     length += chunk.length;
   });
@@ -64,6 +65,30 @@ export function cleanPdf({ tagged = true, openAction = false, uri = false, padTo
 /** A catalog whose open action is the given dictionary text (plain, uncompressed). */
 const withCatalogEntry = (entry) => buildPdf([`<< /Type /Catalog /Pages 2 0 R ${entry} >>`, PAGES, PAGE]);
 
+/** The objects of an object stream holding a script action (object 4), and its /First. */
+const SCRIPT_OBJECTS = (() => {
+  const header = '4 0 ';
+  return { content: Buffer.from(`${header}<< /S /JavaScript /JS (app.alert\\(1\\)) >>`, 'latin1'), first: header.length };
+})();
+
+/** A PDF whose object 4 (the open action) sits in a compressed stream described by `dict`. */
+const scriptInStream = (dict, { data = zlib.deflateSync(SCRIPT_OBJECTS.content), keyword } = {}) =>
+  buildPdf(['<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>', PAGES, PAGE, { dict, stream: data, keyword }]);
+
+/** PNG "Up" predictor rows (/Predictor 12) of `columns` bytes, as a writer makes them. */
+function pngUpRows(bytes, columns) {
+  const rows = [];
+  for (let r = 0; r < bytes.length; r += columns) {
+    const row = Buffer.alloc(columns);
+    bytes.copy(row, 0, r, Math.min(bytes.length, r + columns));
+    const out = Buffer.alloc(columns + 1);
+    out[0] = 2;
+    for (let k = 0; k < columns; k += 1) out[k + 1] = (row[k] - (r ? bytes[r - columns + k] ?? 0 : 0)) & 0xff;
+    rows.push(out);
+  }
+  return Buffer.concat(rows);
+}
+
 /** Each kind of active content the check refuses (pdf_active_content). */
 export const activePdfs = {
   /** /JS in a plain dictionary. */
@@ -83,6 +108,34 @@ export const activePdfs = {
   /** /JavaScript written with a #xx escape. */
   escapedJavaScript: () => withCatalogEntry('/OpenAction << /S /J#61vaScript >>'),
   launch: () => withCatalogEntry('/OpenAction << /S /Launch /F (calc.exe) >>'),
+  // Shapes from the review of 2026-12-02: each once slipped past an earlier version of
+  // the check, and a viewer still reads the script.
+  /** A key containing "obj" after /Filter (the dictionary was once taken after the last "obj"). */
+  objStreamKeyWithObj: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode /Zobj 0`),
+  /** A string "(obj)" after /Filter. */
+  objStreamStringObj: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode /Subj (obj)`),
+  /** The dictionary padded past 2 kB with a long string. */
+  objStreamPadded: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode /Pad (${'x'.repeat(2100)})`),
+  /** The dictionary padded past 2 kB with spaces. */
+  objStreamSpaces: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode${' '.repeat(2100)}`),
+  /** A PNG predictor: the inflated bytes are rows of differences, not the names. */
+  objStreamPredictor: () =>
+    scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >>`, {
+      data: zlib.deflateSync(pngUpRows(SCRIPT_OBJECTS.content, 4)),
+    }),
+  /** "stream", a space, then the line break. */
+  objStreamSpaceBeforeEol: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode`, { keyword: '\nstream \n' }),
+  /** No /Type /ObjStm (pdf.js finds object streams through the cross-reference data), marked as a picture. */
+  objStreamCalledImage: () => scriptInStream(`/Subtype /Image /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode`),
+  /** A "stream" inside a string before it once swallowed the object stream as its data. */
+  objStreamAfterFakeStream: () =>
+    buildPdf([
+      '<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>',
+      PAGES,
+      PAGE,
+      '(a string with\nstream\nin it)',
+      { dict: `/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode`, stream: zlib.deflateSync(SCRIPT_OBJECTS.content) },
+    ]),
   embeddedFile: () =>
     buildPdf([
       '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>',
@@ -91,6 +144,21 @@ export const activePdfs = {
       { dict: '/Type /EmbeddedFile', stream: Buffer.from('MZ not really a program', 'latin1') },
     ]),
 };
+
+/** Object streams whose data can't be checked (pdf_unreadable). */
+export const unreadablePdfs = {
+  /** No /Type /ObjStm and a filter other than Flate (pdf.js decodes it). */
+  objStreamHexFilter: () => scriptInStream(`/N 1 /First ${SCRIPT_OBJECTS.first} /Filter /ASCIIHexDecode`, { data: Buffer.from(SCRIPT_OBJECTS.content.toString('hex'), 'latin1') }),
+  /** A comment inside the dictionary. */
+  commentInDictionary: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /FlateDecode %)\n`),
+  /** /F (pdf.js's short /Filter) beside /Filter. */
+  twoFilters: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /F /ASCIIHexDecode /Filter /FlateDecode`),
+  /** /Filter given twice. */
+  repeatedFilter: () => scriptInStream(`/Type /ObjStm /N 1 /First ${SCRIPT_OBJECTS.first} /Filter /ASCIIHexDecode /Filter /FlateDecode`),
+};
+
+/** A Flate stream that inflates to `text` repeated `times` (bounded-work tests). */
+export const inflatingText = (text, times) => buildPdf(['<< /Type /Catalog /Pages 2 0 R >>', PAGES, PAGE, { dict: '/Filter /FlateDecode', stream: zlib.deflateSync(Buffer.from(text.repeat(times), 'latin1'), { level: 9 }) }]);
 
 /** An /Encrypt entry in the trailer (pdf_encrypted). */
 export const encryptedPdf = () =>

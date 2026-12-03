@@ -5,7 +5,8 @@
   links go to each field; the summary takes focus (autofocus; no script needed), and
   each field's error is joined to it with aria-describedby. Saving never publishes.
   Locals: doc (null when adding), values, errors, sections (DOCUMENT_SECTIONS), files
-  (PDFs already uploaded), pdfMb, yearMin, yearMax, action.
+  (PDFs already uploaded), pdfMb, yearMin, yearMax, action, readOnly (View only: every
+  control disabled and no Save button; R-DOCS Accept 4).
 %>
 <%
   const v = values ?? {};
@@ -15,7 +16,7 @@
   const order = ['_form', 'file', 'mediaId', 'title', 'category', 'periodYear', 'periodLabel', 'documentDate', 'description'];
   const listed = order.filter((k) => err[k]);
   const described = (name, help) => [help ? `${ids[name] ?? name}-help` : null, err[name] ? `${ids[name] ?? name}-error` : null].filter(Boolean).join(' ');
-  const invalid = (name) => (err[name] ? ' aria-invalid="true"' : '');
+  const invalid = (name) => (err[name] ? ' aria-invalid="true"' : '') + (readOnly ? ' disabled' : '');
 %>
 <%- include('../../../partials/admin/page-header', {
   title: doc ? `Change “${doc.title}”` : 'Add a document',
@@ -24,6 +25,9 @@
   help: guideAnchor,
 }) %>
 
+<% if (readOnly) { -%>
+<p class="notice" data-doc-readonly>Your account can look at the website but not change it, so this form can’t be saved.</p>
+<% } -%>
 <form class="panel web-doc-form" method="post" enctype="multipart/form-data" action="<%= action %>?_csrf=<%= encodeURIComponent(csrfToken) %>" novalidate data-doc-form>
 <% if (listed.length) { -%>
   <div class="notice notice--error" role="alert" tabindex="-1" autofocus id="doc-errors" aria-labelledby="doc-errors-title" data-form-errors>
@@ -125,8 +129,10 @@
 
   <p class="field__help">Saving does not put the document on the website<% if (doc?.isPublished) { %> (this one is on the website already, so changes show there at once)<% } %>.</p>
   <p class="button-row">
+<% if (!readOnly) { -%>
     <button type="submit" class="button button--primary"><%= doc ? 'Save changes' : 'Add document' %></button>
-    <a class="button" href="<%= doc ? `/admin/website/documents#doc-${doc.id}` : '/admin/website/documents' %>">Cancel</a>
+<% } -%>
+    <a class="button" href="<%= doc ? `/admin/website/documents#doc-${doc.id}` : '/admin/website/documents' %>"><%= readOnly ? 'Back to Reports & documents' : 'Cancel' %></a>
   </p>
 </form>
 

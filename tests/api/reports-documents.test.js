@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
-import { activePdfs, cleanPdf, encryptedPdf, inflatingPdf, tinyPng } from '../helpers/pdf-fixtures.js';
+import { activePdfs, cleanPdf, encryptedPdf, inflatingPdf, tinyPng, unreadablePdfs } from '../helpers/pdf-fixtures.js';
 
 const { request, db } = await createTestApp();
 const cms = await import('../../src/services/cms.js');
@@ -93,6 +93,16 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
     ['/J#61vaScript', activePdfs.escapedJavaScript, 422, 'pdf_active_content'],
     ['/Launch', activePdfs.launch, 422, 'pdf_active_content'],
     ['/EmbeddedFile', activePdfs.embeddedFile, 422, 'pdf_active_content'],
+    // Review of 2026-12-02: object-stream shapes that once slipped past the check.
+    ['an object stream with a key containing "obj"', activePdfs.objStreamKeyWithObj, 422, 'pdf_active_content'],
+    ['an object stream with the string "(obj)"', activePdfs.objStreamStringObj, 422, 'pdf_active_content'],
+    ['an object stream whose dictionary is padded past 2 kB', activePdfs.objStreamPadded, 422, 'pdf_active_content'],
+    ['an object stream padded with 2,100 spaces', activePdfs.objStreamSpaces, 422, 'pdf_active_content'],
+    ['an object stream with a PNG predictor', activePdfs.objStreamPredictor, 422, 'pdf_active_content'],
+    ['"stream", a space, then the line break', activePdfs.objStreamSpaceBeforeEol, 422, 'pdf_active_content'],
+    ['an object stream marked /Subtype /Image', activePdfs.objStreamCalledImage, 422, 'pdf_active_content'],
+    ['an object stream after a "stream" inside a string', activePdfs.objStreamAfterFakeStream, 422, 'pdf_active_content'],
+    ['an object stream with another filter', unreadablePdfs.objStreamHexFilter, 422, 'pdf_unreadable'],
     ['an /Encrypt trailer', encryptedPdf, 422, 'pdf_encrypted'],
     ['a stream that inflates past the budget', () => inflatingPdf(64 * 1024 * 1024), 422, 'pdf_unreadable'],
   ];
@@ -236,13 +246,25 @@ describe('Accept 4: guards', () => {
     assert.ok(await db('audit_log').where({ action: 'document.delete', entity_id: String(added[1]) }).first('id'));
   });
 
-  test('View only gets 200 on the list and 403 on every POST; the list has no buttons for them', async () => {
+  test('View only gets 200 on every GET (the forms read-only) and 403 on every POST; the list has no buttons for them', async () => {
     const doc = await add({ title: 'Viewer target', category: 'policy' });
     const list = await request.get('/admin/website/documents').set('Cookie', people.viewer.cookie).expect(200);
     const row = html(list).querySelector(`#doc-${doc.id}`);
     assert.ok(row, 'the document is listed');
     assert.equal(row.querySelectorAll('button, form').length, 0, 'read-only');
     await request.get(`/admin/website/documents/${doc.id}`).set('Cookie', people.viewer.cookie).expect(303);
+    for (const path of ['/admin/website/documents/new', `/admin/website/documents/${doc.id}/edit`]) {
+      const page = html(await request.get(path).set('Cookie', people.viewer.cookie).expect(200));
+      assert.ok(page.querySelector('[data-doc-readonly]'), `${path}: says it is read-only`);
+      const controls = page.querySelectorAll('[data-doc-form] input, [data-doc-form] select');
+      assert.ok(controls.length >= 5);
+      assert.ok(controls.every((c) => c.hasAttribute('disabled')), `${path}: every control disabled`);
+      assert.equal(page.querySelectorAll('[data-doc-form] button[type="submit"]').length, 0, `${path}: nothing to send`);
+    }
+    // An editor's form is not read-only.
+    const editorForm = html(await request.get(`/admin/website/documents/${doc.id}/edit`).set('Cookie', people.editor.cookie).expect(200));
+    assert.equal(editorForm.querySelector('[data-doc-readonly]'), null);
+    assert.ok(editorForm.querySelector('[data-doc-form] button[type="submit"]'));
     await form(people.viewer, '/admin/website/documents').field('title', 'x').field('category', 'policy').attach('file', cleanPdf(), { filename: 'x.pdf', contentType: 'application/pdf' }).expect(403);
     await form(people.viewer, `/admin/website/documents/${doc.id}`).field('title', 'x').field('category', 'policy').expect(403);
     for (const action of ['publish', 'unpublish', 'move', 'delete']) await post(people.viewer, `/admin/website/documents/${doc.id}/${action}`, { direction: 'up' }).expect(403);
@@ -307,8 +329,9 @@ describe('Accept 5: serving', () => {
     const screen = await post(people.admin, `/admin/website/documents/${row.id}/publish`).expect(303);
     const list = await request.get(screen.headers.location.split('#')[0]).set('Cookie', people.admin.cookie).expect(200);
     assert.match(list.text, /parts that run or open other files/);
-    // A library PDF chosen by id is checked at publish too.
-    const chosen = await add({ title: 'Chosen by id', category: 'policy', mediaId: await storedPdf(encryptedPdf()) }, null);
+    // A library PDF chosen by id is checked when it is chosen (below, the review's
+    // library tests) and again at publish, here on a row written straight to the table.
+    const [chosen] = await db('public_documents').insert({ title: 'Chosen by id', category: 'policy', media_id: await storedPdf(encryptedPdf()) }).returning('id');
     const enc = await api(people.admin, 'post', `/api/admin/documents/${chosen.id}/publish`).send({}).expect(422);
     assert.equal(enc.body.error.code, 'pdf_encrypted');
   });
@@ -517,9 +540,87 @@ describe('Accept 7: the public page /about/reports', () => {
     // page has its own title and description, the tags' sources.
     const og = doc.querySelectorAll('meta[property^="og:"]');
     if (og.length) assert.ok(og.some((m) => m.getAttribute('property') === 'og:title'));
+    // No script of its own: none in the page body, and only the layout's shared ones in
+    // the head (the same as a page with none, Accountability).
+    assert.equal(doc.querySelectorAll('main script').length, 0);
+    const scriptsOf = (d) => d.querySelectorAll('script[src]').map((x) => x.getAttribute('src').split('?')[0]).sort();
+    const { doc: plainPage } = await publicPage('/about/accountability');
+    assert.deepEqual(scriptsOf(doc), scriptsOf(plainPage));
+    assert.equal(doc.querySelectorAll('script:not([src])').filter((x) => x.getAttribute('type') !== 'application/json').length, 0, 'no inline script');
     for (const key of ['reports.updated', 'reports.glance.heading', 'reports.latest.heading', 'reports.jump.heading', 'reports.item.file', 'reports.item.date', 'reports.empty_note', 'reports.request.heading', 'reports.request.body']) {
       assert.ok(cms.isDeclared(key), key);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// Review of 2026-12-02 (security): every way a PDF reaches a published document is
+// checked, not only uploads and publishing.
+describe('Review: library picks, replacements and older rows', () => {
+  /** A PDF put in the media library the ordinary way (library uploads are not checked). */
+  async function libraryPdf(bytes) {
+    const res = await api(people.editor, 'post', '/api/admin/media').attach('file', bytes, { filename: 'lib.pdf', contentType: 'application/pdf' });
+    assert.ok([200, 201].includes(res.status), JSON.stringify(res.body));
+    return res.body.item.id;
+  }
+
+  test('a published document switched to a library PDF with active content is refused on the screen and through the API; the old PDF stays', async () => {
+    const doc = await add({ title: '2025 annual report', category: 'annual_report', periodYear: '2025' });
+    await publish(doc);
+    const launch = await libraryPdf(activePdfs.launch());
+    const screen = await form(people.editor, `/admin/website/documents/${doc.id}`).field('title', doc.title).field('category', 'annual_report').field('periodYear', '2025').field('mediaId', launch).expect(422);
+    assert.match(html(screen).querySelector('#doc-media-error').text, /parts that run or open other files/);
+    const embedded = await libraryPdf(activePdfs.embeddedFile());
+    const patch = await api(people.editor, 'patch', `/api/admin/documents/${doc.id}`).field('mediaId', embedded).expect(422);
+    assert.equal(patch.body.error.code, 'pdf_active_content');
+    assert.equal(patch.body.error.details.field, 'mediaId');
+    const row = await db('public_documents').where({ id: doc.id }).first();
+    assert.equal(row.media_id, doc.mediaId, 'the document keeps its checked PDF');
+    assert.equal(row.is_published, true);
+    for (const id of [launch, embedded]) await request.get(`/media/${id}`).expect(404);
+    // Adding a document from an unsafe library PDF is refused the same way.
+    const created = await api(people.editor, 'post', '/api/admin/documents').field('title', 'From the library').field('category', 'policy').field('mediaId', await libraryPdf(encryptedPdf()));
+    assert.equal(created.status, 422);
+    assert.equal(created.body.error.code, 'pdf_encrypted');
+    // A clean library PDF is accepted, and an untagged one brings the note.
+    const clean = await libraryPdf(cleanPdf({ tagged: false }));
+    const ok = await api(people.editor, 'patch', `/api/admin/documents/${doc.id}`).field('mediaId', clean).expect(200);
+    assert.equal(ok.body.document.mediaId, clean);
+    await request.get(`/media/${clean}`).expect(200);
+  });
+
+  test(
+    'replacing a published document’s PDF in the media library with active content is refused, and the served bytes are unchanged',
+    { todo: 'web-docs request 21: replaceLibraryFile (outside the documents section) must run checkPublicPdf for a document' },
+    async () => {
+      const doc = await add({ title: 'Replace target', category: 'policy' });
+      await publish(doc);
+      const before = (await request.get(`/media/${doc.mediaId}`).expect(200)).body;
+      const res = await api(people.admin, 'post', `/api/admin/media/${doc.mediaId}/replace`).attach('file', activePdfs.js(), { filename: 'r.pdf', contentType: 'application/pdf' });
+      try {
+        assert.equal(res.status, 422, JSON.stringify(res.body));
+        assert.equal(res.body.error.code, 'pdf_active_content');
+        const after = (await request.get(`/media/${doc.mediaId}`).expect(200)).body;
+        assert.ok(Buffer.compare(Buffer.from(after), Buffer.from(before)) === 0);
+      } finally {
+        await api(people.admin, 'post', `/api/admin/documents/${doc.id}/unpublish`).send({});
+      }
+    },
+  );
+
+  test('an older row of a yearly section with no year: a title-only PATCH works, a change of section or year asks for one, and the form offers the year it is listed under', async () => {
+    const mediaId = await storedPdf(cleanPdf());
+    const [row] = await db('public_documents').insert({ title: 'Older annual report', category: 'annual_report', media_id: mediaId, is_published: true, published_at: new Date('2024-07-01T12:00:00Z') }).returning('id');
+    const res = await api(people.admin, 'patch', `/api/admin/documents/${row.id}`).field('title', 'Older annual report, renamed').expect(200);
+    assert.equal(res.body.document.title, 'Older annual report, renamed');
+    assert.equal(res.body.document.periodYear, null);
+    const asked = await api(people.admin, 'patch', `/api/admin/documents/${row.id}`).field('category', 'annual_report').expect(400);
+    assert.equal(asked.body.error.details.fields[0].path, 'periodYear');
+    const page = html(await request.get(`/admin/website/documents/${row.id}/edit`).set('Cookie', people.admin.cookie).expect(200));
+    assert.equal(page.querySelector('#doc-year').getAttribute('value'), '2024');
+    await form(people.admin, `/admin/website/documents/${row.id}`).field('title', 'Older annual report').field('category', 'annual_report').field('periodYear', '2024').expect(303);
+    assert.equal((await db('public_documents').where({ id: row.id }).first()).period_year, 2024);
+    await db('public_documents').where({ id: row.id }).del();
   });
 });
 
