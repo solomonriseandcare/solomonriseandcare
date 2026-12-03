@@ -12,8 +12,9 @@
 // Set-up: one app and database. Requests that reach a limiter but are cheap to answer
 // are used as probes (an empty field post fails validation with 400, a malformed media
 // id answers 404), so hundreds of requests run quickly while every one is counted.
-// X-Forwarded-For sets the client address (the app trusts the load balancer's hop),
-// so different "visitors" can be simulated from one test process. burst() sends
+// X-Forwarded-For sets the client address: the app trusts two proxy hops (the load
+// balancer and nginx, src/app.js), so "<client>, <load balancer>" reads as that client
+// and different "visitors" can be simulated from one test process. burst() sends
 // requests in small parallel batches.
 
 import { test, describe, beforeEach } from 'node:test';
