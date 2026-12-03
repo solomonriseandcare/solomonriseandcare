@@ -8048,23 +8048,24 @@ yet, so `APP_VERSION` is not bumped again.
 
 - **Where people see it.** The manifest's `name`; the page title and strings.json
   `app.name` in English and Pijin, which app.js uses for the tab title, the sign-in gate's
-  heading and its top bar; the staff sign-in page ("Sign in to the SRCA admin or Rise On The
-  Go."), the admin's one-time notice for an account that can't use it, and the footer link
-  field staff see once signed in. In the admin, wherever staff are told to open or use it,
-  or where something comes from it or shows in it: the sidebar ("Open Rise OnTheGo" and
-  the field-only note), Team (the Field staff role's help, "Also works in Rise OnTheGo",
-  "+ Rise OnTheGo" in role names and so in invite emails and Activity, the person card's
-  project line and last-active place), the project page's field team and progress notes,
-  Stories (the From column and the untitled story's title), Businesses, Recently deleted
-  and bulk delete, the Contact us line in Settings → Notifications, the headings of Team →
-  Field app help, the staff alert email's sentence, the error page's button ("Go to Rise On
-  The Go"), the server's error messages, and the Data screen's descriptions and column
-  names ("Rise OnTheGo version", "Language in Rise OnTheGo"). The Admin guide and the
-  README name it for staff. CMS blocks nobody edited follow the new defaults at the next
-  boot (cms.js `refreshUntouched`); a block staff already edited keeps their words.
+  heading and its top bar; the staff sign-in page ("Sign in to the SRCA admin or Rise
+  OnTheGo."), the admin's one-time notice for an account that can't use it, and the footer
+  link field staff see once signed in. In the admin, wherever staff are told to open or
+  use it, or where something comes from it or shows in it: the sidebar ("Open Rise
+  OnTheGo" and the field-only note), Team (the Field staff role's help, "Also works in
+  Rise OnTheGo", "+ Rise OnTheGo" in role names and so in invite emails and Activity, the
+  person card's project line and last-active place), the project page's field team and
+  progress notes, Stories (the From column and the untitled story's title), Businesses,
+  Recently deleted and bulk delete, the Contact us line in Settings → Notifications, the
+  headings of Team → Field app help, the staff alert email's sentence, the error page's
+  button ("Go to Rise OnTheGo"), the server's error messages, and the Data screen's
+  descriptions and column names ("Rise OnTheGo version", "Language in Rise OnTheGo"). The
+  Admin guide and the README name it for staff. CMS blocks nobody edited follow the new
+  defaults at the next boot (cms.js `refreshUntouched`); a block staff already edited
+  keeps their words.
 - **`short_name` is "Rise".** The home screen shows `short_name`, and Android cuts launcher
-  labels at about 12 characters: the full name (14) would read "Rise On The…". "Rise" is
-  its first word and the one SRCA's own name ("Rise & Care") shares.
+  labels at about 12 characters: the full name (12, at that limit) could read "Rise
+  OnThe…". "Rise" is its first word and the one SRCA's own name ("Rise & Care") shares.
 - **Phones that already have it.** A phone that installed the app from Chrome picks up the
   new name with Chrome's own manifest update check, which can take a day or more. The
   sideloaded Android (TWA) app keeps its old launcher label until Julian rebuilds it with
