@@ -4,6 +4,14 @@
 // database, the Share kit (link on this site only, buttons, flyer save with its audit,
 // the out-of-date mark, photos without people only) and the admin-only QR code. Public
 // pages without a form still set no cookie and keep their Cache-Control.
+//
+// Set-up: one app and database for the file, with the CMS registry synced. The share
+// link builder (src/services/share-links.js) is tested directly as plain functions;
+// everything else goes through real pages. Staff in the Share kit group sign in through
+// the real /login and /mfa flow (createUser + signIn). Flyer uploads are real PNGs made
+// in memory with pngjs, so the image checks see true pictures. Nothing is ever posted
+// to a social network: the buttons are plain links, and the outbound block would stop
+// any call anyway.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,6 +44,9 @@ before(async () => {
   cms.clearCache();
 });
 
+// Pure functions: each platform's share address, encoded; any link that is not a
+// path on this site falls back to Home (no open redirect through our share buttons);
+// X's length rule (a link always counts 23 characters).
 describe('share links and X’s count (unit)', () => {
   test('each platform’s address is built and encoded', () => {
     const l = shareLinks({ origin: 'https://solomonriseandcare.org', link: '/about/impact?x=1&y=2', caption: 'Rise & care: see #SRCA' });
@@ -63,6 +74,8 @@ describe('share links and X’s count (unit)', () => {
   });
 });
 
+// The footer section on every public page must work without JavaScript (plain links
+// and the link as text) and add no script of its own beyond its JSON data.
 describe('the footer’s share section (every public page)', () => {
   for (const path of ['/', '/about', '/contact', '/share']) {
     test(`${path}: heading, platform buttons as plain links, Copy link and the link as text`, async () => {
@@ -122,6 +135,8 @@ describe('the footer’s share section (every public page)', () => {
     for (const words of buttons) assert.doesNotMatch(words, /post|fill|draft/i, words);
   });
 
+  // Adding the share section must not turn public pages into cookie-setting or
+  // uncacheable pages, which would hurt the CDN cache and privacy.
   test('a public page without a form sets no cookie and keeps its Cache-Control', async () => {
     for (const path of ['/', '/about', '/share']) {
       const res = await request.get(path).expect(200);
@@ -131,6 +146,8 @@ describe('the footer’s share section (every public page)', () => {
   });
 });
 
+// The share page and the social preview tags. Only public pages carry Open Graph
+// tags; staff and sign-in pages never describe themselves to social networks.
 describe('the share page and Open Graph tags', () => {
   test('the share page works without JavaScript: flyers, downloads, caption, steps for each app, the link', async () => {
     const doc = html(await request.get('/share').expect(200));
@@ -195,6 +212,10 @@ describe('the share page and Open Graph tags', () => {
   });
 });
 
+// The Share kit (Website editor) and the QR code. The link and the QR address must
+// be on this site; flyers must be real images within the size limit, may only use
+// photos with nobody in them, and a flyer that quotes a figure is marked out of date
+// when the figure on the website changes.
 describe('Share kit (website.publish) and the QR code (website.view)', () => {
   let a;
   let csrf;
@@ -342,6 +363,7 @@ describe('Share kit (website.publish) and the QR code (website.view)', () => {
     assert.ok(doc.querySelector('[data-flyer-size="square"] [data-flyer-stale]'), 'Out of date, make it again');
   });
 
+  // The person here has View only, so no website.publish: saves are refused with 403.
   test('a Website editor without website.publish cannot save; signed-out visitors cannot reach the Share kit', async () => {
     const viewer = await createUser({ roles: ['viewer'] });
     const v = agent();
