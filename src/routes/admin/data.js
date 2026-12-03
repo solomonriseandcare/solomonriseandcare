@@ -28,6 +28,7 @@ import { RANGES, rangeWindow, insightsData, bucketLabels, resolvePeriod, periodQ
 import { exportSpec, countExport, exportFile, exportFilename, downloadList } from '../../services/exports.js';
 import { indicatorReadings, indicatorFilterChoices, parseIndicatorFilters } from '../../services/indicator-readings.js';
 import { crmClock } from '../../services/crm.js';
+import { filterChips } from '../../admin/filters.js';
 import { columnChart, barList } from '../../admin/charts.js';
 
 const router = Router();
@@ -42,7 +43,7 @@ const DOWNLOAD_GUARDS = Object.freeze({
 });
 // Object.hasOwn: a kind like "constructor", "toString" or "__proto__" would otherwise
 // find Object.prototype's own function, which never calls next (the request hangs) or
-// throws (500). Only the four kinds above are downloads (finding SC-4).
+// throws (500). Only the five kinds above are downloads (finding SC-4).
 function downloadGuard(req, res, next) {
   const kind = req.params.kind;
   const guard = Object.hasOwn(DOWNLOAD_GUARDS, kind) ? DOWNLOAD_GUARDS[kind] : null;
@@ -53,6 +54,34 @@ function downloadGuard(req, res, next) {
 const fmt = (n) => Number(n ?? 0).toLocaleString('en-US');
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 const dayText = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+
+/**
+ * The Indicators filters that are on, as removable chips (DECISIONS §60) inside the
+ * filter form: each chip's link keeps the period and the other filters. On a phone the
+ * shell opens a folded toolbar and counts its chips ("Filters (2 on)").
+ */
+function indicatorChips(filters, choices, period) {
+  const hrefFor = (f) => {
+    const qs = new URLSearchParams(period);
+    if (f.q) qs.set('q', f.q);
+    if (f.project) qs.set('project', String(f.project));
+    if (f.pillar) qs.set('pillar', f.pillar);
+    if (f.removed) qs.set('removed', '1');
+    return `/admin/data?${qs}#indicators`;
+  };
+  const projectName = (id) => choices.projects.find((p) => p.id === id)?.name ?? `Project ${id}`;
+  const pillarName = (key) => choices.pillars.find((p) => p.key === key)?.name ?? key;
+  return filterChips(
+    filters,
+    [
+      { key: 'q', label: 'Search', text: String },
+      { key: 'project', label: 'Project', text: projectName },
+      { key: 'pillar', label: 'Area of work', text: pillarName },
+      { key: 'removed', label: 'Removed indicators', text: () => 'Shown' },
+    ],
+    hrefFor,
+  );
+}
 
 // ---------------------------------------------------------------------------------
 // The dashboard
@@ -65,6 +94,9 @@ router.get('/data', canView, async (req, res) => {
   const data = await insightsData(period);
   const { win } = data;
   const [indicators, choices] = await Promise.all([indicatorReadings(win, filters), indicatorFilterChoices()]);
+  // The custom chip and the form start from the period on screen, never before the
+  // first day a custom range may start ("All time" can reach further back).
+  const customFrom = win.from < CUSTOM_FLOOR ? CUSTOM_FLOOR : win.from;
 
   const inq = bucketLabels(data.inquiries.starts, data.inquiries.unit);
   const inquiriesChart = columnChart({
@@ -127,10 +159,10 @@ router.get('/data', canView, async (req, res) => {
       ranges: [
         ...Object.entries(RANGES).map(([key, r]) => ({ key, label: r.label, current: key === range, href: `/admin/data?range=${key}` })),
         // The custom chip opens the current period's dates as a custom range, ready to change.
-        { key: CUSTOM_RANGE, label: CUSTOM_LABEL, current: range === CUSTOM_RANGE, href: `/admin/data?range=${CUSTOM_RANGE}&from=${win.from}&to=${win.to}#range-custom` },
+        { key: CUSTOM_RANGE, label: CUSTOM_LABEL, current: range === CUSTOM_RANGE, href: `/admin/data?range=${CUSTOM_RANGE}&from=${customFrom}&to=${win.to}#range-custom` },
       ],
       custom: {
-        from: period.typed.from ?? win.from,
+        from: period.typed.from ?? customFrom,
         to: period.typed.to ?? win.to,
         min: CUSTOM_FLOOR,
         max: clock.today,
@@ -139,6 +171,7 @@ router.get('/data', canView, async (req, res) => {
       periodQuery: periodQuery(win),
       indicators,
       choices,
+      indicatorFilters: indicatorChips(indicators.filters, choices, periodQuery(win)),
       win,
       stats,
       data,

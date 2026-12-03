@@ -127,14 +127,17 @@ describe('the window (R30)', () => {
     assert.equal(w.short, insights.periodText('2026-09-01', '2026-11-30'));
     assert.equal(insights.periodWordOf(w), '91 days');
   });
-  test('buckets: week up to about three months, then month; the 60-bucket guard stays', async () => {
+  test('buckets: every chart by week up to about three months (92 days, R30), then month; the 60-bucket guard stays', async () => {
     const pair = async (from, to) => {
       const w = await win(from, to);
       return [w.inquiryBucket, w.monthlyBucket];
     };
     assert.deepEqual(await pair('2026-11-01', '2026-11-14'), ['week', 'week']);
     assert.deepEqual(await pair('2026-10-01', '2026-10-31'), ['week', 'week'], '31 days, as Last 30 days');
-    assert.deepEqual(await pair('2026-09-01', '2026-11-30'), ['week', 'month'], '91 days, as Last 3 months');
+    assert.deepEqual(await pair('2026-10-20', '2026-12-02'), ['week', 'week'], '44 days: no partial-month stubs for entries and page views');
+    assert.deepEqual(await pair('2026-09-01', '2026-11-30'), ['week', 'week'], '91 days');
+    assert.deepEqual(await pair('2026-09-01', '2026-12-01'), ['week', 'week'], '92 days');
+    assert.deepEqual(await pair('2026-09-01', '2026-12-02'), ['month', 'month'], '93 days');
     assert.deepEqual(await pair('2026-08-01', '2026-11-30'), ['month', 'month'], '122 days');
     assert.deepEqual(await pair('2025-01-01', '2026-11-30'), ['month', 'month']);
     const one = await win('2026-11-03', '2026-11-03');
@@ -172,6 +175,21 @@ describe('the page (R30)', () => {
     assert.doesNotMatch(junk.text, /<script>/);
     assert.match(junk.text, /id="range-error">Enter the dates as real days/);
   });
+  test('All time reaching before 2025: the Custom range chip and the form start on Jan 1, 2025, a valid page', async () => {
+    await db('page_view_counts').insert({ path: '/', day: '2024-11-15', views: 3 });
+    try {
+      const res = await page(admin, '/admin/data?range=all').expect(200);
+      const chip = new RegExp(`<a class="range-chip" href="/admin/data\\?range=custom&amp;from=2025-01-01&amp;to=${today}#range-custom"`);
+      assert.match(res.text, chip);
+      assert.doesNotMatch(res.text, /from=2024-11-15/);
+      assert.match(res.text, /id="range-from" name="from" value="2025-01-01" min="2025-01-01"/);
+      const followed = await page(admin, `/admin/data?range=custom&from=2025-01-01&to=${today}`).expect(200);
+      assert.doesNotMatch(followed.text, /id="range-error"/);
+      assert.doesNotMatch(followed.text, /aria-invalid="true"/);
+    } finally {
+      await db('page_view_counts').where({ day: '2024-11-15' }).del();
+    }
+  });
   test('download links carry the dates', async () => {
     const from = addDays(today, -14);
     const res = await page(admin, `/admin/data?range=custom&from=${from}&to=${today}`).expect(200);
@@ -198,6 +216,9 @@ describe('downloads for a custom range (R30)', () => {
     assert.deepEqual(rows.map((r) => Number(r['Inquiry number'])).sort((a, b) => a - b), [ids.inside, ids.archived].sort((a, b) => a - b));
     assert.equal(rows.find((r) => Number(r['Inquiry number']) === ids.archived).Archived, 'Yes');
     assert.equal(rows.find((r) => Number(r['Inquiry number']) === ids.inside).Archived, 'No');
+    // D2: an archived message is never "Late", even unanswered past the reply limit.
+    assert.equal(rows.find((r) => Number(r['Inquiry number']) === ids.archived)['Waiting too long for a reply'], 'No');
+    assert.equal(rows.find((r) => Number(r['Inquiry number']) === ids.inside)['Waiting too long for a reply'], 'Yes');
     const audit = await db('audit_log').where({ action: 'crm.export_csv' }).orderBy('id', 'desc').first();
     assert.deepEqual(audit.after.range, { from, to: today });
     assert.equal(audit.after.rowCount, 2);

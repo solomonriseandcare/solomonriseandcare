@@ -55,11 +55,12 @@ const yesNo = (b) => (b ? 'Yes' : 'No');
 const stamp = (conn, column, tz, as) => conn.raw(`to_char(${column} at time zone ?, 'YYYY-MM-DD HH24:MI') as ${as}`, [tz]);
 
 /**
- * SQL: inquiry `alias` has waited longer than the reply limit: not answered and received
- * before the business-day cut-off (the rule the CRM's list and the digest share).
+ * SQL: inquiry `alias` has waited longer than the reply limit: not answered, not
+ * archived (D2: an archived message is never Late) and received before the business-day
+ * cut-off (the rule the CRM's list and the digest share).
  */
 const overdueSql = (alias, clock) => ({
-  sql: `(${alias}.first_staff_response_at is null and ${alias}.submitted_at < ?)`,
+  sql: `(${alias}.first_staff_response_at is null and ${alias}.archived_at is null and ${alias}.submitted_at < ?)`,
   bindings: [clock.submittedBefore],
 });
 

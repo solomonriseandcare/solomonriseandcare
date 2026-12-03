@@ -18,7 +18,9 @@
 //     made on the phone on or before that check-in's last day (due date + window).
 //   - Project progress: today's goal or "ongoing" reading (v_project_goal_progress), not
 //     affected by the period.
-//   - Page views: counted by the site itself (services/pageViews.js).
+//   - Page views: counted by the site itself (services/pageViews.js). The most-viewed
+//     projects and the pages list name live projects only, examples only while example
+//     data is shown (D7, D8): views on other project pages still count in the total.
 // Example rows are left out while example data is hidden (srca_show_example_data()),
 // as on the CRM's own figures. Entries and project progress count live projects only
 // (final polish D8: drafts and projects in Recently deleted leave every figure;
@@ -31,7 +33,7 @@ import db from '../db.js';
 import { crmClock } from './crm.js';
 import { startOfDayIn } from './holidays.js';
 import { liveProjectSql } from './project-state.js';
-import { pageGroupOf, viewsByBucket, topProjects, topPages, viewsTotal, bucketStarts, addDays, firstCountedDay } from './pageViews.js';
+import { pageGroupOf, viewsByBucket, topPages, viewsTotal, bucketStarts, addDays, firstCountedDay } from './pageViews.js';
 import { dayLabel, monthLabel } from '../admin/charts.js';
 
 export const RANGES = Object.freeze({
@@ -56,10 +58,9 @@ export const CUSTOM_RANGE = 'custom';
 export const CUSTOM_LABEL = 'Custom range';
 /** The earliest day a custom range may start. */
 export const CUSTOM_FLOOR = '2025-01-01';
-// A custom span up to this many days draws inquiries by week (about three months, as
-// "Last 3 months" does); up to WEEK_ALL_DAYS everything is by week (as "Last 30 days").
+// A custom span up to this many days (about three months) is drawn by week, every
+// chart; longer by month (the plan's R30).
 export const CUSTOM_WEEK_DAYS = 92;
-export const CUSTOM_WEEK_ALL_DAYS = 31;
 
 const realDay = (iso) => {
   const t = Date.parse(`${iso}T00:00:00Z`);
@@ -178,8 +179,9 @@ export async function rangeWindow(period, { now = new Date(), clock: given } = {
 
 /**
  * A custom range's window: the same shape as a preset's. The comparison period is the
- * same number of days just before From; buckets are by week up to about three months
- * (CUSTOM_WEEK_DAYS), as the presets draw them, with the 60-bucket guard kept.
+ * same number of days just before From; every chart is by week up to about three
+ * months (CUSTOM_WEEK_DAYS, the plan's R30), longer by month, with the 60-bucket guard
+ * kept.
  */
 function customWindow({ from, to }, clock) {
   const tz = clock.calendar.tz;
@@ -187,8 +189,9 @@ function customWindow({ from, to }, clock) {
   const previous = { from: addDays(from, -days), to: addDays(from, -1) };
   previous.since = startOfDayIn(tz, previous.from);
   previous.until = startOfDayIn(tz, addDays(previous.to, 1));
-  let inquiryBucket = days <= CUSTOM_WEEK_DAYS ? 'week' : 'month';
-  let monthlyBucket = days <= CUSTOM_WEEK_ALL_DAYS ? 'week' : 'month';
+  const unit = days <= CUSTOM_WEEK_DAYS ? 'week' : 'month';
+  let inquiryBucket = unit;
+  let monthlyBucket = unit;
   if (bucketStarts(from, to, inquiryBucket).length > 60) inquiryBucket = 'month';
   if (bucketStarts(from, to, monthlyBucket).length > 60) monthlyBucket = 'month';
   const text = periodText(from, to);
@@ -506,6 +509,41 @@ export async function projectProgressList() {
 }
 
 // ---------------------------------------------------------------------------------
+// Page views of project pages (D7, D8)
+
+/** SQL: project `alias` may appear in Data (live; an example only while examples are shown). */
+const dataProject = (alias) => `${liveProjectSql(alias)} and ${examples(alias)}`;
+
+/**
+ * The most-viewed project pages in a period: live projects only, examples only while
+ * example data is shown. Shape as services/pageViews.js topProjects.
+ * @returns {Promise<Array<{ id: number, name: string, slug: string, views: number }>>}
+ */
+export async function mostViewedProjects({ from, to, limit = 5 }) {
+  const { rows } = await db.raw(
+    `select p.id, p.name, p.slug, sum(v.views)::int as views
+       from page_view_counts v join projects p on v.path = '/projects/' || p.slug
+      where v.day between ? and ? and ${dataProject('p')}
+      group by p.id order by views desc, p.name limit ?`,
+    [from, to, limit],
+  );
+  return rows;
+}
+
+/**
+ * The most-viewed pages less the pages of projects Data does not show (a draft, one in
+ * Recently deleted, an example while examples are hidden).
+ */
+async function mostViewedPages({ from, to, limit }) {
+  const [pages, hidden] = await Promise.all([
+    topPages({ from, to, limit }),
+    db('projects as p').whereRaw(`not (${dataProject('p')})`).pluck('p.slug'),
+  ]);
+  const out = new Set(hidden.map((slug) => `/projects/${slug}`));
+  return pages.filter((pg) => !out.has(pg.path));
+}
+
+// ---------------------------------------------------------------------------------
 // Share buttons (final polish R33, optional: shown only if the footer's first-party
 // counter writes share_click_counts, R41). Counts per platform, no personal data.
 
@@ -577,8 +615,8 @@ export async function insightsData(period, { now = new Date() } = {}) {
     projectProgressList(),
     viewsTotal({ from: win.from, to: win.to }),
     viewsByBucket({ from: win.from, to: win.to, bucket: win.monthlyBucket }),
-    topProjects({ from: win.from, to: win.to, limit: 5 }),
-    topPages({ from: win.from, to: win.to, limit: 50 }),
+    mostViewedProjects({ from: win.from, to: win.to, limit: 5 }),
+    mostViewedPages({ from: win.from, to: win.to, limit: 50 }),
     firstCountedDay(),
     prev ? inquiriesTotal(prev.since, prev.until) : null,
     prev ? entriesTotal(prev.since, prev.until) : null,

@@ -139,6 +139,25 @@ describe('check-ins overdue (R34, LE C.1 #6)', () => {
     await page('editor').expect(303); // a Website editor has no Dashboard (R23)
   });
 
+  // D8: both check-in figures on the Dashboard leave out drafts and projects in Recently
+  // deleted. The key figure's overallOnSchedule (src/services/progress.js) is not the
+  // data lane's file: data-requests.md item 8 asks integration for its live rule, and
+  // integration removes this `todo` when it applies it.
+  test('deleting a project, or making it a draft, lowers both cards: Check-ins overdue and Check-ins on schedule', { todo: 'integration: data-requests.md item 8 (progress.js overallOnSchedule live rule)' }, async () => {
+    const { overallOnSchedule } = await import('../../src/services/progress.js');
+    const gone = await aProject('Overdue then deleted');
+    await overdueCheckin(gone.rule, 30);
+    const draft = await aProject('Overdue then a draft');
+    await overdueCheckin(draft.rule, 25);
+    const before = { card: (await dashboard.dashboardCheckins()).count, key: (await overallOnSchedule()).overdue };
+    await db('projects').where({ id: gone.id }).update({ deleted_at: db.fn.now(), is_published: false });
+    await db('projects').where({ id: draft.id }).update({ is_draft: true, is_published: false });
+    const after = { card: (await dashboard.dashboardCheckins()).count, key: (await overallOnSchedule()).overdue };
+    assert.equal(after.card, before.card - 2, 'Check-ins overdue leaves them out');
+    assert.equal(after.key, before.key - 2, 'Check-ins on schedule leaves them out too');
+    assert.deepEqual((await dashboard.dashboardMetric()).onSchedule, await overallOnSchedule());
+  });
+
   test('example projects count only while example data is shown', async () => {
     const ex = await aProject('Example overdue', { example: true });
     await overdueCheckin(ex.rule, 30);
