@@ -9,4 +9,6 @@
 // and help message, so staff and the server can tell which shell sent a post),
 // screens-menu.js (Settings shows it) and tests/api/field-client.test.js, which checks
 // it matches the "Shell" line in sw.js.
-export const APP_VERSION = '2.2.0';
+// 2.2.1 (2026-12-03): the overnight sweep's field fixes over 2.2.0, which production
+// runs from 713445b; tests/e2e/field-update-2-2.spec.js updates 2.2.0 to it and back.
+export const APP_VERSION = '2.2.1';
