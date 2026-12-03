@@ -11,8 +11,13 @@
 //   could put a pin on another island without anyone noticing.
 // * The public gate (§7.10), applied in SQL so every reader shares it: a live,
 //   published pin with card text, on a published project that has a public location
-//   and at least one approved field entry, and example rows only while
-//   show_example_data is on. "Approved entry" is v_project_progress's
+//   and at least one approved field entry. Example rows (final polish D7, R39): an
+//   example project and its own pin show while show_example_data is on (local seeds)
+//   or while "Show example projects on the website" is on (show_example_projects,
+//   exampleProjectVisible in services/project-state.js); an example pin or business on
+//   a real project only while show_example_data is on, the views' rule
+//   (v_public_metric_entries). Every example stop keeps its "Example" badge.
+//   "Approved entry" is v_project_progress's
 //   public_approved_report_count, the column the Project board's "featured" star and
 //   the project pages read (docs/CONVENTIONS.md, Public results), so a hidden example
 //   entry never qualifies a real project.
@@ -40,6 +45,7 @@ import { can } from '../middleware/roles.js';
 // formatFigure is the one number format of every public figure (Our impact, project
 // pages); the map's metric line uses it too so "14 people" reads the same everywhere.
 import { formatFigure } from './metrics.js';
+import { exampleProjectVisibleSql } from './project-state.js';
 
 export const PIN_STATUSES = Object.freeze(['draft', 'in_review', 'published', 'withdrawn']);
 
@@ -87,12 +93,22 @@ const PROBLEMS = Object.freeze({
   no_location: MESSAGES.locationRequired,
   no_approved_entry: 'Waiting for a first approved field entry.',
   project_hidden: 'The project isn’t shown on the website yet, so its pin stays off the map. Turn on “Show on the website” in Projects.',
-  examples_hidden: 'Example data is switched off in Settings, so this example pin stays off the map.',
+  examples_hidden: 'Example projects are hidden on the website, so this example pin stays off the map. An admin can show them with “Show example projects on the website” on the Website page.',
   photo_needs_consent: MESSAGES.consentRequired,
   photo_not_usable: 'The chosen photo can’t be shown publicly yet. Choose another photo, or use the latest approved photo.',
 });
 
-const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
+// D7 (call 20): the project itself, on the public site's rule (either switch), and a row
+// the project owns (its pin, its business profile): example data on, a real row of a
+// real project, or an example project's own row while example projects are shown. The
+// owned rule is v_public_metric_entries' expression, so an example pin or business on a
+// real project never appears through "Show example projects on the website".
+// Both read the projects alias p.
+const PROJECT_VISIBLE_SQL = exampleProjectVisibleSql('p.is_example');
+const ownedVisibleSql = (column) => {
+  if (!/^[a-z_]+\.is_example$/.test(column)) throw new Error(`Not an is_example column: ${column}`);
+  return `(srca_show_example_data() or (not ${column} and not p.is_example) or (p.is_example and srca_show_example_projects()))`;
+};
 
 const PHOTO_URL = (id) => `/media/${id}?size=full`; // §11.4; the media route re-checks usability
 
@@ -133,8 +149,8 @@ export async function listPublicPins({ preview = false } = {}) {
     .whereNotNull('p.public_lon')
     .whereRaw("btrim(v.card_text) <> ''")
     .whereRaw('coalesce(pg.public_approved_report_count, 0) > 0')
-    .andWhere(exampleVisible('mp.is_example'))
-    .andWhere(exampleVisible('p.is_example'))
+    .andWhereRaw(PROJECT_VISIBLE_SQL)
+    .andWhereRaw(ownedVisibleSql('mp.is_example'))
     .select(
       'mp.id',
       'mp.status',
@@ -153,13 +169,17 @@ export async function listPublicPins({ preview = false } = {}) {
       'p.public_lat',
       'p.public_lon',
       'p.is_example as project_is_example',
+      // D7: an example project shown only through "Show example projects on the
+      // website" offers no "Help with this project" (the inquiry form and Donate never
+      // offer it), as on its page (web, R56).
+      db.raw('(p.is_example and not srca_show_example_data()) as no_help'),
       'fa.id as focus_id',
       'fa.key as focus_key',
       'fa.name as focus_name',
       // A business page exists only while its profile is published and, for example
-      // data, while examples are shown: otherwise "See project" goes to the project.
-      db.raw('case when bp.id is not null and (srca_show_example_data() or not bp.is_example) then bp.slug end as business_slug'),
-      db.raw('case when bp.id is not null and (srca_show_example_data() or not bp.is_example) then bv.name end as business_name'),
+      // data, while it is shown (D7's owned-row rule): otherwise "See project" goes to the project.
+      db.raw(`case when bp.id is not null and ${ownedVisibleSql('bp.is_example')} then bp.slug end as business_slug`),
+      db.raw(`case when bp.id is not null and ${ownedVisibleSql('bp.is_example')} then bv.name end as business_name`),
       'pm.id as pin_photo_id',
       'pm.width as pin_photo_width',
       'pm.height as pin_photo_height',
@@ -240,6 +260,7 @@ function toPublicPin(r, metric) {
     art: r.art_key,
     focus: { id: r.focus_id, key: r.focus_key, name: r.focus_name },
     project: { id: r.project_id, slug: r.slug, name: r.project_name },
+    helpable: !r.no_help,
     projectUrl: r.business_slug ? `/our-businesses/${r.business_slug}` : `/projects/${r.slug}`,
     lon: roundCoord(r.public_lon),
     lat: roundCoord(r.public_lat),
@@ -302,7 +323,9 @@ export function toFeature(pin) {
         : null,
       order: pin.order,
       projectUrl: pin.projectUrl,
-      projectSlug: pin.project.slug,
+      // The card's "Help with this project" link; null when the project can't be
+      // helped through the inquiry form (D7: an example project shown by the switch).
+      projectSlug: pin.helpable === false ? null : pin.project.slug,
       updatedAt: new Date(pin.updatedAt).toISOString(),
       isExample: pin.isExample,
     },
@@ -991,7 +1014,9 @@ function adminPinQuery(conn) {
       db.raw('(select lm.focal_x from media lm where lm.id = lp.media_id) as latest_fx'),
       db.raw('(select lm.focal_y from media lm where lm.id = lp.media_id) as latest_fy'),
       db.raw("coalesce(nullif(ru.display_name, ''), ru.email::text) as requested_by_name"),
-      db.raw('srca_show_example_data() as show_examples'),
+      // Whether the public gate's example rules let this pin through (D7): the same two
+      // expressions listPublicPins applies.
+      db.raw(`(${PROJECT_VISIBLE_SQL} and ${ownedVisibleSql('mp.is_example')}) as examples_visible`),
     );
 }
 
@@ -1001,7 +1026,7 @@ function problemsOf(r, working) {
   if (r.public_lat == null || r.public_lon == null) out.push('no_location');
   if (!(Number(r.approved_count) > 0)) out.push('no_approved_entry');
   if (!r.project_is_published) out.push('project_hidden');
-  if (!r.show_examples && (r.is_example || r.project_is_example)) out.push('examples_hidden');
+  if (!r.examples_visible) out.push('examples_hidden');
   if (working?.photoMediaId && !working.photoConsentConfirmed) out.push('photo_needs_consent');
   else if (working?.photoMediaId && !r.photo_usable) out.push('photo_not_usable');
   return out.map((code) => ({ code, message: PROBLEMS[code] }));

@@ -7,6 +7,13 @@
   owner's optional hero picture, the "Reduce motion" toggle (§7.11) and "Load
   detailed map" (§7.12 rule 3).
 
+  The outro's example wording (final polish D7, R39) follows the stops: none example,
+  the usual text; only example stops (local seeds), home.outro.text_example; example
+  stops beside SRCA's own ("Show example projects on the website"), the usual text and
+  the note home.outro.example_note under it ("Projects marked Example are samples, not
+  real SRCA work."). The note is printed here, hidden unless both kinds show, so
+  tour.js only has to show or hide it when the pins change while the page is open.
+
   public/js/map/tour.js fills #cards, #pins and #rail and drives the rest by scroll;
   the ids are the prototype's, which the script reads. Without JavaScript, or in the
   editor, tour.css lays the hero, cue and outro out one under another instead.
@@ -15,6 +22,8 @@
 <%
   const ledeKey = !tour.known ? 'home.hero.loading' : tour.n === 0 ? 'home.hero.lede_none' : tour.n === 1 ? 'home.hero.lede_one' : 'home.hero.lede';
   const outroKey = tour.n === 0 ? 'home.outro.heading_none' : tour.n === 1 ? 'home.outro.heading_one' : 'home.outro.heading';
+  // 'none' | 'only' | 'mixed': which kinds of stop the tour shows (D7).
+  const exampleKind = !tour.examples ? 'none' : tour.items.every((p) => p.isExample === true) ? 'only' : 'mixed';
 -%>
 <section class="story surface-dark<%= tour.isStatic ? ' story--static' : '' %>" id="story" aria-label="<%= cms.value('home.tour.region_label') %>"<% if (tour.preview) { %> data-preview="1"<% } %>>
   <div class="stage" id="stage">
@@ -40,7 +49,8 @@
     </div>
     <div class="outro" id="outro">
       <%- cms.text(outroKey, { tag: 'h2', attrs: { id: 'outro-h' }, vars: { how_many: tour.howMany } }) %>
-      <%- cms.text(tour.examples ? 'home.outro.text_example' : 'home.outro.text', { tag: 'p', attrs: { id: 'outro-p' } }) %>
+      <%- cms.text(exampleKind === 'only' ? 'home.outro.text_example' : 'home.outro.text', { tag: 'p', attrs: { id: 'outro-p' } }) %>
+      <%- cms.text('home.outro.example_note', { tag: 'p', attrs: { id: 'outro-note', class: 'outro-note', hidden: exampleKind !== 'mixed' } }) %>
       <div class="btns">
         <%- cms.text('home.outro.get_involved', { tag: 'a', attrs: { class: 'btn pri', href: '/get-involved' } }) %>
         <%- cms.text('home.outro.see_projects', { tag: 'a', attrs: { class: 'btn', href: '/about/impact#our-work' } }) %>

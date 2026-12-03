@@ -227,6 +227,46 @@ describe('GET /api/public/map-pins: the public gate (§7.10, §21.1 #7)', () => 
     }
   });
 
+  test('example projects show through “Show example projects on the website”, badged; an example pin on a real project does not (D7, R39)', async () => {
+    // An example pin on a real project: the views' rule (v_public_metric_entries) keeps
+    // it off the map unless example data itself is on.
+    const real = await makeProject();
+    await entry(real.id);
+    const { pin: stray } = await feature(people.admin, real, { status: 'published' });
+    await db('map_pins').where({ id: stray.id }).update({ is_example: true });
+    const problemsOf = async (pin) => {
+      const res = await send(people.viewer, 'get', '/api/admin/map-pins').expect(200);
+      return res.body.pins.find((p) => p.id === pin.id).problems;
+    };
+    try {
+      await setSetting('show_example_data', false, null);
+      await setSetting('show_example_projects', true, null);
+      const res = await request.get('/api/public/map-pins').expect(200);
+      const byId = new Map(res.body.features.map((f) => [f.properties.id, f.properties]));
+      assert.ok(byId.has(ctx.examplePin.id), 'the example project’s pin is on the map');
+      assert.equal(byId.get(ctx.examplePin.id).isExample, true, 'with its Example badge');
+      assert.ok(byId.has(ctx.livePin.id), 'beside the real ones');
+      // No "Help with this project" on it (D7): the inquiry form doesn't offer it.
+      assert.equal(byId.get(ctx.examplePin.id).projectSlug, null);
+      assert.equal(byId.get(ctx.livePin.id).projectSlug, ctx.live.slug);
+      assert.ok(!byId.has(stray.id), 'an example pin on a real project stays off');
+      assert.deepEqual(await problemsOf(ctx.examplePin), [], 'the editor has nothing to warn about');
+      assert.deepEqual((await problemsOf(stray)).map((p) => p.code), ['examples_hidden']);
+
+      await setSetting('show_example_projects', false, null);
+      assert.ok(!(await publicIds()).includes(ctx.examplePin.id), 'switched off, it leaves the map');
+      const hidden = (await problemsOf(ctx.examplePin)).find((p) => p.code === 'examples_hidden');
+      assert.equal(
+        hidden?.message,
+        'Example projects are hidden on the website, so this example pin stays off the map. An admin can show them with “Show example projects on the website” on the Website page.',
+      );
+    } finally {
+      await setSetting('show_example_projects', false, null);
+      await setSetting('show_example_data', true, null);
+      await db('map_pins').where({ id: stray.id }).update({ deleted_at: new Date() });
+    }
+  });
+
   test('each Feature has the §11.1 shape: Point [lon, lat] and the card properties', async () => {
     const res = await request.get('/api/public/map-pins').expect(200);
     assert.match(res.headers['content-type'], /^application\/geo\+json/);

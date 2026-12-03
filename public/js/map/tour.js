@@ -265,7 +265,7 @@ function rebuild() {
  if (!staticMode) {
   setText($("lede"), all === null ? "home.hero.loading" : N ? (N === 1 ? "home.hero.lede_one" : "home.hero.lede") : "home.hero.lede_none", {how_many: word(N).toLowerCase()});
   setText($("outro-h"), N ? (N === 1 ? "home.outro.heading_one" : "home.outro.heading") : "home.outro.heading_none", {how_many: word(N)});
-  if (all !== null) showExamples(pins.some(p => p.isExample));
+  if (all !== null) showExamples(pins.some(p => p.isExample) ? (pins.every(p => p.isExample) ? "only" : "mixed") : "none");
  }
  buildTimeline(); setStoryHeight(); clearCache(); lastActive = -2; hl = -1;
  const j = keep ? pins.findIndex(p => p.id === keep) : -1;
@@ -276,11 +276,17 @@ function rebuild() {
 // Port (§7.12 rule 1, §7.13): the "Example data" chip in the hero and the outro's
 // example wording show exactly while example pins are visible,
 // which can change while the page is open (the setting, a newly published pin).
-function showExamples(on) {
+// kind (final polish D7, R39): "none", "only" (every stop is an example: the example
+// text) or "mixed" (example stops beside SRCA's own: the usual text and, under it, the
+// note tour-stage.ejs printed, "Projects marked Example are samples, not real SRCA work.").
+function showExamples(kind) {
+ const on = kind !== "none";
  const kick = heroEl.querySelector(".kick"), chip = kick.querySelector(".chip");
  if (on && !chip) { const c = document.createElement("span"); c.className = "chip"; setText(c, "home.hero.example_chip"); kick.append(" ", c); }
  else if (!on && chip) { if (chip.previousSibling && chip.previousSibling.nodeType === 3) chip.previousSibling.remove(); chip.remove(); }
- setText($("outro-p"), on ? "home.outro.text_example" : "home.outro.text");
+ setText($("outro-p"), kind === "only" ? "home.outro.text_example" : "home.outro.text");
+ const note = $("outro-note");
+ if (note) note.hidden = kind !== "mixed";
 }
 
 /* ---------- Sizing ---------- */

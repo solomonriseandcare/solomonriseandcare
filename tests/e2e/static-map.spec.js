@@ -10,6 +10,9 @@
 //   - the map is framed on that location: the tour's pin (an accent-coloured dot in a
 //     dark ring, canvas.js drawStaticMap) sits at the centre of the canvas.
 // Read only: the demo seed's published example projects all have a public location.
+// Run for the first of them and for phase 10's two at the edges of the country
+// (final polish R39): Vanikoro, the farthest east, and Choiseul Bay, the farthest north,
+// so a point near the map's box still gets a map drawn all round it.
 
 import { test, expect } from '@playwright/test';
 import { query, closeDb } from './helpers/db.js';
@@ -19,7 +22,13 @@ test.afterAll(closeDb);
 /** "-9.43" → 2: decimals as the page writes the number. */
 const decimals = (s) => (String(s).split('.')[1] ?? '').length;
 
-test('a project page draws its static map, with the pin at the centre on the rounded public location', async ({ page }) => {
+const CASES = [
+  { name: 'the first published project', where: 'true' },
+  { name: 'the farthest east (Vanikoro, R39)', where: `slug = 'vanikoro-cyclone-ready-homes'` },
+  { name: 'the farthest north (Choiseul Bay, R39)', where: `slug = 'hand-washing-stations-choiseul-bay'` },
+];
+
+for (const c of CASES) test(`a project page draws its static map, with the pin at the centre on the rounded public location: ${c.name}`, async ({ page }) => {
   const problems = [];
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => {
@@ -29,7 +38,7 @@ test('a project page draws its static map, with the pin at the centre on the rou
   const [project] = await query(
     `select slug, name, public_lat::text as lat, public_lon::text as lon
        from projects
-      where is_published and public_lat is not null
+      where is_published and public_lat is not null and ${c.where}
       order by id
       limit 1`,
   );
