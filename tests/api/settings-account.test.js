@@ -226,27 +226,27 @@ describe('recovery codes and signing out everywhere (moved from Your account)', 
   });
 });
 
-// Last active, shown on Team: stamped by the session middleware (users.js) on any
-// signed-in admin or field request, at most once per 5 minutes per session to save
-// writes. The field calls here send the header value 'field-app', which the field
-// API answers with 400, so they show the stamp is written even before the field
-// guard runs.
+// Last active, shown on Team: stamped by the session middleware (loadUser in
+// middleware/auth.js calls touchLastSeen in users.js) on any signed-in admin or field
+// request, at most once per 5 minutes per session to save writes. The field calls
+// here are real, successful ones: they send the header the field app sends
+// (X-SRCA-Client: field) and get 200.
 describe('last active (Team → People)', () => {
   test('an admin page stamps admin, the field API stamps field, at most once per 5 minutes per session', async () => {
     const { user, a } = await person(['admin']);
     await db('users').where({ id: user.id }).update({ last_seen_at: null, last_seen_app: null });
     await a.get('/admin/settings').expect(200);
     const first = await db('users').where({ id: user.id }).first('last_seen_at', 'last_seen_app');
-    // signIn does not open the landing page, so nothing has stamped this session yet and
-    // this request writes 'admin'. (The check below also accepts null, so it would not
-    // catch admin pages that stopped stamping; see the area's review notes.)
-    assert.ok(first.last_seen_at === null || first.last_seen_app === 'admin');
+    // signIn only visits /login, /mfa and /api/auth/session, which stamp nothing, so this
+    // admin page is the session's first stamp and must write 'admin'.
+    assert.equal(first.last_seen_app, 'admin');
+    assert.ok(first.last_seen_at);
     const { user: f, a: phone } = await person(['field'], { mfa: false });
-    await phone.get('/api/field/bootstrap').set('X-SRCA-Client', 'field-app');
+    await phone.get('/api/field/bootstrap').set('X-SRCA-Client', 'field').expect(200);
     const row = await db('users').where({ id: f.id }).first('last_seen_at', 'last_seen_app');
     assert.equal(row.last_seen_app, 'field');
     const at = row.last_seen_at;
-    await phone.get('/api/field/bootstrap').set('X-SRCA-Client', 'field-app');
+    await phone.get('/api/field/bootstrap').set('X-SRCA-Client', 'field').expect(200);
     assert.equal((await db('users').where({ id: f.id }).first('last_seen_at')).last_seen_at.getTime(), at.getTime(), 'not written again within 5 minutes');
     const users = await import('../../src/services/users.js');
     assert.equal(users.lastSeenAppFor('/admin/team'), 'admin');
