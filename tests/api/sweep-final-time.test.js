@@ -3,14 +3,51 @@
 //   1. Field app To do: a post already sent (its photos still queued) that the last
 //      download reflected no longer hides a different, still-owed check-in
 //      (public/field/todo.js localCoverage).
+//   2. The quarterly report's story window follows the staff time zone setting, the
+//      zone srca_today() reads, not only STAFF_TZ (services/public-safe.js storyWindow).
 //
 // Pure field modules are imported straight into Node, as tests/api/field-client.test.js
-// does; they touch no DOM.
+// does; they touch no DOM. The rest runs on this file's own database (createTestApp),
+// with STAFF_TZ set to SRCA's own zone (Honiara), as on production.
 
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { localCoverage, todoItems } from '../../public/field/todo.js';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { db } = await createTestApp({ env: { STAFF_TZ: 'Pacific/Guadalcanal' } });
+const { default: config } = await import('../../src/config.js');
+const { setSetting } = await import('../../src/services/settings.js');
+
+const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+let seq = 0;
+
+/** An active School project; `real` makes it a published, non-example one. */
+async function makeProject({ members = [], real = false } = {}) {
+  seq += 1;
+  const type = await db('project_types').where({ name: 'School / education' }).first();
+  const [project] = await db('projects')
+    .insert({
+      slug: `sweep-final-time-${seq}`,
+      name: `Sweep final time school ${seq}`,
+      project_type_id: type.id,
+      focus_area_id: type.default_focus_area_id,
+      province_id: (await db('provinces').first('id')).id,
+      area_label: 'Example area',
+      public_lat: -9.43,
+      public_lon: 159.95,
+      start_date: addDays(today, -400),
+      status: 'active',
+      is_example: !real,
+      is_published: real,
+    })
+    .returning('id');
+  if (members.length) await db('project_assignments').insert(members.map((m) => ({ project_id: project.id, user_id: m.id })));
+  return project.id;
+}
 
 describe('field To do: a sent post whose photos are still queued is compared with the last download', () => {
   const TODAY = '2026-12-01';
@@ -59,5 +96,35 @@ describe('field To do: a sent post whose photos are still queued is compared wit
   test('a phone with no finished run yet keeps counting a sent report as pending', () => {
     const covered = localCoverage({ projects, today: TODAY, reports: [sentReport('2026-12-01T09:00:00.000Z')], lastSyncAt: '2026-12-01T23:00:00.000Z', lastSyncedAt: 0 });
     assert.deepEqual([...covered], ['12'], 'never compared with the server clock');
+  });
+});
+
+describe('quarterly report: the story window is on the staff time zone setting', () => {
+  after(() => setSetting('staff_time_zone', config.staffTz));
+
+  test('with the setting on Denver, a story published 30 Sep 16:00 Denver is in Q3, not Q4', async () => {
+    assert.equal(config.staffTz, 'Pacific/Guadalcanal');
+    const ps = await import('../../src/services/public-safe.js');
+    const pid = await makeProject({ real: true });
+    const staff = await signedInCookie(['editor']);
+    const [consent] = await db('consent_records')
+      .insert({ consenter_name: 'Example person', relationship: 'self', subject_kind: 'adult', allows_story: true, method: 'signed_paper', obtained_by: staff.id, obtained_at: new Date('2026-09-01T00:00:00Z') })
+      .returning('id');
+    // 22:00 UTC on 30 Sep: 1 Oct 09:00 in Honiara, but still 30 Sep (16:00) in Denver.
+    const [s] = await db('stories').insert({ project_id: pid, consent_record_id: consent.id, status: 'published', published_by: staff.id, published_at: new Date('2026-09-30T22:00:00Z') }).returning('id');
+    const [ver] = await db('story_versions').insert({ story_id: s.id, version_no: 1, title: 'Late on 30 September in Denver', body: 'A story.' }).returning('id');
+    await db('stories').where({ id: s.id }).update({ published_version_id: ver.id });
+    const titles = async (periodStart, periodEnd) => (await ps.collectFacts({ periodStart, periodEnd })).projects.find((p) => p.id === pid).stories.map((x) => x.title);
+
+    await setSetting('staff_time_zone', 'America/Denver');
+    assert.deepEqual(await titles('2026-07-01', '2026-09-30'), ['Late on 30 September in Denver'], 'Q3 on the Denver clock');
+    assert.deepEqual(await titles('2026-10-01', '2026-12-31'), []);
+    const { name } = await db('projects').where({ id: pid }).first('name');
+    const ai = await ps.forAi({ periodStart: '2026-07-01', periodEnd: '2026-09-30' });
+    assert.deepEqual(ai.projects.find((p) => p.name === name).stories.map((x) => x.title), ['Late on 30 September in Denver'], 'the AI facts use the same window');
+
+    // Back on Honiara's clock, it is a Q4 story.
+    await setSetting('staff_time_zone', 'Pacific/Guadalcanal');
+    assert.deepEqual(await titles('2026-10-01', '2026-12-31'), ['Late on 30 September in Denver']);
   });
 });

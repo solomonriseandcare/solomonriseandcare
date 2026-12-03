@@ -42,7 +42,8 @@
 // Everything here is read-only. Tables and views: projects, provinces, focus_areas,
 // pillars, project_versions, field_reports, field_metric_values, media, stories,
 // story_versions, consent_records, metric_definitions, v_public_metrics,
-// v_project_results, v_public_results, v_project_goal_progress, v_media_public_usable.
+// v_project_results, v_public_results, v_project_goal_progress, v_media_public_usable,
+// and settings (the staff time zone, through services/settings.js getSetting).
 //
 // Why a separate module rather than reusing the public routes' queries: the public
 // pages follow the "show example data" switches (useful for a demonstration), while an
@@ -56,6 +57,7 @@ import { REGISTRY } from '../content/registry.js';
 import { formatFigure } from './metrics.js';
 import { publicNameFor } from './stories.js';
 import { liveProjectSql } from './project-state.js';
+import { getSetting } from './settings.js';
 
 /**
  * Columns that must never be selected by this module (DX §6 "Staff-only"); the test
@@ -473,14 +475,16 @@ export function scrubNames(text, names, replacement = 'a community member') {
 /**
  * The publish-time window of a report period, for storyRows: from midnight at the start
  * of periodStart to midnight at the end of periodEnd (exclusive), both on the staff
- * clock (config.staffTz). Report periods are staff calendar days; compared with a bare
- * 'YYYY-MM-DD', published_at (timestamptz) would be cut at midnight in the database
- * session's time zone (UTC), 11 hours off Honiara's day.
+ * clock (the staff_time_zone setting, else STAFF_TZ, the zone srca_today() reads).
+ * Report periods are staff calendar days; compared with a bare 'YYYY-MM-DD',
+ * published_at (timestamptz) would be cut at midnight in the database session's time
+ * zone (UTC), 11 hours off Honiara's day.
  */
-function storyWindow(conn, periodStart, periodEnd) {
+async function storyWindow(conn, periodStart, periodEnd) {
+  const tz = (await getSetting('staff_time_zone')) || config.staffTz;
   return {
-    publishedFrom: conn.raw('(?::date)::timestamp at time zone ?', [periodStart, config.staffTz]),
-    publishedTo: conn.raw('(?::date + 1)::timestamp at time zone ?', [periodEnd, config.staffTz]),
+    publishedFrom: conn.raw('(?::date)::timestamp at time zone ?', [periodStart, tz]),
+    publishedTo: conn.raw('(?::date + 1)::timestamp at time zone ?', [periodEnd, tz]),
   };
 }
 
@@ -517,7 +521,7 @@ export async function collectFacts({ periodStart, periodEnd, includeExamples = f
           .groupBy('r.project_id')
           .select('r.project_id', conn.raw('count(*)::int as n'))
       : [],
-    pids.length ? listPublicStories({ projectIds: pids, ...storyWindow(conn, periodStart, periodEnd), trx }) : [],
+    pids.length ? listPublicStories({ projectIds: pids, ...(await storyWindow(conn, periodStart, periodEnd)), trx }) : [],
   ]);
   const updateCount = new Map(counts.map((c) => [Number(c.project_id), c.n]));
   return {
@@ -551,7 +555,7 @@ export async function forAi({ periodStart, periodEnd, trx } = {}) {
   const facts = await collectFacts({ periodStart, periodEnd, trx });
   const pids = facts.projects.map((p) => p.id);
   // Names to scrub come straight from the consent rows, used here and dropped.
-  const raw = pids.length ? await storyRows({ projectIds: pids, ...storyWindow(trx ?? db, periodStart, periodEnd), trx }) : [];
+  const raw = pids.length ? await storyRows({ projectIds: pids, ...(await storyWindow(trx ?? db, periodStart, periodEnd)), trx }) : [];
   const scrubbed = new Map(
     raw.map((r) => {
       const names = [r.subject_name, r.consenter_name, publicNameFor(r)];
