@@ -29,7 +29,10 @@ function pidAlive(pid) {
 
 // A crashed or interrupted run cannot drop its database (exit handlers cannot await),
 // so each new run removes databases whose owning process is gone. Databases of live
-// processes (another engineer's tests running right now) are left alone.
+// processes (another test run going on right now) are left alone. The check uses this
+// machine's process ids, so it is only safe while one machine uses the Postgres server:
+// a run on another machine (or in a container with its own process ids) looks dead
+// here, and its database would be dropped mid-run (dropDatabase uses WITH (FORCE)).
 async function sweepAbandoned(adminUrl) {
   const names = await listDatabases({ adminUrl, prefix: PREFIX });
   for (const name of names) {
