@@ -1,8 +1,18 @@
 // Stories (§5.2, §9.6, §9.7, §2.5) through the admin's real pages: a story starts only
 // with a consent that allows it, publishing is refused unless that consent allows the
 // story and is in force (and the text doesn't name someone whose consent forbids it),
-// the public list shows a name only when allowed, an editor's Publish becomes Send for
-// approval when the setting is on, versions round-trip, and who may do what.
+// the public list shows a name only when allowed, unpublishing and versions round-trip,
+// and who may do what. (The old "Send for approval" step is retired: anyone allowed to
+// publish publishes, so publishStory answers sentForApproval: false.)
+//
+// Set-up: one app and database for the file. Sessions come from signedInCookie (the
+// "editor" here is an admin, see before()). Projects are made with the real
+// createProject service; story entries and consent records are written straight to
+// their tables, because the field app's own path is covered elsewhere and what matters
+// here is the consent each story rests on. Stories themselves are made and published
+// through the admin form routes, and a few rules are checked on the service directly.
+// Groups: starting a story; publishing gated by consent; names on the public site;
+// unpublishing and versions; who may do what.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +29,7 @@ const people = {};
 let project;
 let otherProject;
 
+// A ready staff session with its CSRF token.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -60,6 +71,8 @@ async function storyEntry(projectId, { note = 'A story told in the field.', stat
   return id;
 }
 
+// A consent record. story, name and child pick the permissions; a child's consent is
+// given by a parent or guardian (the consenter) about a subject who may be named.
 async function consent({ reportId = null, story = true, name = false, consenter = `Person ${randomUUID().slice(0, 6)}`, child = false, subject = null } = {}) {
   const id = randomUUID();
   await db('consent_records').insert({
@@ -79,6 +92,8 @@ async function consent({ reportId = null, story = true, name = false, consenter 
   return { id, consenter };
 }
 
+// Withdrawal is a date on the record, never a delete: the record stays for the
+// audit trail, and every rule reads withdrawn_at.
 async function withdraw(consentId) {
   await db('consent_records').where({ id: consentId }).update({ withdrawn_at: new Date(), withdrawn_by: people.admin.id, withdrawal_reason: 'Test withdrawal' });
 }
@@ -106,6 +121,8 @@ before(async () => {
   otherProject = await newProject();
 });
 
+// A story can only begin from a consent that allows stories, is still in force and
+// belongs to this project (or to no entry at all).
 describe('starting a story', () => {
   test('needs a consent that allows a story and is in force', async () => {
     const noStory = await consent({ story: false });
@@ -195,6 +212,9 @@ describe('starting a story', () => {
   });
 });
 
+// Publishing re-checks the consent every time, so a consent withdrawn or corrected
+// after the story began still stops it. The text is also checked for names the
+// consent does not allow.
 describe('publishing is gated by consent', () => {
   test('a consent that allows the story: published, and on the public list', async () => {
     const c = await consent();
@@ -299,6 +319,8 @@ describe('publishing is gated by consent', () => {
   });
 });
 
+// The public list shows a name only with allows_name, and then only the subject's
+// name (for a child, never the parent's or guardian's).
 describe('names on the public site', () => {
   test('shown only when the consent allows it, and never a guardian’s', async () => {
     const named = await consent({ consenter: 'Ann Named', name: true });
@@ -405,6 +427,8 @@ describe('approval, unpublishing and versions', () => {
   });
 });
 
+// Viewers may read stories but never see who consented; field accounts cannot open
+// stories; a story id only works under its own project.
 describe('who may do what', () => {
   test('viewers read stories without consent names and can’t change them', async () => {
     const c = await consent({ consenter: 'Private Name' });
