@@ -3,6 +3,19 @@
 // entries).
 //   GET /api/public/results   the public, approved metrics (phase 3, below)
 //   GET /api/public/map-pins  the tour's pins (phase 5, below)
+//
+// Who calls it: the Home map tour (public/js/map/tour.js) polls map-pins every 30 s;
+// results is open to any script or partner that wants SRCA's published numbers. Both
+// answers are built by the same functions the pages use (publicResults in
+// src/routes/public.js, pinFeatureCollection in src/services/pins.js), so the API, the
+// pages and the embedded #pins-data on Home can't disagree.
+//
+// Reads (through those services): v_public_results, metric_definitions, pillars,
+// map_pins, map_pin_versions, projects and their views. Writes nothing.
+//
+// Errors go to the shared error handler, which answers JSON for /api paths. Mounted
+// before the admin routers, behind the global rate-limit backstop (app.js), with no
+// CSRF concern because every route here is a GET.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -24,7 +37,12 @@ const router = Router();
 // answers (drafts, signed-in staff) are never cached. Off outside production, so tests
 // and development see every change at once.
 const PUBLIC_API_CACHE_MS = config.isProd ? 10_000 : 0;
+// shortCache (src/services/shortCache.js) keeps one value per process and shares one
+// in-flight load among callers, so a burst of requests after expiry costs one query.
+// Each app instance has its own copy; two instances can be up to 10 s apart.
 const cachedResults = shortCache(() => publicResults(), { ttlMs: PUBLIC_API_CACHE_MS });
+// The pins are cached already serialised, with their ETag, so a 304 check costs only a
+// string comparison.
 const cachedPins = shortCache(
   async () => {
     const body = JSON.stringify(await pinFeatureCollection({ preview: false }));
@@ -33,7 +51,10 @@ const cachedPins = shortCache(
   { ttlMs: PUBLIC_API_CACHE_MS },
 );
 
-/** Turn the public API cache on or off (tests): milliseconds, 0 = off. */
+/**
+ * Turn the public API cache on or off (tests): milliseconds, 0 = off.
+ * Nothing in the app calls it; tests use it to check the cache in isolation.
+ */
 export function setPublicApiCacheMs(ms) {
   cachedResults.setTtl(ms);
   cachedPins.setTtl(ms);
@@ -60,7 +81,12 @@ export function setPublicApiCacheMs(ms) {
  */
 router.get('/results', async (req, res) => {
   const results = await cachedResults();
+  // A response that also sets a cookie (a signed-in visitor's rolling session) is
+  // turned private by app.js (privateWhenSettingCookies), so a shared cache never
+  // stores a cookie with it.
   res.set('Cache-Control', 'public, max-age=30, must-revalidate');
+  // Only the listed fields leave the server: sourceHref (an admin address) and the
+  // internal metric id stay behind.
   res.json(
     results.map((r) => ({
       label: r.label,
@@ -99,6 +125,10 @@ router.get('/results', async (req, res) => {
 // public and cached, and a stray parameter mustn't break the tour.
 const mapPinsQuery = z.object({ preview: z.literal('1').optional() }).catch({});
 
+// Flow: decide preview (asked for and allowed) -> build or reuse the body and its
+// strong ETag -> set ETag and Cache-Control -> 304 when the browser's If-None-Match
+// names this ETag, else the GeoJSON body. The ETag header is set on the 304 too, as
+// RFC 9110 asks. Preview answers skip the cache: drafts change as staff type.
 router.get('/map-pins', async (req, res) => {
   const preview = mapPinsQuery.parse(req.query).preview === '1' && can(req.user, 'website.view');
   const { body, etag } = preview

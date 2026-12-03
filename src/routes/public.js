@@ -10,6 +10,49 @@
 // 5 wraps Home's hero in the map tour. The three Donate paths, Nonprofits and the
 // public Project board were removed at the team's request (2026-12-01). Login, invites
 // and MFA live in routes/auth.js.
+//
+// How a request flows. A visitor asks for a page; app.js has already run loadUser,
+// csrf and cmsLocals, so res.locals.cms knows which words to use (live, or a draft in
+// the Website editor's edit and preview modes). The page's loader below reads the
+// database, shapes every number and date into display strings, and res.renderPage
+// draws src/views/public/<view>.ejs inside layouts/public.ejs. renderPage sets the
+// cache policy: "no-cache" for visitors, "private, no-store" once someone is signed in
+// or the page printed a CSRF token (the inquiry forms do).
+//
+// The pages and their routes:
+//   PAGES (below)            fixed pages: Home, About, Our impact, Accountability,
+//                            Reports and documents, Contact, Get involved, Donate,
+//                            Universities, Share, Privacy, Accessibility
+//   /our-work/:pillar        one page per area of work (pillars.page_slug)
+//   /our-businesses          302 to Our impact (the list page was retired)
+//   /our-businesses/:slug    one published business profile
+//   /projects/:slug          one published project's dashboard
+//
+// What may reach a public page, and how this file makes sure (every loader follows it):
+//   * Only published, live projects: projects.is_published is true. CHECK constraints
+//     in db/schema.sql keep drafts and Recently deleted projects unpublished (D8,
+//     DECISIONS §104, §105), so is_published alone is the live-project gate here.
+//   * Example rows follow DECISIONS §122 (exampleProjectVisible and ownedRowVisible
+//     below): badged when shown, never in the totals.
+//   * Numbers come only from the §5.3 views, which count approved entries only.
+//   * Photos come only from v_media_public_usable (consent in force, approved, not
+//     deleted).
+//   * Location is projects.public_lat/public_lon, rounded to 2 decimals (about 1 km) on
+//     save. The exact point and the address are staff-only (DECISIONS §69) and are never
+//     selected here.
+//   * Field workers' notes are never shown (they are not reviewed for the public).
+//
+// Tables and views read (nothing here writes): projects, project_versions, pillars,
+// focus_areas, provinces, map_pins, business_profiles, business_profile_versions,
+// project_tags, project_tag_links, media, field_reports, metric_definitions, and the
+// views v_public_results, v_project_results, v_public_metrics, v_pillar_results,
+// v_project_progress, v_project_goal_progress, v_business_figures,
+// v_media_public_usable, v_project_latest_photo. Stories, pins, updates, documents and
+// the University board are read through their own services (imported below).
+//
+// Errors: a bad or unknown slug throws HttpError(404), which the error handler draws as
+// the CMS-driven 404 page. Express 5 forwards a rejected async handler to the error
+// handler, so a database failure answers the 500 page rather than hanging.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -34,6 +77,8 @@ const router = Router();
 // §9.7: every public figure carries an admin-only "Where does this number come from?"
 // link. Decided per request from the signed-in user (signed-in pages are never shared
 // caches: renderPage sends private, no-store), so visitors never see it.
+// Runs for every request that reaches this router, including ones that end in a 404;
+// it only sets a local, so it costs nothing for visitors (req.user is null).
 router.use((req, res, next) => {
   res.locals.showSources = can(req.user, 'metrics.view');
   next();
@@ -130,14 +175,23 @@ const PAGES = [
 export const FIXED_PUBLIC_PATHS = Object.freeze(PAGES.map((p) => p.path));
 export const PUBLIC_PAGE_PATHS = FIXED_PUBLIC_PATHS;
 
+// Whether a CMS key is declared by some page module (src/content/registry.js), and the
+// block's type ('text', 'rich_text', 'image', ...). The registry is built at import
+// time from code, so these answers never change while the process runs.
 const declared = (key) => REGISTRY_BY_KEY.has(key);
 const blockType = (key) => REGISTRY_BY_KEY.get(key)?.type ?? null;
 
 /**
  * Resolve which CMS blocks a page heading uses, once at boot (the registry is fixed
  * for the life of the process).
+ * Used for every fixed page (RESOLVED below), each pillar page on first visit, and a
+ * record page's fallback banner (recordBanner). Pure: reads only the registry.
  * @param {string} page key prefix, e.g. 'about' or 'our_work.education'
  * @param {{fallback?: string, ownHeading?: boolean}} [opts]
+ * @returns {{titleKey: string|null, introKey: string|null, introRich: boolean,
+ *   imageKey: string|null, metaTitleKey: string|null, descriptionKey: string|null,
+ *   missing: string[]}} the keys to use (null where the page has none) and the
+ *   required keys no module declares, which the boot log reports
  */
 export function heroKeys(page, { fallback, ownHeading = false } = {}) {
   const title = `${page}.hero.title`;
@@ -159,6 +213,8 @@ export function heroKeys(page, { fallback, ownHeading = false } = {}) {
   };
 }
 
+// Every fixed page with its heading keys worked out once, here at import time; the
+// route loop at the foot of the "Phase 4 pages" part registers one GET per entry.
 const RESOLVED = PAGES.map((def) => ({ ...def, keys: heroKeys(def.page, def) }));
 
 /** Page keys this router looks for that no module declares, for the boot log and the tests. */
@@ -174,8 +230,12 @@ if (MISSING_PAGE_KEYS.length > 0) {
 /**
  * Locals every page view gets: the tab title, meta description and the heading keys
  * for partials/public/page-hero.ejs.
+ * The tab title prefers the page's own meta.title and falls back to its heading. The
+ * words come from res.locals.cms, so in the Website editor's edit or preview mode they
+ * are the draft words and a visitor sees the published ones.
  * @param {import('express').Response} res
  * @param {ReturnType<typeof heroKeys>} keys
+ * @returns {{title: string|null, description: string|null, hero: object}}
  */
 function pageLocals(res, keys) {
   const { cms } = res.locals;
@@ -210,8 +270,17 @@ function pageLocals(res, keys) {
 // belongs to a project (an entry, a photo, a business, a pin) uses the same rule as the
 // views (v_public_metric_entries, v_business_figures): an example row of a real project
 // shows only with example data on. Totals, the three figures and Donate stay real-only.
+// Both are SQL functions (db/schema.sql) that read the settings table, so the rule is
+// the same in this file, in the views and in every other reader.
 const SHOW_DATA = 'srca_show_example_data()';
 const SHOW_PROJECTS = 'srca_show_example_projects()';
+// A row owned by a project (an entry, a pin, a business profile) is shown when:
+//   example data is on (local seeds), or
+//   neither the row nor its project is an example (the normal case), or
+//   the project is an example and "Show example projects on the website" is on, in
+//   which case everything the example project owns comes with it.
+// So an example row inside a real project stays hidden on the live site.
+// `row` and `project` are trusted table aliases written in this file, never user input.
 const ownedRowVisibleSql = (row, project) =>
   `(${SHOW_DATA} or (not ${row}.is_example and not ${project}.is_example) or (${project}.is_example and ${SHOW_PROJECTS}))`;
 const ownedRowVisible = (row, project) => db.raw(ownedRowVisibleSql(row, project));
@@ -224,7 +293,17 @@ const fmtDate = (iso) => (iso ? formatDay(iso) : null); // "Mar 5, 2026"
 const MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const fmtMonth = (iso) => (iso ? MONTH_FMT.format(new Date(`${iso}T00:00:00Z`)) : null); // "March 2026"
 
-/** A publicly usable photo for an <img>: thumbnail URL and the thumbnail's size. */
+/**
+ * A publicly usable photo for an <img>: thumbnail URL and the thumbnail's size.
+ * The caller must already have checked the photo against v_media_public_usable; this
+ * only builds URLs and sizes. The width and height are scaled the way the media route
+ * scales the 400 px thumbnail, so the <img> reserves the right space before it loads
+ * (no layout shift). The /media/:id route (src/routes/media.js) checks again on every
+ * request before it serves the file.
+ * @param {{id: string, width?: number|null, height?: number|null, alt?: string|null,
+ *   caption?: string|null, isExample?: boolean}|null} m
+ * @returns {object|null} null when there is no photo
+ */
 function photoView(m) {
   if (!m?.id) return null;
   const k = m.width && m.height ? Math.min(1, THUMB_PX / Math.max(m.width, m.height)) : 1;
@@ -241,6 +320,8 @@ function photoView(m) {
     isExample: Boolean(m.isExample),
     // The full-size file, for a srcset where a photo is shown large (the project
     // page's photo slider); lists keep the thumbnail (§16).
+    // fullWidth is written twice in this literal with the same value; the second one
+    // wins, so nothing changes.
     fullSrc: `/media/${m.id}?size=full`,
     fullWidth: m.width ?? null,
   };
@@ -248,6 +329,13 @@ function photoView(m) {
 
 // --- Results (v_public_results, v_project_results) -----------------------------------
 
+/**
+ * One row of a results view as the templates use it. `display` is formatFigure's
+ * output ({number, unit, ...}), the site's one number format, so "1,250" or "85%" looks
+ * the same on every page and in the API. `value` stays a plain number for the API.
+ * `definition` and `countingRule` feed the "How we count this" disclosure.
+ * @param {object} r a row of v_public_results, v_project_results or v_pillar_results
+ */
 function toResult(r) {
   return {
     metricId: r.metric_definition_id,
@@ -272,6 +360,13 @@ function toResult(r) {
  * public site but with no approved entry yet has no number and no "As of" date, so it
  * is left out rather than shown as 0 (§2.2: every number shows its date).
  * @param {{pillarId?: number}} [opts] only that pillar's results (Our work pages)
+ *
+ * Callers: Our impact (impactData), keyFigures (Home, Our impact, Reports, the Share
+ * kit), pillarResults, and GET /api/public/results (src/routes/api/public.js), which
+ * keeps a 10-second copy in production. The view does the filtering: metrics marked
+ * for the public, approved and not withdrawn entries only, example rows per the
+ * settings. This query only drops metrics with no value yet and sets the order.
+ * `sourceHref` is an admin address; templates show it only when showSources is true.
  */
 export async function publicResults({ pillarId } = {}) {
   const rows = await db('v_public_results as r')
@@ -301,7 +396,13 @@ export async function publicResults({ pillarId } = {}) {
   return rows.map((r) => ({ ...toResult(r), sourceHref: `/admin/projects/numbers/${r.metric_definition_id}/sources` }));
 }
 
-/** One project's figures (§6.3 "Approved metrics with as-of dates"), same gate as Our impact. */
+/**
+ * One project's figures (§6.3 "Approved metrics with as-of dates"), same gate as Our impact.
+ * The inner join to v_public_metrics keeps only metrics approved for the public site,
+ * and takes their definition and counting rule from there. Called by GET /projects/:slug
+ * only after loadProjects has confirmed the project is published.
+ * @param {number} projectId
+ */
 async function projectResults(projectId) {
   const rows = await db('v_project_results as r')
     .join('v_public_metrics as m', 'm.id', 'r.metric_definition_id')
@@ -356,6 +457,8 @@ async function pillarResults(pillarId) {
         'r.is_example',
       ),
   ]);
+  // The pillar's own metrics first (in Our impact's order), then its shares of the
+  // organisation-wide ones. keyFigures looks a figure up in this list by metric key.
   return [
     ...own,
     ...shares.map((r) => ({ ...toResult(r), sourceHref: `/admin/projects/numbers/${r.metric_definition_id}/sources?pillarId=${pillarId}` })),
@@ -367,7 +470,16 @@ async function pillarResults(pillarId) {
 /**
  * Published projects with everything a card or a project page shows. Order: projects
  * featured on the map first, in tour order (§6.3 "sort first"), then by name.
+ *
+ * The one project query of the public site: Our impact, Our work, Home (dots and
+ * figures), Donate and the project page all call it, so a project is shaped the same
+ * way everywhere. One row per project: map_pins has at most one live pin per project
+ * (ux_map_pins_project_live) and business_profiles at most one profile
+ * (unique project_id), so the left joins can't repeat a project.
+ * The gate is `p.is_published` (drafts and deleted projects can't be published, by
+ * CHECK) plus the example-project rule (DECISIONS §122).
  * @param {{pillarId?: number, slug?: string}} [opts]
+ * @returns {Promise<object[]>} view models from toProject, each with its tags
  */
 async function loadProjects({ pillarId, slug } = {}) {
   const rows = await db('projects as p')
@@ -390,12 +502,15 @@ async function loadProjects({ pillarId, slug } = {}) {
     .leftJoin('map_pins as mp', (j) => {
       j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at').andOnVal('mp.status', 'published').andOnNotNull('mp.published_version_id');
     })
+    // Only a published business profile gives the project a link to its business page.
     .leftJoin('business_profiles as bp', (j) => {
       j.on('bp.project_id', 'p.id').andOnVal('bp.is_published', true);
     })
     .where('p.is_published', true)
     .andWhere(exampleProjectVisible('p.is_example'))
     .modify((q) => {
+      // Both values are checked before they get here (a pillar id from the database, a
+      // slug through parseSlug) and knex binds them as parameters.
       if (pillarId) q.where('pl.id', pillarId);
       if (slug) q.where('p.slug', slug);
     })
@@ -458,8 +573,11 @@ async function loadProjects({ pillarId, slug } = {}) {
           and coalesce(pg.public_approved_report_count, 0) > 0) as featured`,
       ),
       'mp.tour_order',
+      // The business link only when the profile itself passes the example rule.
       db.raw(`case when ${ownedRowVisibleSql('bp', 'p')} then bp.slug end as business_slug`),
     )
+    // p.id last makes the order total, so two projects with the same name never swap
+    // places between requests.
     .orderByRaw('featured desc, mp.tour_order nulls last, p.name, p.id');
   // Each project's tags (Admin → Projects → Tags), so every card and project page labels
   // it the same way as Our impact's filter does.
@@ -470,6 +588,12 @@ async function loadProjects({ pillarId, slug } = {}) {
 // A summary may run to 4,000 characters (project_versions); a card shows the start of
 // it, cut at a word, and the project page shows it whole.
 const EXCERPT_CHARS = 220;
+/**
+ * The start of a summary for a card: whole if short, else cut at the last space in the
+ * first 220 characters (but never before character 110, so one very long word can't
+ * leave almost nothing) with an ellipsis. Null for an empty summary.
+ * @param {string|null|undefined} text
+ */
 function excerpt(text) {
   const t = String(text ?? '').trim();
   if (t.length <= EXCERPT_CHARS) return t || null;
@@ -480,6 +604,8 @@ function excerpt(text) {
 // Labels written as titles ("Attendance") read better lower-cased inside a sentence,
 // unless they start with an abbreviation ("SBD sales"); the admin's sentence builder
 // (services/checkins.js inSentence) follows the same rule.
+// The test is the second character: an upper-case one ("SBD", "WASH") means the label
+// starts with an abbreviation, so it is left alone.
 function inSentence(label) {
   const s = String(label ?? '');
   if (s.length > 1 && /[A-Z]/.test(s[1])) return s;
@@ -525,9 +651,17 @@ export function publicProgress(r) {
   const none = { vars: null, byKey: null, byVars: null, value: null, max: null };
   if (r.status === 'completed') return { kind: 'finished', labelKey: 'project_card.status.completed', ...none };
   if (r.status === 'planned') return { kind: 'none', labelKey: 'project_card.progress_none', ...none };
+  // start_year is the year of projects.start_date (v_project_goal_progress), a required
+  // column, so the year is always there; the '' only guards a missing view row.
   return { kind: 'ongoing', labelKey: 'project_card.progress_ongoing', ...none, vars: { year: r.start_year ?? '' } };
 }
 
+/**
+ * One loadProjects row as the view model every project card and the project page use.
+ * The cover is the chosen cover photo when it is still usable, else the newest usable
+ * field photo, else none. Coordinates are the public (rounded) ones only.
+ * @param {object} r a row of loadProjects' query
+ */
 function toProject(r) {
   const cover = r.cover_id
     ? { id: r.cover_id, width: r.cover_width, height: r.cover_height, alt: r.cover_alt, caption: r.cover_caption, isExample: r.cover_is_example }
@@ -596,6 +730,11 @@ async function loadStories(opts = {}) {
 /**
  * A project's publicly usable photos from approved entries, newest first, after its
  * chosen cover (a project's or business's own photo) when that is usable.
+ * Each photo must pass three gates: usable (v_media_public_usable: consent in force,
+ * approved, not deleted), from an approved entry of this project, and the owned-row
+ * example rule. The cover is looked up separately because a project's own cover or a
+ * business photo need not belong to an entry; it still has to be usable.
+ * Used by the project page (the photo slider) and a business page.
  * @param {number} projectId
  * @param {{coverId?: string|null, limit?: number}} [opts]
  */
@@ -608,10 +747,13 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
     .andWhere('r.status', 'approved')
     .andWhere('m.kind', 'field_photo')
     .andWhere(ownedRowVisible('r', 'p'))
+    // Newest by when the photo was taken, else when it was uploaded (a photo without
+    // EXIF time has no taken_at).
     .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
     .limit(limit)
     .select('m.id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', db.raw('(m.is_example or r.is_example) as is_example'));
   const photos = rows.map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example }));
+  // The cover goes first, once: skipped when it is already one of the entry photos.
   if (coverId && !photos.some((p) => p.id === coverId)) {
     const cover = await db('media as m')
       .join('v_media_public_usable as u', 'u.media_id', 'm.id')
@@ -652,6 +794,12 @@ async function loadUpdates(projectId, { limit = 24 } = {}) {
 /**
  * Published business profiles with their figures from v_business_figures (§5.3): the
  * latest approved people employed and self-sustaining progress, each with its own date.
+ * Nobody types these figures (DECISIONS §18): they come from approved field entries.
+ * Gate: the profile and its project are both published, and the owned-row example
+ * rule. The name and "what it does" are the profile's published version; before its
+ * first publish the business goes by its project's name. The photo is the profile's own
+ * when usable, else the project's newest usable field photo.
+ * Used by GET /our-businesses/:slug.
  * @param {{slug?: string, projectId?: number}} [opts]
  */
 async function loadBusinesses({ slug, projectId } = {}) {
@@ -729,6 +877,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
               asOfText: fmtDate(r.employees_as_of),
               isExample: r.employees_is_example,
               // A business figure is its latest approved entry's value, so that entry is the source.
+              // An admin address: the view shows the link only when showSources is true.
               sourceHref: `/admin/entries/${r.employees_report_id}`,
             },
       selfSustaining:
@@ -767,6 +916,9 @@ async function exampleDataShown() {
 // the website and an entry behind it (§2.2); until then it reads 0. Totals views stay
 // real-only whatever the example switches say (D7).
 
+// Our impact's ?tag= filter. A value that is not a well-formed slug (too long, odd
+// characters, or repeated as ?tag=a&tag=b, which arrives as an array) becomes
+// "no filter" through .catch, never an error: the address is public and shareable.
 const impactQuerySchema = z.object({
   tag: z
     .string()
@@ -780,6 +932,10 @@ const impactQuerySchema = z.object({
  * Every tag of the given projects, keyed by project id, in the tags' list order. A
  * retired tag (Tags & indicators → Remove while in use) leaves the website: no card
  * pill, project page pill or Our impact chip (brief 2.3).
+ * One query for all the projects at once (whereIn), rather than one per card.
+ * @param {number[]} projectIds
+ * @returns {Promise<Map<number, Array<{id: number, name: string, slug: string}>>>}
+ *   every id given has an entry, empty when it has no tags
  */
 async function tagsByProject(projectIds) {
   const out = new Map(projectIds.map((id) => [id, []]));
@@ -802,6 +958,15 @@ async function tagsByProject(projectIds) {
  * approved entry behind it), drawn under the figure as the brand guide asks.
  * @param {{results?: Awaited<ReturnType<typeof publicResults>>}} [have] public results
  *   the caller already loaded, so they aren't read twice
+ * @returns {Promise<Array<{id: string, key: string, metric: string, pillar: string|null,
+ *   value: string, asOf: string|null, asOfText: string|null, source: object,
+ *   isExample: boolean}>>} one per slot, in the setting's order
+ *
+ * Callers: Home, Our impact, Reports and documents, and the Share kit
+ * (src/routes/admin/website.js), whose flyers print a figure and its as-of date and are
+ * marked "out of date" when either changes (services/share-kit.js flyerStatus). A
+ * pillar's results are loaded at most once, however many slots name that pillar.
+ * DECISIONS §119 records why admins choose the three figures.
  */
 export async function keyFigures({ results } = {}) {
   const slots = await getSetting('key_figures');
@@ -845,11 +1010,16 @@ async function impactData(req) {
   // Only tags that some shown project carries are offered, so no chip filters to nothing.
   const offered = new Map();
   for (const list of tags.values()) for (const t of list) offered.set(t.slug, t);
+  // Chips keep the order in which their tags first appear across the cards. Each
+  // project's list is already in the tags' own order, so this follows it too.
   const tagOrder = [...tags.values()].flat();
   const chipsTags = [...offered.values()].sort((a, b) => tagOrder.findIndex((t) => t.id === a.id) - tagOrder.findIndex((t) => t.id === b.id));
   const raw = impactQuerySchema.parse(req.query ?? {});
+  // A tag no shown project carries (retired, or typed by hand) falls back to "All".
   const current = raw.tag && offered.has(raw.tag) ? raw.tag : '';
 
+  // Every card is drawn; the ones the filter leaves out are marked hidden (the view
+  // gives them the hidden attribute), so impact.js can switch chips without a reload.
   const cards = projects.map((p) => {
     const own = tags.get(p.id) ?? [];
     return {
@@ -860,6 +1030,8 @@ async function impactData(req) {
     };
   });
   const hrefFor = (slug) => (slug ? `/about/impact?tag=${encodeURIComponent(slug)}#our-work` : '/about/impact#our-work');
+  // The first chip is "All" (label null: the view uses the CMS word); each other chip
+  // carries data-cms-source so the Website editor can open that tag.
   const chips = [
     { value: '', label: null, href: hrefFor(''), current: current === '' },
     ...chipsTags.map((t) => ({ value: t.slug, label: t.name, href: hrefFor(t.slug), current: current === t.slug, source: { type: 'project_tag', id: t.id } })),
@@ -893,6 +1065,9 @@ async function impactData(req) {
 async function homeData(req) {
   const previewPins = cmsMode(req) !== 'public';
   const [figures, pins, projects] = await Promise.all([keyFigures(), listPublicPins({ preview: previewPins }), loadProjects()]);
+  // The same function the API uses (pinFeatureCollection = toFeatureCollection of
+  // listPublicPins), so the embedded copy and the API's answer are byte for byte the
+  // same body and share an ETag. Pins carry only the project's public, rounded point.
   const pinsData = toFeatureCollection(pins);
   // A small red dot on the map for every project Our impact lists that is not a stop on
   // the tour: only featured projects are numbered and flown to (user request,
@@ -926,7 +1101,8 @@ async function homeData(req) {
 
 // About → Current partners are About's own CMS list (brief §2.4, §3; DECISIONS
 // "Website editor"), rendered by about.ejs from cms.list('about.partners.items'); the
-// CRM no longer feeds them, so About needs no data of its own.
+// CRM no longer feeds them, so About needs no data of its own. The empty loader stays
+// so the About entry in PAGES keeps the same shape as the others.
 async function aboutData() {
   return {};
 }
@@ -935,6 +1111,9 @@ async function aboutData() {
  * Accountability's reports and documents: loadDocuments moved verbatim to
  * src/services/public-documents.js (final polish R-DOCS, F9 seam), where the web/docs
  * lane builds the Reports and documents page's data (reportsPageData) beside it.
+ * Documents not yet on the website are listed only in the Website editor's edit mode
+ * (cmsMode 'edit' needs a signed-in user with website.edit), marked hidden; visitors
+ * and Preview never get them.
  */
 async function accountabilityData(req) {
   // Reports & documents' card for its one document (web-docs request 4).
@@ -947,6 +1126,11 @@ async function accountabilityData(req) {
  * editor checks it on save and at publish; this checks again because the value can
  * also arrive through Data → Tables, and the button is the one place this site sends
  * people to pay. In edit and preview the draft address is used, like any block.
+ * httpsHref returns null for anything that is not a well-formed https URL (http,
+ * javascript:, a relative path), and the Donate view then hides the button.
+ * DECISIONS §79 records why the link is a CMS block rather than a setting.
+ * @param {import('express').Request} req
+ * @returns {string|null}
  */
 function givingLink(req) {
   const cms = req?.res?.locals?.cms ?? helpersFor(req);
@@ -956,7 +1140,11 @@ function givingLink(req) {
 /**
  * Donate: the giving link, and the projects a donor can sponsor in the form's first
  * step: the ones featured on the home map (the "featured" flag loadProjects() sets, so
- * the list and the map can't disagree), in tour order.
+ * the list and the map can't disagree). The list is then sorted by name (below), so the
+ * "tour order" of loadProjects does not survive here.
+ * The form itself posts to the shared inquiry handler (src/routes/site/), which records
+ * a donor inquiry; this page takes no money. The only way to pay is the Give online
+ * link, which leaves the site.
  */
 async function donateData(req) {
   const link = givingLink(req);
@@ -969,6 +1157,9 @@ async function donateData(req) {
   return { givingLink: link, donateProjects };
 }
 
+// One GET route per fixed page. The locals are layered: the heading and meta first,
+// then the page's fixed extras (formMode, inquiryType, ogFlyer), then its loaded data,
+// so a loader can override either. Anyone may read these pages: no role check.
 for (const def of RESOLVED) {
   router.get(def.path, async (req, res) => {
     const data = def.load ? await def.load(req) : {};
@@ -988,6 +1179,13 @@ const slugParam = z.object({
     .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
 });
 
+/**
+ * A URL slug, or HttpError 404 when it can't be one: lower-case letters, digits and
+ * single hyphens, at most 80 characters. Checking the shape first means a junk address
+ * costs no query and can't reach SQL in an odd form.
+ * @param {string} value
+ * @returns {string}
+ */
 function parseSlug(value) {
   const r = slugParam.safeParse({ slug: value });
   if (!r.success) throw new HttpError(404, 'not_found');
@@ -995,6 +1193,11 @@ function parseSlug(value) {
 }
 
 // One page per pillar (§6.3), addressed by pillars.page_slug.
+// GET /our-work/:pillar (anyone). Reads the pillar row, then in parallel its published
+// projects, its stories and its results (own metrics plus its shares of the
+// organisation-wide ones). Renders views/public/our-work.ejs. An unknown slug is a 404.
+// PILLAR_KEYS caches heroKeys per pillar key for the life of the process; the cache
+// holds only key names, never words, so an edited heading still shows at once.
 const PILLAR_KEYS = new Map();
 router.get('/our-work/:pillar', async (req, res) => {
   const slug = parseSlug(req.params.pillar);
@@ -1027,6 +1230,10 @@ router.get('/our-work/:pillar', async (req, res) => {
 /**
  * Tab title and meta description for a page about one record: the record's name goes
  * into the CMS wording ("{name}"), or stands alone if that wording is not declared.
+ * The vars are plain text; the template escapes them when it prints the <title> and
+ * meta tags, so a project name with "<" in it can't inject markup.
+ * @param {import('express').Response} res
+ * @param {{titleKey: string, descriptionKey: string, vars: {name: string}}} opts
  */
 function recordMeta(res, { titleKey, descriptionKey, vars }) {
   const { cms } = res.locals;
@@ -1061,6 +1268,9 @@ function recordBanner(photo, fallbackPage) {
 // businesses open (DECISIONS §49).
 router.get('/our-businesses', (req, res) => res.redirect(302, '/about/impact#our-work'));
 
+// GET /our-businesses/:slug (anyone): one business profile (views/public/business.ejs)
+// with its figures, the project's usable photos and its public stories. 404 when the
+// slug is malformed, unknown, unpublished, or its project is not on the website.
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
   const [business] = await loadBusinesses({ slug });
@@ -1078,6 +1288,11 @@ router.get('/our-businesses/:slug', async (req, res) => {
 });
 
 // A published project (§6.3).
+// GET /projects/:slug (anyone): the project's dashboard (views/public/project.ejs).
+// loadProjects applies every public gate, so a draft, a deleted project, an
+// unpublished one or a hidden example project answers the 404 page, never an empty
+// page. The page shows the public point on a small static map (static-map.js), never
+// the exact GPS, and its updates show no field note (loadUpdates).
 router.get('/projects/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
   const [project] = await loadProjects({ slug });
