@@ -1943,7 +1943,7 @@ T.push({
   },
   columns: [
     date('day', 'Day', { readOnly: true }),
-    choice('platform', 'Button', [['facebook', 'Facebook'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['x', 'X'], ['copy_link', 'Copy link']], { readOnly: true }),
+    choice('platform', 'Button', [['facebook', 'Facebook'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['x', 'X'], ['linkedin', 'LinkedIn'], ['copy_link', 'Copy link']], { readOnly: true }),
     int('clicks', 'Clicks', 0, 2147483647, { readOnly: true }),
     createdAt(),
   ],

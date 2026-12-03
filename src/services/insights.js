@@ -515,6 +515,7 @@ export const SHARE_PLATFORMS = Object.freeze([
   ['instagram', 'Instagram'],
   ['tiktok', 'TikTok'],
   ['x', 'X'],
+  ['linkedin', 'LinkedIn'],
   ['copy_link', 'Copy link'],
 ]);
 

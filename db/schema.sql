@@ -1958,7 +1958,7 @@ create table share_click_counts (
   created_at  timestamptz not null default now(),
   constraint share_click_counts_pkey primary key (day, platform),
   constraint share_click_counts_platform_check
-    check (platform in ('facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'copy_link')),
+    check (platform in ('facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'linkedin', 'copy_link')),
   constraint share_click_counts_clicks_check check (clicks >= 0)
 );
 

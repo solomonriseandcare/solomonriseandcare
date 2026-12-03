@@ -50,7 +50,7 @@
 --        unique nulls not distinct)                                        [email]
 --    10. email_log_status_check gains 'suppressed' and 'held'              [email]
 --    11. new tables quarterly_reports and ai_requests                [email/report]
---    12. new table share_click_counts (R41's optional counter)         [web, data]
+--    12. new table share_click_counts (R41's optional counter; LinkedIn included)  [web, data]
 --   reports and documents (R-DOCS, call 34)
 --    12a. public_documents.description (1-300), document_date, period_year
 --        (1900-2100), sort_order (default 0); public_documents_category_check gains
@@ -338,9 +338,22 @@ create table if not exists share_click_counts (
   created_at  timestamptz not null default now(),
   constraint share_click_counts_pkey primary key (day, platform),
   constraint share_click_counts_platform_check
-    check (platform in ('facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'copy_link')),
+    check (platform in ('facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'linkedin', 'copy_link')),
   constraint share_click_counts_clicks_check check (clicks >= 0)
 );
+-- LinkedIn joined the share buttons (Julian, R41; integration, web-requests 10): a
+-- database that ran an earlier copy of this file gets the wider CHECK; replaced only
+-- while it lacks 'linkedin', so a second run changes nothing.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.share_click_counts'::regclass
+                  and conname = 'share_click_counts_platform_check' and pg_get_constraintdef(oid) like '%''linkedin''%') then
+    alter table share_click_counts drop constraint if exists share_click_counts_platform_check;
+    alter table share_click_counts add constraint share_click_counts_platform_check
+      check (platform in ('facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'linkedin', 'copy_link'));
+  end if;
+end;
+$$;
 
 
 -- -----------------------------------------------------------------------------
