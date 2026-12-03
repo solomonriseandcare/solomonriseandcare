@@ -1,9 +1,15 @@
 // The canvas renderer (§7.6 "Canvas fallback renderer"), ported from the Appendix C
 // prototype. It draws the same camera as MapLibre from the same coastline, and is
 // used until MapLibre's `load` fires, whenever WebGL is missing, on slow connections
-// (§7.12 rule 3), on project pages (public/js/site/static-map.js) and by the pin
-// editor. The graticule and island labels are drawn here for both renderers, over
-// whichever base map is showing.
+// (§7.12 rule 3), and on project pages (public/js/site/static-map.js, drawStaticMap);
+// the pin editor that also used it is gone. The graticule and island labels are drawn
+// here for both renderers, over whichever base map is showing.
+//
+// No network: the coastline is a constant in coastline.js and every colour is a
+// literal or the page's --accent, so the map draws offline and with no tile server.
+// Canvas text is invisible to screen readers: the tour's overlay canvas carries
+// role="img" and a CMS label (tour-stage.ejs), and the project page's small map is
+// aria-hidden beside the place name printed as text (project.ejs).
 //
 // drawCanvasBase, the graticule and the labels are the prototype's lines unchanged;
 // what were script-wide variables there (the 2D context, the stage size, the pixel
@@ -42,12 +48,18 @@ export function canvasProjection(getCam, getSize) {
 /** Ocean, neighbours, coastline halos, land and the sand rim, for camera `cam`. */
 export function drawCanvasBase(octx, W, H, dpr, cam) {
  const {SB, NB} = coastPaths();
+ // s: screen pixels per map unit; (ox, oy): where map unit (0, 0) lands on screen.
+ // The ocean gradient is drawn in screen space, then the transform switches to map
+ // space so the coastline paths are stroked and filled without converting a point.
  const s = W / cam[2], ox = W / 2 - cam[0] * s, oy = H / 2 - cam[1] * s;
  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
  const g = octx.createRadialGradient(W * .5, H * .45, 0, W * .5, H * .45, Math.max(W, H) * .8);
  g.addColorStop(0, "#0c4655"); g.addColorStop(.6, "#072f3a"); g.addColorStop(1, "#041f28");
  octx.fillStyle = g; octx.fillRect(0, 0, W, H);
  octx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy); octx.lineJoin = octx.lineCap = "round";
+ // Wide, faint strokes of the coastline read as reef and shallow water; the last two
+ // are kept at least a few pixels wide however far the camera zooms out. Then the land,
+ // and a sand rim stroked inside it (clip) so it never spills into the sea.
  const halo = (w, c) => { octx.lineWidth = w; octx.strokeStyle = c; octx.stroke(SB); };
  octx.fillStyle = "rgba(120,152,142,.3)"; octx.fill(NB);
  halo(70, "rgba(95,211,198,.05)"); halo(32, "rgba(95,211,198,.06)");
@@ -104,6 +116,8 @@ export function accentRGB(el = document.documentElement) {
  * canvas renderer, §7.6)"). Same basemap, graticule and labels as the tour, framed as
  * the tour frames a stop (frameAt with the pin's zoom `span`), with the prototype's
  * pin dot in the accent colour. Redraws itself when its box changes size.
+ * Privacy: it is given the project's public point (2 decimals, about 1 km), never the
+ * exact spot; the project page prints only that rounded point.
  * @param {HTMLCanvasElement} canvas
  * @param {{lon: number, lat: number, span?: number}} place public (rounded) location
  */

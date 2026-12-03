@@ -11,6 +11,9 @@
 // exactly the tail it is meant to be.
 //
 // The connector is decorative (§7.8 rule 7): nothing here is read by screen readers.
+//
+// Used by tour.js drawOverlay, once per open card per frame, and by the browser tests
+// (tests/e2e/helpers/tour.js) to find where a card is drawn. Pure drawing: no DOM writes.
 
 const NOTCH = 12; // §7.8 rule 3
 const RING_GAP = 6; // §7.8 rule 2: "a 6 px ring around the dot"
@@ -66,6 +69,8 @@ export function drawConnector(ctx, {box, px, py, a, mobile, reduce, active, hl, 
   bx = box.x1; by = clamp(py, box.y0 + EDGE, box.y1 - EDGE); sx = bx + NOTCH; sy = by;
   n = [[bx, by - NOTCH / 2], [bx, by + NOTCH / 2], [sx, sy]];
  }
+ // r: the ring's radius (the dot, scaled when active, plus the gap); (dx, dy), d: from
+ // the notch's tip to the pin.
  const r = DOT * (active ? ON_SCALE : 1) + RING_GAP, dx = px - sx, dy = py - sy, d = Math.hypot(dx, dy);
  ctx.save();
  ctx.setLineDash([]);

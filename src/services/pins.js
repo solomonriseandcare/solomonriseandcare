@@ -1,7 +1,8 @@
 // Map pins: the featured projects and businesses of the home tour (§7, §9.5, §11.1,
 // §11.3). One module decides what "a public pin" is, so the tour's API, Home's
-// embedded #pins-data, Home's Featured projects list and the pin editor's warnings
-// can never disagree about which pins visitors see.
+// embedded #pins-data and the editor's warnings can never disagree about which pins
+// visitors see. (Home's Featured projects list under the tour, named here before, is
+// gone since the redesign.)
 //
 // What this file decides:
 // * A pin has no location of its own (§5.2, §9.5): its point is its project's public
@@ -35,8 +36,9 @@
 //
 // Who calls what (since the redesign moved the map card onto each project's page,
 // brief 2.3.7, there is no separate pin editor screen any more):
-// * Public: routes/public.js homeData (listPublicPins for Home's #pins-data and the
-//   Featured list) and routes/api/public.js GET /api/public/map-pins
+// * Public: routes/public.js homeData (listPublicPins for Home's #pins-data, and to
+//   leave featured projects out of the small project dots) and routes/api/public.js
+//   GET /api/public/map-pins
 //   (pinFeatureCollection, strongEtag, etagMatches), which the tour polls.
 // * Staff: services/project-website.js (the project page's "On the map" switch and
 //   card text, setProjectFeature; Website → Projects on the website's order,
@@ -330,7 +332,7 @@ function toPublicPin(r, metric) {
 /**
  * Tour order (§7.10): tour_order, then title, then id so equal titles still sort the
  * same way every time. Sorts in place. public/js/map/core.js byOrder is the browser's
- * copy of the first two keys, so the tour and the Featured list number stops alike.
+ * copy of the first two keys, so the tour numbers its stops in the order sent.
  */
 function sortByTour(pins) {
   return pins.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title) || a.id - b.id);
