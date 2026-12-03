@@ -332,8 +332,20 @@ export async function metricCatalog({ trx } = {}) {
     .leftJoin('metric_definition_versions as pv', 'pv.id', 'md.published_version_id')
     .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
     .orderBy('md.id')
-    .select('md.id', 'md.key', 'md.unit', 'md.value_type', 'md.is_example', q.raw('coalesce(pv.label, dv.label, md.key) as label'));
-  const list = rows.map((r) => ({ id: r.id, key: r.key, label: r.label, unit: r.unit, valueType: r.value_type, isExample: r.is_example }));
+    .select('md.id', 'md.key', 'md.unit', 'md.value_type', 'md.is_example', 'md.aggregation', 'md.allows_removals', q.raw('coalesce(pv.label, dv.label, md.key) as label'));
+  // aggregation and allowsRemovals (DECISIONS §158): the field app offers "Removed / lost"
+  // and services/sync.js validateMetrics accepts a minus number only where the
+  // field_metric_values_sign_rules trigger would (allowsRemovals, added up, not a percentage).
+  const list = rows.map((r) => ({
+    id: r.id,
+    key: r.key,
+    label: r.label,
+    unit: r.unit,
+    valueType: r.value_type,
+    isExample: r.is_example,
+    aggregation: r.aggregation,
+    allowsRemovals: Boolean(r.allows_removals) && r.aggregation === 'sum' && !['percent', '%'].includes(String(r.unit ?? '').trim().toLowerCase()),
+  }));
   return { list, byId: new Map(list.map((m) => [m.id, m])), byKey: new Map(list.map((m) => [m.key, m])) };
 }
 
