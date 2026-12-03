@@ -46,6 +46,7 @@ import pg from 'pg';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser } from '../helpers/auth.js';
+import { impactPages } from '../helpers/impact.js';
 import { registerTeardown } from '../helpers/testDb.js';
 import { DB_DIR, ROOT_DIR } from '../../scripts/lib/dbsetup.mjs';
 import { BOUNDS, KM, PATHS, proj, rings } from '../../public/js/map/coastline.js';
@@ -557,7 +558,8 @@ describe('with both switches off (production today)', needsPhase10, () => {
   });
 
   test('the public pages show no example project', { skip: !WEB_GATES && 'web (R56) gates the pages; checked once src/routes/public.js uses exampleProjectVisible' }, async () => {
-    const impact = await request.get('/about/impact').expect(200);
+    // Every page of the list (12 cards a page, DECISIONS §154).
+    const impact = { text: (await impactPages(request)).map((d) => d.raw).join('\n') };
     for (const { name } of await names()) assert.ok(!impact.text.includes(name), `${name} is not on Our impact`);
     await request.get(`/projects/${SLUGS[0]}`).expect(404);
   });
@@ -634,7 +636,8 @@ describe('with “Show example projects on the website” on (example data still
 
   test('the public pages show the example projects, badged', { skip: !WEB_GATES && 'web (R56) gates the pages; checked once src/routes/public.js uses exampleProjectVisible' }, async () => {
     await switches({ projects: true });
-    const impact = await request.get('/about/impact').expect(200);
+    // Every page of the list (12 cards a page, DECISIONS §154).
+    const impact = { text: (await impactPages(request)).map((d) => d.raw).join('\n') };
     for (const { name } of await names()) assert.ok(impact.text.includes(name.replace(/'/g, '&#39;')) || impact.text.includes(name), `${name} is on Our impact`);
     const page = await request.get(`/projects/${SLUGS[0]}`).expect(200);
     assert.match(page.text, /data-cms-key="global\.example_badge"/);

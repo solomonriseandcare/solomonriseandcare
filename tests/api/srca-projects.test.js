@@ -15,6 +15,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
+import { impactCards } from '../helpers/impact.js';
 
 const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const { createUser } = await import('../helpers/auth.js');
@@ -86,7 +87,8 @@ test('the remaining placeholders are filled and no page shows example data', asy
   }
   const impact = parse((await request.get('/about/impact').expect(200)).text);
   assert.deepEqual(impact.querySelectorAll('.impact-figure__number').map((n) => n.text), ['977', '105', '110']);
-  assert.equal(impact.querySelectorAll('[data-impact-card]').length, PROJECTS.length);
+  // Every page of the list (12 cards a page, DECISIONS §154).
+  assert.equal((await impactCards(request)).length, PROJECTS.length);
   const jobs = parse((await request.get('/our-work/job-creation').expect(200)).text);
   assert.match(jobs.querySelector('[data-cms-key="our_work.jobs.goals.body"]').text, /a job first, then a business/);
 });

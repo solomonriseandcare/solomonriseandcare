@@ -22,6 +22,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser, signIn } from '../helpers/auth.js';
+import { impactCards, impactPages } from '../helpers/impact.js';
 
 const { request, db, agent } = await createTestApp();
 const { clearSettingsCache } = await import('../../src/services/settings.js');
@@ -166,8 +167,8 @@ describe('show_example_projects on (production: show_example_data off)', () => {
   });
 
   test('Our impact and its Our work page list it with the Example badge', async () => {
-    const impact = await get('/about/impact');
-    const card = impact.querySelectorAll('article').find((a) => a.querySelector('a[href="/projects/wex-example-tank"]'));
+    // On whichever page of the list it falls (12 cards a page, DECISIONS §154).
+    const card = (await impactCards(request)).find((a) => a.querySelector('a[href="/projects/wex-example-tank"]'));
     assert.ok(card, 'card on Our impact');
     assert.ok(card.querySelector('[data-cms-key="global.example_badge"]'), 'badged');
     assert.equal(card.querySelector('a[href^="/get-involved"]'), null, 'no help link on its card');
@@ -201,8 +202,7 @@ describe('show_example_projects off', () => {
   test('nothing example shows: page 404, no cards, no business, no photo, totals unchanged', async () => {
     await request.get('/projects/wex-example-tank').expect(404);
     await request.get('/our-businesses/wex-example-co').expect(404);
-    const impact = await get('/about/impact');
-    assert.equal(impact.querySelector('a[href="/projects/wex-example-tank"]'), null);
+    for (const impact of await impactPages(request)) assert.equal(impact.querySelector('a[href="/projects/wex-example-tank"]'), null, impact.path);
     assert.equal(await db('v_media_public_usable').where({ media_id: ctx.examplePhoto }).first(), undefined, 'not usable');
     assert.equal(await resultsTotal(), 4);
     // The real project is unaffected.

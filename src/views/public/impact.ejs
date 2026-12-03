@@ -1,23 +1,29 @@
 <%# Our impact: the heading over a darkened photo that fades into the three headline
-    figures (one per area of work), every published project with its tags and its
-    progress and a filter by tag (section id "our-work": Home's "See projects" button
-    and the retired /our-businesses address land there), then recent stories. Data
-    comes from
-    impactData() in src/routes/public.js.
-    The tag chips are plain links (?tag=…) answered by the server, so they work without
-    JavaScript; public/js/site/impact.js then filters in place. Every card is rendered
-    and those outside the filter carry `hidden`, so both paths show the same cards.
+    figures (one per area of work), the published projects with their tags and their
+    progress, a filter by tag and 12 cards a page (section id "our-work": Home's "See
+    projects" button and the retired /our-businesses address land there), then recent
+    stories. Data comes from impactData() in src/routes/public.js.
+    The tag chips, the page numbers, Previous and Next are plain links
+    (?tag=…&page=…#our-work) answered by the server, with or without JavaScript: only
+    the current page's cards are drawn, so there is one answer to which cards show
+    (DECISIONS §154).
 
-    Route: GET /about/impact[?tag=<slug>] (src/routes/public.js, impactData()). Locals:
+    Route: GET /about/impact[?tag=<slug>][&page=<n>] (src/routes/public.js,
+    impactData()). Locals:
       figures  the three headline figures (keyFigures(), chosen in Website, R32)
-      cards    every published project (loadProjects()) with its tags, href and
-               `hidden` for the current filter
+      cards    this page's published projects (loadProjects(), the filter's, at most
+               IMPACT_PAGE_SIZE = 12) with their tags and href
       chips    "All" first (label null), then one per tag that some shown project
                carries, so no chip ever filters to nothing; `current` marks the
-               chosen one (aria-current="true")
-      shown    how many cards are visible, for the count line
+               chosen one (aria-current="true"); a chip always opens page 1
+      total    how many projects the filter keeps, for the count line
+      from, to the first and last of them on this page (1-based)
+      pager    null when they fit on one page; else { page, pageCount, prev, next,
+               items: [{ n, href, current } or { gap: true }] } (prev/next null at
+               the ends)
       stories  the three newest public stories
-    An unknown or malformed ?tag= is ignored (zod .catch), so the page shows "All".
+    An unknown or malformed ?tag= is ignored (zod .catch), so the page shows "All"; a
+    malformed ?page= is page 1 and one past the end is the last page.
     Drafts, Recently deleted projects and hidden example projects never reach `cards`:
     loadProjects() reads only is_published projects, and the schema forbids a draft or
     deleted project from being published. -%>
@@ -29,16 +35,15 @@
   </div>
 </section>
 
-<section class="section" id="our-work" aria-labelledby="impact-projects-heading" data-impact>
+<section class="section" id="our-work" aria-labelledby="impact-projects-heading">
   <div class="wrap stack">
     <%- cms.text('impact.projects.heading', { tag: 'h2', attrs: { id: 'impact-projects-heading' } }) %>
 <% if (cards.length === 0) { -%>
     <%- cms.text('impact.projects.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
 <% } else { -%>
-<%# The tag filter: plain links (?tag=<slug>#our-work), so it works without JavaScript;
-    impact.js intercepts the clicks, toggles `hidden` on the cards, moves
-    aria-current and updates the address with history.replaceState. Left out when
-    there is only "All" (no project carries a tag). -%>
+<%# The tag filter: plain links (?tag=<slug>#our-work) the server answers, each
+    starting its tag at page 1. Left out when there is only "All" (no project carries
+    a tag). -%>
 <% if (chips.length > 1) { -%>
     <nav class="impact-filter" aria-label="<%= cms.value('impact.projects.filter_label') %>">
       <ul class="pill-row">
@@ -54,15 +59,23 @@
       </ul>
     </nav>
 <% } -%>
-    <p class="impact-projects__count" role="status" data-impact-count><%- cms.text('impact.projects.count', { vars: { count: shown } }) %></p>
-    <%- cms.text('impact.projects.no_match', { tag: 'p', attrs: { class: 'lede', 'data-impact-none': true, hidden: shown > 0 } }) %>
-    <div class="card-grid impact-projects" data-impact-list>
+<%# The count line states the filter's total: "Projects shown: 8" when they fit on one
+    page, "Showing 13 to 24 of 30 projects" when they take several, and "Showing
+    project 25 of 25" on a last page that holds one. -%>
+<% if (pager && from === to) { -%>
+    <p class="impact-projects__count"><%- cms.text('impact.projects.range_one', { vars: { from, count: total } }) %></p>
+<% } else if (pager) { -%>
+    <p class="impact-projects__count"><%- cms.text('impact.projects.range', { vars: { from, to, count: total } }) %></p>
+<% } else { -%>
+    <p class="impact-projects__count"><%- cms.text('impact.projects.count', { vars: { count: total } }) %></p>
+<% } -%>
+    <div class="card-grid impact-projects">
 <% for (const p of cards) { -%>
-<%# One card per project. data-tags lists the project's tag slugs for impact.js. The
-    title's link is stretched over the whole card by CSS (.impact-card__link::after), so
-    the card is one link for keyboards and screen readers; "Open" below is only a
-    visual cue and is hidden from assistive technology. -%>
-      <article class="content-card impact-card"<%- cms.source('project', p.id) %> data-impact-card data-tags="<%= p.tags.map((t) => t.slug).join(' ') %>"<% if (p.hidden) { %> hidden<% } %>>
+<%# One card per project. data-impact-card and data-tags (the project's tag slugs) are
+    what the tests read. The title's link is stretched over the whole card by CSS
+    (.impact-card__link::after), so the card is one link for keyboards and screen
+    readers; "Open" below is only a visual cue and is hidden from assistive technology. -%>
+      <article class="content-card impact-card"<%- cms.source('project', p.id) %> data-impact-card data-tags="<%= p.tags.map((t) => t.slug).join(' ') %>">
         <div class="content-card__media">
 <% if (p.photo) { -%>
           <img<% if (cms.framed(p.photo.id)) { %> class="<%= cms.framed(p.photo.id) %>"<% } %> src="<%= p.photo.src %>" alt="<%= (locals.exampleLabels === false ? withoutExampleWords(p.photo.alt) : p.photo.alt) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
@@ -98,6 +111,36 @@
       </article>
 <% } -%>
     </div>
+<% if (pager) { -%>
+<%# The pages, under the cards (DECISIONS §154): Previous, the numbers, Next, in
+    reading order, so the Tab order is the order on screen. Previous is left out on
+    page 1 and Next on the last page, so no link goes nowhere. The current page is
+    aria-current="page" and not a link. Screen readers hear a CMS word ("Page", hidden
+    from sight) and then the number shown, so each name is "Page N" and always holds
+    the number, whatever the word (2.5.3, 2.4.4); with CSS off it reads "Page 2". An
+    ellipsis stands for numbers left out: drawn by CSS and hidden from screen readers,
+    which hear the numbers either side of it. Every link lands on #our-work, the top of
+    the list. -%>
+    <nav class="impact-pager" aria-label="<%= cms.value('impact.projects.pages_label') %>">
+<% if (pager.prev) { -%>
+      <%- cms.text('impact.projects.previous', { tag: 'a', attrs: { href: pager.prev, rel: 'prev', class: 'button impact-pager__step impact-pager__step--prev' } }) %>
+<% } -%>
+      <ul class="impact-pager__pages">
+<% for (const item of pager.items) { -%>
+<% if (item.gap) { -%>
+        <li class="impact-pager__gap" aria-hidden="true"></li>
+<% } else if (item.current) { -%>
+        <li><span class="impact-pager__page impact-pager__page--current" aria-current="page"><%- cms.text('impact.projects.page', { attrs: { class: 'sr-only' } }) %> <span data-cms-data><%= item.n %></span></span></li>
+<% } else { -%>
+        <li><a class="impact-pager__page" href="<%= item.href %>"><%- cms.text('impact.projects.page', { attrs: { class: 'sr-only' } }) %> <span data-cms-data><%= item.n %></span></a></li>
+<% } -%>
+<% } -%>
+      </ul>
+<% if (pager.next) { -%>
+      <%- cms.text('impact.projects.next', { tag: 'a', attrs: { href: pager.next, rel: 'next', class: 'button impact-pager__step impact-pager__step--next' } }) %>
+<% } -%>
+    </nav>
+<% } -%>
 <% } -%>
   </div>
 </section>
@@ -120,6 +163,3 @@
   </div>
 </section>
 <% } -%>
-<%# The count sentence's template ("{count} projects"), so impact.js can rewrite the
-    count line in the same CMS words after filtering in the browser. -%>
-<script type="application/json" id="impact-data"><%- jsonForScript({ countTemplate: cms.value('impact.projects.count') }) %></script>

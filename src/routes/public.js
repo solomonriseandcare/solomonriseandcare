@@ -917,9 +917,12 @@ async function exampleDataShown() {
 // the website and an entry behind it (§2.2); until then it reads 0. Totals views stay
 // real-only whatever the example switches say (D7).
 
-// Our impact's ?tag= filter. A value that is not a well-formed slug (too long, odd
-// characters, or repeated as ?tag=a&tag=b, which arrives as an array) becomes
-// "no filter" through .catch, never an error: the address is public and shareable.
+// Our impact's ?tag= filter and ?page= number. A value that is not a well-formed slug
+// (too long, odd characters, or repeated as ?tag=a&tag=b, which arrives as an array)
+// becomes "no filter" through .catch, never an error: the address is public and
+// shareable. A page that is not a plain whole number from 1 (0, -1, 2.5, 02, "two",
+// more than nine digits, or repeated) is page 1 the same way; a well-formed page past
+// the end is clamped to the last page by impactData.
 const impactQuerySchema = z.object({
   tag: z
     .string()
@@ -927,7 +930,40 @@ const impactQuerySchema = z.object({
     .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
     .optional()
     .catch(undefined),
+  page: z
+    .string()
+    .max(9)
+    .regex(/^[1-9][0-9]*$/)
+    .transform(Number)
+    .optional()
+    .catch(undefined),
 });
+
+/** Our impact shows at most this many project cards on a page (Julian, 2026-12-03; DECISIONS §154). */
+export const IMPACT_PAGE_SIZE = 12;
+
+/**
+ * The page numbers a pager shows: the first, the last, the current page and its
+ * neighbours, in order, with null where numbers are left out (drawn as an ellipsis).
+ * A gap of a single page shows that page instead: its ellipsis would take as much room
+ * as the number and hide it for nothing. Pure; Our impact's pager (impactData) uses it.
+ *   pagerItems(1, 6) → [1, 2, null, 6]     pagerItems(5, 9) → [1, null, 4, 5, 6, null, 9]
+ * @param {number} current 1 … count
+ * @param {number} count at least 1
+ * @returns {Array<number|null>}
+ */
+export function pagerItems(current, count) {
+  const wanted = [...new Set([1, current - 1, current, current + 1, count])].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b);
+  const out = [];
+  let last = 0;
+  for (const n of wanted) {
+    if (n - last === 2) out.push(last + 1);
+    else if (n - last > 2) out.push(null);
+    out.push(n);
+    last = n;
+  }
+  return out;
+}
 
 /**
  * Every tag of the given projects, keyed by project id, in the tags' list order. A
@@ -1001,9 +1037,11 @@ export async function keyFigures({ results } = {}) {
 }
 
 /**
- * Our impact: the three headline figures (keyFigures), every published project with its
- * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
- * public/js/site/impact.js then filters in place), and the newest stories.
+ * Our impact: the three headline figures (keyFigures), the published projects with
+ * their tags, 12 to a page (IMPACT_PAGE_SIZE), and the newest stories. The filter chips,
+ * the page numbers, Previous and Next are plain links (?tag=…&page=…#our-work) that this
+ * loader answers, with or without JavaScript: the server alone filters and pages, so
+ * there is one answer to "which cards are on this page" (DECISIONS §154).
  * @param {import('express').Request} req
  */
 async function impactData(req) {
@@ -1022,32 +1060,57 @@ async function impactData(req) {
   // A tag no shown project carries (retired, or typed by hand) falls back to "All".
   const current = raw.tag && offered.has(raw.tag) ? raw.tag : '';
 
-  // Every card is drawn; the ones the filter leaves out are marked hidden (the view
-  // gives them the hidden attribute), so impact.js can switch chips without a reload.
-  const cards = projects.map((p) => {
-    const own = tags.get(p.id) ?? [];
-    return {
-      ...p,
-      tags: own,
-      href: `/projects/${p.slug}`,
-      hidden: Boolean(current) && !own.some((t) => t.slug === current),
-    };
-  });
-  const hrefFor = (slug) => (slug ? `/about/impact?tag=${encodeURIComponent(slug)}#our-work` : '/about/impact#our-work');
+  // The projects the filter keeps, in the list's order (featured first, then name),
+  // then this page's slice of them. Only that slice is drawn.
+  const matching = projects.filter((p) => !current || (tags.get(p.id) ?? []).some((t) => t.slug === current));
+  const total = matching.length;
+  const pageCount = Math.max(1, Math.ceil(total / IMPACT_PAGE_SIZE));
+  // A page past the end shows the last page rather than an empty grid or a 404: a link
+  // shared before some projects were unpublished (or a filter's list got shorter) still
+  // lands on projects, the way an unknown tag lands on "All".
+  const page = Math.min(raw.page ?? 1, pageCount);
+  const start = (page - 1) * IMPACT_PAGE_SIZE;
+  const cards = matching.slice(start, start + IMPACT_PAGE_SIZE).map((p) => ({ ...p, tags: tags.get(p.id) ?? [], href: `/projects/${p.slug}` }));
+
+  // Every link lands on the list's top (#our-work). Page 1 carries no page parameter, so
+  // Home's "See all projects" (/about/impact#our-work) and a chip are page 1 as they
+  // always were; a chip never carries a page, so a tag change starts at page 1.
+  const hrefFor = (slug, n = 1) => {
+    const q = new URLSearchParams();
+    if (slug) q.set('tag', slug);
+    if (n > 1) q.set('page', String(n));
+    const query = q.toString();
+    return `/about/impact${query ? `?${query}` : ''}#our-work`;
+  };
   // The first chip is "All" (label null: the view uses the CMS word); each other chip
   // carries data-cms-source so the Website editor can open that tag.
   const chips = [
     { value: '', label: null, href: hrefFor(''), current: current === '' },
     ...chipsTags.map((t) => ({ value: t.slug, label: t.name, href: hrefFor(t.slug), current: current === t.slug, source: { type: 'project_tag', id: t.id } })),
   ];
+  // The pager under the cards, only when the filter's projects take more than one page:
+  // Previous (not on page 1), the numbers (null = an ellipsis), Next (not on the last).
+  const pager =
+    pageCount > 1
+      ? {
+          page,
+          pageCount,
+          prev: page > 1 ? hrefFor(current, page - 1) : null,
+          next: page < pageCount ? hrefFor(current, page + 1) : null,
+          items: pagerItems(page, pageCount).map((n) => (n === null ? { gap: true } : { n, href: hrefFor(current, n), current: n === page })),
+        }
+      : null;
 
   return {
     figures,
     cards,
     chips,
-    shown: cards.filter((c) => !c.hidden).length,
+    // The count line: the filter's total, and which of them this page shows.
+    total,
+    from: start + 1,
+    to: start + cards.length,
+    pager,
     stories,
-    scripts: ['/js/site/impact.js'],
   };
 }
 
