@@ -10,6 +10,8 @@ export default [
   { from: '/admin/website/edit', keepQuery: ['page'], to: () => adminLinks.website.home(), why: 'The visual editor is the Website screen.' },
   { from: '/admin/website/text', keepQuery: ['page'], to: () => adminLinks.website.home(), why: 'All text & images is the Website screen.' },
   { from: '/admin/website/review', keepQuery: ['page'], to: () => adminLinks.website.home(), why: 'Changes to approve: there is no approval queue any more.' },
-  { from: '/admin/website/documents{/*rest}', to: () => adminLinks.website.accountability(), why: 'Documents are managed on the Accountability page.' },
+  // /admin/website/documents is a live screen again (Website → Reports & documents, final
+  // polish R-DOCS): its old row is gone, and an old /admin/website/documents/<id> link
+  // answers 303 to that document's row (src/routes/admin/website-documents.js).
   { from: '/admin/media{/*rest}', to: () => adminLinks.website.home(), why: 'Photos & files became the picture picker.' },
 ];

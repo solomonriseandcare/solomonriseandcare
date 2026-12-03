@@ -18,6 +18,11 @@ import { audit } from './audit.js';
 import { clearCache } from './cms.js';
 import { fallBackFromMedia, linkMedia, mediaUsage, unlinkMedia } from './consent.js';
 import { auditRequest } from './versions.js';
+import config from '../config.js';
+import { DOCUMENT_SECTIONS, DOCUMENT_SECTION_KEYS } from '../content/pages/reports.js';
+import { formatDay } from './checkins.js';
+import { todayIn, toStaffDay } from './due-state.js';
+import { checkPublicPdf } from './pdf-safety.js';
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -1172,17 +1177,25 @@ export async function deleteLibraryItem(id, { user = null, req = null } = {}) {
 }
 
 // ---------------------------------------------------------------------------------
-// Accountability documents: Website → Documents (§8.6, public_documents)
+// Reports & documents: Website → Reports & documents (§8.6, public_documents; final
+// polish R-DOCS, Julian's item 34). The sections (keys, public order, yearly or
+// standing, headings) are one list in src/content/pages/reports.js, so the admin form,
+// this zod enum, the public page and the database CHECK name the same seven.
+//
+// A document's GROUP is where Move up and Move down work and where the public page lists
+// it: in a yearly section, the section and the year (period_year, else the year of
+// document_date, else the year it was published, in staff time); in a standing section,
+// the whole section. Inside a group: sort_order, then the date newest first, then id.
 
-export const DOCUMENT_CATEGORIES = Object.freeze(['where_the_money_goes', 'annual_report', 'governance', 'legal', 'policy']);
-/** Admin wording. The public page labels categories with its own CMS text (§8.1). */
-export const DOCUMENT_CATEGORY_LABELS = Object.freeze({
-  where_the_money_goes: 'Where the money goes',
-  annual_report: 'Annual report',
-  governance: 'Governance',
-  legal: 'Legal',
-  policy: 'Policy',
-});
+export const DOCUMENT_CATEGORIES = DOCUMENT_SECTION_KEYS;
+/** Admin wording: the sections' default headings (the public page uses its CMS text). */
+export const DOCUMENT_CATEGORY_LABELS = Object.freeze(Object.fromEntries(DOCUMENT_SECTIONS.map((s) => [s.category, s.text])));
+const YEARLY_SECTIONS = new Set(DOCUMENT_SECTIONS.filter((s) => s.yearly).map((s) => s.category));
+export const isYearlySection = (category) => YEARLY_SECTIONS.has(category);
+
+/** The first year the form accepts; the last is next year (a report may run July to June). */
+export const DOCUMENT_YEAR_MIN = 2000;
+export const documentYearMax = (now = new Date()) => Number(todayIn(config.staffTz, now).slice(0, 4)) + 1;
 
 const DOC_NOT_FOUND = 'We could not find that document. It may have been removed.';
 const docIdSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -1193,23 +1206,129 @@ function parseDocumentId(value) {
   return r.data;
 }
 
+// '' (an emptied form box) and null clear a field; undefined leaves it as it is.
+const emptyToNull = (v) => (typeof v === 'string' && v.trim() === '' ? null : v);
+// Plain text on one line: control characters and runs of white space become one space.
+const oneLine = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim() : v);
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const validDay = (s) => ISO_DAY_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+const YEAR_FORMAT = 'Write the year as four digits, for example 2026.';
+const DATE_FORMAT = 'Write the date as a day, month and year, for example 30 June 2026.';
+
 export const documentSchema = z.object({
-  title: z.string({ message: 'Write a title, for example “2026 annual report”.' }).trim().min(1, 'Write a title, for example “2026 annual report”.').max(200, 'Use at most 200 characters.'),
-  category: z.enum(DOCUMENT_CATEGORIES, { message: 'Choose what kind of document this is.' }),
-  periodLabel: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(60, 'Use at most 60 characters.').nullable().optional()),
+  title: z.preprocess(oneLine, z.string({ message: 'Write a title, for example “2026 annual report”.' }).min(1, 'Write a title, for example “2026 annual report”.').max(200, 'Use at most 200 characters.')),
+  category: z.enum(DOCUMENT_CATEGORIES, { message: 'Choose the section this document goes in.' }),
+  periodLabel: z.preprocess((v) => emptyToNull(oneLine(v)), z.string().max(60, 'Use at most 60 characters.').nullable().optional()),
+  periodYear: z.preprocess(
+    (v) => {
+      const e = emptyToNull(typeof v === 'string' ? v.trim() : v);
+      return typeof e === 'string' && /^\d{4}$/.test(e) ? Number(e) : e;
+    },
+    z.number({ message: YEAR_FORMAT }).int(YEAR_FORMAT).nullable().optional(),
+  ),
+  documentDate: z.preprocess((v) => emptyToNull(typeof v === 'string' ? v.trim() : v), z.string({ message: DATE_FORMAT }).refine(validDay, DATE_FORMAT).nullable().optional()),
+  description: z.preprocess((v) => emptyToNull(oneLine(v)), z.string().max(300, 'Use at most 300 characters.').nullable().optional()),
   // A PDF already uploaded; an uploaded file wins when both are given.
   mediaId: z.preprocess(blank, z.guid('Choose a PDF from the list.').optional()),
 });
 
+/**
+ * Parse a document's fields, with the rules that depend on more than one field or on
+ * today: the year's range (2000 to next year), a yearly section needing a year (the
+ * admin screen and the API ask for that; Data → Tables, the raw editor, does not), and
+ * the date's range. Every problem is reported at once (one ZodError), so a form shows
+ * them all together rather than one per round trip.
+ * @returns {z.infer<typeof documentSchema>}
+ */
+function parseDocumentInput(input, { requireYear }) {
+  const raw = input ?? {};
+  const parsed = documentSchema.safeParse(raw);
+  const issues = parsed.success ? [] : [...parsed.error.issues];
+  const bad = new Set(issues.map((i) => String(i.path[0])));
+  // Each field on its own, so the cross-field rules can run on the ones that are valid.
+  const f = parsed.success ? parsed.data : Object.fromEntries(Object.entries(documentSchema.shape).map(([k, schema]) => [k, bad.has(k) ? undefined : schema.safeParse(raw[k]).data]));
+  const max = documentYearMax();
+  if (!bad.has('periodYear') && f.periodYear != null && (f.periodYear < DOCUMENT_YEAR_MIN || f.periodYear > max)) {
+    issues.push({ code: 'custom', path: ['periodYear'], message: `Use a year from ${DOCUMENT_YEAR_MIN} to ${max}.` });
+  }
+  if (requireYear && !bad.has('periodYear') && f.periodYear == null && isYearlySection(f.category)) {
+    issues.push({ code: 'custom', path: ['periodYear'], message: 'Write the year this document belongs to. A report for July 2025 to June 2026 goes under 2026.' });
+  }
+  if (!bad.has('documentDate') && f.documentDate && (Number(f.documentDate.slice(0, 4)) < DOCUMENT_YEAR_MIN || Number(f.documentDate.slice(0, 4)) > max)) {
+    issues.push({ code: 'custom', path: ['documentDate'], message: `Use a date from ${DOCUMENT_YEAR_MIN} to the end of ${max}.` });
+  }
+  if (issues.length) throw new z.ZodError(issues);
+  return f;
+}
+
+/** "850 KB" under 1 MB, "1.2 MB" above (R-DOCS: a reader on paid data sees it before tapping). */
+export function fileSizeText(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return '';
+  const kb = Math.max(1, Math.round(n / 1024));
+  if (kb < 1024) return `${kb} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
+}
+
+/** The day a document is dated: its own date, else the day it was published (staff time). */
+export function documentDay(row) {
+  if (row.document_date) return row.document_date;
+  return row.published_at ? toStaffDay(new Date(row.published_at)) : null;
+}
+
+/** The year group of a document in a yearly section (null when nothing gives one). */
+export function documentYear(row) {
+  if (row.period_year != null) return Number(row.period_year);
+  const day = documentDay(row);
+  return day ? Number(day.slice(0, 4)) : null;
+}
+
+/** The group a document moves in: section + year, or the whole standing section. */
+export function documentGroupKey(row) {
+  return isYearlySection(row.category) ? `${row.category}:${documentYear(row) ?? 'none'}` : `${row.category}:all`;
+}
+
+/** Order inside a group: sort_order, then the date newest first, then the newest id. */
+export function compareInGroup(a, b) {
+  return (a.sort_order ?? 0) - (b.sort_order ?? 0) || (documentDay(b) ?? '').localeCompare(documentDay(a) ?? '') || Number(b.id) - Number(a.id);
+}
+
+const SECTION_INDEX = new Map(DOCUMENT_SECTION_KEYS.map((k, i) => [k, i]));
+
+/** Section order, then year newest first (no year last), then the group's order. */
+export function compareDocuments(a, b) {
+  const s = (SECTION_INDEX.get(a.category) ?? 99) - (SECTION_INDEX.get(b.category) ?? 99);
+  if (s) return s;
+  if (isYearlySection(a.category)) {
+    const ya = documentYear(a) ?? -1;
+    const yb = documentYear(b) ?? -1;
+    if (ya !== yb) return yb - ya;
+  }
+  return compareInGroup(a, b);
+}
+
 function toDocument(d) {
+  const day = documentDay(d);
+  const year = isYearlySection(d.category) ? documentYear(d) : null;
   return {
     id: d.id,
     title: d.title,
     category: d.category,
-    categoryLabel: DOCUMENT_CATEGORY_LABELS[d.category],
+    categoryLabel: DOCUMENT_CATEGORY_LABELS[d.category] ?? d.category,
+    isYearly: isYearlySection(d.category),
     periodLabel: d.period_label,
+    periodYear: d.period_year ?? null,
+    documentDate: d.document_date ?? null,
+    description: d.description ?? null,
+    sortOrder: d.sort_order ?? 0,
+    // The year group (yearly sections) and the day the public page says it is dated.
+    year,
+    day,
+    dayText: day ? formatDay(day) : null,
     mediaId: d.media_id,
     byteSize: d.byte_size,
+    sizeText: fileSizeText(d.byte_size),
     isPublished: d.is_published,
     publishedAt: d.published_at,
     publishedByName: d.published_by_name ?? null,
@@ -1227,10 +1346,17 @@ function documentsQuery(conn) {
     .select('d.*', 'm.byte_size', 'm.is_example', conn.raw('coalesce(pb.display_name, pb.email) as published_by_name'));
 }
 
-/** Every document for Website → Documents, published first, then newest. */
+/**
+ * Every document for Website → Reports & documents, as the public page orders them:
+ * section, then year (newest first), then the group's order. Each row says whether
+ * Move up and Move down can move it (`canMoveUp`, `canMoveDown`).
+ */
 export async function listDocuments() {
-  const rows = await documentsQuery(db).orderBy([{ column: 'd.is_published', order: 'desc' }, { column: 'd.created_at', order: 'desc' }, { column: 'd.id', order: 'desc' }]);
-  return rows.map(toDocument);
+  const rows = (await documentsQuery(db)).sort(compareDocuments);
+  return rows.map((r, i) => {
+    const key = documentGroupKey(r);
+    return { ...toDocument(r), groupKey: key, canMoveUp: i > 0 && documentGroupKey(rows[i - 1]) === key, canMoveDown: i < rows.length - 1 && documentGroupKey(rows[i + 1]) === key };
+  });
 }
 
 export async function getDocument(id) {
@@ -1248,78 +1374,133 @@ export async function listDocumentFiles() {
     .orderBy([{ column: 'm.created_at', order: 'desc' }, { column: 'm.id' }])
     .limit(200)
     .select('m.id', 'm.alt_text', 'm.caption', 'm.byte_size', 'm.created_at', db.raw('(select d.title from public_documents d where d.media_id = m.id order by d.id limit 1) as document_title'));
-  return rows.map((r) => ({ id: r.id, label: r.alt_text || r.caption || r.document_title || 'PDF with no description', byteSize: r.byte_size, createdAt: r.created_at }));
+  return rows.map((r) => ({ id: r.id, label: r.alt_text || r.caption || r.document_title || 'PDF with no description', byteSize: r.byte_size, sizeText: fileSizeText(r.byte_size), createdAt: r.created_at }));
 }
 
-/** The PDF a document form names: a new upload (stored now, in `trx`) or a library file. */
-async function documentFile(trx, actor, req, { file, mediaId }) {
+/**
+ * The PDF a document form names: a new upload (checked, then stored now, in `trx`) or
+ * a library file. A library file is checked the same way when it becomes the
+ * document's PDF (review 2026-12-02: a published document shows it at once, and
+ * library uploads are not checked), not when it is the one the document already has.
+ * `tagged` is false for an untagged PDF, null when no new PDF was chosen.
+ */
+async function documentFile(trx, actor, req, { file, mediaId, currentMediaId = null }) {
   if (file?.length) {
     const { kind, info } = checkLibraryUpload(file);
-    if (kind !== 'document') throw new HttpError(422, 'wrong_type', 'Accountability documents must be PDF files.', { field: 'file' });
+    if (kind !== 'document') throw new HttpError(422, 'wrong_type', 'Reports and documents must be PDF files. Choose a PDF.', { field: 'file' });
+    // R-DOCS PDF safety: refused before anything is stored, so a refusal leaves no row.
+    const { tagged } = checkPublicPdf(file);
     const existing = await trx('media as m').where({ 'm.sha256': info.sha256, 'm.kind': 'document' }).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).first('m.id');
-    if (existing) return existing.id;
+    if (existing) return { id: existing.id, tagged };
     const { id } = await insertMedia(
       trx,
       { kind: 'document', mime_type: info.mimeType, byte_size: info.byteSize, sha256: info.sha256, people_in_photo: 'none', review_status: 'approved', uploaded_by: actor.id, is_example: false },
       { data: file },
     );
     await audit(auditRequest(req, actor), { action: 'media.upload', entityType: 'media', entityId: id, after: { kind: 'document', mimeType: info.mimeType, byteSize: info.byteSize, sha256: info.sha256 } }, trx);
-    return id;
+    return { id, tagged };
   }
   if (mediaId) {
     const ok = await trx('media as m').where({ 'm.id': mediaId, 'm.kind': 'document' }).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).first('m.id');
     if (!ok) throw new HttpError(422, 'media_not_found', 'That PDF was not found. It may have been deleted.', { field: 'mediaId' });
-    return mediaId;
+    if (mediaId === currentMediaId) return { id: mediaId, tagged: null };
+    const blob = await trx('media_blobs').where({ media_id: mediaId }).first('data');
+    try {
+      const { tagged } = checkPublicPdf(blob?.data ?? null);
+      return { id: mediaId, tagged };
+    } catch (err) {
+      // The same refusal, pointed at the box where the PDF was chosen.
+      if (err instanceof HttpError && err.details?.field === 'file') throw new HttpError(err.status, err.code, err.message, { field: 'mediaId' });
+      throw err;
+    }
   }
-  return null;
+  return { id: null, tagged: null };
 }
 
 /**
- * Add an Accountability document (unpublished). The PDF is uploaded with the form or
- * chosen from the PDFs already uploaded.
+ * Add a document (not on the website until someone puts it there). The PDF is uploaded
+ * with the form or chosen from the PDFs already uploaded.
  * @param {object} input documentSchema fields
- * @param {{ file?: Buffer|null, user?: object, req?: import('express').Request }} opts
+ * @param {{ file?: Buffer|null, user?: object, req?: import('express').Request, requireYear?: boolean }} opts
+ *   requireYear: a yearly section needs a year (the admin screen and the API)
+ * @returns {Promise<object>} the document; `untaggedPdf: true` when the uploaded PDF has no tags
  */
-export async function createDocument(input, { file = null, user = null, req = null } = {}) {
+export async function createDocument(input, { file = null, user = null, req = null, requireYear = false } = {}) {
   const actor = actorOf(user, req);
-  const f = documentSchema.parse(input ?? {});
+  const f = parseDocumentInput(input, { requireYear });
+  let tagged = null;
   const id = await db.transaction(async (trx) => {
-    const mediaId = await documentFile(trx, actor, req, { file, mediaId: f.mediaId });
-    if (!mediaId) throw new HttpError(422, 'file_missing', 'Choose a PDF to upload, or pick one of the PDFs already uploaded.', { field: 'file' });
-    const [row] = await trx('public_documents')
-      .insert({ title: f.title, category: f.category, period_label: f.periodLabel ?? null, media_id: mediaId, is_published: false })
-      .returning('id');
-    await audit(auditRequest(req, actor), { action: 'document.create', entityType: 'public_document', entityId: row.id, after: { title: f.title, category: f.category, periodLabel: f.periodLabel ?? null, mediaId } }, trx);
+    const pdf = await documentFile(trx, actor, req, { file, mediaId: f.mediaId });
+    if (!pdf.id) throw new HttpError(422, 'file_missing', 'Choose a PDF to upload, or pick one of the PDFs already uploaded.', { field: 'file' });
+    tagged = pdf.tagged;
+    const values = {
+      title: f.title,
+      category: f.category,
+      period_label: f.periodLabel ?? null,
+      period_year: f.periodYear ?? null,
+      document_date: f.documentDate ?? null,
+      description: f.description ?? null,
+      media_id: pdf.id,
+      is_published: false,
+    };
+    const [row] = await trx('public_documents').insert(values).returning('id');
+    await audit(
+      auditRequest(req, actor),
+      {
+        action: 'document.create',
+        entityType: 'public_document',
+        entityId: row.id,
+        after: { title: f.title, category: f.category, periodLabel: values.period_label, periodYear: values.period_year, documentDate: values.document_date, description: values.description, mediaId: pdf.id },
+      },
+      trx,
+    );
     return row.id;
   });
-  return getDocument(id);
+  return { ...(await getDocument(id)), untaggedPdf: tagged === false };
 }
 
 export const DOCUMENT_LIVE_MESSAGE =
-  'This document is on the Accountability page. Only people who can publish the website can change a published document.';
+  'This document is on the website. Only people who can publish the website can change a published document.';
+
+const UPDATE_COLUMNS = { title: 'title', category: 'category', periodLabel: 'period_label', periodYear: 'period_year', documentDate: 'document_date', description: 'description' };
 
 /**
- * Change a document's title, kind, period or file. A published one stays published,
- * so the change is public at once: while approval is required, only someone who may
- * publish without it can make one (liveChangesNeedAdmin; 403 approval_required).
+ * Change a document's title, section, year, period, date, description or file. A field
+ * left out (undefined) stays as it is; '' or null clears an optional one. requireYear
+ * (the screen and the API) asks for a year in a yearly section when the section or the
+ * year is sent. A new PDF, uploaded or chosen, is checked (checkPublicPdf). A published
+ * one stays published, so the change is public at once: only someone who may publish
+ * can make one (liveChangesNeedAdmin; 403 approval_required). Moving it to another
+ * group (section or year) puts it first-by-date there (sort_order 0).
  */
-export async function updateDocument(id, input, { file = null, user = null, req = null } = {}) {
+export async function updateDocument(id, input, { file = null, user = null, req = null, requireYear = false } = {}) {
   const did = parseDocumentId(id);
   const actor = actorOf(user, req);
-  const f = documentSchema.parse(input ?? {});
   const needsAdmin = await liveChangesNeedAdmin(actor);
+  let tagged = null;
   await db.transaction(async (trx) => {
     // The row lock also holds is_published still: an admin publishing the document
     // meanwhile waits, so an edit can't land on a document that just went live.
     const row = await trx('public_documents').where({ id: did }).forUpdate().first();
     if (!row) throw new HttpError(404, 'not_found', DOC_NOT_FOUND);
-    const mediaId = (await documentFile(trx, actor, req, { file, mediaId: f.mediaId })) ?? row.media_id;
-    const next = { title: f.title, category: f.category, period_label: f.periodLabel ?? null, media_id: mediaId };
+    const given = input ?? {};
+    const current = { title: row.title, category: row.category, periodLabel: row.period_label, periodYear: row.period_year, documentDate: row.document_date, description: row.description };
+    const merged = Object.fromEntries(Object.keys(current).map((k) => [k, given[k] === undefined ? current[k] : given[k]]));
+    // The year rule applies when the section or the year is part of the change, so a
+    // change that leaves both out (a title-only PATCH) still works on an older row of a
+    // yearly section that has no year (review 2026-12-02; nothing was backfilled).
+    const yearInPlay = given.category !== undefined || given.periodYear !== undefined;
+    const f = parseDocumentInput({ ...merged, mediaId: given.mediaId }, { requireYear: requireYear && yearInPlay });
+    const pdf = await documentFile(trx, actor, req, { file, mediaId: f.mediaId, currentMediaId: row.media_id });
+    tagged = pdf.tagged;
+    const next = Object.fromEntries(Object.entries(UPDATE_COLUMNS).map(([k, col]) => [col, f[k] ?? null]));
+    next.media_id = pdf.id ?? row.media_id;
     const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => row[k] !== v));
     if (!Object.keys(changed).length) return;
     // Refused after the comparison, so saving an unchanged form still succeeds; a PDF
     // uploaded with the refused form is rolled back with the transaction.
     if (row.is_published && needsAdmin) throw new HttpError(403, 'approval_required', DOCUMENT_LIVE_MESSAGE);
+    if (documentGroupKey({ ...row, ...changed }) !== documentGroupKey(row)) changed.sort_order = 0;
     await trx('public_documents').where({ id: did }).update(changed);
     await audit(
       auditRequest(req, actor),
@@ -1327,26 +1508,26 @@ export async function updateDocument(id, input, { file = null, user = null, req 
       trx,
     );
   });
-  return getDocument(did);
+  return { ...(await getDocument(did)), untaggedPdf: tagged === false };
 }
 
 /**
- * Put a document on the Accountability page (§8.6; audited, §15). public_documents has
- * no approval columns, so while "Require approval before publishing" is on (§4 ¹) an
- * editor can't publish one at all and an admin does it; taking one down never waits.
+ * Put a document on the website (§8.6; audited, §15). Its stored PDF is checked again
+ * first (R-DOCS: a library PDF chosen by id, or a row written before the check, gets
+ * the same check as an upload). Only someone who may publish the website does it.
  * @returns {Promise<{ changed: boolean, document: object }>}
  */
 export async function publishDocument(id, { user = null, req = null } = {}) {
   const did = parseDocumentId(id);
   const actor = actorOf(user, req);
   if (await liveChangesNeedAdmin(actor)) {
-    throw new HttpError(403, 'approval_required', 'While “Require approval before publishing” is on, an admin publishes documents. Ask an admin to publish this one.');
+    throw new HttpError(403, 'approval_required', 'Only people who can publish the website put documents on it. Ask an admin to publish this one.');
   }
   const changed = await setPublished(did, true, actor, req);
   return { changed, document: await getDocument(did) };
 }
 
-/** Take a document off the Accountability page; its PDF answers 404 publicly at once. */
+/** Take a document off the website; its PDF answers 404 publicly at once. */
 export async function unpublishDocument(id, { user = null, req = null } = {}) {
   const did = parseDocumentId(id);
   const actor = actorOf(user, req);
@@ -1360,8 +1541,9 @@ async function setPublished(did, publish, actor, req) {
     if (!row) throw new HttpError(404, 'not_found', DOC_NOT_FOUND);
     if (row.is_published === publish) return false;
     if (publish) {
-      const file = await trx('media').where({ id: row.media_id }).whereNull('deleted_at').first('id');
+      const file = await trx('media as m').join('media_blobs as b', 'b.media_id', 'm.id').where('m.id', row.media_id).whereNull('m.deleted_at').first('m.id', 'b.data');
       if (!file) throw new HttpError(422, 'media_not_found', 'This document’s PDF was deleted. Choose another file first.');
+      checkPublicPdf(file.data);
     }
     // published_at/by keep the last publication when taken down: the list says when it
     // was last on the page, and the audit log has the full history.
@@ -1383,8 +1565,62 @@ async function setPublished(did, publish, actor, req) {
 }
 
 /**
+ * Move a document one place up or down inside its group (section + year, or a standing
+ * section). The group is renumbered 1..n in one transaction under row locks (the whole
+ * section, locked in id order so two moves can't deadlock) and audited
+ * `document.reorder` with the positions before and after. A group holding a published
+ * document changes the public page, so it needs website.publish. At either end it is
+ * a no-op (`moved: false`).
+ * @param {number|string} id
+ * @param {'up'|'down'} direction
+ * @returns {Promise<{ moved: boolean, document: object }>}
+ */
+export async function moveDocument(id, direction, { user = null, req = null } = {}) {
+  const did = parseDocumentId(id);
+  if (direction !== 'up' && direction !== 'down') throw new HttpError(422, 'bad_direction', 'Choose Move up or Move down.', { field: 'direction' });
+  const actor = actorOf(user, req);
+  const needsAdmin = await liveChangesNeedAdmin(actor);
+  const moved = await db.transaction(async (trx) => {
+    const target = await trx('public_documents').where({ id: did }).first('category');
+    if (!target) throw new HttpError(404, 'not_found', DOC_NOT_FOUND);
+    const rows = await trx('public_documents')
+      .where({ category: target.category })
+      .orderBy('id')
+      .forUpdate()
+      .select('id', 'title', 'category', 'period_year', 'document_date', 'published_at', 'is_published', 'sort_order');
+    const me = rows.find((r) => Number(r.id) === did);
+    if (!me) throw new HttpError(409, 'changed_since', 'This document was moved to another section meanwhile. Reload the list and try again.');
+    const key = documentGroupKey(me);
+    const group = rows.filter((r) => documentGroupKey(r) === key).sort(compareInGroup);
+    if (needsAdmin && group.some((r) => r.is_published)) throw new HttpError(403, 'approval_required', DOCUMENT_LIVE_MESSAGE);
+    const from = group.findIndex((r) => Number(r.id) === did);
+    const to = direction === 'up' ? from - 1 : from + 1;
+    if (to < 0 || to >= group.length) return false;
+    const before = group.map((r) => Number(r.id));
+    [group[from], group[to]] = [group[to], group[from]];
+    for (const [i, r] of group.entries()) {
+      if (r.sort_order !== i + 1) await trx('public_documents').where({ id: r.id }).update({ sort_order: i + 1 });
+    }
+    await audit(
+      auditRequest(req, actor),
+      {
+        action: 'document.reorder',
+        entityType: 'public_document',
+        entityId: did,
+        before: { title: me.title, position: from + 1, order: before },
+        after: { position: to + 1, order: group.map((r) => Number(r.id)) },
+      },
+      trx,
+    );
+    return true;
+  });
+  return { moved, document: await getDocument(did) };
+}
+
+/**
  * Remove a document from the list (§15 "deletions" are audited). Its PDF stays in the
- * media library, unused, and can be chosen again.
+ * media library, unused, and can be chosen again. There is no Recently deleted (D2:
+ * projects only).
  */
 export async function deleteDocument(id, { user = null, req = null } = {}) {
   const did = parseDocumentId(id);
@@ -1395,7 +1631,12 @@ export async function deleteDocument(id, { user = null, req = null } = {}) {
     await trx('public_documents').where({ id: did }).del();
     await audit(
       auditRequest(req, actor),
-      { action: 'document.delete', entityType: 'public_document', entityId: did, before: { title: row.title, category: row.category, periodLabel: row.period_label, mediaId: row.media_id, isPublished: row.is_published } },
+      {
+        action: 'document.delete',
+        entityType: 'public_document',
+        entityId: did,
+        before: { title: row.title, category: row.category, periodLabel: row.period_label, periodYear: row.period_year, documentDate: row.document_date, description: row.description, mediaId: row.media_id, isPublished: row.is_published },
+      },
       trx,
     );
   });
