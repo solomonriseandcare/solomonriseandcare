@@ -44,7 +44,7 @@ const log = (msg) => console.log(`  ${msg}`);
 try {
   if (seedDemo) {
     console.log(`Loading demo data into "${DB_NAME}"`);
-    await runFileOn({ adminUrl: DB_ADMIN_URL, dbName: DB_NAME, file: 'seed-demo.sql', log });
+    await runFileOn({ adminUrl: DB_ADMIN_URL, dbName: DB_NAME, file: 'seed-demo.sql', log, allowRealData: process.argv.includes('--i-mean-it') });
   } else {
     console.log(`Resetting database "${DB_NAME}"`);
     await resetDatabase({ adminUrl: DB_ADMIN_URL, dbName: DB_NAME, appUser: DB_USERNAME, appPassword: DB_PASSWORD, log });

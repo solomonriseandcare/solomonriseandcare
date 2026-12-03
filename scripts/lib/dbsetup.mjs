@@ -204,12 +204,24 @@ export async function resetDatabase({ adminUrl, dbName, appUser, appPassword, fi
 }
 
 /** Run one more file (e.g. seed-demo.sql) against an existing database as srca_owner. */
-export async function runFileOn({ adminUrl, dbName, file, log = () => {} }) {
+export async function runFileOn({ adminUrl, dbName, file, log = () => {}, allowRealData = false }) {
   if (!adminUrl) throw new Error('DB_ADMIN_URL is not set (see .env.example, "local scripts only").');
   assertSafeName(dbName);
   readSql(file);
   const client = await connect(adminUrl, dbName);
   try {
+    // The same real-project guard as db-init's (examples-requests 7): the whole demo seed
+    // publishes example text on real indicators (phase 9), so it is never loaded into a
+    // database holding real projects unless the person says so (--i-mean-it).
+    if (file === 'seed-demo.sql' && !allowRealData) {
+      const { rows } = await client.query('select count(*)::int as n from projects where not is_example').catch(() => ({ rows: [{ n: 0 }] }));
+      if (rows[0].n > 0) {
+        throw new Error(
+          `"${dbName}" holds ${rows[0].n} real project(s), so db/seed-demo.sql is not loaded (its phase 9 publishes example text on real indicators). ` +
+            'Load only phase 10: node scripts/db-init.mjs --seed-demo-only --phase 10. Nothing was changed.',
+        );
+      }
+    }
     const asRole = (await roleExists(client, OWNER_ROLE)) ? OWNER_ROLE : undefined;
     log(`Running db/${file} on ${dbName}${asRole ? ` as ${asRole}` : ''}`);
     await runSqlFile(client, file, { asRole });

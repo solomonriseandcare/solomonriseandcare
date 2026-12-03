@@ -131,8 +131,8 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const numbers = (doc) => doc.querySelectorAll('.impact-figure').map((f) => f.querySelector('.impact-figure__number').text);
     assert.deepEqual(numbers(m), numbers(impact), 'the same numbers as Our impact');
     // The demo data approves the three numbers and has example entries behind each
-    // (db/seed-demo.sql phase 9, final sweep R-7), so none reads 0.
-    assert.deepEqual(numbers(m).map((n) => n.trim()), ['48', '3', '12']);
+    // (db/seed-demo.sql phases 9 and 10, final sweep R-7 and R39), so none reads 0.
+    assert.deepEqual(numbers(m).map((n) => n.trim()), ['317', '36', '39']);
     assert.equal(m.querySelector('#results [data-cms-key="home.results.more_link"]').getAttribute('href'), '/about/impact');
   });
 

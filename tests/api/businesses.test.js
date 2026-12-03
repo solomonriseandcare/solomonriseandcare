@@ -80,10 +80,10 @@ describe('the phase 3 demo data', () => {
       assert.equal(notExample.n, 0, `${table}: every demo row is example data`);
     }
     const media = await notLogo(db('media')).select('id', 'people_in_photo', 'review_status', 'alt_text', 'report_id');
-    assert.equal(media.length, 8);
+    assert.equal(media.length, 18);
     assert.ok(media.every((m) => m.people_in_photo === 'none' && /^Example illustration/.test(m.alt_text) && m.report_id));
     const usable = await notLogo(db('v_media_public_usable as u').join('media as m', 'm.id', 'u.media_id'), 'm.mime_type').pluck('u.media_id');
-    assert.equal(usable.length, 7, 'all but the waiting entry’s picture');
+    assert.equal(usable.length, 17, 'all but the waiting entry’s picture (phase 3’s eight and phase 10’s ten, R39)');
 
     const { inspectJpeg } = await import('../../src/services/media.js');
     const blobs = await notLogo(db('media_blobs as b').join('media as m', 'm.id', 'b.media_id'), 'm.mime_type').select('b.data', 'b.thumb');

@@ -62,10 +62,11 @@ you can ask us to stop at any time.
 
 **Emails we send you.** When you send a form, we send you an automatic reply. If a form
 is about one project and you tick "Email me updates on" that project, we email you when
-there is news from it, at most once a day. Every email we send has a link at the bottom
-to stop emails like it, or every news, project update and automatic email from us, and
-your email program's own unsubscribe button works too. Emails about your own application
-to our University board, and security emails for SRCA staff accounts, are about your own
+there is news from it, at most once a day. Every news email, project update and automatic
+email from us has a link at the bottom to stop emails like it, or all three kinds, and
+your email program's own unsubscribe button works too. Our replies to your messages have
+a link at the bottom to stop our automatic emails. Emails about your own application to
+our University board, and security emails for SRCA staff accounts, are about your own
 application or account, so they still come; to stop an application email, reply to it.
 
 **When you ask us to stop.** We keep a scrambled form of your email address (a SHA-256
@@ -122,7 +123,7 @@ exact locations recorded by our field staff are seen only by our staff.
 
 **Your choices.** You can ask us what information we hold about you, ask us to correct
 or delete it, or ask us to stop sending you news. To stop emails, use the link at the
-bottom of any email from us, or reply to it with the word "unsubscribe". For anything
+bottom of the email, where there is one, or reply to it with the word "unsubscribe". For anything
 else, please use the form on our [Contact page](/contact) and tell us what you would
 like us to do.
 

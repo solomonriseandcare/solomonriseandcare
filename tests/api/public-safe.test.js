@@ -53,7 +53,15 @@ before(async () => {
     .update({ note: 'SECRET-NOTE-7731 talked to the chief', review_comment: 'SECRET-REVIEW-7731', gps_lat: -9.437731, gps_lon: 159.97731, gps_accuracy_m: 5, gps_status: 'captured' });
   // about_name belongs to story entries only (field_reports_about_name_only_stories).
   await db('field_reports').whereIn('id', reportIds).where('entry_type', 'story').update({ about_name: 'SECRET-ABOUT-7731', note: 'SECRET-NOTE-7731 the story as typed' });
-  const approved = await db('field_reports').whereIn('id', reportIds).where({ status: 'approved' }).whereNot('entry_type', 'story').first('*');
+  // An approved entry with a field photo, picked by id (examples-requests 11: heap order
+  // with phase 10's rows often gave one without a photo).
+  const approved = await db('field_reports as fr')
+    .whereIn('fr.id', reportIds)
+    .where({ 'fr.status': 'approved' })
+    .whereNot('fr.entry_type', 'story')
+    .whereExists(db('media as m').whereRaw('m.report_id = fr.id').where('m.kind', 'field_photo'))
+    .orderBy('fr.id')
+    .first('fr.*');
 
   // A pending entry.
   pendingId = randomUUID();
