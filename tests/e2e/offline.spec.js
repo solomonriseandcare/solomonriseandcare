@@ -10,7 +10,8 @@
 //      (helpers/cut-proxy.js; the browser itself can't break a request off halfway).
 //   6. Assert: exactly 10 posts and the right number of photos on the server, none lost
 //      or duplicated; no EXIF in the stored JPEGs; the outbox is empty; the check-ins
-//      left To do and show as submitted on the server.
+//      left To do and show as submitted on the server. One of the ten is a Photos post
+//      as 2.1.0 queued it (R43): it arrives once, as a Photos entry with its photo.
 //
 // The server side is read straight from the database: the admin review screen that
 // would show the same thing arrives in phase 3. The app is driven only the way a
@@ -173,6 +174,36 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   const formOfCheckin = new Map(checkins.map((c) => [Number(c.id), c.form]));
   for (const r of phoneReports) expect(r.payload.form).toBe(formOfCheckin.get(r.payload.checkinIds.map(Number)[0]));
   for (const c of checkins) expect([...checkinOf.values()].filter((ids) => ids.includes(Number(c.id))), `check-in ${c.id} ticked by one post`).toHaveLength(1);
+
+  // One of the ten as a 2.1.0 phone left it in its outbox before updating (R43): a
+  // Photos post (form and type 'photos', no note, no number) with its photo and its
+  // check-in. 2.2.0 sends it unchanged, and SRCA takes it as before.
+  const legacy = phoneReports[phoneReports.length - 1];
+  await page.evaluate(
+    (id) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('srca-field');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const t = db.transaction('outbox_reports', 'readwrite');
+          const store = t.objectStore('outbox_reports');
+          store.get(id).onsuccess = (e) => {
+            const r = e.target.result;
+            const { visitDate, checkinIds, gps, consentIds, photoIds, planAsOf } = r.payload;
+            store.put({ ...r, payload: { form: 'photos', entryType: 'photos', visitDate, note: '', aboutName: null, checkinIds, metrics: {}, gps, consentIds, photoIds, planAsOf } });
+          };
+          t.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          t.onerror = () => reject(t.error);
+        };
+      }),
+    legacy.id,
+  );
+  const legacyPhotos = phonePhotos.filter((ph) => ph.reportId === legacy.id).map((ph) => ph.id).sort();
+  expect(legacyPhotos.length, 'the 2.1.0 Photos post holds a photo').toBeGreaterThan(0);
 
   await test.step('reload while offline: the app opens with 10 entries saved on the phone', async () => {
     await page.reload();
@@ -357,6 +388,10 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
       expect({ width: m.width, height: m.height }).toEqual(size);
       expect(Math.max(size.width, size.height), 'shrunk to the 1600 px long edge').toBe(Math.min(MAX_PX, Math.max(CAMERA_SIZE.width, CAMERA_SIZE.height)));
     }
+    // The 2.1.0 Photos post: once, as a Photos entry, with its photo and its check-in.
+    expect(await query('select entry_type, note from field_reports where id = $1', [legacy.id])).toEqual([{ entry_type: 'photos', note: null }]);
+    expect(media.filter((m) => m.report_id === legacy.id).map((m) => m.id).sort()).toEqual(legacyPhotos);
+    expect(await query('select count(*)::int as n from field_metric_values where report_id = $1', [legacy.id])).toEqual([{ n: 0 }]);
     // Waiting on the server too: posted, not yet reviewed (§5.3 "submitted").
     const states = await query('select id, state from v_checkins where id = any($1::bigint[])', [checkins.map((c) => c.id)]);
     expect(states.map((s) => s.state)).toEqual(Array(POSTS).fill('submitted'));
