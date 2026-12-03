@@ -145,11 +145,16 @@ export async function accountabilityDocuments(req) {
     };
   }).filter(Boolean);
 
+  // The jump list counts the kinds visitors see: in edit mode a kind that holds only
+  // documents not on the website yet is drawn, but it does not bring in the jump list
+  // (and the two-column layout) that visitors and Preview would not get.
+  const shownKinds = sections.filter((s) => s.documents.some((d) => !d.isHidden)).length;
+
   return {
     sections,
     latest,
     updated: updatedDay ? { day: updatedDay, text: formatDay(updatedDay) } : null,
     shown: shown.length,
-    jump: sections.length >= JUMP_LIST_FROM,
+    jump: shownKinds >= JUMP_LIST_FROM,
   };
 }

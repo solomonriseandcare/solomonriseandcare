@@ -8067,7 +8067,19 @@ checks, no seeded examples. Code only: no migration and no change to the schema 
   edited it). With one or two kinds the links would only repeat the headings right under
   them; from three the section is long enough, on a phone especially, that going
   straight to Policies or Financial statements helps. At 960 px and wider it stays a
-  narrow sticky list beside the documents.
+  narrow sticky list beside the documents. Only kinds with a document on the website
+  count towards the three, in the Website editor too: a kind that holds only
+  unpublished documents is drawn for the editor but does not bring in a jump list that
+  visitors and Preview would not get.
+- **Two kinds are headed differently on the page.** "Where the money goes" and
+  "Governance" are also the names of Accountability's own sections (its h2s), so as
+  kinds under "Reports and documents" their headings' defaults are now "Budgets and
+  spending summaries" and "Governance documents" (DOCUMENT_SECTIONS' `heading`). Without
+  it a screen reader's list of headings named each twice, and the jump link "Where the
+  money goes" led to the documents, not to the section of that name. The keys stay
+  (`accountability.documents.category_where_the_money_goes`, `…_governance`), so wording
+  SRCA edited is kept, and `syncRegistry` changes the default only where nobody edited
+  it. In the admin (the form, the list, the Data table) the kinds keep their names.
 - **No impact numbers here.** The separate page's "At a glance" (the three key figures) is
   not carried over: "Where the money goes" is about money, not these counts, the figures
   are on Home and Our impact, and no test or decision needs a third copy. The block

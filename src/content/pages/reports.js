@@ -29,8 +29,10 @@
 // The heading blocks keep their old keys (accountability.documents.category_<key>), so
 // wording SRCA already edited on production stays. Two defaults changed in R-DOCS
 // (annual_report: "Annual reports" -> "Annual and impact reports"; legal: "Legal
-// documents" -> "Registration and legal filings"); syncRegistry changes a default only
-// where nobody edited the block.
+// documents" -> "Registration and legal filings"), and two in §151 when the list moved
+// under Accountability's own h2s (where_the_money_goes: "Where the money goes" ->
+// "Budgets and spending summaries"; governance: "Governance" -> "Governance
+// documents"); syncRegistry changes a default only where nobody edited the block.
 //
 // Drawn by src/views/public/accountability.ejs (data: accountabilityDocuments in
 // src/services/public-documents.js). Only published documents reach the public page;
@@ -47,6 +49,13 @@ const ASK = 'Asking for a document';
 
 /**
  * The document sections in public order (R-DOCS §1 "SRCA's sections").
+ * `text`: the kind's name (the admin form, the admin list, the API).
+ * `heading`: the default of its heading on Accountability, when it differs from `text`.
+ *   Two kinds share their name with a section of Accountability itself ("Where the
+ *   money goes" and "Governance" are the page's own h2s), so on the page they are headed
+ *   differently: a screen reader's list of headings would otherwise name each twice, and
+ *   the jump link "Where the money goes" would lead to the documents, not to the section
+ *   of that name (DECISIONS §151).
  * `yearly`: grouped by year on the page (newest year first); otherwise one standing list.
  * `about`: what goes in it (the admin form's one-line hint).
  */
@@ -59,7 +68,13 @@ export const DOCUMENT_SECTIONS = Object.freeze(
       yearly: true,
       about: 'Financial statements SRCA’s board has approved, and audited accounts with the auditor’s report once SRCA is audited.',
     },
-    { category: 'where_the_money_goes', text: 'Where the money goes', yearly: true, about: 'Budgets and spending summaries SRCA has approved.' },
+    {
+      category: 'where_the_money_goes',
+      text: 'Where the money goes',
+      heading: 'Budgets and spending summaries',
+      yearly: true,
+      about: 'Budgets and spending summaries SRCA has approved.',
+    },
     { category: 'donor_report', text: 'Donor and quarterly reports', yearly: true, about: 'Reports to donors, and the quarterly report as it was sent.' },
     {
       category: 'legal',
@@ -67,7 +82,13 @@ export const DOCUMENT_SECTIONS = Object.freeze(
       yearly: false,
       about: 'SRCA’s certificate of registration, annual returns to the registrar and tax letters.',
     },
-    { category: 'governance', text: 'Governance', yearly: false, about: 'SRCA’s constitution, its board members and board minutes approved for publishing.' },
+    {
+      category: 'governance',
+      text: 'Governance',
+      heading: 'Governance documents',
+      yearly: false,
+      about: 'SRCA’s constitution, its board members and board minutes approved for publishing.',
+    },
     { category: 'policy', text: 'Policies', yearly: false, about: 'Policies such as child safeguarding, privacy, complaints, fraud and corruption, and buying.' },
   ].map((s) => Object.freeze(s)),
 );
@@ -140,13 +161,13 @@ export const DOCUMENT_BLOCKS = Object.freeze([
 
   // One heading per kind, in public order (keys kept from Accountability), then the
   // optional sentence under each.
-  ...DOCUMENT_SECTIONS.map(({ category, text }) => ({
+  ...DOCUMENT_SECTIONS.map(({ category, text, heading }) => ({
     key: `accountability.documents.category_${category}`,
     page: PAGE,
     section: KINDS,
     label: `Heading above the "${text}" documents`,
     type: 'text',
-    default: text,
+    default: heading ?? text,
     maxLength: 60,
     required: true,
     help: 'Shown only when at least one document of this kind is on the website.',

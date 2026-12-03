@@ -235,6 +235,55 @@ describe('Accountability’s Reports and documents section', () => {
     assert.deepEqual(nav.querySelectorAll('a').map((a) => a.getAttribute('href')), ['legal', 'governance', 'policy'].map((c) => `#${kindId(c)}`));
   });
 
+  test('in the editor, a kind with only documents not on the website does not bring in the jump list', async () => {
+    await publish(await add({ title: 'A policy', category: 'policy' }));
+    await publish(await add({ title: 'A paper', category: 'governance' }));
+    const draft = await add({ title: 'Registration, not yet on the website', category: 'legal' });
+
+    // The editor sees three kinds (one only for them), but the layout visitors get: no
+    // jump list, one column.
+    const edit = await accountability('?edit=1', people.editor);
+    assert.equal(edit.section.querySelectorAll('.reports-section').length, 3);
+    assert.ok(edit.section.querySelector(`#${kindId('legal')} [data-cms-source="document:${draft.id}"]`), 'the draft’s kind is drawn for the editor');
+    assert.equal(edit.section.querySelector('nav'), null, 'no jump list in the editor');
+    assert.equal(edit.section.querySelector('.reports-body--jump'), null, 'no two-column layout in the editor');
+    for (const view of [await accountability(), await accountability('?preview=1', people.editor)]) {
+      assert.equal(view.section.querySelectorAll('.reports-section').length, 2);
+      assert.equal(view.section.querySelector('nav'), null);
+    }
+
+    // Once the third kind is on the website, everyone gets the jump list.
+    await publish(draft);
+    for (const view of [await accountability(), await accountability('?edit=1', people.editor)]) {
+      assert.ok(view.section.querySelector('nav.reports-jump'));
+      assert.ok(view.section.querySelector('.reports-body--jump'));
+    }
+  });
+
+  test('no kind is headed like a section of Accountability itself, and no jump link is named like one', async () => {
+    for (const { category } of DOCUMENT_SECTIONS) await publish(await add({ title: `A ${category} document`, category, periodYear: '2025' }));
+    const { main, section } = await accountability();
+    const words = (el) => el.text.replace(/\s+/g, ' ').trim().toLowerCase();
+    // Accountability's own h2s: Legal status, Where the money goes, Reports and
+    // documents, Governance, how SRCA handles data.
+    const pageSections = main.querySelectorAll('h2').map(words);
+    assert.ok(pageSections.includes('where the money goes') && pageSections.includes('governance'), 'the page has those two sections');
+    const kindHeadings = section.querySelectorAll('.reports-section h3').map(words);
+    assert.equal(kindHeadings.length, DOCUMENT_SECTIONS.length);
+    assert.deepEqual(kindHeadings.filter((h) => pageSections.includes(h)), [], 'a kind headed like one of the page’s sections');
+    const jumpLinks = section.querySelectorAll('nav.reports-jump a').map(words);
+    assert.equal(jumpLinks.length, DOCUMENT_SECTIONS.length);
+    assert.deepEqual(jumpLinks.filter((h) => pageSections.includes(h)), [], 'a jump link named like one of the page’s sections');
+    // The two that were named like the page's sections; their keys stay (edited
+    // wording on production is kept), only the untouched default changed.
+    assert.equal(section.querySelector(`#${kindId('where_the_money_goes')} h3`).getAttribute('data-cms-key'), 'accountability.documents.category_where_the_money_goes');
+    assert.equal(words(section.querySelector(`#${kindId('where_the_money_goes')} h3`)), 'budgets and spending summaries');
+    assert.equal(words(section.querySelector(`#${kindId('governance')} h3`)), 'governance documents');
+    // In the admin, the kinds keep their names.
+    assert.equal(DOCUMENT_SECTIONS.find((s) => s.category === 'where_the_money_goes').text, 'Where the money goes');
+    assert.equal(DOCUMENT_SECTIONS.find((s) => s.category === 'governance').text, 'Governance');
+  });
+
   test('headings nest under the section’s h2, ids are unique, landmarks are labelled and every jump link lands', async () => {
     for (const fields of [
       { title: 'Annual report 2025', category: 'annual_report', periodYear: '2025' },

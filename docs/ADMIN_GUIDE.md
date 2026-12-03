@@ -326,7 +326,7 @@ Where to find it: **Website → Reports & documents**. The PDFs listed in the **
 **Add a document**: choose the PDF (up to 10 MB), or one already uploaded, then:
 
 - **Title**.
-- **Section**: **Annual and impact reports**, **Financial statements and audits** (statements the board approved, and audited accounts once SRCA is audited), **Where the money goes** (budgets and spending summaries), **Donor and quarterly reports**, **Registration and legal filings** (registration or incorporation, annual returns, tax letters), **Governance** (constitution or trust deed, board members, minutes approved for publication) or **Policies** (safeguarding, privacy, complaints, fraud, procurement).
+- **Section**: **Annual and impact reports**, **Financial statements and audits** (statements the board approved, and audited accounts once SRCA is audited), **Where the money goes** (budgets and spending summaries), **Donor and quarterly reports**, **Registration and legal filings** (registration or incorporation, annual returns, tax letters), **Governance** (constitution or trust deed, board members, minutes approved for publication) or **Policies** (safeguarding, privacy, complaints, fraud, procurement). On the Accountability page, which has its own "Where the money goes" and "Governance" sections, those two are headed **Budgets and spending summaries** and **Governance documents**; change a heading there like any other part.
 - **Year**: the year it belongs to (needed for the first four sections; a report for July 2025 to June 2026 goes under 2026).
 - **Period** (for example "Q4 2026"), **Date on the document** and a **one-line description** (for example who audited it), all optional.
 
