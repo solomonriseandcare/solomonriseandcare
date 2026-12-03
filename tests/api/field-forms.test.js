@@ -851,3 +851,53 @@ describe('final sweep: Fix can take photos off an entry (FP-4)', () => {
     assert.deepEqual(e.approvedPhotoIds, [approved]);
   });
 });
+
+// Per-check-in indicators (2026-12-03): a check-in may ask for only some of the
+// project's indicators (project_checkin_rule_metrics). A post for it is held to the
+// required ones among those; one without a check-in, or for a check-in with no list,
+// to all of the project's required ones, as before.
+describe('per-check-in indicators', () => {
+  async function narrowProject() {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }, { key: 'people_served', required: true }], due: [-2] });
+    const [rule] = await db('project_checkin_rules')
+      .insert({ project_id: p.id, schedule: 'monthly', start_date: addDays(today, -90), name: 'Attendance only', entry_type: 'visit' })
+      .returning('id');
+    await db('project_checkin_rule_metrics').insert({ rule_id: rule.id, metric_definition_id: attendance });
+    const [c] = await db('checkins').insert({ rule_id: rule.id, due_date: addDays(today, -5) }).returning('id');
+    return { ...p, narrowCheckin: c.id };
+  }
+
+  test('the bootstrap sends each check-in its own list (empty = all of the project\'s)', async () => {
+    const p = await narrowProject();
+    const boot = await field(worker.cookie).get('/api/field/bootstrap').expect(200);
+    const list = boot.body.projects.find((x) => x.id === p.id).checkins;
+    assert.deepEqual(list.find((c) => c.id === p.narrowCheckin).indicatorIds, [attendance]);
+    assert.deepEqual(list.find((c) => c.id === p.checkins[0]).indicatorIds, []);
+  });
+
+  test('for that check-in, only its required indicators are needed; for another, all of them', async () => {
+    const p = await narrowProject();
+    const f = field(worker.cookie);
+    const narrow = post(p.id, { checkinIds: [p.narrowCheckin], metrics: { [attendance]: 12 } });
+    await f.post('/api/field/reports', narrow).expect(201);
+    assert.deepEqual(await linksOf(narrow.id), [p.narrowCheckin]);
+    // Its own indicator is still required for it.
+    const empty = await f.post('/api/field/reports', post(p.id, { checkinIds: [p.narrowCheckin], note: 'Visited.' })).expect(422);
+    assert.deepEqual(empty.body.error.details.metrics.map((m) => m.metricId), [attendance]);
+    // The project's other check-in (no list) and a post with no check-in need both.
+    const all = await f.post('/api/field/reports', post(p.id, { checkinIds: [p.checkins[0]], metrics: { [attendance]: 12 } })).expect(422);
+    assert.deepEqual(all.body.error.details.metrics.map((m) => m.metricId), [served]);
+    const none = await f.post('/api/field/reports', post(p.id, { metrics: { [attendance]: 12 } })).expect(422);
+    assert.equal(none.body.error.code, 'indicators_missing');
+  });
+
+  test('a Fix of an entry for that check-in is held to the same list', async () => {
+    const p = await narrowProject();
+    const f = field(worker.cookie);
+    const original = post(p.id, { checkinIds: [p.narrowCheckin], metrics: { [attendance]: 12 } });
+    await f.post('/api/field/reports', original).expect(201);
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: null, checkinIds: [], metrics: { [attendance]: 14 }, photoIds: [], appVersion: '2.2.2' };
+    const res = await f.post(`/api/field/reports/${original.id}/revisions`, fix);
+    assert.ok([200, 201].includes(res.status), `Fix kept (got ${res.status}: ${JSON.stringify(res.body)})`);
+  });
+});

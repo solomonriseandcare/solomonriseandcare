@@ -57,7 +57,8 @@ test.afterAll(closeDb);
 // Move it to the deployed commit after each deploy that ships a field app: the update
 // test only proves a shell differs from this one, so once 2.2.1 is live a later field
 // change that kept 2.2.1 would still pass against 2.2.0.
-const DEPLOYED_REF = process.env.FIELD_DEPLOYED_REF || '713445b';
+// Production runs adae1f7 (field app 2.2.1) since 2026-12-03.
+const DEPLOYED_REF = process.env.FIELD_DEPLOYED_REF || 'adae1f7';
 // Read from git in beforeAll, not as the file loads: a commit git can't read (a shallow
 // clone, a mistyped FIELD_DEPLOYED_REF) fails this file's tests, not the whole run's
 // loading. Both are set before either test starts.

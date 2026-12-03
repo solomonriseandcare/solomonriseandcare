@@ -411,6 +411,30 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     assert.deepEqual(formRules.withoutCheckinNumbers([boxes[0]], { 1: '4' }).removed, []);
   });
 
+  test('per-check-in indicators: a check-in with its own list shows only those; one without shows all', () => {
+    const boxes = [
+      { metricId: 1, label: 'Children', required: true },
+      { metricId: 2, label: 'Teachers', required: true },
+      { metricId: 3, label: 'Books', required: false },
+    ];
+    const ids = (r) => [r.shown.map((i) => i.metricId), r.hidden.map((i) => i.metricId)];
+    // Not linked, or linked to a check-in with no list (or from an older server): all.
+    assert.deepEqual(ids(formRules.narrowToCheckins(boxes, [])), [[1, 2, 3], []]);
+    assert.deepEqual(ids(formRules.narrowToCheckins(boxes, [{ metricIds: [] , indicatorIds: [] }])), [[1, 2, 3], []]);
+    assert.deepEqual(ids(formRules.narrowToCheckins(boxes, [{ metricIds: [2] }])), [[1, 2, 3], []]);
+    // Its own list: only those; the others are hidden, and their required flag no longer counts.
+    const narrowed = formRules.narrowToCheckins(boxes, [{ indicatorIds: [2, 3], metricIds: [2, 3] }]);
+    assert.deepEqual(ids(narrowed), [[2, 3], [1]]);
+    const sent = entryProblems({ visitDate: TODAY, today: TODAY, indicators: narrowed.shown, values: { 1: '9', 2: '4' }, note: '' });
+    assert.deepEqual(sent.problems, []);
+    assert.deepEqual(sent.metrics, { 2: 4 }, 'a hidden box is not sent');
+    // A check-in's own extra box (not one of the project's) stays shown.
+    assert.deepEqual(ids(formRules.narrowToCheckins([...boxes, { metricId: 8, forCheckin: true }], [{ indicatorIds: [3], metricIds: [3] }])), [[3, 8], [1, 2]]);
+    // Two check-ins: the union, unless one of them asks for all.
+    assert.deepEqual(ids(formRules.narrowToCheckins(boxes, [{ indicatorIds: [1] }, { indicatorIds: [3] }])), [[1, 3], [2]]);
+    assert.deepEqual(ids(formRules.narrowToCheckins(boxes, [{ indicatorIds: [1] }, { indicatorIds: [] }])), [[1, 2, 3], []]);
+  });
+
   test('what a post says about its check-in: linked, after the ×, from the choices', () => {
     assert.deepEqual(todo.postLinks(project, { checkinIds: [91] }, 'entry'), { checkinIds: [91], noAutoLink: false });
     // A link to a check-in of another type is ignored, as before; a Photos check-in is
@@ -658,8 +682,8 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     assert.ok(!html.includes('screen-photos'));
     assert.match(html, /<input type="file" id="photo-camera" accept="image\/\*" capture="environment" data-testid="photo-camera" hidden>/);
     assert.match(html, /<input type="file" id="photo-input" accept="image\/\*" multiple data-testid="photo-input" hidden>/);
-    // The release now: 2.2.1, the 2.2.0 above plus the overnight sweep's field fixes.
-    assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.1'/);
+    // The release now: 2.2.2, the overnight sweep's 2.2.1 plus per-check-in indicators.
+    assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.2'/);
     // A release changes sw.js's own bytes too (field decision 10): it names the version.
     const version = readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
     assert.ok(sw.includes(`// Shell ${version}.`), `sw.js says "Shell ${version}."`);

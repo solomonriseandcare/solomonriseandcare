@@ -821,6 +821,10 @@ const checkinRowSchema = z.object({
   // saved number); legacyPhotos: a page from before R21 posted ckType=photos.
   photosNeeded: z.number().nullable().default(null),
   legacyPhotos: z.boolean().default(false),
+  // Per-check-in indicators (2026-12-03): null when the page did not send the picker
+  // (keep the saved list); all = every indicator in What workers report (no list of
+  // its own); otherwise only `ids`.
+  indicators: z.object({ all: z.boolean(), ids: z.array(z.number().int().positive()).max(60) }).nullable().default(null),
 });
 
 /**
@@ -922,6 +926,9 @@ export const projectPageSchema = z
       if (r.type === 'entry' && r.photosNeeded != null && !(Number.isInteger(r.photosNeeded) && r.photosNeeded >= 0 && r.photosNeeded <= 20)) {
         issue(`ckPhotos-${r.n}`, 'Photos needed: enter a whole number from 0 to 20.');
       }
+      if (r.type === 'entry' && r.indicators && !r.indicators.all && !r.indicators.ids.length) {
+        issue(`ckInd-${r.n}`, 'Tick at least one indicator, or choose “All in What workers report”.');
+      }
       if (!CHECKIN_EVERY.includes(r.every)) issue(`ckEvery-${r.n}`, 'Choose how often.');
       if (!isoDate.safeParse(r.startOn).success) issue(`ckStart-${r.n}`, 'Choose a day, like 2026-12-05.');
       // A saved one-time check-in may keep its own day before the start (a sent one, and
@@ -1022,6 +1029,9 @@ function checkinRows(b) {
     const rawType = str(b[`ckType-${n}`]).trim();
     const legacyPhotos = rawType === 'photos';
     const photosText = str(b[`ckPhotos-${n}`]).trim();
+    // The indicator picker (ckIndSent, ckIndMode = all | pick, ckInd = metric ids).
+    const indIds = [].concat(b[`ckInd-${n}`] ?? []).map((v) => String(v).trim()).filter((v) => /^\d{1,15}$/.test(v)).map(Number);
+    const indicators = str(b[`ckIndSent-${n}`]) === '1' ? { all: str(b[`ckIndMode-${n}`]) !== 'pick', ids: [...new Set(indIds)] } : null;
     rows.push({
       n,
       id,
@@ -1033,6 +1043,7 @@ function checkinRows(b) {
       startOn: str(b[`ckStart-${n}`]).trim(),
       remove: str(b[`ckRemove-${n}`]) === '1',
       done: str(b[`ckDone-${n}`]) === '1',
+      indicators,
     });
   }
   return rows;

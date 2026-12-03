@@ -343,6 +343,7 @@ function initIndicators(form) {
     row.querySelector('[data-ind-check]')?.addEventListener('change', () => {
       syncRow(row);
       syncGoal();
+      syncCheckinIndicators(form);
     });
   }
 
@@ -496,10 +497,23 @@ function initCheckins(form) {
     const remove = row.querySelector('[data-ck-remove]');
     const removedNote = row.querySelector('[data-ck-removed-note]');
     const photosField = row.querySelector('[data-ck-photos-field]');
+    const indsField = row.querySelector('[data-ck-inds-field]');
+    // Per-check-in indicators (2026-12-03): the list shows for "Only these", and
+    // offers the indicators ticked in What workers report (syncCheckinIndicators).
+    const syncInds = () => {
+      if (!indsField) return;
+      const pick = indsField.querySelector('[data-ck-ind-mode][value="pick"]')?.checked;
+      const list = indsField.querySelector('[data-ck-ind-list]');
+      if (list) list.hidden = !pick;
+    };
+    for (const radio of indsField?.querySelectorAll('[data-ck-ind-mode]') ?? []) radio.addEventListener('change', syncInds);
+    syncInds();
+    syncCheckinIndicators(form);
     const sync = () => {
       if (!type || !every) return;
       // R21: Photos needed belongs to an Entry check-in only.
       if (photosField) photosField.hidden = type.value === 'story';
+      if (indsField) indsField.hidden = type.value === 'story';
       // "As now" (every = current, a saved schedule the list can't name) has no default.
       const def = names[type.value]?.[every.value] ?? '';
       // The friendly name follows the choices while it is untouched (or empty).
@@ -751,4 +765,27 @@ if (form) {
   initCheckins(form);
   initCover(form);
   initDirty(form);
+}
+
+/**
+ * Per-check-in indicators (2026-12-03): each Entry check-in's "Only these" list offers
+ * the indicators ticked in What workers report. One unticked there is hidden and its
+ * box disabled (so it is not sent); "Tick indicators … first" shows when none is left.
+ * @param {HTMLFormElement} form the project form
+ */
+function syncCheckinIndicators(form) {
+  if (!form) return;
+  const ticked = new Set([...form.querySelectorAll('[data-ind-check]')].filter((c) => c.checked).map((c) => c.value));
+  for (const list of form.querySelectorAll('[data-ck-ind-list]')) {
+    let shown = 0;
+    for (const opt of list.querySelectorAll('[data-ck-ind-opt]')) {
+      const on = ticked.has(opt.dataset.metricId);
+      opt.hidden = !on;
+      const box = opt.querySelector('input');
+      if (box) box.disabled = !on;
+      if (on) shown += 1;
+    }
+    const none = list.querySelector('[data-ck-ind-none]');
+    if (none) none.hidden = shown > 0;
+  }
 }

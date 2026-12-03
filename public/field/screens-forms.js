@@ -54,6 +54,7 @@ import {
   convertPhotosDrafts,
   fixFormOf,
   withoutCheckinNumbers,
+  narrowToCheckins,
   planShown,
 } from './form-rules.js';
 
@@ -606,8 +607,12 @@ export async function renderForm(el, route) {
     const def = metricDef(n.metricId);
     indicators.push({ metricId: n.metricId, label: n.label || def?.label || def?.key || '', unit: n.unit ?? def?.unit ?? null, valueType: def?.valueType ?? n.valueType ?? 'number', required: false });
   }
+  // A check-in that picked its own indicators shows only those (form-rules.js
+  // narrowToCheckins); the others are drawn hidden, and the × shows them again.
+  const { shown, hidden } = form === 'entry' && !entry ? narrowToCheckins(indicators, linkedCheckins(project, draft, form)) : { shown: indicators, hidden: [] };
+  const hiddenIds = new Set(hidden.map((i) => String(i.metricId)));
   // planAsOf: the download this form is drawn from (form-rules.js planShown).
-  open = { draft, project, entry, form, el, indicators, planAsOf: state.lastSyncAt ?? null };
+  open = { draft, project, entry, form, el, indicators: shown, allIndicators: indicators, planAsOf: state.lastSyncAt ?? null };
   const grid = photoGrid(draft, { one: form === 'story', locked });
   setPhotoTarget({
     photos: draft.photos,
@@ -632,7 +637,11 @@ export async function renderForm(el, route) {
   parts.push(h('div', { id: 'form-problems', class: 'problems', role: 'alert', tabindex: '-1', data: { testid: 'form-problems' } }));
   parts.push(dateField(draft));
   if (form === 'entry') {
-    for (const ind of indicators) parts.push(indicatorField(draft, ind));
+    for (const ind of indicators) {
+      const field = indicatorField(draft, ind);
+      if (hiddenIds.has(String(ind.metricId))) field.hidden = true;
+      parts.push(field);
+    }
     parts.push(
       label('notes', t('form.notes')),
       h('textarea', {
@@ -745,9 +754,12 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
             delete draft.oldTicks;
             // Its own number boxes go too: the post must not carry a number only this
             // check-in asked for (the server refuses it for good).
-            const left = open?.draft === draft ? withoutCheckinNumbers(open.indicators, draft.metrics) : null;
+            const left = open?.draft === draft ? withoutCheckinNumbers(open.allIndicators ?? open.indicators, draft.metrics) : null;
             if (left) {
+              // Every project indicator again, the ones this check-in left out included.
               open.indicators = left.indicators;
+              open.allIndicators = left.indicators;
+              for (const el of document.querySelectorAll('#main [data-testid="indicator"][hidden]')) el.hidden = false;
               draft.metrics = left.metrics;
               for (const ind of left.removed) document.querySelector(`#main [data-testid="indicator"][data-metric-id="${CSS.escape(String(ind.metricId))}"]`)?.remove();
             }
