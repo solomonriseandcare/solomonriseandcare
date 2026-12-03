@@ -1,6 +1,7 @@
 /*
- * The scroll-map tour on Home (§7) and the rules the admin pin editor shares with it
- * (§9.5: the card, its pill, the buttons, the toast). Ported from the Appendix C
+ * The scroll-map tour on Home (§7) and the rules the admin pin editor shared with it
+ * (§9.5: the card, its pill, the buttons, the toast; that editor is gone since the
+ * redesign, and the map card is edited on each project's page). Ported from the Appendix C
  * prototype's <style>: its lines are kept as written, in its order, apart from the
  * porting map's changes, each marked "Port:" below. Loaded after site.css (the
  * layout's `styles`), which already supplies what the prototype set on :root, *, html,

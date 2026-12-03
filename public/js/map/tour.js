@@ -5,7 +5,9 @@
 // What changed is what the porting map lists, and each change is marked "Port:":
 //   - ES modules: the maths in core.js, the markup in art.js, the canvas renderer in
 //     canvas.js, the §7.8 pin–card link in connector.js; the admin half went to the
-//     staff-only pin editor (/admin/map, §9.5), so every adminOpen branch is gone;
+//     staff-only pin editor (/admin/map, §9.5), so every adminOpen branch is gone
+//     (that editor is gone too since the redesign: the map card is on each project's
+//     page now, services/pins.js setProjectFeature);
 //   - the data layer is an API adapter (§7.10): the page's #pins-data first, then
 //     GET /api/public/map-pins every 30 s with If-None-Match while the page is visible,
 //     each feature through the same clean() and the same onData();

@@ -1,6 +1,6 @@
 // Basemap shared by every map surface (§7.15): the home-page tour and its canvas
-// fallback, the admin pin editor, project pages and the field app's offline mini-map.
-// One copy means one coastline: nobody redraws or re-projects the islands.
+// fallback, the admin pin editor (since removed), project pages and the field app's
+// offline mini-map. One copy means one coastline: nobody redraws or re-projects the islands.
 //
 // Moved from the Appendix C prototype (lines 292-299 and 434-445) without changes,
 // as the porting map requires, except BOUNDS.lat1: -5.5 became -4.9 so Ontong Java

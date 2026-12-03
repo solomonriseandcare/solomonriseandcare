@@ -1,8 +1,9 @@
 // The scroll-map tour's pure maths (§7.2–§7.5), ported from the Appendix C prototype:
 // easing, the scroll timeline, the camera, the state at a scroll position, snapping,
 // the record cleaner and the MapLibre style. §7 asks for these in one module "so the
-// admin pin editor (§9.5) and tests reuse it": nothing here touches the DOM, so Node
-// can import it as well as the browser.
+// admin pin editor (§9.5) and tests reuse it" (the editor has since been removed; the
+// tests still do): nothing here touches the DOM, so Node can import it as well as the
+// browser.
 //
 // Port, not rewrite: every function body below is the prototype's line for line.
 // The prototype kept the stage size, the pins and the timeline in script-wide `let`s;

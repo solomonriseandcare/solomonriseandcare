@@ -1095,8 +1095,9 @@ const versionColumns = (alias) =>
 /**
  * Every live pin with both its working version (wv: the draft when it differs from the
  * live one, else the live one) and its live version (lv), the project, the published
- * business name, the photo's state and the approved-entry count: everything the
- * editor's list, its warnings and Approvals' side-by-side need, in one query.
+ * business name, the photo's state and the approved-entry count: everything the pin
+ * editor's list, its warnings and the old Approvals side-by-side needed, in one query
+ * (both screens are gone; getPin uses it to answer every pin change, and the tests).
  */
 function adminPinQuery(conn) {
   return conn('map_pins as mp')
