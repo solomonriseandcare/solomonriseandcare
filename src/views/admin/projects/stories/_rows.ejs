@@ -5,6 +5,13 @@
   story whose project is hidden from the website says so under its switch.
   Locals: rows (services/stories.js listAllStories), showProject, back, canConfirm,
   canPublish, csrfToken.
+  Row kinds: "story" (a stories row: its page, consent state and switch), "to_confirm"
+  (a field story entry waiting for consent: links to the confirm page for people who
+  may confirm) and "sent_back" (a field story sent back to the worker, with the reason).
+  r.canSwitch is true only when the story's consent allows it and the person may
+  publish; the switch posts to /admin/projects/stories/:id/website (projects.edit and
+  website.publish) and returns to back. A story whose consent was withdrawn says so in
+  words; it was taken off the website by the withdrawal itself (§9.9).
 %>
 <div class="table-wrap">
   <table class="table table--cards rev-stories">
@@ -29,6 +36,7 @@
         </td>
         <% if (showProject) { %><td data-label="Project"><a href="/admin/projects/<%= r.projectId %>#stories"><%= r.projectName %></a></td><% } %>
         <td data-label="From"><%= r.from.source === 'field' ? 'Field app' : 'Admin' %> · <%= r.from.name %></td>
+<%# Consent: To confirm (a link for people who may confirm), On file (a link to the record), withdrawn, or not allowing a story. -%>
         <td data-label="Consent">
           <% if (r.consent === 'to_confirm') { %>
             <% if (r.kind === 'to_confirm' && canConfirm) { %><a class="badge badge--waiting rev-badge-link" href="<%= r.href %>">To confirm<span class="visually-hidden">: <%= r.title %></span></a>
@@ -41,6 +49,7 @@
             <span class="badge badge--bad">Consent does not allow it</span>
           <% } %>
         </td>
+<%# On website: a working switch, a disabled look (with words for screen readers), or "Confirm consent first". -%>
         <td data-label="On website">
           <% if (r.kind === 'story' && r.canSwitch) { %>
           <form method="post" action="/admin/projects/stories/<%= r.id %>/website" class="rev-switch-form">

@@ -1,7 +1,12 @@
 <%#
-  Projects' Select more confirmation page (D1, R17, R18): All projects → Delete of more
-  than one project or of a project on the website, and Recently deleted → Delete for
-  good. Reached by GET behind requireRecentMfa(15); posts the choice with confirmed=1.
+  Projects' Select more confirmation page (D1, R17, R18): every Delete on All projects
+  (one project or many; only a draft's own Delete skips it), and Recently deleted →
+  Delete for good. §105 first asked for a code only for several projects or one on the
+  website; the review found a stale session could then delete projects one at a time,
+  so routes/admin/projects.js now asks every time (projects-decisions.md #14).
+  Reached by GET behind requireRecentMfa(15): without a sign-in code from the last 15
+  minutes the person is sent to enter one first, then back here. Posts the choice with
+  confirmed=1, and the POST checks the fresh code again (freshCodeOk).
   Locals: choice (src/admin/bulk.js bulkConfirmChoice), post, names, message.
 %><%- include('_head', { head: { title: choice.words.title, back: { href: choice.back, label: choice.listKey === 'deleted-projects' ? 'Recently deleted' : 'All projects' }, tabs: false } }) %>
 <%- include('../../partials/admin/bulk-confirm', { choice, post, names, message: locals.message }) %>

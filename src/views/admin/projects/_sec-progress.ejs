@@ -11,6 +11,14 @@
   at retired_at. The list no longer offers it, so the next Save needs another indicator
   or Ongoing.
   Locals: page, values, errors, ro.
+  Included by show.ejs inside the project form. page.progress is the saved progress
+  (services/projects.js goalProgressFor): hasGoal, value, target, text ("105 of 150 wash
+  stations"), dateText, retired, sinceYear, lastUpdateText. Only approved entries count,
+  so a goal never moves on an entry still waiting for review; drafts, deleted and example
+  projects are left out of the public totals elsewhere, not here.
+  The bar is a native <progress> named by its visible text (aria-labelledby), so the
+  numbers are read out, not only drawn; value is capped at the target so an
+  overshoot draws a full bar while the words say the real number.
 %><%
   const e = (k) => errors[k];
   const inv = (k, id) => (e(k) ? ` aria-invalid="true" aria-describedby="${id}-error"` : '');
@@ -31,6 +39,7 @@
     </div>
   </fieldset>
 
+<%# The goal fields. Hidden (not removed) while Ongoing is chosen: project-page.js shows them again without a round trip. -%>
   <div class="proj-goal" data-goal-fields<%= isGoal ? '' : ' hidden' %>>
     <div class="proj-grid proj-grid--goal">
       <div class="field">

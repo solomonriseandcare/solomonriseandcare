@@ -13,6 +13,19 @@
   ("Monthly update", "Update every 3 months", "One-time story") while it is untouched,
   and says "On" rather than "Starting" for a one-time check-in.
   Locals: page, values, errors, ro, isNew, checkinChoices.
+  Included by show.ejs inside the project form. values.checkins is the saved list or,
+  after a refused Save, the posted rows (routes/admin/projects.js checkinValues), each
+  with its number n. page.checkins (services/checkins.js projectCheckins) gives today in
+  the staff time zone (STAFF_TZ, Pacific/Guadalcanal in production), the project's
+  status and "asked": what the field To do list holds now, one line per check-in.
+  checkinChoices: the type and frequency labels and the default names
+  (CHECKIN_TYPE_LABELS, SCHEDULE_CHOICES, CHECKIN_DEFAULT_NAMES).
+  The section's data-* attributes feed project-page.js: data-names (JSON, HTML-escaped
+  into the attribute by EJS and read back with JSON.parse), data-next-n and data-today.
+  The hidden checkinsSent=1 tells the server this section was on the page, so an empty
+  list removes every check-in rather than keeping them.
+  Tables behind it: project_checkin_rules (one per check-in) and checkins (the dated asks the
+  rules generate; past ones are kept as they were).
 %><%
   const e = (k) => errors[k];
   const choices = checkinChoices;
@@ -31,11 +44,13 @@
   <p class="field__help proj-sec__help" id="proj-checkins-help">Each check-in shows on the field team’s To do list when it is due. <strong>Entry</strong> asks for the numbers in What workers report, a note and photos (Photos needed: how many, 0 for none required); <strong>Story</strong> asks for a story.<% if (!ro) { %> Remove stops a check-in; its past check-ins are kept, and the ones nobody sent are skipped.<% } %></p>
   <input type="hidden" name="checkinsSent" value="1">
   <% if (e('checkins')) { %><p class="field__error" id="proj-checkins-error"><%= e('checkins') %></p><% } %>
+<%# The check-ins, one <li> per row (_ck-row.ejs), numbered so each row's fields stay together. -%>
   <ol class="proj-cks" id="proj-checkins" data-ck-list aria-label="Check-ins of this project"<%- e('checkins') ? ' aria-describedby="proj-checkins-error"' : '' %>>
     <% for (const r of rows) { %><%- include('_ck-row', rowLocals(r, r.n)) %><% } %>
   </ol>
   <p class="muted proj-cks__empty" data-ck-empty<%= rows.length ? ' hidden' : '' %>>No check-ins. Workers are not asked for entries on this project.</p>
 
+<%# Adding: without JavaScript, a <details> with one blank row (added only if it gets a name); with it, the button and the <template> below (the script removes the <details>). -%>
   <% if (!ro) { %>
   <details class="proj-ck-add" data-ck-add-details>
     <summary class="button">+ Add a check-in</summary>
@@ -50,6 +65,7 @@
   <p class="visually-hidden" aria-live="polite" data-ck-live></p>
   <% } %>
 
+<%# What workers are asked now, as saved: late, due and next per check-in, only while the project is Active. -%>
   <% if (!isNew) { %>
   <div class="proj-asked" aria-labelledby="proj-asked-h">
     <h3 class="proj-sec__subtitle" id="proj-asked-h">What workers are asked now</h3>

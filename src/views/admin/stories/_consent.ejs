@@ -5,6 +5,10 @@
   (§4: no viewer access); everyone sees what was agreed.
   Locals: consent (toConsent shape + obtained, withdrawn), canSeeConsent, problem
   ({message}|null).
+  Included by edit.ejs. problem comes from the stories service (consent withdrawn, or
+  it does not allow stories); while it is set the page offers no Publish. "Name on the
+  website" is consent.publicName, the only form of a name the public site may print,
+  and only when the consent allows it.
 %>
 <section class="panel admin-section" aria-labelledby="consent-title">
   <h2 id="consent-title">Consent</h2>
@@ -13,6 +17,7 @@
   <% } else { %>
   <p><span class="badge badge--ok">Allows this story</span> The person agreed to have their story shared, and has not withdrawn it.</p>
   <% } %>
+<%# Who agreed: names for consent.manage only; everyone else sees adult or child and a note. -%>
   <dl class="details-list">
     <% if (canSeeConsent) { %>
     <dt>Who agreed</dt>

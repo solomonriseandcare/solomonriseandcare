@@ -4,6 +4,22 @@
   radios and the select belong to the card's approve form. A photo already decided
   (an approved entry) shows the decision in words instead.
   Locals: ph (services/review.js cardPhoto), card, editable (boolean).
+  Included by review/_card.ejs and stories/confirm.ejs. Field names carry the photo's
+  id (website-<id>, people-<id>, consent-<id>), so one form can hold many photos.
+  The public rule (§74, v_media_public_usable): a photo is shown on the website only
+  when Website is OK and either nobody is shown or a consent that allows photos and is
+  not withdrawn is linked. It fails closed: a photo starts on No unless older answers
+  already made it usable, and one the worker asked to keep internal can't be set to OK
+  (its OK radio is disabled here and refused on the server).
+  The consent select lists only this project's photo consents in force, plus those
+  recorded without an entry (photoConsentChoices); "+ Record new consent" opens the
+  dialog. data-linked-consents counts consents already linked to the photo, so the
+  client check (review.js photoProblem) does not ask for another. data-project-id lets
+  review.js add a consent recorded on this card only to pickers of the same project
+  (To review with All projects mixes cards; the server refuses another project's
+  consent with consent_other_project).
+  Consent names are staff data: the links go to /admin/consent/:id (consent.manage);
+  nothing here is public.
 %><%
   const pid = ph.id;
   const base = `rev-${card.id}-${pid}`;
@@ -12,6 +28,7 @@
 <figure class="rev-photo" data-photo-id="<%= pid %>" data-linked-consents="<%= ph.consents.filter((c) => c.allowsPhoto && !c.withdrawn).length %>" data-photo-n="<%= ph.n %>">
   <a class="rev-photo__link" href="<%= ph.fullUrl %>"><img class="rev-photo__img" src="<%= ph.thumbUrl %>" alt="Photo <%= ph.n %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="170" height="110" loading="lazy" decoding="async"></a>
   <figcaption class="rev-photo__opts">
+<%# Decided (or not the person's to decide): the outcome in words and the public reason (ph.publicText). -%>
     <% if (!editable || (ph.decided && card.photosOnly)) { %>
     <p class="rev-photo__state"><span class="badge <%= ph.reviewStatus === 'approved' && ph.usable ? 'badge--ok' : ph.reviewStatus === 'pending' ? 'badge--waiting' : 'badge--off' %>"><%= ph.reviewStatus === 'pending' ? 'Not decided yet' : decidedText %></span></p>
     <p class="rev-photo__help"><%= ph.publicText %></p>
@@ -38,10 +55,11 @@
     <% } else if (ph.consentCount) { %>
     <p class="rev-photo__help">Consent is recorded for <%= ph.consentCount === 1 ? '1 person' : `${ph.consentCount} people` %> in it.</p>
     <% } %>
+<%# The consent picker: only for consent.manage. Shown by review.js only while Website is OK and People is Yes; always shown without JavaScript. -%>
     <% if (card.canConsent) { %>
     <div class="rev-consent" data-consent-wrap>
       <label class="rev-consent__label" for="<%= base %>-consent"><%= ph.consents.length ? 'Add a consent' : 'Which consent covers them?' %></label>
-      <select class="rev-consent__select" id="<%= base %>-consent" name="consent-<%= pid %>" data-consent-select data-report-id="<%= card.id %>">
+      <select class="rev-consent__select" id="<%= base %>-consent" name="consent-<%= pid %>" data-consent-select data-report-id="<%= card.id %>" data-project-id="<%= card.projectId %>">
         <option value="">Choose a record…</option>
         <% for (const c of card.consentChoices.filter((x) => x.allowsPhoto && !x.withdrawn)) { %>
         <option value="<%= c.id %>"><%= c.label %></option>

@@ -5,12 +5,26 @@
   with Bring back.
   Locals: tabs, tags, retiredTags, indicators, retiredIndicators, canEditTags,
   canEditIndicators, canApprove.
+  Drawn by routes/admin/projects-tags.js for GET /admin/projects/tags (projects.view).
+  Tags need projects.edit, indicators metrics.edit, and the On website switch
+  metrics.approve (all admins today; View only reads).
+  Indicators (metrics rows, services/metrics.js listIndicators): the switch shows only
+  when the indicator is on the website or can go there (not retired, and "what it
+  means" written); otherwise a disabled look and what it still needs. Turning it on
+  sets is_public with its approval; the public results then count it from approved
+  entries only. Tags (tags rows, services/projectTags.js) group projects in the
+  website's filters.
+  Remove: an item in use is retired (retired_at; no longer offered, off the website,
+  past numbers kept); an unused one is deleted. The confirm words say which, before
+  the post. Every form is a plain POST with the CSRF token; the switch is a submit
+  button with role="switch" and aria-checked, named "On website: <name>".
 %><%
   const projects = (n) => (n === 1 ? '1 project' : `${n} projects`);
 %>
 <%- include('../_head', { head: { title: 'Projects', tabs, currentTab: 'tags', actions: [] } }) %>
 
 <div class="rev-catalog">
+<%# Indicators: table, + New indicator, and the Removed list. -%>
   <section class="rev-catalog__col" id="indicators" aria-labelledby="indicators-h" tabindex="-1">
     <h2 id="indicators-h" class="rev-catalog__h">Indicators</h2>
     <p class="muted">Everything SRCA counts. Picked per project; add new ones here or while setting up a project.</p>
@@ -80,6 +94,7 @@
     <% } %>
   </section>
 
+<%# Tags: rename in place (a <details> with a small form), remove, add, and bring back. -%>
   <section class="rev-catalog__col" id="tags" aria-labelledby="tags-h" tabindex="-1">
     <h2 id="tags-h" class="rev-catalog__h">Tags</h2>
     <p class="muted">Shown on the website to group projects.</p>

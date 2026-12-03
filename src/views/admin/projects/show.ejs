@@ -13,6 +13,30 @@
   people follow the project (R17, countFollowers).
   Locals (also canRestore): page (getProjectPage / newProjectDefaults), values, errors, stale,
   checkinChoices, expectedUpdatedAt, readOnly, projectEntries, projectStories (projects-review.js loadProjectSections).
+
+  Who draws it: routes/admin/projects.js renderPage, for GET /admin/projects/:id
+  (projects.view: admins and View only), GET /admin/projects/new (through new.ejs,
+  projects.edit), and again after a refused Save: 422 with the person's input and every
+  field message, or 409 when someone else saved first (stale: the input is kept and a
+  "Reload the saved project" link is offered). A successful Save never draws this
+  page; it redirects (303) back to it with a flash.
+
+  How the form posts: every field of sections 1-7 is inside ONE <form id="project-form">.
+  The Save bar's buttons sit outside it (below Entries and Stories) and join it with the
+  form="project-form" attribute, so they post the same form. The hidden teamSent,
+  indicatorsSent and websiteSent flags tell the server those sections were on the page,
+  so an unticked checkbox list means "nobody" and not "this page had no such section".
+  expectedUpdatedAt is the optimistic lock: the Save is refused (409) when the project
+  row changed since the page was drawn.
+
+  Read-only: one <fieldset disabled> around all sections disables every control at
+  once (viewers, and a project in Recently deleted). The scripts look for that fieldset
+  and stay passive.
+
+  Accessibility: the error summary is role="alert", focusable and focused by
+  project-page.js; each message links to its field's id (FIELD_IDS below, and the
+  numbered check-in ids such as ckName-3). Each section heading has tabindex="-1" so a
+  jump from the section list can land focus on it.
 %><%
   const p = page.project;
   const isNew = page.isNew;
@@ -64,6 +88,7 @@
 <% } else if (ro) { %><p class="notice proj-readonly">You can look at this project but not change it.</p><% } %>
 <% if (isDraft && !ro) { %><p class="notice proj-draft-note">This is a draft. Workers, the website and the map see nothing of it until you choose Add project.</p><% } %>
 
+<%# The page: the section list (a nav of #anchors) beside the sections. -%>
 <div class="proj-page" data-project-page>
   <nav class="proj-toc" aria-label="Sections of this project">
     <ul class="proj-toc__list">
@@ -74,6 +99,7 @@
   </nav>
 
   <div class="proj-sections">
+<%# The error summary of a refused Save: errors._form, or a count with one link per field message. -%>
     <% if (Object.keys(errors).length) { %>
     <div class="notice notice--error proj-errors" role="alert" tabindex="-1" id="form-errors">
       <p><%= errors._form ?? (errorCount === 1 ? 'Nothing was saved. Please fix this:' : `Nothing was saved. Please fix these ${errorCount} things:`) %></p>
@@ -88,6 +114,7 @@
     </div>
     <% } %>
 
+<%# The project form: sections 1-7. novalidate: the server's messages (in plain words, in the summary) replace the browser's own bubbles. -%>
     <form id="project-form" class="proj-form" method="post" action="/admin/projects<%= isNew ? '' : `/${p.id}` %>" novalidate data-project-form>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <% if (!isNew) { %><input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>"><% } %>
@@ -107,11 +134,13 @@
       </fieldset>
     </form>
 
+<%# Entries and Stories: outside the project form, because each review card and story switch is its own form. Not on a new project or a draft (R19). -%>
     <% if (!noEntries) { %>
       <%- include('_sec-entries') %>
       <%- include('_sec-stories') %>
     <% } %>
 
+<%# The Save bar, sticky at the foot of the screen. Its buttons name saveAs: live / draft for a new project, add / draft for a draft, nothing for a saved project. -%>
     <% if (!ro) { %>
     <div class="proj-savebar" data-savebar>
       <% if (isNew) { %>

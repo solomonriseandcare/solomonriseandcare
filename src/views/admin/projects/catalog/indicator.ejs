@@ -4,6 +4,14 @@
   the website until it is switched on again. Read-only without metrics.edit.
   Locals: indicator (services/metrics.js getIndicator), values, errors, aggregations,
   canEdit.
+  Drawn by routes/admin/projects-tags.js for GET /admin/projects/indicators/:id
+  (projects.view) and after a refused POST (metrics.edit). expectedUpdatedAt is the
+  optimistic lock: a Save over someone else's newer change is refused with _form.
+  "Where does this number come from?" opens the staff page listing the approved
+  entries behind the number (/admin/projects/numbers/:id/sources, routes/admin/metrics.js,
+  §9.7), the same page the public figures link to for signed-in staff.
+  Why a counting change unpublishes: the public results would otherwise show a total
+  that mixes two meanings of the number; an admin checks and switches it on again.
 %><%
   const err = (name) => errors[name];
   const u = indicator.usage;
@@ -14,6 +22,7 @@
 <p class="muted">Used on <%= usedOn.length ? usedOn.join(', ') : 'nothing yet' %>. <a href="/admin/projects/numbers/<%= indicator.id %>/sources">Where does this number come from?</a></p>
 
 <% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
+<%# metrics.edit: the edit form. Everyone else: the same facts as a description list. -%>
 <% if (canEdit) { %>
 <form method="post" action="/admin/projects/indicators/<%= indicator.id %>" class="card rev-indicator-form" novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">

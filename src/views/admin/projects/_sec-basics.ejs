@@ -5,6 +5,13 @@
   area and its dates. A Paused chip shows only while the project is paused, so a Save
   never changes that by accident.
   Locals: page, values, errors, ro.
+  Included by show.ejs inside the project form. values is the saved project or, after a
+  refused Save, what the person typed (routes/admin/projects.js valuesFrom). Each field
+  with a message gets aria-invalid and aria-describedby pointing at its message (inv());
+  the ids match show.ejs FIELD_IDS so the error summary links land here.
+  Tables behind it: projects (name, status, project_type_id, focus_area_id, start_date,
+  end_date), project_versions (summary, published at once on Save, §77), project_tags and
+  tags (new tags are created in the Save's transaction).
 %><%
   const e = (k) => errors[k];
   const inv = (k, id) => (e(k) ? ` aria-invalid="true" aria-describedby="${id}-error"` : '');
@@ -27,6 +34,7 @@
     <% if (e('summary')) { %><p class="field__error" id="proj-summary-error"><%= e('summary') %></p><% } %>
   </div>
 
+<%# Tags: one checkbox chip per tag (name "tag"), then tags typed on this page and not saved yet (name "newTag"). -%>
   <fieldset class="fieldset proj-chips" id="proj-tags" aria-describedby="proj-tags-help<%= e('tagIds') || e('newTags') ? ' proj-tags-error' : '' %>">
     <legend class="fieldset__legend">Tags</legend>
     <p class="field__help" id="proj-tags-help">The website’s project filters use them.</p>
@@ -53,6 +61,7 @@
     <% if (e('tagIds') || e('newTags')) { %><p class="field__error" id="proj-tags-error"><%= e('tagIds') || e('newTags') %></p><% } %>
   </fieldset>
 
+<%# Status: Planned / Active / Finished (and Paused only while paused). Only an Active project asks workers for check-ins. -%>
   <fieldset class="fieldset proj-chips" id="proj-status"<%- e('status') ? ' aria-describedby="proj-status-error"' : '' %>>
     <legend class="fieldset__legend">Status</legend>
     <div class="chips">
@@ -63,6 +72,7 @@
     <% if (e('status')) { %><p class="field__error" id="proj-status-error"><%= e('status') %></p><% } %>
   </fieldset>
 
+<%# What every project row needs: kind (project_types), focus area (empty = the kind's usual one, filled by the server), start and end dates (plain YYYY-MM-DD days, no time zone). -%>
   <div class="proj-grid">
     <div class="field">
       <label class="field__label" for="proj-type">Kind of project</label>

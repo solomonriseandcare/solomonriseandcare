@@ -6,6 +6,13 @@
   JavaScript; project-page.js turns the boxes into Remove buttons and moves people
   between the two lists, announcing each move. Nothing changes until Save.
   Locals: page, values, errors, ro.
+  Included by show.ejs inside the project form. page.team is who is on it now (or, after
+  a refused Save, who the person had put on it); page.candidates is everyone else who
+  uses the field app and is not disabled. The hidden teamSent=1 in show.ejs makes an
+  empty list mean "nobody", so removing the last person works. Field staff see only
+  the projects they are assigned to (admins see every project in the field app, §98).
+  Accessibility: each checkbox's label carries the person's name (visually hidden), the
+  lists have aria-labels, and moves are announced in the polite live region at the end.
 %><% const e = (k) => errors[k]; %>
 <section class="card proj-sec" id="team" aria-labelledby="team-h">
   <h2 class="proj-sec__title" id="team-h" tabindex="-1">Field team</h2>
@@ -21,6 +28,7 @@
       <% } %>
     </ul>
     <p class="muted proj-team__empty" data-team-empty<%= page.team.length ? ' hidden' : '' %>>Nobody on this project yet.</p>
+<%# "+ Add team member": a <details>, so it opens without JavaScript too. Not drawn read-only: a disabled fieldset does not disable <summary> (FA-10). -%>
     <% if (!ro) { %>
     <details class="proj-picker" data-team-picker>
       <summary class="button">+ Add team member</summary>

@@ -7,6 +7,13 @@
   Locals: projectEntries {projectId, cards, counts {entries, approved, sentBack},
   canConsent, readonlyNote (R18: a deleted project's entries wait for Restore), reviewHref,
   approvedHref, sentBackHref, back}, csrfToken.
+  Included by show.ejs after the project form (not inside it). Up to 10 waiting cards
+  (reviewCardsForProject, limit 10); "See all … in To review" when there are more. A
+  viewer gets the cards without Approve or Send back (canReview false), a deleted
+  project gets them read-only with the note. Each card's form posts to
+  /admin/projects/review/:id/approve or /send-back with back = this section, so the
+  person returns here after acting. review.js is loaded here for the card controls
+  and the consent dialog, which is drawn once for the whole section.
 %><% const pe = locals.projectEntries; if (pe) { %>
 <section class="card proj-sec project-sec rev-sec" id="entries" aria-labelledby="entries-h">
   <h2 id="entries-h" class="proj-sec__title" tabindex="-1">Entries<% if (pe.counts.entries) { %> <span class="badge badge--new"><%= pe.counts.entries %><span class="visually-hidden"> waiting</span></span><% } %></h2>
