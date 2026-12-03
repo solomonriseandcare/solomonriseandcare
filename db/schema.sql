@@ -578,7 +578,7 @@ create table metric_definitions (
   approval_requested_at  timestamptz,
   approval_note          text check (char_length(approval_note) <= 1000),
   retired_at             timestamptz,  -- Added: Remove = retire when in use (brief 2.3.7)
-  -- Added (DECISIONS §158): field workers may send a minus number for it ("Removed /
+  -- Added (DECISIONS §159): field workers may send a minus number for it ("Removed /
   -- lost"). Only for an indicator that is added up: a minus "latest" or "highest" value
   -- would become the figure itself.
   allows_removals        boolean not null default false,
@@ -707,6 +707,10 @@ create table project_indicators (
   sort_order            smallint not null default 0 check (sort_order between 0 and 999),
   created_at            timestamptz not null default now(),
   updated_at            timestamptz(3) not null default now(),
+  -- Added (2026-12-05 migration): shown on the project's public page, its updates and
+  -- its update emails (when the indicator is also approved for the public site); off =
+  -- tracked internally only. Org-wide totals still count it.
+  on_website            boolean not null default true,
   primary key (project_id, metric_definition_id)
 );
 create index ix_project_indicators_metric on project_indicators (metric_definition_id);
@@ -761,7 +765,7 @@ create index ix_checkins_due_date on checkins (due_date);
 create table field_reports (
   id                  uuid primary key default gen_random_uuid(),  -- made on the phone (§10.6); the default serves staff-created rows
   project_id          bigint not null references projects (id),
-  -- 'adjustment' (DECISIONS §158): an admin's plus or minus correction to one indicator
+  -- 'adjustment' (DECISIONS §159): an admin's plus or minus correction to one indicator
   -- on one project, with the reason in note; it has exactly one number and no GPS,
   -- check-ins or photos (field_metric_values_sign_rules below).
   entry_type          text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story', 'photos', 'adjustment')),
@@ -864,7 +868,7 @@ create table field_metric_values (
 );
 create index ix_field_metric_values_metric on field_metric_values (metric_definition_id);
 
--- Added (DECISIONS §158): who may hold a number below 0, enforced here as well as in the
+-- Added (DECISIONS §159): who may hold a number below 0, enforced here as well as in the
 -- routes. A minus number belongs to an adjustment (any indicator that is added up and not
 -- a percentage) or to an entry for an indicator with allows_removals. An adjustment holds
 -- exactly one number, and it is never 0. Percent: the same unit test as v_public_metrics.
@@ -2807,7 +2811,7 @@ cross join lateral (
   from field_report_checkins frc
   join field_reports fr on fr.id = frc.report_id
   where frc.checkin_id = c.id
-    and fr.entry_type <> 'adjustment'  -- never covers a check-in (DECISIONS §158)
+    and fr.entry_type <> 'adjustment'  -- never covers a check-in (DECISIONS §159)
 ) cov;
 
 -- One row per project: progress for the Project board, project pages, the field app
@@ -2945,7 +2949,7 @@ approved as (
   join projects p on p.id = fr.project_id
   cross join (select srca_show_example_data() as show_examples, srca_show_example_projects() as show_example_projects) s
   where fr.status = 'approved'
-    -- An adjustment (DECISIONS §158) is a correction, not an entry: it is never a
+    -- An adjustment (DECISIONS §159) is a correction, not an entry: it is never a
     -- project's "Last update", nor counted as an approved entry.
     and fr.entry_type <> 'adjustment'
   group by fr.project_id
@@ -3077,7 +3081,7 @@ where md.is_public
 -- (every project's newest for Our impact, the project's own newest for a project
 -- page), so "Hours worked" is that month's total, not a lifetime sum labelled
 -- monthly; all_time has no window.
--- Adjustments (field_reports.entry_type 'adjustment', DECISIONS §158): an admin's
+-- Adjustments (field_reports.entry_type 'adjustment', DECISIONS §159): an admin's
 -- signed correction to a sum. It is added like any value (R1), but it is not data
 -- (R2): it never sets the window (only the other entries' newest date does), it counts
 -- only when dated inside that window, and latest and max never pick it. A field
@@ -3200,7 +3204,7 @@ from ranked;
 -- each business counted once. avg() of numeric carries 16 or more decimals, so it is
 -- rounded to one (trim_scale drops a trailing .0).
 -- as_of_date is the latest visit_date and source_report_count the number of entries
--- among those that make the figure (§5.3). Adjustments (DECISIONS §158) are added into
+-- among those that make the figure (§5.3). Adjustments (DECISIONS §159) are added into
 -- the value but are not entries: they set neither, and a figure made only of
 -- adjustments has no data (value null). The value is never below 0 (R3). is_example is true when the metric is an
 -- example or any of those entries is, so a real metric's figure shows the "Example"
@@ -3210,7 +3214,7 @@ from ranked;
 -- public-safe facts for emails and the quarterly report (services/public-safe.js).
 create view v_public_results as
 with per_project as (
-  -- Each project's share first (DECISIONS §158 R3): its signed sum is floored at 0
+  -- Each project's share first (DECISIONS §159 R3): its signed sum is floored at 0
   -- before it joins the total, as its own project figure is, and a project with only
   -- adjustments (no entry) adds nothing, as it has no project figure.
   select
@@ -3260,7 +3264,7 @@ select
   case
     when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
-    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
+    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §159 R3)
     else t.sum_value
   end as value,
   t.as_of_date,
@@ -3316,7 +3320,7 @@ select
   case
     when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
-    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
+    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §159 R3)
     else t.sum_value
   end as value,
   t.as_of_date,
@@ -3341,7 +3345,7 @@ join v_public_metrics m on m.id = t.metric_definition_id;
 -- v_pillar_metric_entries is exactly the entries that count: the admin's "Where does
 -- this number come from?" list for a pillar figure (§9.7) reads it, and
 -- v_pillar_results adds the same rows up, so the list and the number can't disagree.
--- Adjustments (DECISIONS §158) come through with their project's counted rows (a
+-- Adjustments (DECISIONS §159) come through with their project's counted rows (a
 -- project's window is set by its entries only) and are never the highest value.
 create view v_pillar_metric_entries as
 with pool as (
@@ -3396,7 +3400,7 @@ where aggregation <> 'max' or (not is_adjustment and value = top_value);
 -- Read by the Our work pillar pages (routes/public.js) and services/metrics.js.
 create view v_pillar_results as
 with per_project as (
-  -- Each project's share first, floored at 0, as in v_public_results (DECISIONS §158 R3).
+  -- Each project's share first, floored at 0, as in v_public_results (DECISIONS §159 R3).
   select
     e.pillar_id,
     e.metric_definition_id,
@@ -3444,7 +3448,7 @@ select
   case
     when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
-    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
+    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §159 R3)
     else t.sum_value
   end as value,
   t.as_of_date,
@@ -3483,7 +3487,7 @@ with latest as (
   join field_reports r on r.id = fmv.report_id
   where md.key in ('employees', 'self_sustaining_progress')
     and r.status = 'approved'
-    and r.entry_type <> 'adjustment'  -- a correction is never a latest reading (DECISIONS §158)
+    and r.entry_type <> 'adjustment'  -- a correction is never a latest reading (DECISIONS §159)
     and (srca_show_example_data() or not r.is_example
          or (srca_show_example_projects()
              and exists (select 1 from projects xp where xp.id = r.project_id and xp.is_example)))
@@ -3657,7 +3661,7 @@ reading as (
   cross join (select srca_show_example_data() as show_examples, srca_show_example_projects() as show_example_projects) s
   left join lateral (
     select
-      -- Adjustments (DECISIONS §158) add their signed value to a sum, floored at 0;
+      -- Adjustments (DECISIONS §159) add their signed value to a sum, floored at 0;
       -- they are never the newest reading.
       case when g.goal_aggregation = 'sum' then greatest(sum(a.value), 0)
            else (array_agg(a.value order by a.visit_date desc, a.received_at desc, a.report_id desc)

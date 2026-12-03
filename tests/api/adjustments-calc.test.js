@@ -1,4 +1,4 @@
-// Indicator adjustments and field removals in every figure (DECISIONS §158, the
+// Indicator adjustments and field removals in every figure (DECISIONS §159, the
 // calculation rules):
 //   R1  signed values add up for a Sum indicator; Latest and Max never pick an
 //       adjustment;

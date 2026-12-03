@@ -203,7 +203,7 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
   // CTEs: p = the projects asked for; vals = every approved value of each project's goal
   // indicator; agg = their total and the latest one (by visit date, then arrival, then
   // id, so ties are stable); last_visit = the newest approved entry of any kind, for
-  // "Latest update". Adjustments (DECISIONS §158): their signed value is part of the
+  // "Latest update". Adjustments (DECISIONS §159): their signed value is part of the
   // total (floored at 0), but they are never the latest reading and never the
   // "Latest update" date. The ids are one bound array (any(?::bigint[])), never interpolated.
   const { rows } = await q.raw(

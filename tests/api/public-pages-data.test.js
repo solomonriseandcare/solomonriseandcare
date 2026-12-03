@@ -475,43 +475,17 @@ describe('on-schedule projects: check-ins no longer move the public progress (§
   });
 });
 
-// §9.7: every public figure has a staff-only link to the entries behind it.
-describe('"Where does this number come from?" (§9.7)', () => {
-  test('signed-in staff see it under each figure; visitors never do', async () => {
+// The "Where does this number come from?" link was removed from public figures.
+describe('No "Where does this number come from?" link', () => {
+  test('neither visitors nor signed-in staff see it under a figure', async () => {
     const { signedInCookie } = await import('../helpers/auth.js');
     const { cookie } = await signedInCookie(['viewer']);
-    const metricId = (await db('metric_definitions').where({ key: 'pages_people' }).first('id')).id;
-
     const visitor = await get('/projects/pages-bakery');
     assert.equal(visitor.querySelector('[data-cms-key="impact.results.source_link"]'), null);
-
-    const staffProject = html(await request.get('/projects/pages-bakery').set('Cookie', cookie).expect(200));
-    const link = staffProject.querySelector(`[aria-labelledby="project-results-heading"] a[data-cms-key="impact.results.source_link"]`);
-    assert.ok(link, 'the project’s figure links to its sources');
-    assert.equal(link.getAttribute('href'), `/admin/projects/numbers/${metricId}/sources?projectId=${ctx.bakery}`);
-    assert.equal(text(link), 'Where does this number come from?');
-    const staffBusiness = html(await request.get('/our-businesses/pages-bakery-co').set('Cookie', cookie).expect(200));
-    const businessLinks = staffBusiness.querySelectorAll(`.business-figures a[data-cms-key="impact.results.source_link"]`);
-    assert.equal(businessLinks.length, 2, 'each business figure links to the entry behind it');
-    assert.match(businessLinks[0].getAttribute('href'), /^\/admin\/entries\/[0-9a-f-]{36}$/);
-
-    // The link leads somewhere real: the sources page lists the approved entry.
-    const sources = await request.get(link.getAttribute('href')).set('Cookie', cookie).expect(200);
-    assert.match(sources.text, /Project pages-bakery/);
-
-    // A pillar's share of a metric about all of SRCA's work links to its own list:
-    // Our impact's would name entries from other pillars' projects.
-    const jobs = await db('pillars').where({ page_slug: 'job-creation' }).first('id', 'name');
-    const staffPillar = html(await request.get('/our-work/job-creation').set('Cookie', cookie).expect(200));
-    const pillarLink = staffPillar.querySelector(`[aria-labelledby="our-work-results-heading"] [data-cms-source="metric:${metricId}"] a[data-cms-key="impact.results.source_link"]`);
-    assert.equal(pillarLink.getAttribute('href'), `/admin/projects/numbers/${metricId}/sources?pillarId=${jobs.id}`);
-    const pillarSources = html(await request.get(pillarLink.getAttribute('href')).set('Cookie', cookie).expect(200));
-    assert.match(text(pillarSources.querySelector('.page-header__lede')), new RegExp(`${jobs.name} page of Our work`));
-    assert.deepEqual(
-      pillarSources.querySelectorAll('tbody tr').map((tr) => text(tr.querySelector('td'))),
-      ['Project pages-bakery'],
-      'only the job-creation project’s entry',
-    );
+    for (const path of ['/projects/pages-bakery', '/our-businesses/pages-bakery-co', '/our-work/job-creation']) {
+      const staff = html(await request.get(path).set('Cookie', cookie).expect(200));
+      assert.equal(staff.querySelector('[data-cms-key="impact.results.source_link"]'), null, path);
+    }
   });
 });
 

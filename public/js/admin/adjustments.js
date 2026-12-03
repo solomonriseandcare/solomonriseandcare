@@ -1,4 +1,4 @@
-// "Adjust an indicator" live preview (DECISIONS §158): as the admin picks the project,
+// "Adjust an indicator" live preview (DECISIONS §159): as the admin picks the project,
 // Take off / Add, the amount and the date, it asks the server what the figures become
 // ("Clinic Outreach: 120 → 114 people. SRCA total: 1,240 → 1,234 (after approval).")
 // or why it would be refused, and writes the sentence into the polite live region.

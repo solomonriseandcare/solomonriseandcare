@@ -149,7 +149,7 @@ const gpsSchema = z
 
 // {definitionId: value}. A null value is a number box left empty, the same as leaving
 // it out (requirements then report it missing). A minus number is "Removed / lost"
-// (DECISIONS §158): the shape allows it here, and validateMetrics accepts it only for an
+// (DECISIONS §159): the shape allows it here, and validateMetrics accepts it only for an
 // indicator that allows removals.
 const metricsSchema = z
   .record(z.string().regex(/^[1-9]\d{0,14}$/, 'Number ids are whole numbers.'), z.number().finite().min(-1e12).max(1e12).nullable())
@@ -284,7 +284,7 @@ export async function assertAssigned(conn, user, projectId) {
 /**
  * Check the numbers against their definitions. 422 `unknown_number` for an id that
  * isn't a metric, `below_zero` for a minus number on an indicator that does not allow
- * removals ("Removed / lost", DECISIONS §158; the same rule as the database trigger
+ * removals ("Removed / lost", DECISIONS §159; the same rule as the database trigger
  * field_metric_values_sign_rules: allows_removals, added up, not a percentage),
  * `invalid_number` for a fraction where whole numbers are counted or a percentage over
  * 100.
@@ -1023,7 +1023,7 @@ export async function createRevision(user, reportId, input) {
   const report = await db('field_reports').where({ id: reportId }).first('project_id', 'submitted_by', 'entry_type');
   if (!report) throw new HttpError(404, 'report_not_found', 'That post has not reached SRCA.');
   if (report.submitted_by !== user.id) throw new HttpError(403, 'not_your_report', 'You can only change your own posts.');
-  // An admin's adjustment (DECISIONS §158) is never sent to a phone and is changed only
+  // An admin's adjustment (DECISIONS §159) is never sent to a phone and is changed only
   // on the admin site.
   if (report.entry_type === 'adjustment') {
     throw new HttpError(422, 'adjustment_not_editable', 'Adjustments are changed on the admin site, not in Rise OnTheGo.');
@@ -1429,7 +1429,7 @@ export async function getBootstrap(user, query = {}) {
          order by project_id, n`,
         [projectIdsLiteral, showExamples, GALLERY_PER_PROJECT],
       );
-      // Admin adjustments (entry_type 'adjustment', DECISIONS §158) never reach a phone:
+      // Admin adjustments (entry_type 'adjustment', DECISIONS §159) never reach a phone:
       // every list below leaves them out, also an admin's own.
       // Entries (brief §1.3, §1.5): the worker's own waiting and sent-back ones, all of
       // them; their other own entries and each project's approved ones, newest first,
@@ -1666,7 +1666,7 @@ export async function getBootstrap(user, query = {}) {
     settings: { ...FIELD_FIXED, mapTiles: mapTilesForClient() },
     metricDefinitions: data.catalog.list
       .filter((m) => data.showExamples || !m.isExample)
-      // allowsRemovals (DECISIONS §158): the Entry form offers "Removed / lost" for it.
+      // allowsRemovals (DECISIONS §159): the Entry form offers "Removed / lost" for it.
       .map((m) => ({ id: m.id, key: m.key, label: m.label, unit: m.unit, valueType: m.valueType, retired: data.retired.has(m.id), allowsRemovals: m.allowsRemovals })),
     entryTypeDefaults: {
       people_served: defaultMetricIds('people_served', data.catalog),

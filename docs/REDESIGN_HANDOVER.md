@@ -169,7 +169,7 @@ sent on a try after that hour.
    `2026-12-02-admin-field-redesign.sql`, `2026-12-03-users-last-seen-updated-at.sql` and
    `2026-12-04-final-polish.sql`, all four **before** the deploy, then
    `2026-12-05-adjustments-removals.sql` before deploying indicator adjustments (DECISIONS
-   §158). The new app refuses to start without them (`missingColumns()` and, for the
+   §159). The new app refuses to start without them (`missingColumns()` and, for the
    2026-12-03, final-polish and adjustments triggers, `missingTriggers()` in server.js). `db-init --migrate` now waits at most 5 s
    for a lock and prints each file's notices; on "deadlock detected" or a lock timeout nothing
    changed: look for "idle in transaction" in `pg_stat_activity` and run the file again.
@@ -186,6 +186,9 @@ sent on a try after that hour.
    numbers it now also adds every number from the project's approved, non-example entries as an
    optional indicator after them (never Required). Production has not applied it, so nothing to
    undo; a local database that recorded the old file needs `npm run db:reset` to see the change.
+   Later (§158, 2026-12-03): `2026-12-05-project-indicator-website.sql` adds
+   `project_indicators.on_website` (default true, idempotent); apply it before deploying any
+   main that includes it, since `missingColumns()` refuses to start without it.
 4. Environment: `STAFF_TZ=Pacific/Guadalcanal`; once the mailbox exists `MAIL_FROM` and
    `MAIL_REPLY_TO` = `contact@solomonriseandcare.org` (optional `MAIL_FROM_NAME`); `MAP_TILES_URL`
    through Secrets Manager (never printed); `MAP_TILES_ATTRIBUTION` unset for Esri; `COST_EXPLORER`

@@ -71,7 +71,7 @@ public uses (`https://solomonriseandcare.org` since the launch on 2026-12-03; al
 | 2026-12-03 19:09 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-1903` (main adae1f7, field app 2.2.1) | 11/11 on both | `true` | `"https"` | not recorded | Build session with Julian |
 
 Production's field app is **2.2.2** (main a3e1cad, each check-in's own indicators, DECISIONS
-§156). The indicator adjustments release (DECISIONS §158) bumps it to **2.2.3** and has already
+§156). The indicator adjustments release (DECISIONS §159) bumps it to **2.2.3** and has already
 set `DEPLOYED_REF` in `tests/e2e/field-update-2-2.spec.js` to `a3e1cad`, so the update and
 rollback tests start from the shell phones run. Once 2.2.3 is live, the next release that
 changes the field app sets `DEPLOYED_REF` to the commit that shipped 2.2.3.
@@ -238,7 +238,7 @@ steps of its own:
   Then open Projects → Recently deleted and restore or review any project that
   received entries during the rollback before its 30 days run out.
 
-Rolling back past **indicator adjustments and field removals** (DECISIONS §158, the
+Rolling back past **indicator adjustments and field removals** (DECISIONS §159, the
 2026-12-05 migration) is safe only while no adjustment and no minus number exists. The
 older server knows neither: its field bootstrap sends adjustments to every field worker
 assigned to the project (with the staff-only reason in the note and the signed number),
@@ -518,7 +518,7 @@ together, at a quiet hour.
       (never the whole seed on production: `infra/DB_INIT.md`, "Applying a migration",
       step 7); Show example projects stays off until Julian wants the examples on the
       site.
-- [ ] **Indicator adjustments and field removals** (DECISIONS §158; field app 2.2.3). Record
+- [ ] **Indicator adjustments and field removals** (DECISIONS §159; field app 2.2.3). Record
       the state and snapshot, then apply `db/migrations/2026-12-05-adjustments-removals.sql`
       with `db-init --migrate` (`infra/README.md` step (k)0; `infra/DB_INIT.md`, "Applying a
       migration") **before** deploying: the new version refuses to start without

@@ -332,7 +332,7 @@ function dateField(d) {
 // One number with − and + buttons around a text box (inputmode numeric or decimal, so
 // the phone shows a number keypad but a comma or a stray letter can still be typed and
 // is then explained by the form, not silently dropped).
-// An indicator that allows removals (DECISIONS §158) also gets a "Removed / lost"
+// An indicator that allows removals (DECISIONS §159) also gets a "Removed / lost"
 // switch, off by default. While it is on, the draft holds the box's text with a leading
 // "-" (form-rules.js signedText), so the post sends a minus number, a Fix of a minus
 // number opens with the switch on, and a line under the box reads it back:

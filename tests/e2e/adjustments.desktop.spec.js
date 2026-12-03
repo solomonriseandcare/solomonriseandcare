@@ -1,4 +1,4 @@
-// Indicator adjustments in a browser (DECISIONS §158): an admin opens Data → Indicators,
+// Indicator adjustments in a browser (DECISIONS §159): an admin opens Data → Indicators,
 // presses Adjust on a running-total indicator's project row, sees the live preview
 // (public/js/admin/adjustments.js) change as they type, sends the adjustment for review,
 // approves it from the entry page (an admin may approve their own, R20), and the

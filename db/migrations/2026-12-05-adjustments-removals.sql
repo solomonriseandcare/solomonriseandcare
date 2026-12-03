@@ -1,5 +1,5 @@
 -- =============================================================================
--- SRCA migration: indicator adjustments and field removals (DECISIONS §158)
+-- SRCA migration: indicator adjustments and field removals (DECISIONS §159)
 -- =============================================================================
 -- Brings a database migrated up to 2026-12-04-final-polish.sql to db/schema.sql at the
 -- commit that added this file. Apply it AFTER 2026-12-04-final-polish.sql (it refuses
@@ -200,7 +200,7 @@ cross join lateral (
   from field_report_checkins frc
   join field_reports fr on fr.id = frc.report_id
   where frc.checkin_id = c.id
-    and fr.entry_type <> 'adjustment'  -- never covers a check-in (DECISIONS §158)
+    and fr.entry_type <> 'adjustment'  -- never covers a check-in (DECISIONS §159)
 ) cov;
 
 create or replace view v_project_progress as
@@ -281,7 +281,7 @@ approved as (
   join projects p on p.id = fr.project_id
   cross join (select srca_show_example_data() as show_examples, srca_show_example_projects() as show_example_projects) s
   where fr.status = 'approved'
-    -- An adjustment (DECISIONS §158) is a correction, not an entry: it is never a
+    -- An adjustment (DECISIONS §159) is a correction, not an entry: it is never a
     -- project's "Last update", nor counted as an approved entry.
     and fr.entry_type <> 'adjustment'
   group by fr.project_id
@@ -456,7 +456,7 @@ from ranked;
 
 create or replace view v_public_results as
 with per_project as (
-  -- Each project's share first (DECISIONS §158 R3): its signed sum is floored at 0
+  -- Each project's share first (DECISIONS §159 R3): its signed sum is floored at 0
   -- before it joins the total, as its own project figure is, and a project with only
   -- adjustments (no entry) adds nothing, as it has no project figure.
   select
@@ -506,7 +506,7 @@ select
   case
     when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
-    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
+    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §159 R3)
     else t.sum_value
   end as value,
   t.as_of_date,
@@ -550,7 +550,7 @@ select
   case
     when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
-    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
+    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §159 R3)
     else t.sum_value
   end as value,
   t.as_of_date,
@@ -609,7 +609,7 @@ where aggregation <> 'max' or (not is_adjustment and value = top_value);
 
 create or replace view v_pillar_results as
 with per_project as (
-  -- Each project's share first, floored at 0, as in v_public_results (DECISIONS §158 R3).
+  -- Each project's share first, floored at 0, as in v_public_results (DECISIONS §159 R3).
   select
     e.pillar_id,
     e.metric_definition_id,
@@ -657,7 +657,7 @@ select
   case
     when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
-    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
+    when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §159 R3)
     else t.sum_value
   end as value,
   t.as_of_date,
@@ -682,7 +682,7 @@ with latest as (
   join field_reports r on r.id = fmv.report_id
   where md.key in ('employees', 'self_sustaining_progress')
     and r.status = 'approved'
-    and r.entry_type <> 'adjustment'  -- a correction is never a latest reading (DECISIONS §158)
+    and r.entry_type <> 'adjustment'  -- a correction is never a latest reading (DECISIONS §159)
     and (srca_show_example_data() or not r.is_example
          or (srca_show_example_projects()
              and exists (select 1 from projects xp where xp.id = r.project_id and xp.is_example)))
@@ -741,7 +741,7 @@ reading as (
   cross join (select srca_show_example_data() as show_examples, srca_show_example_projects() as show_example_projects) s
   left join lateral (
     select
-      -- Adjustments (DECISIONS §158) add their signed value to a sum, floored at 0;
+      -- Adjustments (DECISIONS §159) add their signed value to a sum, floored at 0;
       -- they are never the newest reading.
       case when g.goal_aggregation = 'sum' then greatest(sum(a.value), 0)
            else (array_agg(a.value order by a.visit_date desc, a.received_at desc, a.report_id desc)

@@ -42,7 +42,7 @@ export function numberKind(def) {
 }
 
 /**
- * "Removed / lost" (DECISIONS §158): an indicator with allowsRemovals (the server sends it
+ * "Removed / lost" (DECISIONS §159): an indicator with allowsRemovals (the server sends it
  * only for one that is added up and not a percentage) takes a minus number. The draft
  * keeps the box's text with a leading "-" while the toggle is on, so the signed number
  * lives in the draft's and the outbox's usual value slot (no IndexedDB change), and a Fix

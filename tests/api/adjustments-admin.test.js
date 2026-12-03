@@ -1,4 +1,4 @@
-// Indicator adjustments, admin side (DECISIONS §158; spec docs/specs/admin-adjustments.md):
+// Indicator adjustments, admin side (DECISIONS §159; spec docs/specs/admin-adjustments.md):
 // the "Adjust an indicator" form and its live preview, the refusals (not added up, a
 // percentage, 0, below 0 for all time or for the period, a future date, a short reason,
 // a fraction of a whole number), who may (admins only), the adjustment in To review and
@@ -198,7 +198,7 @@ describe('making an adjustment', () => {
     assert.match(card.slice(0, 6000), /<b>−4<\/b>/);
     assert.match(card.slice(0, 6000), /Reason for the adjustment/);
 
-    // The admin who made it may approve it (R20, DECISIONS §158 D2): flagged in the audit.
+    // The admin who made it may approve it (R20, DECISIONS §159 D2): flagged in the audit.
     await form(admin, `/admin/projects/review/${id}/approve`, { expectedVersion: '1' }).expect(303);
     assert.equal((await db('field_reports').where({ id }).first()).status, 'approved');
     const approval = await db('audit_log').where({ action: 'report.approve', entity_id: id }).first();

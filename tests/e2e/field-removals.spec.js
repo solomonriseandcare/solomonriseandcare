@@ -1,4 +1,4 @@
-// "Removed / lost" in Rise OnTheGo (DECISIONS §158, field app 2.2.3), on a Pixel 7:
+// "Removed / lost" in Rise OnTheGo (DECISIONS §159, field app 2.2.3), on a Pixel 7:
 //
 //   - an indicator that allows removals has a "Removed / lost" switch under its number
 //     box, off by default; no other indicator has one;

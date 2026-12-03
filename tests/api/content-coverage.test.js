@@ -497,7 +497,7 @@ test('as a visitor, with example data shown: every public page is CMS text or ma
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 
-test('as signed-in staff: the Admin menu label and the "where does this number come from?" links are CMS text', async () => {
+test('as signed-in staff: the Admin menu label is CMS text', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const start = results.length;
   for (const { path, pattern } of pages) {
@@ -506,12 +506,6 @@ test('as signed-in staff: the Admin menu label and the "where does this number c
   }
   const rows = results.slice(start);
   assert.deepEqual(rows.filter((r) => !r.statusOk).map((r) => `${r.path} → ${r.status}`), []);
-  // Figures with their staff-only source link are on project and Our work pages now.
-  let linked = false;
-  for (const { path } of pages.filter((pg) => /^\/(projects|our-work)\//.test(pg.path))) {
-    if (/data-cms-key="impact\.results\.source_link"/.test((await get(path, cookie)).text)) linked = true;
-  }
-  assert.ok(linked, 'the staff-only link really rendered, so this pass checked it');
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 

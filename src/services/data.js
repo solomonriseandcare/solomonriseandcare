@@ -1604,7 +1604,7 @@ const HOOKS = {
       return { id: out.id };
     },
     update: {
-      // allows_removals (DECISIONS §158): updateMetricSettings keeps it only for an indicator
+      // allows_removals (DECISIONS §159): updateMetricSettings keeps it only for an indicator
       // that adds up and is not a percentage.
       columns: ['unit', 'value_type', 'currency', 'aggregation', 'period', 'pillar_id', 'is_public', 'allows_removals'],
       async run(changes, ctx) {

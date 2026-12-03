@@ -74,7 +74,7 @@ function whoMark(e, cls) {
 
 /**
  * "12 People served", "31% Progress…", "5 Water used (litres)" (F13). A minus number is
- * "Removed / lost" (DECISIONS §158): "−2 Wash stations (removed)", with a real minus
+ * "Removed / lost" (DECISIONS §159): "−2 Wash stations (removed)", with a real minus
  * sign. Also used by the Entry form's line under a number marked removed
  * (screens-forms.js indicatorField).
  */

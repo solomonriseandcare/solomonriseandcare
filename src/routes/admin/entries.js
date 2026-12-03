@@ -234,7 +234,7 @@ async function editableNumbers(entry, posted) {
   const catalog = await metricCatalog();
   const ids = new Set([...entry.metrics.map((m) => m.metricId), ...defaultMetricIds(entry.entryType, catalog), ...entry.checkins.flatMap((c) => c.metricIds)]);
   const current = new Map(entry.metrics.map((m) => [m.metricId, m.value]));
-  // DECISIONS §158: a box takes a minus number on an adjustment, or for an indicator
+  // DECISIONS §159: a box takes a minus number on an adjustment, or for an indicator
   // that allows removals (staffEdit checks again).
   const removals = await removalMetricIds([...ids]);
   return [...ids]

@@ -74,7 +74,7 @@ const amountOf = (v) => {
 };
 
 // Plain words for the coded values the files show.
-// An admin's adjustment (DECISIONS §158) is in the entries file as Kind "Adjustment",
+// An admin's adjustment (DECISIONS §159) is in the entries file as Kind "Adjustment",
 // its signed amount kept as a number (-6 stays -6) and its reason in Notes.
 const ENTRY_LABELS = Object.freeze({
   ...ENTRY_TYPE_LABELS,
@@ -394,7 +394,7 @@ const SPECS = Object.freeze({
           conn.raw('p.end_date::text as end_date'),
           conn.raw(`(select string_agg(t.name, '; ' order by t.name) from project_tag_links l join project_tags t on t.id = l.tag_id where l.project_id = p.id) as tags`),
           conn.raw(`(select string_agg(coalesce(nullif(u.display_name, ''), u.email::text), '; ' order by u.display_name) from project_assignments a join users u on u.id = a.user_id where a.project_id = p.id) as team`),
-          // Adjustments (DECISIONS §158) are not entries: not counted, never the last update.
+          // Adjustments (DECISIONS §159) are not entries: not counted, never the last update.
           conn.raw(`(select count(*)::int from field_reports fr where fr.project_id = p.id and fr.status = 'approved' and fr.entry_type <> 'adjustment') as approved_entries`),
           conn.raw(`(select count(*)::int from field_reports fr where fr.project_id = p.id and fr.status = 'pending_review') as waiting`),
           conn.raw(`(select max(fr.visit_date)::text from field_reports fr where fr.project_id = p.id and fr.status = 'approved' and fr.entry_type <> 'adjustment') as last_update`),

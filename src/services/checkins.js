@@ -334,7 +334,7 @@ export async function metricCatalog({ trx } = {}) {
     .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
     .orderBy('md.id')
     .select('md.id', 'md.key', 'md.unit', 'md.value_type', 'md.is_example', 'md.aggregation', 'md.allows_removals', q.raw('coalesce(pv.label, dv.label, md.key) as label'));
-  // aggregation and allowsRemovals (DECISIONS §158): the field app offers "Removed / lost"
+  // aggregation and allowsRemovals (DECISIONS §159): the field app offers "Removed / lost"
   // and services/sync.js validateMetrics accepts a minus number only where the
   // field_metric_values_sign_rules trigger would (allowsRemovals, added up, not a percentage).
   const list = rows.map((r) => ({

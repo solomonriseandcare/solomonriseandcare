@@ -13,15 +13,21 @@
   services/projects.js parseProjectPageForm, at most 10. Retired indicators are not
   listed (§70); a project that used one keeps its past numbers.
   The Required switch is disabled by project-page.js while its row is unticked.
+  "On website" (web=<metric id>, project_indicators.on_website; indWebSent=1 says the
+  switches were sent): off = tracked internally only, never on the project's public
+  page, its updates or update emails. Only indicators approved for the public site
+  (publicOk) can show at all; the others say so.
 %><%
   const e = (k) => errors[k];
   const used = new Set(values.indicatorIds.map(String));
   const req = new Set(values.requiredIds.map(String));
+  const web = new Set((values.websiteIds ?? []).map(String));
   const newRows = values.newIndicators?.length ? values.newIndicators : [{ label: '', unit: '', counting: '', required: false }];
 %>
 <section class="card proj-sec" id="indicators" aria-labelledby="indicators-h">
   <h2 class="proj-sec__title" id="indicators-h" tabindex="-1">What workers report</h2>
-  <p class="field__help proj-sec__help">Tick what the field worker fills in with every entry. Required ones must be filled before sending. Every entry also has notes and photos.</p>
+  <p class="field__help proj-sec__help">Tick what the field worker fills in with every entry. Required ones must be filled before sending. Every entry also has notes and photos. <b>On website</b>: shown on this project’s public page; switch it off to track it internally only.</p>
+  <input type="hidden" name="indWebSent" value="1">
   <div class="proj-indicators" id="proj-indicators" data-indicators<%- e('indicatorIds') || e('requiredIds') ? ' aria-describedby="proj-indicators-error"' : '' %>>
     <% if (!page.indicators.length) { %><p class="muted">No indicators yet.</p><% } %>
     <% for (const i of page.indicators) { const on = used.has(String(i.id)); %>
@@ -32,6 +38,11 @@
         <input class="switch" type="checkbox" role="switch" id="req-<%= i.id %>" name="req" value="<%= i.id %>"<%= on && req.has(String(i.id)) ? ' checked' : '' %> data-ind-required>
         <label for="req-<%= i.id %>">Required<span class="visually-hidden">: <%= i.label %></span></label>
       </span>
+      <span class="switch-row proj-ind__req">
+        <input class="switch" type="checkbox" role="switch" id="web-<%= i.id %>" name="web" value="<%= i.id %>"<%= web.has(String(i.id)) ? ' checked' : '' %> data-ind-website<% if (!i.publicOk) { %> aria-describedby="web-note-<%= i.id %>"<% } %>>
+        <label for="web-<%= i.id %>">On website<span class="visually-hidden">: <%= i.label %></span></label>
+      </span>
+      <% if (!i.publicOk) { %><span class="muted proj-ind__note" id="web-note-<%= i.id %>">Not approved for the public site yet</span><% } %>
     </div>
     <% } %>
   </div>

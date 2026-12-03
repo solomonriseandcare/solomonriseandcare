@@ -183,7 +183,7 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
     aggregations: Object.entries(AGGREGATION_WORDS).map(([key, label]) => ({ key, label })),
     periods: Object.entries(PERIOD_LABELS).map(([key, label]) => ({ key, label })),
     canEdit: can(req.user, 'metrics.edit'),
-    // The Adjust link (DECISIONS §158): admins only, as the adjust screen itself.
+    // The Adjust link (DECISIONS §159): admins only, as the adjust screen itself.
     canAdjust: can(req.user, 'metrics.approve'),
   });
 }
@@ -202,7 +202,7 @@ router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
     dedupeRuleText: req.body?.dedupeRuleText,
     aggregation: req.body?.aggregation,
     period: req.body?.period,
-    // DECISIONS §158: the box is on the form only for an added-up, non-percent
+    // DECISIONS §159: the box is on the form only for an added-up, non-percent
     // indicator (allowsRemovalsShown); without it the saved switch is kept.
     allowsRemovals: req.body?.allowsRemovalsShown ? Boolean(req.body?.allowsRemovals) : undefined,
     expectedUpdatedAt: req.body?.expectedUpdatedAt,

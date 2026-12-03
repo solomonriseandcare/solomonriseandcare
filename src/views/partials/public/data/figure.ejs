@@ -25,8 +25,5 @@
     <h3 class="figure__label"><%= r.label %></h3>
     <p class="figure__value"><span class="display figure__number"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="figure__unit"><%= r.display.unit %></span><% } %></p>
     <%- cms.text('impact.results.as_of', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: r.asOfText } }) %>
-<% if (locals.showSources && r.sourceHref) { -%>
-    <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
-<% } -%>
   </div>
 </article>
