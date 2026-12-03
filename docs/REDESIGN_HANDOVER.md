@@ -53,13 +53,14 @@ Julian's 2026-12-02 request (several check-ins per project, picture framing; `fe
 12. **Have a Pijin speaker check `public/field/strings.json`** (marked `"draft": true`).
 13. **Write SRCA's own meaning and counting rule for the six real indicators** (Projects → Tags &
     indicators); an indicator can only go on the website with a definition.
-14. **The quarterly report's late decisions** (DECISIONS §148): OK or change 15 (Stop), 16 ("Send
-    news" off pauses a send), 17 (form sign-ups greeted "Hello there,"), 18 (names taken out of
-    story text before Claude) and 22 (the no-AI draft's wording stays in code).
+14. **The quarterly report's late decisions** (DECISIONS §148): 15 (Stop), 16 ("Send news" off
+    pauses a send), 17 (form sign-ups greeted "Hello there,"), 18 (names taken out of story text
+    before Claude) and 22 (the no-AI draft's wording stays in code). **Approved as built**
+    (Julian, 2026-12-02, §150).
 15. **The privacy page's words about Claude** (`src/content/pages/privacy.js`, and
     `docs/PRIVACY_POLICY.md`): it says story text is sent "without names"; the late review asks
     for "with people's names taken out" (names are removed as far as the app can find them).
-    Your call on the words; not changed.
+    **Approved as built** (Julian, 2026-12-02, §150): the words stay "without names".
 16. **After the deploy:** purge the Cloudflare cache for `/brand/v1/*` (the v1 logo files were
     replaced in place and are served with a one-year cache), and in Photos & files replace or
     delete the old logo rows (production keeps the Figtree SVG bytes and old captions). Re-create

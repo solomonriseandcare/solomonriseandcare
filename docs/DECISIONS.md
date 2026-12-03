@@ -7953,21 +7953,21 @@ The build session must apply the file only once it is on `main` (§134).
 ## 148. The quarterly report's late review decisions (email-report, 2026-12-02)
 
 Carried from the email-report lane's decisions 15 to 22 (its late review, merged at
-integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
+integration). **15, 16, 17, 18 and 22 were approved by Julian as built (§150)**; 19 to 21 are settled.
 
-- **15 (needs Julian's OK): Stop.** A send in progress can be stopped from the report's Send
+- **15 (approved by Julian as built, §150): Stop.** A send in progress can be stopped from the report's Send
   card ("Stop sending", confirm, `news.manage`, audited `quarterly_report.stop`, no fresh
   sign-in code). The report shows **Stopped**; people who already have it keep it, and a
   later Send carries on with the rest, nobody twice.
-- **16 (needs Julian's OK): "Send news" off pauses a send.** The loop stops before the next
+- **16 (approved by Julian as built, §150): "Send news" off pauses a send.** The loop stops before the next
   email and the 5-minute job sends nothing while the switch is off; the report stays
   Sending, shown as "Paused: sending news is switched off", and carries on when it is back
   on. Stop ends a send for good.
-- **17 (needs Julian's OK): the greeting.** "Hello {name}," only when staff recorded the news
+- **17 (approved by Julian as built, §150): the greeting.** "Hello {name}," only when staff recorded the news
   yes and the name looks like a plain name; everyone who signed up through the website's
   form gets "Hello there," (the form is single opt-in: anyone can type any name). Confirmed
   (double) opt-in is a known gap (REDESIGN_HANDOVER, leftovers).
-- **18 (needs Julian's OK): names out of story text before Claude.** `prepareFacts`
+- **18 (approved by Julian as built, §150): names out of story text before Claude.** `prepareFacts`
   (ai-draft.js) replaces capitalised words in story titles and text that are not everyday
   words, SRCA's name, places, months or days, or the facts' own words with "a community
   member". It over-redacts on purpose. The report page tells the admin to check the draft
@@ -7982,7 +7982,7 @@ integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
   cap for everyone stops the loop until the job's next run; three capped answers without a
   kind in a row count as a cap for everyone. (At the merge, `sendEmail`'s capped answer
   keeps both sides: `cap` and `reason: null`.)
-- **22 (needs Julian's OK): the no-AI draft's wording stays in code** (decision 12), not in
+- **22 (approved by Julian as built, §150): the no-AI draft's wording stays in code** (decision 12), not in
   `emails.quarterly_report.*` CMS blocks, until Julian decides.
 
 ## 149. The final review's small changes (integration, 2026-12-02)
@@ -8003,3 +8003,31 @@ integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
 - **README quick start step 7:** turn on "Show example projects on the website" to see the
   examples; `db:migrate` runs every migration on a new database, and one switches example
   data off in the admin's counts.
+
+## 150. Julian approved the open judgment calls as built (2026-12-02)
+
+Julian approved all ten judgment calls made while he was away, as built, on 2026-12-02 at
+about 22:10 ("all 10 decisions are approved as built"). Nothing changes in the code; each
+stays as the section cited describes it.
+
+1. A photo-only Entry never clears a check-in that asks for numbers (field decision 14).
+2. A website form cannot restart project updates that someone or staff stopped; a follow
+   stopped because the project was deleted still restarts (inbox decision 15). No
+   "confirm you want updates" email is built.
+3. Example projects stay visible in staff lists, with the Example label, and out of every
+   total, donation, export and email (examples lane).
+4. The quarterly report's template draft is the report's own text, written in code from
+   public facts; the words around it in the email are CMS blocks (§148, 22).
+5. The accent's "3:1 against Deep Ocean" rule is a note, not a block; the default accent is
+   Forest Green and a published coral accent falls back to it (§140).
+6. The logo's sun rays stay 7 units wide (the team artwork has 4), so no stroke is under the
+   1.5 px floor at 32 px.
+7. `admin.solomonriseandcare.org` redirects to the apex sign-in, like `field.`, before and
+   after launch.
+8. The full logo keeps the 320 px / 56 mm minimum in `brand-files.test.js`; the captions
+   quote the team guide's 180 px, and the header draws the white full logo at about 189 px.
+9. Quarterly report sending (§148, 15-18): Stop marks the report "Stopped" and a later Send
+   carries on; "Send news" off pauses a send; the greeting uses a name only when staff
+   recorded the opt-in; capitalised words are removed from story text before Claude.
+10. The privacy page's words about Claude stay as built: story text is sent "without names"
+    (`src/content/pages/privacy.js`, `docs/PRIVACY_POLICY.md`).

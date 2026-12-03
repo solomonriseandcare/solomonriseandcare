@@ -397,11 +397,11 @@ describe('the final polish documents', () => {
 
   // §101-§138 are the polish's, §139 the build session's review fixes on main, §140 on
   // integration's (§148 the quarterly report's late decisions, §149 the final review's
-  // changes): one run, in order, no gap.
-  test('DECISIONS runs from §101 to §149 without a gap', () => {
+  // changes, §150 Julian's approval of the open calls): one run, in order, no gap.
+  test('DECISIONS runs from §101 to §150 without a gap', () => {
     const numbers = [...decisions.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
     const polish = numbers.filter((n) => n >= 101);
-    assert.deepEqual(polish, Array.from({ length: 49 }, (_, i) => 101 + i));
+    assert.deepEqual(polish, Array.from({ length: 50 }, (_, i) => 101 + i));
   });
 
   test('R16: the Admin guide says how bounces, complaints and unsubscribe replies are handled', () => {
