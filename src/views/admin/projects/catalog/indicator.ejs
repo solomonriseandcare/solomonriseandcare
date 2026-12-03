@@ -7,8 +7,9 @@
   Drawn by routes/admin/projects-tags.js for GET /admin/projects/indicators/:id
   (projects.view) and after a refused POST (metrics.edit). expectedUpdatedAt is the
   optimistic lock: a Save over someone else's newer change is refused with _form.
-  "Where does this number come from?" opens the public-facing list of the entries
-  behind the number (admin/projects/numbers/:id/sources).
+  "Where does this number come from?" opens the staff page listing the approved
+  entries behind the number (/admin/projects/numbers/:id/sources, routes/admin/metrics.js,
+  §9.7), the same page the public figures link to for signed-in staff.
   Why a counting change unpublishes: the public results would otherwise show a total
   that mixes two meanings of the number; an admin checks and switches it on again.
 %><%
