@@ -21,6 +21,16 @@
 // It runs once per database: its 10 posts use up 10 of the demo seed's due check-ins,
 // so a second attempt against the same run would find too few. Hence no retries here
 // (and no --repeat-each); a failure is worth reading, not repeating.
+//
+// Set-up: the phone project (Pixel 7), the `field` test account (assigned to the demo
+// seed's example projects by create-users.mjs), a fixed Geolocation fix, and a browser
+// context whose every request goes through helpers/cut-proxy.js (the `test` fixture
+// below). Nothing is written to the database behind the app; one record in the phone's
+// own IndexedDB is rewritten to look like an older app version's (R43, below).
+// When it fails: a timeout in the last steps usually means the sync engine stopped
+// retrying after the cut (public/field sync code); a count mismatch on the server means
+// a post or photo was lost or sent twice, which is exactly what this test exists to
+// catch; "too few check-ins" means another spec used the field account's due check-ins.
 
 import { createHash } from 'node:crypto';
 import { test as base, expect } from '@playwright/test';
@@ -44,6 +54,9 @@ const MAX_PX = 1600; // §10.4 step 1 (field_photo_max_px default)
 const CUT_AT = 3;
 
 const PHOTO_PATH = /^\/api\/field\/photos\/[0-9a-f-]{36}$/;
+// How the test recognises the two kinds of upload in the network log: a photo is a PUT
+// to /api/field/photos/<uuid> (the phone chooses the id, so a retry is the same
+// address and the server can ignore a duplicate), a report is a POST of its JSON.
 const isPhotoPut = (r) => r.method() === 'PUT' && PHOTO_PATH.test(new URL(r.url()).pathname);
 const isReportPost = (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/field/reports';
 const photoIdOf = (r) => new URL(r.url()).pathname.split('/').pop();
@@ -81,6 +94,8 @@ function pickCheckins(projects) {
 // The whole test, sign-in included, goes through the cutting proxy: the service worker,
 // IndexedDB and the session all belong to the page's origin, which the proxy leaves
 // unchanged (the browser still asks for http://localhost:<port>).
+// `cutProxy` starts the proxy for this test and closes it afterwards; `proxy` is
+// Playwright's own context option, set to that proxy's address.
 const test = base.extend({
   cutProxy: async ({ baseURL }, use) => {
     const proxy = await startCutProxy(baseURL);
@@ -178,6 +193,9 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   // One of the ten as a 2.1.0 phone left it in its outbox before updating (R43): a
   // Photos post (form and type 'photos', no note, no number) with its photo and its
   // check-in. 2.2.0 sends it unchanged, and SRCA takes it as before.
+  // The rewrite below happens in the phone's IndexedDB only, the way a phone updated
+  // from 2.1.0 would still hold an unsent Photos post. The server must accept that old
+  // shape unchanged.
   const legacy = phoneReports[phoneReports.length - 1];
   await page.evaluate(
     (id) =>
@@ -227,6 +245,8 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
     expect((await readStore(page, 'outbox_photos')).map((p) => p.state)).toEqual(Array(photoSeq).fill('waiting'));
   });
 
+  // The server's clock at the moment the phone goes online: rows received after it are
+  // this test's, whatever earlier specs stored.
   const [{ now: onlineAt }] = await query('select now()');
   const net = await slowNetwork(context, page);
 
@@ -314,6 +334,9 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
     }
   });
 
+  // The order rule (§10.7 rule 5) is that reports go before photos: a report is small, so
+  // over a weak signal the staff learn about every visit first, and each photo then has
+  // a report to attach to on the server.
   await test.step('the network log: throttled, reports first, each photo once plus the one cut', async () => {
     expect(calls.filter((c) => c.fromWorker), 'requests sent by the service worker').toEqual([]);
     // Everything went over the slow connection, the first request included.
