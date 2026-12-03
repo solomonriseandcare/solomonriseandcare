@@ -497,10 +497,12 @@ async function loadProjects({ pillarId, slug } = {}) {
     .leftJoin('media as cm', 'cm.id', 'cu.media_id')
     .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
     // "Featured" mirrors what the map can show (§7.10, §11.1): a live published pin on
-    // a project with at least one approved entry, so the star never promises a pin
-    // the tour leaves out. The tour's own gate (listPublicPins in services/pins.js) also
-    // needs a public location and card text; featuring a project requires both, but a
-    // location cleared later would leave the project "featured" here and off the tour.
+    // a project with a public location and at least one approved entry, the same gate
+    // as the tour's (listPublicPins in services/pins.js), so the star never promises a
+    // pin the tour leaves out. The location is checked here too because it can be
+    // cleared after the pin is published (Data → Tables), which takes the pin off the
+    // tour. The tour's other condition, non-empty card text, always holds for a
+    // published pin (checkCard refuses to publish without it).
     .leftJoin('map_pins as mp', (j) => {
       j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at').andOnVal('mp.status', 'published').andOnNotNull('mp.published_version_id');
     })
@@ -571,6 +573,8 @@ async function loadProjects({ pillarId, slug } = {}) {
       'lp.is_example as latest_is_example',
       db.raw(
         `(mp.id is not null
+          and p.public_lat is not null
+          and p.public_lon is not null
           and ${ownedRowVisibleSql('mp', 'p')}
           and coalesce(pg.public_approved_report_count, 0) > 0) as featured`,
       ),
@@ -935,8 +939,10 @@ const impactQuerySchema = z.object({
  * retired tag (Tags & indicators → Remove while in use) leaves the website: no card
  * pill, project page pill or Our impact chip (brief 2.3).
  * One query for all the projects at once (whereIn), rather than one per card.
+ * Each tag carries its list position (sortOrder, Admin → Tags "Position in lists"), so
+ * Our impact can put the chips gathered from every card back in the list order.
  * @param {number[]} projectIds
- * @returns {Promise<Map<number, Array<{id: number, name: string, slug: string}>>>}
+ * @returns {Promise<Map<number, Array<{id: number, name: string, slug: string, sortOrder: number}>>>}
  *   every id given has an entry, empty when it has no tags
  */
 async function tagsByProject(projectIds) {
@@ -947,8 +953,8 @@ async function tagsByProject(projectIds) {
     .whereIn('l.project_id', projectIds)
     .whereNull('t.retired_at')
     .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
-    .select('l.project_id', 't.id', 't.name', 't.slug');
-  for (const r of rows) out.get(r.project_id)?.push({ id: r.id, name: r.name, slug: r.slug });
+    .select('l.project_id', 't.id', 't.name', 't.slug', 't.sort_order');
+  for (const r of rows) out.get(r.project_id)?.push({ id: r.id, name: r.name, slug: r.slug, sortOrder: r.sort_order });
   return out;
 }
 
@@ -1012,12 +1018,11 @@ async function impactData(req) {
   // Only tags that some shown project carries are offered, so no chip filters to nothing.
   const offered = new Map();
   for (const list of tags.values()) for (const t of list) offered.set(t.slug, t);
-  // Chips keep the order in which their tags first appear across the cards (featured
-  // projects first). Each project's own list is in the tags' order, but across
-  // projects a tag with a later place can come first, so the chips follow Admin's tag
-  // order only when the cards happen to list the tags that way.
-  const tagOrder = [...tags.values()].flat();
-  const chipsTags = [...offered.values()].sort((a, b) => tagOrder.findIndex((t) => t.id === a.id) - tagOrder.findIndex((t) => t.id === b.id));
+  // The chips come in the tags' list order (Admin → Tags "Position in lists", then
+  // name), the same order as each card's pills, Admin and the project form. `offered`
+  // was filled card by card (featured projects first), so it is sorted here: otherwise
+  // the first card's tags would lead whatever their place in the list.
+  const chipsTags = [...offered.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
   const raw = impactQuerySchema.parse(req.query ?? {});
   // A tag no shown project carries (retired, or typed by hand) falls back to "All".
   const current = raw.tag && offered.has(raw.tag) ? raw.tag : '';
