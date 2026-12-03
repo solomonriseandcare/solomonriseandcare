@@ -214,18 +214,24 @@ function initTeam(form) {
   };
 
   // Moves one person onto (onTeam true) or off the team. Focus follows the moved
-  // button so the keyboard user stays on the person they acted on. (When the picker
-  // <details> is closed, a removed person's button is inside it and can't take focus;
-  // the live region still says what happened.)
+  // button so the keyboard user stays on the person they acted on. When the picker
+  // <details> is closed, a removed person's button goes inside it and can't take focus
+  // (and append() has detached the button that had it, so focus would fall to <body>,
+  // WCAG 2.4.3): focus goes instead to the next team member's button (else the one
+  // before), or to the "+ Add team member" summary when nobody is left. The live region
+  // says what happened either way.
   function move(li, onTeam) {
     const box = li.querySelector('[data-team-check]');
+    const hides = !onTeam && picker && !picker.open;
+    const near = hides ? (li.nextElementSibling ?? li.previousElementSibling) : null;
     box.checked = onTeam;
     (onTeam ? list : pool).append(li);
     decorate(li);
     refresh();
     if (onTeam && picker && !pool.children.length) picker.open = false;
     if (live) live.textContent = `${onTeam ? 'Added' : 'Removed'} ${li.dataset.name}${onTeam ? '' : '. They are in the + Add team member list.'}`;
-    li.querySelector('[data-team-move]')?.focus();
+    const target = hides ? (near?.querySelector('[data-team-move]') ?? picker.querySelector('summary')) : li.querySelector('[data-team-move]');
+    target?.focus();
     form.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
