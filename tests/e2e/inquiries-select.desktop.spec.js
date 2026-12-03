@@ -4,10 +4,11 @@
 //     through its confirmation page; axe and target size on ?select=1 at 390 and 1280 px;
 //   - Contacts: Select more (Archive, then Show archived and Unarchive), axe on ?select=1;
 //   - the public form: "Email me updates on {project}" follows the chosen project and is
-//     recorded as a follow (a real, non-example project made for this run).
+//     recorded as a follow (a real, non-example project made for this run), on Get
+//     involved (?project=) and on Donate (a featured project's radio, Where it's needed most).
 // Desktop context for staff (§1.1); the database is read to check, and written only to
-// make the one real project R10 needs (the demo seed's projects are all examples, which
-// can never be followed).
+// make the real projects R10 needs (the demo seed's projects are all examples, which
+// can never be followed; Donate's also needs a published pin and an approved entry).
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -134,5 +135,71 @@ test.describe('the public form: Email me updates on {project} (R10)', () => {
       [email],
     );
     expect(rows).toEqual([{ project_updates_opt_in: true, project_id: real.id }]);
+  });
+
+  test('Donate: choosing a project shows the box named after it, Where it’s needed most hides it, and a tick is a follow', async ({ page }) => {
+    const tag = randomBytes(4).toString('hex');
+    // A real project Donate lists: published, not an example, with a published map pin
+    // and one approved entry (the "featured" rule of src/routes/public.js loadProjects).
+    const [real] = await query(
+      `insert into projects (slug, name, project_type_id, focus_area_id, province_id, area_label, status, start_date, is_published, is_example, public_lat, public_lon)
+       select $1, $2, project_type_id, focus_area_id, province_id, area_label, status, start_date, true, false, public_lat, public_lon
+         from projects order by id limit 1
+       returning id, slug, name`,
+      [`e2e-donate-${tag}`, `Donate test water tank ${tag}`],
+    );
+    await query(
+      `insert into field_reports (id, project_id, entry_type, submitted_by, device_created_at, visit_date, note, gps_status, status, client_app_version)
+       select gen_random_uuid(), $1, 'visit', (select id from users order by id limit 1), now(), srca_today() - 2, 'Donate e2e entry (test).', 'skipped', 'approved', 'test'`,
+      [real.id],
+    );
+    const [pin] = await query(
+      `insert into map_pins (project_id, status, tour_order, is_example, published_at) values ($1, 'published', 900, false, now()) returning id`,
+      [real.id],
+    );
+    const [version] = await query(
+      `insert into map_pin_versions (map_pin_id, version_no, card_text, art_key, change_note) values ($1, 1, 'A test tank for the Donate e2e.', 'tank', 'test') returning id`,
+      [pin.id],
+    );
+    await query('update map_pins set published_version_id = $1 where id = $2', [version.id, pin.id]);
+
+    await page.goto('/get-involved/donate');
+    const box = page.locator('[data-project-updates]');
+    await expect(box).toBeHidden();
+    await page.locator(`#inq-project-${real.slug}`).check();
+    await expect(box).toBeVisible();
+    await expect(box).toContainText(`Email me updates on ${real.name}`);
+    await expect(page.locator('#inq-project_updates')).not.toBeChecked();
+    await page.locator('#inq-project_updates').check();
+    // Where it's needed most: the box goes and is unticked; the project again: it is back, unticked.
+    await page.locator('#inq-project-general').check();
+    await expect(box).toBeHidden();
+    await expect(page.locator('#inq-project_updates')).not.toBeChecked();
+    await page.locator(`#inq-project-${real.slug}`).check();
+    await expect(box).toBeVisible();
+    await expect(page.locator('#inq-project_updates')).not.toBeChecked();
+
+    const drawnAt = Date.now();
+    const email = `donate-follow-${tag}@example.org`;
+    await page.locator('input[name="ways"]').first().check();
+    await page.locator('#inq-name').fill('Donate Follower');
+    await page.locator('#inq-email').fill(email);
+    await page.locator('#inq-country').selectOption('US');
+    await page.locator('#inq-state').selectOption('UT');
+    const range = page.locator('#inq-giving_range');
+    if (await range.isVisible()) await range.selectOption({ label: 'Prefer not to say' });
+    await page.locator('#inq-message').fill(`Sponsoring the tank ${tag}.`);
+    await page.locator('#inq-project_updates').check();
+    await page.locator('#inq-consent').check();
+    const wait = 3_500 - (Date.now() - drawnAt);
+    if (wait > 0) await page.waitForTimeout(wait);
+    await Promise.all([page.waitForEvent('load'), page.locator('#inquiry-form button[type="submit"]').click()]);
+    const rows = await query(
+      `select i.project_updates_opt_in, i.project_id, f.project_id as followed from inquiries i join crm_contacts c on c.id = i.contact_id
+         left join project_followers f on f.contact_id = c.id and f.stopped_at is null
+        where c.email = $1`,
+      [email],
+    );
+    expect(rows).toEqual([{ project_updates_opt_in: true, project_id: real.id, followed: real.id }]);
   });
 });

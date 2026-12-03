@@ -263,19 +263,22 @@ describe('the form on the page (§6.3)', () => {
     assert.ok(elsewhere.inquiryForm, 'not consumed by another page');
   });
 
-  // Final polish D7 / R10: example projects show on the public site, but the inquiry
-  // form never offers them (with example data on or off), so nobody can ask about or
-  // follow a sample project.
-  test('a sample project is never offered in the project list (D7)', async () => {
-    for (const on of [true, false]) {
-      await setSettings({ show_example_data: on }, settingsAdmin);
-      try {
-        const doc = await renderForm({ query: { project: project.example.slug } });
-        assert.equal(doc.querySelector(`#inq-project option[value="${project.example.slug}"]`), null, `show_example_data ${on}`);
-        assert.equal(doc.querySelector('#inq-project option[selected]'), null);
-      } finally {
-        await setSettings({ show_example_data: true }, settingsAdmin);
-      }
+  test('a sample project is marked "Example" in the project list (§2.3)', async () => {
+    const doc = await renderForm({ query: { project: project.example.slug } });
+    const option = doc.querySelector('#inq-project option[selected]');
+    assert.equal(option.getAttribute('value'), project.example.slug);
+    assert.equal(option.text, 'Sample canoe library');
+    assert.equal(option.parentNode.rawTagName, 'optgroup', 'sample projects are grouped');
+    assert.equal(option.parentNode.getAttribute('label'), 'Example', 'under the one editable "Example" wording');
+
+    // With example data hidden the sample project is not offered at all.
+    await setSettings({ show_example_data: false }, settingsAdmin);
+    try {
+      const hidden = await renderForm({ query: { project: project.example.slug } });
+      assert.equal(hidden.querySelector(`#inq-project option[value="${project.example.slug}"]`), null);
+      assert.equal(hidden.querySelector('#inq-project option[selected]'), null);
+    } finally {
+      await setSettings({ show_example_data: true }, settingsAdmin);
     }
   });
 

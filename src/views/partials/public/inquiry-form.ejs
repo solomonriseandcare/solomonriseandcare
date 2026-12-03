@@ -365,11 +365,14 @@
   </div>
 <% if (Object.keys(followable).length) { -%>
   <%# R10: a second, unticked box, only while a project that can be followed is chosen
-      (forms.js shows and hides it and names the project). Without JavaScript it shows
-      when the page knows the project (?project=, an answer sent back); a tick without a
-      project is ignored by the server. -%>
-  <div class="field" data-project-updates<%= followName ? '' : ' hidden' %>>
-    <label class="check"><input type="checkbox" id="inq-project_updates" name="project_updates" value="1"<%= v.project_updates ? ' checked' : '' %> aria-describedby="inq-project_updates-help"> <%- cms.text('forms.inquiry.project_updates', { attrs: { 'data-project-updates-label': true }, vars: { project: followName ?? '' } }) %></label>
+      (forms.js shows and hides it, unticks it and names the project). Without
+      JavaScript it is shown: named after the project when the page knows it (?project=,
+      an answer sent back), otherwise with the words for "the project chosen above"
+      (f.projectUpdatesChosenKey, once that CMS block is declared); a tick without a
+      project that can be followed is ignored by the server. -%>
+<% const chosenKey = followName ? null : f.projectUpdatesChosenKey; -%>
+  <div class="field" data-project-updates<%= followName || chosenKey ? '' : ' hidden' %>>
+    <label class="check"><input type="checkbox" id="inq-project_updates" name="project_updates" value="1"<%= v.project_updates ? ' checked' : '' %> aria-describedby="inq-project_updates-help"> <%- chosenKey ? cms.text(chosenKey, { attrs: { 'data-project-updates-label': true } }) : cms.text('forms.inquiry.project_updates', { attrs: { 'data-project-updates-label': true }, vars: { project: followName ?? '' } }) %></label>
     <%- help('project_updates') %>
   </div>
 <% } -%>

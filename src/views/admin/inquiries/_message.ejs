@@ -20,7 +20,7 @@
   <p class="inq-back"><a class="page-header__back" href="/admin/inquiries<%= qs %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>All messages</a></p>
   <div class="inq-detail__head">
     <h2 id="inq-detail-title" class="inq-detail__title"><%= m.contact.name %></h2>
-    <% if (m.isSpam) { %><span class="badge badge--off">Spam</span><% } else if (m.isLate) { %><span class="badge badge--bad">Late</span><% } else if (m.isNew) { %><span class="badge badge--new">New</span><% } else { %><span class="badge badge--ok">Replied <%= fmt.date(m.repliedAt) %></span><% } %>
+    <% if (m.isSpam) { %><span class="badge badge--off">Spam</span><% } else if (m.isLate) { %><span class="badge badge--bad">Late</span><% } else if (m.isNew) { %><span class="badge badge--new">New</span><% } else if (m.isReplied) { %><span class="badge badge--ok">Replied <%= fmt.date(m.repliedAt) %></span><% } %>
     <% if (m.isExample) { %><span class="badge badge--example">Example</span><% } %>
     <% if (m.isArchived) { %><span class="badge badge--off">Archived</span><% } %>
   </div>

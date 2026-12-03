@@ -39,7 +39,7 @@ import {
 } from '../../services/crm.js';
 import { RECORD_STATUSES, STATUS_LABELS } from '../../services/crm-model.js';
 import { bulkBarLocals, bulkConfirmChoice, bulkRequest, finishBulk, freshCodeOk, needsFreshCode, runBulk } from '../../admin/bulk.js';
-import { flash, formErrors, isId, lastOf, screenLocals } from '../../admin/inquiries-screen.js';
+import { flash, formErrors, isId, lastOf, replyFlash, screenLocals } from '../../admin/inquiries-screen.js';
 
 const router = Router();
 const canView = requireCan('crm.view');
@@ -161,7 +161,9 @@ async function act(req, res, next, { run, ok, form, after }) {
   if (!message) return next();
   try {
     const result = await run(message);
-    flash(req, 'success', typeof ok === 'function' ? ok(result, message) : ok);
+    const said = typeof ok === 'function' ? ok(result, message) : ok;
+    if (typeof said === 'string') flash(req, 'success', said);
+    else flash(req, said.type, said.message);
     return res.redirect(303, after ? after(result, message) : backTo(req, message.id, `#${form}`));
   } catch (err) {
     const errors = formErrors(err);
@@ -181,7 +183,7 @@ router.post('/inquiries/messages/:id/reply', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'reply',
     run: (m) => sendContactEmail(m.recordId, { toEmailId: lastOf(req.body.to), body: lastOf(req.body.body), inquiryId: m.id }, { req }),
-    ok: (r) => (r.status === 'logged' ? `Reply saved with the message. This server writes emails to its log instead of sending them.` : `Reply sent to ${r.to}. It is kept with the message.`),
+    ok: (r) => replyFlash(r, 'Reply', 'with the message'),
   }),
 );
 
@@ -211,7 +213,10 @@ router.post('/inquiries/messages/:id/move', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'move',
     run: (m) => moveMessage(m.id, lastOf(req.body.to), { req }),
-    ok: (r) => (r.to === 'spam' ? 'Moved to Spam. It is kept there and never deleted.' : `Moved to ${MOVE_TARGETS[r.to]}.`),
+    ok: (r) =>
+      r.to === 'spam'
+        ? 'Moved to Spam. It is kept there and never deleted.'
+        : `Moved to ${MOVE_TARGETS[r.to]}.${r.follow?.followed && !r.follow.already ? ` Updates on ${r.follow.projectName} start now: the message asked for them.` : ''}`,
   }),
 );
 
