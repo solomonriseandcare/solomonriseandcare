@@ -70,8 +70,9 @@ export const consentInputSchema = z
     method: z.enum(['verbal_recorded_by_staff', 'signed_paper', 'other']),
     language: z.string().trim().max(60).nullish(),
     // The phone's clock, with its offset. No upper bound: a phone whose clock runs ahead
-    // stores a future time, which later blocks "Record a withdrawal" (dayToInstant
-    // refuses a day before obtained_at and a day after today).
+    // stores a future time. Refusing it would strand the consent (and every post linking
+    // it would get consent_not_found); instead "Record a withdrawal" accepts today for
+    // such a consent (dayToInstant never puts the earliest day after today).
     obtainedAt: z.iso.datetime({ offset: true }),
   })
   // §2.5: children need a parent's or guardian's consent. The database refuses it too;
@@ -257,7 +258,8 @@ function toConsent(r) {
 
 /**
  * The instant to store for a day entered by staff, refusing a future day and one
- * before `notBefore`. Returns `{ expr }`, a SQL expression for the caller's UPDATE or
+ * before `notBefore` (or before today, when `notBefore` is itself in the future).
+ * Returns `{ expr }`, a SQL expression for the caller's UPDATE or
  * INSERT; it is wrapped because a bare knex.raw is a thenable, and returning one from
  * an async function would run it as a query of its own.
  * @param {import('knex').Knex.Transaction} trx
@@ -272,12 +274,15 @@ async function dayToInstant(trx, day, { notBefore = null, field, beforeMessage }
     `select srca_today()::text as today, (?::timestamptz at time zone ?)::date::text as earliest`,
     [notBefore, tz],
   );
-  const { today, earliest } = rows[0];
-  // 'YYYY-MM-DD' strings compare correctly as text.
+  const { today } = rows[0];
+  // 'YYYY-MM-DD' strings compare correctly as text. The earliest day is never after
+  // today: a `notBefore` in the future (a phone clock running ahead when the consent
+  // was taken) would otherwise refuse every day, one check or the other, and a
+  // withdrawal could not be recorded until then. Clamped, today is accepted and stores
+  // now(), which may precede that bogus stamp; nothing orders the two (views only ask
+  // whether withdrawn_at is set).
+  const earliest = rows[0].earliest && rows[0].earliest > today ? today : rows[0].earliest;
   const chosen = day ?? today;
-  // Note: if `notBefore` is itself in the future (a phone clock running ahead when the
-  // consent was taken), `earliest` is after `today` and every day is refused by one of
-  // the two checks below.
   if (chosen > today) throw new HttpError(422, 'date_in_future', 'The date can’t be in the future.', { field });
   if (earliest && chosen < earliest) {
     throw new HttpError(422, 'date_too_early', beforeMessage ?? 'That date is too early.', { field, earliest });
@@ -1012,7 +1017,8 @@ export const withdrawalSchema = z.object({
  *
  * Called by POST /admin/consent/:id/withdraw (consent.manage) and Data → Tables. Errors:
  * 404 unknown id, 409 `already_withdrawn`, 422 for a missing reason or a date in the
- * future or before the consent was given. A failure in step 4 for one record does not
+ * future or before the consent was given (today is always accepted, even for a consent
+ * a phone clock stamped in the future). A failure in step 4 for one record does not
  * undo the withdrawal (it is listed in needsAttention); any other failure rolls the
  * whole thing back.
  *

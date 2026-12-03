@@ -161,3 +161,38 @@ describe('a phone revision never reopens a closed entry (§15)', () => {
     assert.equal(res.body.version, 2);
   });
 });
+
+describe('a consent stamped in the future by the phone clock (§17)', () => {
+  test('its withdrawal can be recorded today', async () => {
+    const ahead = new Date(Date.now() + 40 * 86_400_000).toISOString();
+    const c = consentInput({ obtainedAt: ahead });
+    const sent = await asField(worker.cookie).post('/api/field/consents', [c]).expect(200);
+    assert.deepEqual(sent.body.accepted, [c.id]);
+
+    // The bogus future day itself is still refused: it is after today.
+    await assert.rejects(
+      consentService.withdrawConsent(c.id, { reason: 'Asked to be taken off the website', withdrawnOn: addDays(today, 40) }, { user: admin }),
+      (err) => err.status === 422 && err.code === 'date_in_future',
+    );
+    // Today, chosen or left out, is accepted.
+    const out = await consentService.withdrawConsent(c.id, { reason: 'Asked to be taken off the website', withdrawnOn: today }, { user: admin });
+    assert.ok(out.withdrawnAt);
+    const row = await db('consent_records').where({ id: c.id }).first('withdrawn_at', 'withdrawn_by');
+    assert.ok(row.withdrawn_at instanceof Date);
+    assert.equal(Number(row.withdrawn_by), admin.id);
+
+    const other = consentInput({ obtainedAt: ahead });
+    await asField(worker.cookie).post('/api/field/consents', [other]).expect(200);
+    await consentService.withdrawConsent(other.id, { reason: 'Asked in person during a visit' }, { user: admin });
+    assert.ok((await db('consent_records').where({ id: other.id }).first('withdrawn_at')).withdrawn_at instanceof Date);
+  });
+
+  test('a day before today is still refused for a consent given today', async () => {
+    const c = consentInput();
+    await asField(worker.cookie).post('/api/field/consents', [c]).expect(200);
+    await assert.rejects(
+      consentService.withdrawConsent(c.id, { reason: 'Asked in person', withdrawnOn: addDays(today, -1) }, { user: admin }),
+      (err) => err.status === 422 && err.code === 'date_too_early',
+    );
+  });
+});
