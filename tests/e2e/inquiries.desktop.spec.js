@@ -16,6 +16,10 @@
 //
 // Desktop, because §1.1 puts US staff on desktops. Everything goes through the real
 // pages; the database is only read, to check what was stored.
+// // (addAccount makes one extra View only account first; accounts are set-up, not data
+// // under test.) One long test with named steps, because each step builds on the one
+// // before: the same visitor, message and contact travel through the whole story, and
+// // the report shows which step failed.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -31,6 +35,8 @@ const HUMAN_FILL_MS = 3_500;
 const SAVE_TIMEOUT_MS = 15_000;
 
 /** Click a button that submits a form, and wait for the page the POST leads to. */
+// The same idea as helpers/admin.js submitAndArrive: wait for the navigation the POST
+// causes, then fail with the page's own error text if the server sent the form back.
 async function submit(page, button, arrived, what) {
   const navigated = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: SAVE_TIMEOUT_MS });
   await button.click();
@@ -47,6 +53,8 @@ async function submit(page, button, arrived, what) {
 test('a form reaches Inquiries with its emails; staff answer, edit the contact and archive it (§21.3 steps 8–9)', async ({ page, browser, baseURL }) => {
   test.setTimeout(3 * 60_000);
   const problems = [];
+  // Any script error or console error on any of the three browsers (visitor, admin,
+  // viewer) is collected and fails the test at the end; a CSP violation shows up here.
   const watch = (p, who) => {
     p.on('pageerror', (e) => problems.push(`${who}: ${e.message}`));
     p.on('console', (m) => {
@@ -57,6 +65,8 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
 
   const tag = randomBytes(4).toString('hex');
   const visitor = {
+    // The name starts with "=" on purpose: it must be stored exactly as typed, and the CSV
+    // export (tests/api) must neutralise it so a spreadsheet never runs it as a formula.
     name: `=1+2 Example Visitor ${tag}`,
     email: `inq-e2e-${tag}@example.org`,
     message: `Example inquiry ${tag} from the Inquiries end-to-end test. How can I give to the education work?`,
@@ -93,6 +103,11 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
 
   await test.step('the thank-you reply and the staff alert are in email_log; the alert links to the message', async () => {
     const reply = await loggedEmail({ templateKey: 'inquiry_auto_reply', relatedType: 'inquiry', relatedId: inquiry.id, to: visitor.email });
+    // Neither email repeats what the visitor typed: the auto-reply goes to an address
+    // nobody has verified, so echoing the message would let anyone use the form to send
+    // their own words to a stranger, and the staff alert carries only a link to the message
+    // (no personal data in a mailbox). This "=1+2" name also fails greetingName()
+    // (DECISIONS "Emails"), so the reply greets the neutral fallback instead of the name.
     expect(reply.text).not.toContain(tag);
     expect(reply.text, 'automatic emails are signed by the team').toContain('The SRCA team');
     const alert = await loggedEmail({ templateKey: 'inquiry_notification', relatedType: 'inquiry', relatedId: inquiry.id });
@@ -139,6 +154,9 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       await a.setViewportSize({ width: 1280, height: 720 });
     });
 
+    // A message with no staff response for more than the response window shows Late.
+    // "Answered another way" (a phone call, a meeting) records the response without sending
+    // an email, so the Late badge goes and the message counts as Replied.
     await test.step('the seeded overdue example is Late; "Answered another way" clears it', async () => {
       const [late] = await query(
         `select i.id from inquiries i
@@ -155,6 +173,8 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       await expect(a.locator('#inq-detail')).toContainText('Replied');
     });
 
+    // A personal reply is signed with the admin's own name, unlike automatic emails, which
+    // are signed "The SRCA team". The reply is kept in the message's thread.
     await test.step('the admin replies: signed with their name, kept with the message', async () => {
       await a.goto(`/admin/inquiries/messages/${inquiry.id}`);
       await a.locator('#reply-body').fill(`Thank you for writing (${tag}). Here is how to give.`);
@@ -183,6 +203,8 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       expect(phones).toEqual([{ phone: '+677 744 0000', is_primary: true }]);
     });
 
+    // Removing a row only marks it; nothing is deleted until Save, and the status line says
+    // so, which keeps an accidental click undoable.
     await test.step('Contacts: ✕ on the old email (the page greys the row out) removes it on Save', async () => {
       const [old] = await query('select id from crm_contact_emails where record_id = $1 and not is_primary order by id limit 1', [inquiry.record_id]);
       await a.goto(`/admin/inquiries/contacts/${inquiry.record_id}`);

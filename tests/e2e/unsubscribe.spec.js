@@ -5,6 +5,13 @@
 // "Stop all news and automatic emails" works from the keyboard, a mail program's
 // one-click POST answers 200 without a form token, and a broken link gets the plain
 // "This link doesn't work" page.
+//
+// Set-up: no staff account. Each test sends the public inquiry form as a new visitor
+// (a fresh example.org address), which makes the server send the thank-you auto-reply.
+// The run's server only logs emails (EMAIL_MODE=log), so helpers/email.js reads the
+// reply's text from the server log and the test follows the unsubscribe link in it.
+// Suppressions are checked in email_suppressions, which stores only a SHA-256 hash of
+// the lower-cased address, never the address itself.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -14,6 +21,8 @@ import { loggedEmail } from './helpers/email.js';
 
 test.afterAll(closeDb);
 
+// The spam time trap refuses a form sent less than 3 s after it was drawn
+// (src/services/spam.js), so the helper waits out the rest of 3.5 s.
 const HUMAN_FILL_MS = 3_500;
 const LINK = /\/unsubscribe\/[A-Za-z0-9_-]{40,256}/;
 
@@ -52,6 +61,7 @@ async function checkPage(page, label) {
   expect(await smallTargets(page, { within: 'main' }), `${label}: targets of 24 px or more`).toEqual([]);
 }
 
+// The same journey at a phone width and a desktop width.
 for (const [size, viewport] of [
   ['phone', { width: 390, height: 844 }],
   ['desktop', { width: 1440, height: 900 }],
@@ -59,6 +69,9 @@ for (const [size, viewport] of [
   test.describe(`on a ${size}`, () => {
     test.use({ viewport });
 
+    // Opening the page must not stop anything by itself (mail scanners open links), the page
+    // is kept out of search engines, and the main button stops everything with category
+    // 'all' from source 'link'.
     test('the link from a thank-you reply stops every email that can be stopped, from the keyboard', async ({ page }) => {
       test.setTimeout(90_000);
       const { path, email } = await thankYouLink(page);
@@ -92,6 +105,10 @@ for (const [size, viewport] of [
   });
 }
 
+// RFC 8058 one-click: a mail program POSTs "List-Unsubscribe=One-Click" with no cookie
+// and no CSRF token, so this route is deliberately outside the form-token check. It
+// stops automatic emails only (category 'automatic'). A token that has been tampered
+// with gets 410 Gone and the plain explanation page, never a server error.
 test('a mail program’s one-click unsubscribe needs no form token; a broken link gets the plain page', async ({ page, request }) => {
   test.setTimeout(90_000);
   const { path, email } = await thankYouLink(page);

@@ -19,6 +19,8 @@ const TEMPLATE = 'inquiry_auto_reply';
 const SUBJECT = `emails.${TEMPLATE}.subject`;
 
 /** The subject the next email will use (what getTemplateText reads: the published version). */
+// Read from the database rather than the page, because the bug was a page that looked
+// saved (or unsaved) whatever the server had stored.
 async function subjectInUse() {
   const [row] = await query(
     `select v.text_value from content_blocks b join content_versions v on v.id = b.published_version_id where b.key = $1`,
@@ -27,6 +29,8 @@ async function subjectInUse() {
   return row?.text_value ?? null;
 }
 
+// Open the email's own editing screen from the list and check the Subject box is in view
+// without scrolling (the original bug hid the editor below the fold).
 async function openEditor(page) {
   await page.goto('/admin/inquiries/emails');
   const navigated = page.waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame() });
@@ -54,6 +58,8 @@ test.describe('saving an automatic email’s words (R9)', () => {
     await expect(page.locator(`input[name="${SUBJECT}"]`)).toHaveValue(words);
   });
 
+  // Enter in a text box presses the form's first submit button. Before the fix that was
+  // Preview, which saved nothing; now Save comes first in the form.
   test('Enter in Subject saves (Save is the default button) and says so in view', async ({ page }) => {
     await openEditor(page);
     const words = `Thanks from SRCA ${Date.now()}`;

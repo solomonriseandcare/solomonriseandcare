@@ -1,6 +1,9 @@
 // The admin shell on a laptop (brief §2.1; admin-shell.md §15.3): the sidebar's items
 // in the brief's order, the Tab order through it, 44 px targets, the count badge of a
 // waiting entry, and axe on the Dashboard, the board and the guide.
+//
+// Set-up: desktop project at 1280 x 800, the admin and editor test accounts, and one
+// read of field_reports to know whether the Projects badge should show.
 
 import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
@@ -9,8 +12,12 @@ import { query } from './helpers/db.js';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
+// The eleven areas in the brief's order (§2.1). An editor sees the same list, with the
+// areas they may not open shown locked.
 const SIDEBAR = ['Dashboard', 'Inquiries', 'Projects', 'Website', 'University board', 'Team', 'Activity history', 'Data', 'Spending & traffic', 'Settings', 'Admin guide'];
 
+// The Tab order is pinned stop by stop so a new link in the sidebar cannot slip into an
+// odd place for keyboard users; each sidebar target is at least 44 px tall.
 test('the sidebar, its Tab order and targets, and axe on three screens', async ({ page }) => {
   await signIn(page, 'admin');
   await expect(page).toHaveURL(/\/admin$/);
@@ -61,6 +68,9 @@ test('the sidebar, its Tab order and targets, and axe on three screens', async (
 // Final polish R23 (Clint and Jaemin: "Website editor should only be able to see the
 // website tab and edit the website. All the other tabs should just be blocked out so they
 // can't click those").
+// Locked areas are plain <span>s, not disabled links: they cannot be clicked or reached
+// with Tab, yet still say what they are and why they are unavailable. The server is the
+// real guard: typing /admin/inquiries answers 403 with a way back to Website.
 test('a Website editor: the other areas are locked and skipped by Tab, the Website works, Inquiries is 403', async ({ page }) => {
   await signIn(page, 'editor');
   await expect(page).toHaveURL(/\/admin\/website$/);
