@@ -46,9 +46,14 @@ export const VIEW_GROUPS = Object.freeze([
 
 // Static part; the three Our work pages and the record pages are resolved in
 // websiteViews(). Order = the brief's list (Projects on the website, Home, About,
-// Our impact, Accountability, Reports and documents (R-DOCS), Get involved, Donate, Contact, University board, Privacy,
+// Our impact, Accountability, Get involved, Donate, Contact, University board, Privacy,
 // Accessibility, Header & footer), with the Our work pages after Our impact and the
 // words that are not on a page of their own at the end.
+// Accountability also edits its Reports and documents section: every document is
+// listed there and its words are filed under the registry page "Accountability"
+// (DECISIONS §151; the separate Reports and documents page and its view, 2026-12-02,
+// are gone). `aliases` are older view ids and names an old ?page= link may carry
+// (viewForName), so /admin/website?page=reports still lands on Accountability.
 // Header & footer uses /accessibility as its stand-in page: a short page, and the frame
 // gets &chrome=1 so only the header and footer are editable there.
 export const WEBSITE_VIEWS = Object.freeze(
@@ -58,8 +63,7 @@ export const WEBSITE_VIEWS = Object.freeze(
     { id: 'about', label: 'About', group: 'pages', kind: 'page', path: '/about', registryPages: ['About'] },
     { id: 'impact', label: 'Our impact', group: 'pages', kind: 'page', path: '/about/impact', registryPages: ['Our impact', 'Project cards', FIGURES] },
     { pillars: true },
-    { id: 'accountability', label: 'Accountability', group: 'pages', kind: 'page', path: '/about/accountability', registryPages: ['Accountability'] },
-    { id: 'reports', label: 'Reports and documents', group: 'pages', kind: 'page', path: '/about/reports', registryPages: ['Reports and documents'] },
+    { id: 'accountability', label: 'Accountability', group: 'pages', kind: 'page', path: '/about/accountability', registryPages: ['Accountability'], aliases: ['reports', 'reports and documents'] },
     { id: 'get-involved', label: 'Get involved', group: 'pages', kind: 'page', path: '/get-involved', registryPages: ['Get involved', FORM] },
     { id: 'donate', label: 'Donate', group: 'pages', kind: 'page', path: '/get-involved/donate', registryPages: ['Donate', FORM] },
     { id: 'contact', label: 'Contact', group: 'pages', kind: 'page', path: '/contact', registryPages: ['Contact', FORM] },
@@ -202,7 +206,8 @@ export async function websiteViews() {
 
 /**
  * The view an older link names: a view id, a registry page name ("About", "Privacy
- * policy") or a view label, case-insensitive; null when nothing matches.
+ * policy"), a view label or one of a view's `aliases` (an older view's id or name, such
+ * as "reports"), case-insensitive; null when nothing matches.
  * @param {string} name
  */
 export async function viewForName(name) {
@@ -214,6 +219,7 @@ export async function viewForName(name) {
     views.find((v) => v.label.toLowerCase() === n) ??
     views.find((v) => v.registryPages[0]?.toLowerCase() === n) ??
     views.find((v) => v.registryPages.some((p) => p.toLowerCase() === n)) ??
+    views.find((v) => v.aliases?.includes(n)) ??
     null
   );
 }

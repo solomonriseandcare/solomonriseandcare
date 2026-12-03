@@ -1,5 +1,5 @@
-// /api/admin/documents: the reports and documents behind the public Reports and
-// documents page and Accountability's short part (final polish R-DOCS). The screen is
+// /api/admin/documents: the reports and documents behind Accountability's Reports and
+// documents section (final polish R-DOCS; DECISIONS §151: no separate page). The screen is
 // Website → Reports & documents (src/routes/admin/website-documents.js, no script
 // needed); this JSON API serves the Website editor's summary panel
 // (public/js/admin/editor-documents.js) and any script. The rules live in
