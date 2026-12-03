@@ -7,6 +7,9 @@
   Locals: table, row { key, title, fields [{name, label, help, text, href, pre,
   empty}], version, usedBy [{label, via, count, href}] }, canEdit, editReason,
   canDelete, deleteReason.
+  Rendered by GET /admin/data/:table/:key (routes/admin/data-tables.js, services/data.js
+  getRow). Long text with line breaks is shown in <pre> so its lines stay as typed;
+  every value is escaped.
 %><%
   const t = table;
   const base = `/admin/data/${t.name}/${encodeURIComponent(row.key)}`;
@@ -18,6 +21,10 @@
   lede: `${t.label}: ${t.about}`,
 }) %>
 
+<%#
+  Change and Delete are links to their own pages (a GET never changes anything); when an
+  action isn't offered, the reason is printed under the list instead.
+-%>
 <ul class="action-list" aria-label="What you can do">
   <% if (canEdit) { %><li><a class="button button--primary" href="<%= base %>/edit">Change</a></li><% } %>
   <% if (canDelete) { %><li><a class="button button--danger" href="<%= base %>/delete">Delete</a></li><% } %>
@@ -27,6 +34,7 @@
 <% if (!canEdit) { %><p class="field__help">Changing: <%= editReason %></p><% } %>
 <% if (!canDelete) { %><p class="field__help">Deleting: <%= deleteReason %></p><% } %>
 
+<%# Every readable column, in the order tables.js lists them. -%>
 <section class="admin-section" aria-labelledby="data-row-title">
   <h2 id="data-row-title">Details</h2>
   <dl class="details-list">
@@ -37,6 +45,10 @@
   </dl>
 </section>
 
+<%#
+  A publishable record's public text: the draft being worked on if there is one,
+  otherwise the published version.
+-%>
 <% if (row.version) { %>
 <section class="admin-section" aria-labelledby="data-version-title">
   <h2 id="data-version-title"><%= row.version.pending ? 'Text being worked on (not published yet)' : 'Text on the website' %></h2>
@@ -54,6 +66,7 @@
 </section>
 <% } %>
 
+<%# Used by: every table with rows pointing at this one, each a link to those rows. -%>
 <section class="admin-section" aria-labelledby="data-used-title">
   <h2 id="data-used-title">Used by</h2>
   <% if (row.usedBy.length) { %>

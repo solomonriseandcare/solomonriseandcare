@@ -27,6 +27,24 @@
 // services/project-state.js). Archived messages still count here (D2: archive is
 // staff housekeeping, not a change to what happened).
 //   - Indicators: services/indicator-readings.js (R31).
+//
+// Who calls it: routes/admin/data.js (the dashboard: resolvePeriod, insightsData,
+// bucketLabels; the downloads: rangeWindow, periodQuery), services/exports.js
+// (progressFor for the projects file), routes/admin/spending.js (shareClicks) and
+// services/dashboard.js (rangeWindow and replySpeed for the Dashboard's key figure).
+// Read only: nothing here writes.
+//
+// Time: every period is a run of whole calendar days on the staff clock (crmClock,
+// the staff time zone: Pacific/Guadalcanal in production). A window carries both the
+// days (from, to: 'YYYY-MM-DD', both included) and the instants that bound them (since,
+// until: the start of `from` and of the day after `to` in that zone), so timestamp
+// columns (submitted_at, received_at) are compared with instants and day columns
+// (page_view_counts.day) with days. Buckets are Postgres date_trunc weeks (from Monday)
+// or months, taken in the staff zone, matching pageViews.js bucketStarts.
+// Tables read: inquiries, inquiry_types, field_reports, field_report_checkins, checkins,
+// project_checkin_rules, audit_log (report.needs_changes), users, user_roles, roles,
+// projects, v_project_progress, v_project_goal_progress, page_view_counts,
+// share_click_counts.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -36,6 +54,7 @@ import { liveProjectSql } from './project-state.js';
 import { pageGroupOf, viewsByBucket, topPages, viewsTotal, bucketStarts, addDays, firstCountedDay } from './pageViews.js';
 import { dayLabel, monthLabel } from '../admin/charts.js';
 
+// The preset periods: the chips at the top of the Data page.
 export const RANGES = Object.freeze({
   '30d': { label: 'Last 30 days', short: 'last 30 days' },
   '3m': { label: 'Last 3 months', short: 'last 3 months' },
@@ -62,6 +81,7 @@ export const CUSTOM_FLOOR = '2025-01-01';
 // chart; longer by month (the plan's R30).
 export const CUSTOM_WEEK_DAYS = 92;
 
+// A real calendar day (2026-02-30 is not).
 const realDay = (iso) => {
   const t = Date.parse(`${iso}T00:00:00Z`);
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === iso;
@@ -77,6 +97,7 @@ const isoDayText = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay
  */
 export function parseCustomRange(query, today) {
   if (query?.range !== CUSTOM_RANGE) return null;
+  // Only a string counts as typed; arrays (?from=a&from=b) and objects do not.
   const raw = (v) => (typeof v === 'string' ? v.slice(0, 20) : null);
   const from = isoDayText.safeParse(query.from);
   const to = isoDayText.safeParse(query.to);
@@ -136,6 +157,9 @@ export function periodText(from, to) {
  *   `{ key: 'custom', from, to }` (already checked by resolvePeriod)
  * @param {{ now?: Date, clock?: object }} [opts]
  */
+// Returns { key, label, short, tz, today, from, to, since, until, previous, inquiryBucket,
+// monthlyBucket, clock, text, days }. previous is the comparison period of the same
+// length just before (the same days last year for This year); null for All time.
 export async function rangeWindow(period, { now = new Date(), clock: given } = {}) {
   const clock = given ?? (await crmClock(now));
   if (period && typeof period === 'object' && period.key === CUSTOM_RANGE) return customWindow(period, clock);
@@ -145,17 +169,23 @@ export async function rangeWindow(period, { now = new Date(), clock: given } = {
   let from;
   let previous = null;
   if (k === '30d') {
+    // Today and the 29 days before it: 30 days, today included.
     from = addDays(today, -29);
     previous = { from: addDays(from, -30), to: addDays(from, -1) };
   } else if (k === '3m') {
+    // The day after the same date three months ago, up to today.
     from = addDays(addMonths(today, -3), 1);
     previous = { from: addMonths(from, -3), to: addDays(from, -1) };
   } else if (k === 'year') {
+    // January 1 of the staff year to today; compared with the same stretch last year.
     from = `${today.slice(0, 4)}-01-01`;
     const lastYear = String(Number(today.slice(0, 4)) - 1);
     previous = { from: `${lastYear}-01-01`, to: addMonths(today, -12) };
   } else {
     const { rows } = await db.raw(
+      // All time starts at the first day anything was counted: the earliest real inquiry, the
+      // earliest field entry of a live project, or the first page view (example rows only while
+      // examples are shown). With nothing at all, it is just today.
       `select least(
          (select min((submitted_at at time zone ?)::date) from inquiries where not is_spam and (srca_show_example_data() or not is_example)),
          (select min((fr.received_at at time zone ?)::date) from field_reports fr where ${examples('fr')} and fr.client_app_version is distinct from 'srca-program-data' and ${onLiveProject('fr')}),
@@ -170,6 +200,7 @@ export async function rangeWindow(period, { now = new Date(), clock: given } = {
     previous.since = startOfDayIn(tz, previous.from);
     previous.until = startOfDayIn(tz, addDays(previous.to, 1));
   }
+  // Weeks for the short periods, months for the long ones; never more than 60 columns.
   let inquiryBucket = k === '30d' || k === '3m' ? 'week' : 'month';
   let monthlyBucket = k === '30d' ? 'week' : 'month';
   if (bucketStarts(from, today, inquiryBucket).length > 60) inquiryBucket = 'month';
@@ -224,6 +255,7 @@ export function bucketLabels(starts, unit) {
   };
 }
 
+// SQL: example rows count only while example data is shown (srca_show_example_data(), D7).
 const EXAMPLES = '(srca_show_example_data() or not %s.is_example)';
 const examples = (alias) => EXAMPLES.replace('%s', alias);
 /** SQL: the entry `alias` belongs to a live project (D8). */
@@ -240,8 +272,11 @@ export const INQUIRY_SERIES = Object.freeze([
   { key: 'other', label: 'Other', className: 'chart__s4', kinds: null },
 ]);
 
+// The series an inquiry type falls in; a kind not named above (and "none") is Other.
 const seriesOfKind = (kind) => INQUIRY_SERIES.find((s) => s.kinds?.includes(kind))?.key ?? 'other';
 
+// Real inquiries per bucket, stacked by kind (INQUIRY_SERIES), plus every kind's count for
+// the "All kinds" table and the total. Example rows only while examples are shown.
 export async function inquiriesOverTime(win) {
   const unit = win.inquiryBucket;
   const { rows } = await db.raw(
@@ -275,6 +310,8 @@ export async function inquiriesOverTime(win) {
   };
 }
 
+// Where the period's inquiries came from: each source_page folded into a page group
+// (pageViews.js pageGroupOf: Home, a project page, Get involved…), with its share.
 export async function inquirySources(win) {
   const rows = await db('inquiries as i')
     .where('i.is_spam', false)
@@ -328,6 +365,8 @@ export async function replySpeed(win, { since = win.since, until = win.until } =
       durations.push(Math.max(0, cal.businessDaysBetween(r.submitted_at, r.first_staff_response_at)));
       if (cal.dayOf(r.first_staff_response_at) <= cal.responseDueDate(r.submitted_at, clock.days)) onTime += 1;
       else late += 1;
+    // Unanswered and past the reply limit (submittedBefore is the cut-off from the working-day
+    // calendar): late. Unanswered and still in time: pending, left out of the share.
     } else if (r.submitted_at < clock.submittedBefore) late += 1;
     else pending += 1;
   }
@@ -350,6 +389,10 @@ export async function replySpeed(win, { since = win.since, until = win.until } =
 // ---------------------------------------------------------------------------------
 // Field entries
 
+// The period's field entries (by when they arrived): not withdrawn, not the loader's
+// baseline rows, examples only while shown, live projects only (e). sb: the entries that
+// were ever sent back, read from the audit log, because status shows only where an entry
+// is now.
 const ENTRIES_CTE = `
   e as (
     select fr.id, fr.status, fr.received_at, fr.submitted_by, fr.device_created_at
@@ -366,6 +409,7 @@ const ENTRIES_CTE = `
        and a.entity_id in (select id::text from e)
   )`;
 
+// Entries per bucket: received, approved now, sent back at least once, and waiting now.
 export async function entriesOverTime(win) {
   const unit = win.monthlyBucket;
   const { rows } = await db.raw(
@@ -391,6 +435,10 @@ export async function entriesOverTime(win) {
   };
 }
 
+// One row per person who sent an entry in the period, plus every active field worker
+// (so someone who sent nothing still shows, with 0). "On time": of their entries that
+// answered a To do item, those made on the phone (device_created_at, as a day in the
+// staff zone) on or before every answered check-in's last day (due date + due window).
 export async function fieldWorkers(win) {
   const { rows } = await db.raw(
     `with ${ENTRIES_CTE},
@@ -427,6 +475,8 @@ export async function fieldWorkers(win) {
   }));
 }
 
+// The previous period's entry count for the headline's change line (the same rules as
+// ENTRIES_CTE).
 export async function entriesTotal(since, until) {
   const row = await db('field_reports as fr')
     .where('fr.received_at', '>=', since)
@@ -439,6 +489,7 @@ export async function entriesTotal(since, until) {
   return row?.n ?? 0;
 }
 
+// The previous period's real inquiry count for the headline's change line.
 export async function inquiriesTotal(since, until) {
   const row = await db('inquiries as i')
     .where('i.is_spam', false)
@@ -462,6 +513,8 @@ const fmtNum = (n) => Number(n ?? 0).toLocaleString('en-US', { maximumFractionDi
  * @returns {Promise<Map<number, { kind: 'goal'|'ongoing', value: number|null, max: number|null, pct: number|null, unit: string|null, indicatorLabel: string|null, targetDate: string|null, sinceYear: number|null, lastUpdate: string|null, label: string }>>}
  */
 export async function progressFor(ids = null, { conn = db } = {}) {
+  // The views do the sums: v_project_progress (last approved visit) and
+  // v_project_goal_progress (approved total toward the goal, the target and the percentage).
   const q = conn('projects as p')
     .leftJoin('v_project_progress as vp', 'vp.project_id', 'p.id')
     .leftJoin('v_project_goal_progress as g', 'g.project_id', 'p.id')
@@ -497,6 +550,8 @@ export async function progressFor(ids = null, { conn = db } = {}) {
   return out;
 }
 
+// The Project progress card: live projects that have started (active, completed, paused),
+// by name, with today's progress. Examples only while examples are shown.
 export async function projectProgressList() {
   const projects = await db('projects as p')
     .whereIn('p.status', ['active', 'completed', 'paused'])
@@ -574,8 +629,11 @@ export async function shareClicks({ from, to }) {
 // ---------------------------------------------------------------------------------
 // The page
 
+// Percentage change, or null when there was nothing before to compare with.
 const pctChange = (now, before) => (before > 0 ? Math.round((100 * (now - before)) / before) : null);
 
+// The change line under a headline number: "Up 12% on the 3 months before", "Same as…",
+// "None in the … before", or null when there is no comparison (All time).
 function changeText(value, previous, short) {
   if (previous === null || previous === undefined) return null;
   if (typeof value !== 'number' || typeof previous !== 'number') return null;
@@ -606,6 +664,7 @@ export function periodWordOf(win) {
 export async function insightsData(period, { now = new Date() } = {}) {
   const win = await rangeWindow(period, { now });
   const prev = win.previous;
+  // Every figure is read in parallel; each query is independent and read only.
   const [inquiries, sources, reply, entries, workers, progress, views, viewsByB, projectsTop, pages, firstDay, inqPrev, entPrev, viewsPrev, replyPrev] = await Promise.all([
     inquiriesOverTime(win),
     inquirySources(win),

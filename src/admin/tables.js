@@ -26,7 +26,7 @@
 //   ref       the table a reference points at (its one-column key)
 //   help      one line under the input
 //   auditValue false: staff-only or personal (exact spot, address, phones, the story
-//             subject's name, help messages). A change is named in the activity
+//             subject's name, consent names, help messages). A change is named in the activity
 //             history (after.changed) but its value never reaches audit_log, which is
 //             append-only (services/data.js).
 //   versionField  on a *_versions table: the camelCase field services/versions.js saves
@@ -52,6 +52,15 @@
 //   hiddenRows { column, values, reason }: rows of an otherwise listed table that the
 //             screen never lists, opens or changes (settings: retired keys, final polish
 //             LE C.1 #20); services/data.js filters them and answers with the reason
+//   versionOf { table, kind, column } on a *_versions table: the record it saves text for,
+//             the kind services/data.js saveText uses, and the column naming the record
+//
+// Who reads it: services/data.js (every list, form, check and write), the Data routes
+// (allows / reasonNot for the not-offered pages), and tests/api/data-screen.test.js,
+// which compares it with the live schema. Privacy rules that live here, not in code:
+// `secret` columns are never selected; `auditValue: false` keeps a value out of the
+// append-only audit log; `hidden` tables (sign-in sessions, file bytes, unsent replies)
+// are never listed or opened.
 
 // ---------------------------------------------------------------------------------
 // Column builders (src/admin/tables/helpers.js; CRM tables in src/admin/tables/crm.js).
@@ -116,6 +125,7 @@ const TEAM_INVITE = 'A new account needs a sign-up link the person opens to choo
 // ---------------------------------------------------------------------------------
 // Groups, in the order the Data screen lists them
 
+// The headings of the Tables page, in order. Every table names one of these keys.
 export const GROUPS = Object.freeze([
   // Named as the sidebar names the areas (LC-8).
   { key: 'people', label: 'Team and sign-in' },
@@ -135,6 +145,8 @@ export const GROUPS = Object.freeze([
 // ---------------------------------------------------------------------------------
 // The tables
 
+// Every table is pushed here in the order the Tables page lists it within its group;
+// the checks at the end freeze the list and build the lookups.
 const T = [];
 
 // --- People and sign-in (§4, §9.11). Changes here need a recent sign-in code (§15).
@@ -316,6 +328,8 @@ T.push({
 });
 
 T.push({
+  // Hidden (never listed or opened): a session id works like a key to someone's account,
+  // so even its existence stays off this screen (§9.14 documented exception).
   name: 'session',
   label: 'Sign-in sessions',
   one: 'sign-in session',
@@ -337,6 +351,9 @@ T.push({
 // --- Lists used in forms (§5.2 reference tables)
 
 T.push({
+  // Reference lists (pillars to holidays) are what this screen is mostly for: most have
+  // no other editing screen. A change empties the public text cache and, for the lists
+  // the inquiry form reads, its lookup cache (services/data.js afterWrite).
   name: 'pillars',
   label: 'Pillars',
   one: 'pillar',
@@ -489,6 +506,9 @@ T.push({
 // --- Projects and businesses (§5.2, §9.6)
 
 T.push({
+  // Projects: exact_lat, exact_lon and address are staff-only (DECISIONS: the website shows
+  // only the rounded public point and the area name); auditValue: false keeps their values
+  // out of the activity history too.
   name: 'projects',
   label: 'Projects',
   one: 'project',
@@ -976,10 +996,14 @@ T.push({
   deleteNeedsReason: true,
   columns: [
     uuidKey(),
-    text('consenter_name', 'Who agreed', 120, { required: true }),
+    // The names stay out of the activity history (auditValue false), as services/consent.js
+    // keeps them out of its own entries (§15 minimal data): the person shown is often a
+    // child, audit_log can't be changed, and overwriting a name here is the only way to
+    // anonymise a record that is never deleted.
+    text('consenter_name', 'Who agreed', 120, { required: true, auditValue: false }),
     choice('relationship', 'Who they are', [['self', 'The person shown'], ['parent_or_guardian', 'Their parent or guardian']], { required: true, fixed: true }),
     choice('subject_kind', 'Person shown is', [['adult', 'An adult'], ['child', 'A child']], { required: true, fixed: true }),
-    text('subject_name', 'Name of the person shown', 120, { help: 'When it is not the person who agreed.' }),
+    text('subject_name', 'Name of the person shown', 120, { auditValue: false, help: 'When it is not the person who agreed.' }),
     bool('allows_photo', 'Agreed to photos', { fixed: true }),
     bool('allows_story', 'Agreed to stories', { fixed: true }),
     bool('allows_name', 'Agreed to their name being shown', { fixed: true }),
@@ -1043,6 +1067,8 @@ T.push({
 const MEDIA_BYTES = 'The image and PDF files themselves are added and replaced where they are used (the website editor, a project’s page, Website → Documents), which checks every upload.';
 
 T.push({
+  // media: the descriptive columns only. The bytes live in media_blobs (hidden), and GPS
+  // columns are shown here to admins but never reach a public page or a download.
   name: 'media',
   label: 'Photos and files',
   one: 'photo or file',
@@ -1127,7 +1153,7 @@ T.push({
     update: true,
     delete: true,
   },
-  deleteHow: 'The message and the replies recorded with it are deleted for good (the reply emails were already sent).',
+  deleteHow: 'The message and the replies recorded with it are deleted for good (the reply emails were already sent). A picture sent with it is removed too.',
   columns: [
     uuidKey(),
     ref('user_id', 'Sent by', 'users', { required: true, fixed: true }),
@@ -1666,6 +1692,8 @@ T.push({
 // --- System records (§15)
 
 T.push({
+  // The activity history: read here, never changed. The app's database role has no UPDATE
+  // or DELETE on audit_log (db/schema.sql), so even a bug here couldn't. ip_hash is secret.
   name: 'audit_log',
   // Not just "Activity history": that is the screen this row page links to, and the
   // row page's back link names this table.
@@ -1954,6 +1982,8 @@ T.push({
 // ---------------------------------------------------------------------------------
 // Checks and indexes, done once at import so a typo fails at boot, not on a click
 
+// Names must be plain SQL identifiers: services/data.js binds them as identifiers, and
+// this keeps an odd character from ever reaching a query.
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const TYPES = new Set(['key', 'text', 'longtext', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'email', 'url', 'uuid', 'choice', 'ref', 'json', 'secret']);
 const ACTIONS = ['list', 'view', 'create', 'update', 'delete'];
@@ -1999,6 +2029,8 @@ for (const t of TABLES) {
 }
 
 /** Is this action offered on this table? (true, or a reason string when it is not) */
+// Used by the routes to choose between the real page and the not-offered page, and by
+// services/data.js tableFor as the backstop.
 export function allows(table, action) {
   return table.actions[action] === true;
 }

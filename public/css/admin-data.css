@@ -4,7 +4,13 @@
    classes. Series colours (chart__s1-4) are the dataviz reference slots 1-4, validated
    for colour-vision deficiency; slots 3 and 4 are below 3:1 against the card, so they
    get a darker edge, and every chart also has a legend (two or more series) and a
-   "Show the numbers" table. */
+   "Show the numbers" table.
+
+   Used by src/views/admin/data/insights.ejs (and its _range, _indicators and _downloads
+   partials), src/views/admin/spending/index.ejs and the chart partials in
+   src/views/partials/admin/charts/. The Tables editor's pages use the shared admin.css
+   only. Colours come from the admin's custom properties (--white, --line, --ink, --deep,
+   --muted), so high contrast and the admin's themes apply here too. */
 
 /* Cards and grids (the shell's .card adds to these where it exists) */
 .data-card {
@@ -55,6 +61,7 @@
 }
 
 /* Stat tiles */
+/* Four tiles in a row on wide screens, wrapping to fewer on narrow ones (no media query). */
 .data-stats {
   display: grid;
   gap: 1rem;
@@ -110,6 +117,7 @@
 .range-chip:hover {
   border-color: var(--ink);
 }
+/* The current period: filled, and marked for screen readers by aria-current (not colour alone). */
 .range-chip[aria-current] {
   background: var(--deep);
   border-color: var(--deep);
@@ -137,6 +145,7 @@
   color: var(--muted);
   margin: 0.25rem 0 0.5rem;
 }
+/* The SVG scales with its card (viewBox, width 100%); overflow visible keeps edge labels whole. */
 .chart__svg {
   display: block;
   height: auto;
@@ -205,6 +214,7 @@
 .chart__table {
   margin-top: 0.5rem;
 }
+/* "Show the numbers" and the other folded tables: a 44px target (WCAG 2.5.8). */
 .chart__table > summary,
 .data-more > summary {
   cursor: pointer;
@@ -223,6 +233,9 @@
 .data-card .data-table thead th {
   white-space: normal;
 }
+/* The hover tip made by public/js/admin/charts.js; placed with a transform from script
+   (CSSOM is allowed by the CSP, style attributes are not). pointer-events none so it never
+   blocks the mark under it. */
 .chart-tip {
   background: var(--deep);
   border-radius: 0.375rem;
@@ -265,6 +278,7 @@
   height: 0.6rem;
   width: 100%;
 }
+/* The pale full-width track behind each bar; the number beside it is the real reading. */
 .bar-list__track {
   fill: var(--note-bg);
 }
@@ -343,6 +357,8 @@ html.hc .bar-list rect:not(.bar-list__track) {
   stroke: #000;
   stroke-width: 1px;
 }
+/* Windows high contrast: system colours replace ours, so marks are drawn in CanvasText and
+   the legend and table carry the meaning. */
 @media (forced-colors: active) {
   .chart__mark,
   .bar-list rect:not(.bar-list__track),

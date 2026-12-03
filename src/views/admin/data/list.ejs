@@ -6,6 +6,9 @@
   Locals: table, list { rows [{key, href, title, cells}], columns, total, page,
   pageCount, q, sort, dir, filters }, canAdd, addReason, prevHref, nextHref,
   sortHref(col), clearHref, filtered, pageSize.
+  Rendered by GET /admin/data/:table (routes/admin/data-tables.js; data.manage and a
+  recent sign-in code). Every link and the form keep the page working without
+  JavaScript. Cells use the escaping output tag, so a stored value never becomes markup.
 %><%
   const t = table;
   const addLabel = `Add ${/^[aeiou]/i.test(t.one) ? 'an' : 'a'} ${t.one}`;
@@ -19,6 +22,7 @@
   actions: canAdd ? [{ label: addLabel, href: `/admin/data/${t.name}/new`, kind: 'primary', icon: 'plus' }] : [],
 }) %>
 
+<%# Where these rows are normally changed, and why adding may not be offered here. -%>
 <% if (t.mainScreen) { %>
 <p class="notice">Usually changed on <a href="<%= t.mainScreen.href %>"><%= t.mainScreen.label %></a>, which explains each choice.</p>
 <% } %>
@@ -26,6 +30,10 @@
 <p class="field__help">Adding: <%= addReason %></p>
 <% } %>
 
+<%#
+  Search: a GET form, so the address holds the search. Active filters ride along as
+  hidden inputs so a search stays inside "rows of project 5".
+-%>
 <form method="get" action="/admin/data/<%= t.name %>" class="panel" role="search" aria-labelledby="data-search-title">
   <h2 id="data-search-title" class="visually-hidden">Search <%= t.label.toLowerCase() %></h2>
   <% for (const f of list.filters) { %><input type="hidden" name="<%= f.name %>" value="<%= f.value %>"><% } %>
@@ -45,6 +53,10 @@
   <% if (list.filters.length) { %>
   <p>Only rows where <%= list.filters.map((f) => `${f.label} is ${f.value}`).join(' and ') %>.</p>
   <% } %>
+<%#
+  The rows. The first cell is a row header (th scope=row) naming the row and linking to
+  it; column headings are sort links, and aria-sort marks the current one.
+-%>
   <% if (list.rows.length) { %>
   <div class="table-wrap">
     <table class="table">
@@ -68,6 +80,7 @@
       </tbody>
     </table>
   </div>
+<%# Paging: Previous and Next keep the search, filters and sort (prevHref, nextHref). -%>
   <% if (list.pageCount > 1) { %>
   <nav aria-label="Pages of rows">
     <p class="button-row">
@@ -77,6 +90,7 @@
     </p>
   </nav>
   <% } %>
+<%# Nothing to show: a different message for an empty search and an empty table. -%>
   <% } else if (filtered) { %>
   <%- include('../../partials/admin/empty', {
         emptyTitle: 'No rows match.',

@@ -7,9 +7,15 @@
 // summary and a table of its numbers ("Show the numbers"), so nothing is said by colour
 // or shape alone (WCAG 1.1.1, 1.4.1, 1.4.11). Series colours follow the entity, never its
 // rank: a caller passes each series' class, fixed per kind.
+//
+// Who calls it: routes/admin/data.js (inquiries, entries and page-view columns; sources
+// and most-viewed bar lists), routes/admin/spending.js (monthly costs and views) and
+// services/insights.js (dayLabel, monthLabel). The partials that draw the models are
+// src/views/partials/admin/charts/columns.ejs and bar-list.ejs.
 
 export const SERIES_CLASSES = Object.freeze(['chart__s1', 'chart__s2', 'chart__s3', 'chart__s4']);
 
+// Whole numbers with thousands separators: the default value format.
 const fmtInt = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
 
 /** Dollars, "$48.20". */
@@ -35,6 +41,7 @@ export function niceMax(n) {
   return 10 ** (exp + 1);
 }
 
+// Two decimal places are plenty for SVG coordinates and keep the markup short.
 const r2 = (n) => Math.round(n * 100) / 100;
 
 /**
@@ -97,12 +104,17 @@ export function columnChart({
   const totals = labels.map((_, j) => s.reduce((sum, one) => sum + one.values[j], 0));
   const peak = kind === 'grouped' ? Math.max(0, ...s.flatMap((one) => one.values)) : Math.max(0, ...totals);
   const max = niceMax(peak);
+  // The plotting area inside the viewBox: room on the left for the y labels and at the
+  // bottom for the x labels. Each label gets an equal slot; a column fills most of it.
   const plot = { x: 44, y: 10, w: width - 50, h: height - 36 };
   const slot = n ? plot.w / n : plot.w;
   const colGap = Math.max(2, Math.min(slot * 0.25, 10));
   const colW = Math.max(1, slot - colGap);
+  // Height of a value in SVG units; a non-zero value is always at least MIN_VISIBLE tall.
   const scale = (v) => (v <= 0 ? 0 : Math.max(MIN_VISIBLE, (v / max) * plot.h));
   const base = plot.y + plot.h;
+  // About six x labels at most; the others are marked minor and hidden by CSS (they stay in
+  // the tooltips and the table).
   const every = labelEvery ?? Math.max(1, Math.ceil(n / 6));
   const unit = unitWord ? ` ${unitWord}` : '';
   const nameOf = (j) => (tipLabels ? tipLabels[j] : labels[j]);
@@ -149,6 +161,8 @@ export function columnChart({
   const tickText = tickFormat ?? ((v) => (valueFormat === fmtInt && !Number.isInteger(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : valueFormat(v)));
   const yTicks = [0, max / 2, max].map((v) => ({ y: r2(base - (v / max) * plot.h), label: tickText(v) }));
 
+  // The one-line text summary drawn above the chart: the reading for screen readers and for
+  // anyone who can't tell the colours apart.
   let summary;
   if (n === 0) summary = 'No numbers yet.';
   else if (kind !== 'grouped') {
@@ -164,6 +178,7 @@ export function columnChart({
     summary = `${s.map((one) => `${one.label}: ${valueFormat(one.values.reduce((a, b) => a + b, 0))}${unit}`).join('. ')}.`;
   }
 
+  // The "Show the numbers" table: one row per period, one column per series (and a total).
   const withTotal = kind === 'stacked' && s.length > 1;
   const head = [firstHead, ...s.map((one) => one.label), ...(withTotal ? ['Total'] : [])];
   const rows = labels.map((_, j) => [nameOf(j), ...s.map((one) => valueFormat(one.values[j])), ...(withTotal ? [valueFormat(totals[j])] : [])]);

@@ -8,6 +8,9 @@
   why.
   Locals: table, preview { key, href, title, how, needsReason, refusal, blockers
   [{label, one, count, rows [{title, href}], href}] }, reason, errors.
+  Rendered by GET /admin/data/:table/:key/delete, and again when the POST is refused
+  (routes/admin/data-tables.js; services/data.js deletePreview). Three outcomes: a
+  refusal (no button), blockers (links to them, no button), or the form.
 %><%
   const t = table;
   const p = preview;
@@ -25,6 +28,7 @@
 <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors._form %></p></div>
 <% } %>
 
+<%# What Delete does for this table (tables.js deleteHow), always shown first. -%>
 <section class="admin-section" aria-labelledby="delete-what-title">
   <h2 id="delete-what-title">What happens</h2>
   <p><%= p.how %></p>
@@ -51,6 +55,10 @@
   <p class="button-row"><a class="button" href="<%= p.href %>">Back to the <%= t.one %></a></p>
 </section>
 <% } else { %>
+<%#
+  The confirmation form. The reason goes into the append-only activity history, so the
+  help text asks for no names or contact details.
+-%>
 <form method="post" action="<%= p.href %>/delete" class="panel">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <div class="field">
