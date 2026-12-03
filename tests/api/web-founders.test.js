@@ -142,3 +142,76 @@ describe('adding and removing a founder in the Website editor', () => {
     assert.deepEqual(got.map((c) => c.name), ['Corey A. Lindley', 'Janis Lindley']);
   });
 });
+
+// The starting items keep their committed portrait through every later edit (review
+// finding): an image save, a decorative tick, framing and a Restore all write new
+// versions with no library photo, and the card must still draw the portrait.
+describe('a starting founder’s committed photo survives edits and Restore (R57)', () => {
+  let admin;
+  let coreyKey;
+  before(async () => {
+    await dropList();
+    // A database whose old fixed photo blocks still show their illustration.
+    for (const who of ['corey', 'janis']) {
+      const b = await db('content_blocks').where({ key: `about.founders.${who}.photo` }).first('id');
+      const v1 = await db('content_versions').where({ block_id: b.id, version_no: 1 }).first('id');
+      await db('content_blocks').where({ id: b.id }).update({ draft_version_id: v1.id, published_version_id: v1.id });
+    }
+    await cms.syncRegistry();
+    cms.clearCache();
+    admin = await session(['admin']);
+    const items = await db('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').where('l.key', LIST).orderBy('i.sort_order').pluck('i.id');
+    coreyKey = `${LIST}.${items[0]}.photo`;
+  });
+
+  const coreySrc = async () => {
+    cms.clearCache();
+    return cards(await about())[0].src?.replace(/\?v=[0-9a-f]{10}$/, '') ?? null;
+  };
+  const publishAbout = () => send(admin, 'post', '/api/admin/content/publish', { page: 'About' }).expect(200);
+
+  test('a new description, published: the portrait is still drawn', async () => {
+    assert.equal(await coreySrc(), '/img/about/corey-lindley.jpg');
+    await send(admin, 'put', `/api/admin/content/blocks/${encodeURIComponent(coreyKey)}`, { altText: 'Corey Lindley in Honiara' }).expect(200);
+    await publishAbout();
+    assert.equal(await coreySrc(), '/img/about/corey-lindley.jpg');
+    cms.clearCache();
+    const img = (await about()).querySelector('.founder img.founder__photo');
+    assert.equal(img.getAttribute('alt'), 'Corey Lindley in Honiara');
+  });
+
+  test('ticked decorative, then framed: still drawn', async () => {
+    await send(admin, 'put', `/api/admin/content/blocks/${encodeURIComponent(coreyKey)}`, { decorative: true }).expect(200);
+    await publishAbout();
+    assert.equal(await coreySrc(), '/img/about/corey-lindley.jpg');
+    await send(admin, 'put', `/api/admin/content/blocks/${encodeURIComponent(coreyKey)}`, { decorative: false, focalX: 40, focalY: 30 }).expect(200);
+    await publishAbout();
+    assert.equal(await coreySrc(), '/img/about/corey-lindley.jpg');
+  });
+
+  test('Restore of version 1, published: still drawn', async () => {
+    const versions = await send(admin, 'get', `/api/admin/content/blocks/${encodeURIComponent(coreyKey)}/versions`).expect(200);
+    const v1 = versions.body.versions.find((v) => v.versionNo === 1);
+    await send(admin, 'post', `/api/admin/content/blocks/${encodeURIComponent(coreyKey)}/restore/${v1.id}`, {}).expect(200);
+    await publishAbout();
+    assert.equal(await coreySrc(), '/img/about/corey-lindley.jpg');
+  });
+});
+
+// The fixed blocks the list replaced keep href null in their code default, as their
+// stored version 1 has on production, so a boot does not republish them (review finding).
+describe('the old fixed photo blocks are not refreshed by a boot', () => {
+  test('their starting version has no href, and a sync writes no content.publish for them', async () => {
+    for (const who of ['corey', 'janis']) {
+      const row = await db('content_blocks as b').join('content_versions as v', 'v.block_id', 'b.id').where('b.key', `about.founders.${who}.photo`).andWhere('v.version_no', 1).first('v.href');
+      assert.equal(row.href, null, `${who}: version 1 has no href`);
+    }
+    // Production's stored version 1 (written before the polish) has href null.
+    const corey = await db('content_blocks').where({ key: 'about.founders.corey.photo' }).first('id');
+    await db('content_versions').where({ block_id: corey.id, version_no: 1 }).update({ href: null });
+    const before = await db('audit_log').where({ action: 'content.publish', actor_label: 'system' }).count({ n: '*' }).first();
+    await cms.syncRegistry();
+    const afterSync = await db('audit_log').where({ action: 'content.publish', actor_label: 'system' }).count({ n: '*' }).first();
+    assert.equal(Number(afterSync.n), Number(before.n));
+  });
+});

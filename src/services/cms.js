@@ -323,8 +323,10 @@ function versionColumns(v, m, u) {
 const BLOCKS_SQL = `
   select b.id, b.key, b.block_type, b.is_placeholder,
          ${versionColumns('p', 'pm', 'pu')},
-         ${versionColumns('d', 'dm', 'du')}
+         ${versionColumns('d', 'dm', 'du')},
+         s.href as start_href
   from content_blocks b
+  left join content_versions s on s.block_id = b.id and s.version_no = 1 and b.block_type = 'image'
   left join content_versions p on p.id = b.published_version_id
   left join media pm on pm.id = p.media_id
   left join v_media_public_usable pu on pu.media_id = p.media_id
@@ -354,8 +356,12 @@ function rawVersion(row, p) {
 // A list item's picture that came with the site (final polish R57): a founder card made
 // from a list's defaultItems keeps the committed photo (public/img/about) its fixed block
 // showed, because a list field has no default picture of its own (DECISIONS §48). The
-// image version stores that path in href (unused by images otherwise), and only a path
-// some list declares in its defaultItems is ever drawn, so href can't point anywhere else.
+// item's version 1 stores that path in href (unused by images otherwise), and only a
+// path some list declares in its defaultItems is ever drawn, so href can't point anywhere
+// else. That starting picture is the item's own default: like a fixed block's
+// illustration, it shows whenever no library photo is chosen, so a later save (a new
+// description, a decorative tick, framing, a Restore), which versions.js writes with
+// href null, never loses it.
 const COMMITTED_PICTURES = new Map(
   LISTS.flatMap((l) =>
     (l.defaultItems ?? []).flatMap((item) =>
@@ -371,9 +377,12 @@ function committedPicture(href) {
 
 // Framing (DECISIONS §62) belongs to the version that chose it, so it travels with the
 // picture: a fallback to an older version (§9.9) shows that version's framing.
-function imageOf(v, fellBack = false) {
+function imageOf(v, fellBack = false, startHref = null) {
   const focal = v.fx != null && v.fy != null ? { focalX: v.fx, focalY: v.fy } : { focalX: null, focalY: null };
-  if (!v.media) return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack, committed: committedPicture(v.href), ...focal };
+  if (!v.media) {
+    const committed = committedPicture(v.href) ?? committedPicture(startHref);
+    return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack, committed, ...focal };
+  }
   return { mediaId: v.media, width: v.w, height: v.h, alt: v.alt ?? v.mediaAlt, decorative: v.decorative, fellBack, ...focal };
 }
 
@@ -383,10 +392,10 @@ function imageOf(v, fellBack = false) {
  * which versions were once live, so "previous" is the newest older version whose image
  * is usable now (or that used the default illustration).
  */
-function fallbackImage(older) {
+function fallbackImage(older, startHref = null) {
   const v = older.find((o) => !o.media || o.usable);
-  if (!v) return { mediaId: null, width: null, height: null, alt: null, decorative: false, fellBack: true, focalX: null, focalY: null };
-  return imageOf(v, true);
+  if (!v) return { mediaId: null, width: null, height: null, alt: null, decorative: false, fellBack: true, committed: committedPicture(startHref), focalX: null, focalY: null };
+  return imageOf(v, true, startHref);
 }
 
 async function readSnapshot() {
@@ -431,8 +440,8 @@ async function readSnapshot() {
       if (row.block_type === 'rich_text') out.html = sanitizeRich(v.text);
       if (row.block_type === 'image') {
         out.image = v.media && !v.usable
-          ? fallbackImage((olderByBlock.get(row.id) ?? []).filter((o) => o.no < v.no))
-          : imageOf(v);
+          ? fallbackImage((olderByBlock.get(row.id) ?? []).filter((o) => o.no < v.no), row.start_href)
+          : imageOf(v, false, row.start_href);
       }
       return out;
     };
@@ -1068,8 +1077,13 @@ export function helpersFor(req) {
 // ---------------------------------------------------------------------------------
 // Registry sync (§8.1)
 
-/** content_versions columns for a declared default (or a list item's starting value). */
-function versionColumnsFor(type, value) {
+/**
+ * content_versions columns for a declared default (or a list item's starting value).
+ * `listItem`: a list item's field (createItem), the only place a committed picture's
+ * path is stored (R57); a fixed block's default keeps href null, as its stored
+ * version 1 has, so refreshUntouched never sees it as changed.
+ */
+function versionColumnsFor(type, value, { listItem = false } = {}) {
   switch (type) {
     case 'text':
       return { text_value: String(value ?? ''), media_id: null, alt_text: null, decorative: false, href: null };
@@ -1086,7 +1100,7 @@ function versionColumnsFor(type, value) {
         media_id: value?.mediaId ?? null,
         alt_text: value?.alt || null,
         decorative: Boolean(value?.decorative),
-        href: !value?.mediaId && committedPicture(value?.src) ? value.src : null,
+        href: listItem && !value?.mediaId && committedPicture(value?.src) ? value.src : null,
       };
       if (value?.focalX != null && value?.focalY != null) Object.assign(cols, { focal_x: value.focalX, focal_y: value.focalY });
       return cols;
@@ -1124,7 +1138,7 @@ async function insertBlocks(trx, specs, { publish, userId = null, changeNote }) 
     .insert(
       blocks.map((b) => {
         const s = byKey.get(b.key);
-        return { block_id: b.id, version_no: 1, ...versionColumnsFor(s.type, s.value), created_by: userId, change_note: changeNote };
+        return { block_id: b.id, version_no: 1, ...versionColumnsFor(s.type, s.value, { listItem: Boolean(s.listItem) }), created_by: userId, change_note: changeNote };
       }),
     )
     .returning(['id', 'block_id']);
@@ -1157,6 +1171,7 @@ async function createItem(trx, list, listId, values, { status, userId, changeNot
       maxLength: f.maxLength,
       required: f.required,
       value: values[f.name] ?? EMPTY_BY_TYPE[f.type],
+      listItem: true,
     })),
     { publish: status === 'published', userId, changeNote },
   );
