@@ -416,6 +416,7 @@ export async function createStory(projectId, input, opts = {}) {
   return db.transaction(async (trx) => {
     const project = await trx('projects').where({ id: pid }).first('id', 'is_example');
     if (!project) throw new HttpError(404, 'not_found', 'That project was not found.');
+    await refuseDeletedProject(trx, pid);
 
     let report = null;
     if (data.reportId) {
@@ -528,7 +529,17 @@ async function lockStory(trx, id, { projectId, withConsent = false } = {}) {
   if (!story || (projectId != null && story.project_id !== parseProjectId(projectId))) {
     throw new HttpError(404, 'not_found', 'That story was not found.');
   }
+  await refuseDeletedProject(trx, story.project_id);
   return { story, consent };
+}
+
+/**
+ * R18: a story of a project in Recently deleted is not changed, started or put on the
+ * website until the project is restored (409).
+ */
+async function refuseDeletedProject(trx, projectId) {
+  const p = await trx('projects').where({ id: projectId }).first('deleted_at');
+  if (p?.deleted_at) throw new HttpError(409, 'project_deleted', 'This story’s project is in Recently deleted. Restore the project first.');
 }
 
 function refuseWithdrawn(story) {
@@ -765,13 +776,17 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
   const pid = projectId == null || projectId === '' ? null : projectIdSchema.safeParse(projectId).data ?? null;
   const names = can(user, 'consent.manage');
   const mayPublish = can(user, 'website.publish');
+  // R18: one project's stories, when it is in Recently deleted, are for admins only.
+  const onlyOpenProject = (q) => {
+    if (!can(user, 'projects.delete')) q.whereNull('p.deleted_at');
+  };
   const [waiting, stories] = await Promise.all([
     db('field_reports as fr')
       .join('projects as p', 'p.id', 'fr.project_id')
       .leftJoin('users as u', 'u.id', 'fr.submitted_by')
       .whereRaw(`((${STORIES_TO_CONFIRM_SQL}) or (${STORIES_SENT_BACK_SQL}))`)
       .modify((q) => {
-        if (pid) q.where('fr.project_id', pid);
+        if (pid) q.where('fr.project_id', pid).modify(onlyOpenProject);
         else q.whereRaw(liveProjectSql('p')); // D8: drafts and deleted projects leave the Stories tab
       })
       .orderByRaw("(fr.status = 'pending_review') desc, fr.received_at desc, fr.id")
@@ -786,7 +801,7 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
       .leftJoin('field_reports as fr', 'fr.id', 's.report_id')
       .leftJoin('users as fu', 'fu.id', 'fr.submitted_by')
       .modify((q) => {
-        if (pid) q.where('s.project_id', pid);
+        if (pid) q.where('s.project_id', pid).modify(onlyOpenProject);
         else q.whereRaw(liveProjectSql('p'));
       })
       .orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }])

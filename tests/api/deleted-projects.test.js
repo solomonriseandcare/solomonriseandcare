@@ -1,5 +1,5 @@
 // Final polish R17 and R18: All projects' Select more → Delete (a fresh sign-in code for
-// more than one project or any project on the website), the "Hidden from the website"
+// every Delete but a draft's: projects-decisions #14), the "Hidden from the website"
 // words and filter, the followers line, Recently deleted (Restore puts back what Delete
 // took; Delete for good keeps consent records and the audit log) and the deleted.purge
 // job's exact predicate.
@@ -201,11 +201,15 @@ describe('Select more → Delete (R17, D1)', () => {
     assert.equal(await db('projects').whereIn('id', [a.id, b.id, pub.id]).whereNotNull('deleted_at').count({ n: '*' }).first().then((r) => Number(r.n)), 0);
   });
 
-  test('one unpublished project goes after the confirm dialog alone (no code); an editor or a viewer is refused', async () => {
+  test('one hidden project needs the fresh code too (review finding); a draft does not; an editor or a viewer is refused', async () => {
     const p = await makeProject();
     await staleCode(people.admin2);
-    await form(people.admin2, '/admin/projects/bulk', { action: 'delete', ids: [String(p.id)] }).expect(303);
-    assert.ok((await db('projects').where({ id: p.id }).first()).deleted_at);
+    const asked = await form(people.admin2, '/admin/projects/bulk', { action: 'delete', ids: [String(p.id)] }).expect(303);
+    assert.match(asked.headers.location, /^\/admin\/projects\/bulk\/confirm\?action=delete&ids=\d+/);
+    assert.equal((await db('projects').where({ id: p.id }).first()).deleted_at, null);
+    const draft = await makeProject({ draft: true });
+    await form(people.admin2, '/admin/projects/bulk', { action: 'delete', ids: [String(draft.id)] }).expect(303);
+    assert.ok((await db('projects').where({ id: draft.id }).first()).deleted_at, 'a draft goes after the confirm dialog alone');
     const q = await makeProject();
     await form(people.editor, '/admin/projects/bulk', { action: 'delete', ids: [String(q.id)] }).expect(403);
     await form(people.viewer, '/admin/projects/bulk', { action: 'delete', ids: [String(q.id)] }).expect(403);
@@ -262,7 +266,7 @@ describe('Recently deleted (R18)', () => {
     await form(people.admin, '/admin/projects/deleted/bulk', { action: 'restore', ids: [String(p.id)], back: '/admin/projects/deleted' }).expect(303);
     const toast = await toastOf(people.admin, '/admin/projects/deleted');
     assert.match(toast, /^1 restored\./);
-    assert.match(toast, /check-ins? written for the days it was deleted/);
+    assert.match(toast, /\d+ upcoming check-ins? written\./);
     const back = await db('projects').where({ id: p.id }).first();
     assert.deepEqual([back.deleted_at, back.is_published, back.deleted_pin_id], [null, true, null]);
     assert.equal((await db('map_pins').where({ id: pin.id }).first()).deleted_at, null, 'the pin is back');

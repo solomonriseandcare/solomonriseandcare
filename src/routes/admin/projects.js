@@ -24,7 +24,7 @@ import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import {
   WEBSITE_FILTERS,
-  anyPublished,
+  allDrafts,
   deleteProject,
   getProjectPage,
   listDeleted,
@@ -39,6 +39,7 @@ import {
   saveProjectPage,
 } from '../../services/projects.js';
 import { FRESH_CODE_MINUTES, bulkBarLocals, bulkConfirmChoice, bulkRequest, bulkSummary, confirmHref, finishBulk, freshCodeOk, needsFreshCode, runBulk } from '../../admin/bulk.js';
+import { getSetting } from '../../services/settings.js';
 import { safeBack } from '../../admin/review-helpers.js';
 import { CHECKIN_DEFAULT_NAMES, CHECKIN_TYPE_LABELS, CHECKIN_TYPES, SCHEDULE_CHOICES, defaultCheckinName } from '../../services/checkins.js';
 import { projectTabsFor } from '../../admin/review-helpers.js';
@@ -78,6 +79,9 @@ function formErrors(err) {
 
 const isProjectId = (v) => /^\d{1,15}$/.test(String(v ?? ''));
 
+/** The staff time zone: the Projects screens' dates and times are shown in it. */
+const staffTz = () => getSetting('staff_time_zone');
+
 // ---------------------------------------------------------------------------------
 // All projects
 
@@ -100,16 +104,26 @@ router.get('/projects', canView, async (req, res) => {
     tabs,
     currentTab: 'all',
     canEdit: can(req.user, 'projects.edit'),
-    // Select more (D1, R17): Delete, for admins.
-    bulk: bulkBarLocals(req, 'projects', { post: '/admin/projects/bulk' }),
+    // Select more (D1, R17): Delete, for admins. Every Delete here goes through the
+    // confirmation page (a fresh code), so the bar asks no question of its own.
+    bulk: withoutDialog(bulkBarLocals(req, 'projects', { post: '/admin/projects/bulk' })),
     guideAnchor: 'adding-a-project',
   });
 });
 
 // ---------------------------------------------------------------------------------
-// Select more on All projects (R17): Delete. More than one project, or any project on
-// the website, needs a sign-in code from the last 15 minutes, asked on a confirmation
-// page (D1); the POST checks it again. Each project goes through deleteProject.
+// Select more on All projects (R17): Delete. Every Delete needs a sign-in code from the
+// last 15 minutes, asked on a confirmation page (D1); the POST checks it again. The one
+// exception is a draft (Drafts' Delete): it was never on the website, the map or the
+// field app. (The review found that judging "more than one, or any on the website" per
+// request let a stale session delete every project one at a time, or hide one first
+// and then delete it, with no code: projects-decisions.md #14.) Each project goes
+// through deleteProject.
+
+/** The bar's actions without the confirm dialog: the confirmation page asks instead. */
+function withoutDialog(bulk) {
+  return { ...bulk, actions: bulk.actions.map((a) => (a.value === 'delete' ? { ...a, confirm: null } : a)) };
+}
 
 function renderConfirm(req, res, { choice, post, names, message }) {
   return render(res, 'bulk-confirm', { title: choice.words.title, tabs: false, choice, post, names, message, guideAnchor: 'adding-a-project' });
@@ -124,19 +138,19 @@ router.get('/projects/bulk/confirm', canView, freshCode, async (req, res) => {
 // refused before the form is read (editor-guards.test.js, R23).
 router.post('/projects/bulk', canView, bulkRequest('projects'), async (req, res) => {
   const { ids } = req.bulk;
-  const needed = needsFreshCode(req.bulk.policy, { count: ids.length, anyPublished: await anyPublished(ids) });
+  const needed = !(await allDrafts(ids));
   if (!freshCodeOk(req, res, { needed })) return undefined;
   const results = await runBulk(ids, (id) => deleteProject(id, { req }), { log: req.log });
   return finishBulk(req, res, results);
 });
 
-// One unpublished project from its own row (Drafts' Delete): the confirm dialog asks
-// first. A project on the website goes through the confirmation page (fresh code).
+// One draft from its own row (Drafts' Delete): the confirm dialog asks first. Any other
+// project goes through the confirmation page (a fresh code), as on All projects.
 router.post('/projects/:id/delete', canDelete, async (req, res, next) => {
   if (!isProjectId(req.params.id)) return next();
   const id = req.params.id;
   const back = safeBack(req.body?.back, '/admin/projects');
-  if (await anyPublished([id])) return res.redirect(303, confirmHref('/admin/projects/bulk/confirm', { action: 'delete', ids: [String(id)] }));
+  if (!(await allDrafts([id]))) return res.redirect(303, confirmHref('/admin/projects/bulk/confirm', { action: 'delete', ids: [String(id)] }));
   try {
     await deleteProject(id, { req });
     flash(req, 'success', 'Deleted. It is in Recently deleted for 30 days, where an admin can restore it.');
@@ -151,10 +165,11 @@ router.post('/projects/:id/delete', canDelete, async (req, res, next) => {
 // Drafts (R19): projects saved with "Save as draft", until Add project.
 
 router.get('/projects/drafts', canEdit, async (req, res) => {
-  const [drafts, tabs] = await Promise.all([listDrafts(), tabsWithCounts(req, res)]);
+  const [drafts, tabs, tz] = await Promise.all([listDrafts(), tabsWithCounts(req, res), staffTz()]);
   return render(res, 'drafts', {
     title: 'Drafts',
     drafts,
+    staffTz: tz,
     tabs,
     currentTab: 'drafts',
     canEdit: true,
@@ -167,10 +182,11 @@ router.get('/projects/drafts', canEdit, async (req, res) => {
 // Recently deleted (R18, admins): Restore, and Delete for good with a fresh code.
 
 router.get('/projects/deleted', canDelete, async (req, res) => {
-  const [rows, tabs] = await Promise.all([listDeleted(), tabsWithCounts(req, res)]);
+  const [rows, tabs, tz] = await Promise.all([listDeleted(), tabsWithCounts(req, res), staffTz()]);
   return render(res, 'deleted', {
     title: 'Recently deleted',
     rows,
+    staffTz: tz,
     tabs,
     currentTab: 'deleted',
     bulk: bulkBarLocals(req, 'deleted-projects', { post: '/admin/projects/deleted/bulk' }),
@@ -193,7 +209,8 @@ router.post('/projects/deleted/bulk', canDelete, bulkRequest('deleted-projects')
       if (action === 'purge') return void (await purgeProject(id, { req }));
       const out = await restoreProject(id, { req });
       if (out.hiddenWhy) notes.push(`“${out.name}” stays hidden from the website: ${out.hiddenWhy}`);
-      if (out.checkinsAdded) notes.push(`“${out.name}”: ${out.checkinsAdded === 1 ? '1 check-in' : `${out.checkinsAdded} check-ins`} written for the days it was deleted.`);
+      // generateForProject without backfill writes days after today only.
+      if (out.checkinsAdded) notes.push(`“${out.name}”: ${out.checkinsAdded === 1 ? '1 upcoming check-in' : `${out.checkinsAdded} upcoming check-ins`} written.`);
       return undefined;
     },
     { log: req.log },
@@ -307,7 +324,11 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
   }
   const isNew = page.isNew;
   // A draft has no entries or stories yet (R19); a deleted project shows them read-only.
-  const [tabs, sections] = await Promise.all([projectTabsFor(req, res), isNew || page.isDraft ? {} : loadProjectSections(req, page.project.id)]);
+  const [tabs, sections, tz] = await Promise.all([
+    projectTabsFor(req, res),
+    isNew || page.isDraft ? {} : loadProjectSections(req, page.project.id, { readonly: Boolean(page.deleted) }),
+    staffTz(),
+  ]);
   return render(res, isNew ? 'new' : 'show', {
     ...sections,
     title: isNew ? 'New project' : page.project.name,
@@ -324,6 +345,7 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     tabs,
     // R18: a project in Recently deleted opens read-only (admins only; others get 404).
     readOnly: !page.can.edit || Boolean(page.deleted),
+    staffTz: tz,
     canRestore: Boolean(page.deleted) && can(req.user, 'projects.delete'),
     guideAnchor: 'adding-a-project',
   });
@@ -354,8 +376,11 @@ router.post('/projects/:id', canEdit, async (req, res, next) => {
   const projectId = Number(req.params.id);
   try {
     const out = await saveProjectPage(projectId, parseProjectPageForm(req.body), { req, expectedUpdatedAt: req.body.expectedUpdatedAt });
+    // A draft starts Planned, and check-ins are written only for an Active project.
     const said = out.added
-      ? 'Project added. Its field team sees it on their next sync, and its check-ins are written.'
+      ? out.project.status === 'active'
+        ? `Project added. Its field team sees it on their next sync, and its check-ins are written${out.checkinsAdded ? ` (${out.checkinsAdded})` : ''}.`
+        : 'Project added. Its field team sees it on their next sync. Its check-ins start when the project is set to Active.'
       : out.isDraft
         ? out.changed.length ? 'Draft saved.' : 'No changes: the draft was already saved.'
         : out.changed.length ? 'Saved.' : 'No changes: everything was already saved.';

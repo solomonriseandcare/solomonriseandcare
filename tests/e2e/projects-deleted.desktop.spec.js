@@ -1,6 +1,6 @@
 // Final polish R17-R19 in a real browser: All projects' Select more with the keyboard
-// (two projects on the website: the confirm dialog, then the fresh-code confirmation
-// page), Recently deleted (Restore one, Delete one for good through its page), and a
+// (two projects on the website: the fresh-code confirmation page; every Delete but a
+// draft's asks for it, so the bar has no dialog of its own), Recently deleted (Restore one, Delete one for good through its page), and a
 // draft saved from + New project, listed in Drafts and added. axe and the 24 px target
 // check on the lists with selection on, at phone and desktop width.
 

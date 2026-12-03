@@ -22,7 +22,7 @@ import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import { getSetting } from '../../services/settings.js';
-import { getProject, coverImageOptions } from '../../services/projects.js';
+import { assertProjectOpen, getProject, coverImageOptions } from '../../services/projects.js';
 import {
   STAGES,
   STAGE_LABELS,
@@ -53,7 +53,21 @@ const canPublish = requireCan('website.publish');
  */
 export async function projectSectionLocals(req, projectId) {
   const project = await getProject(projectId);
-  return { project, canEdit: can(req.user, 'projects.edit') };
+  // R18: a project in Recently deleted reaches here for admins only, read-only.
+  const deleted = Boolean(project.deletedAt);
+  return { project, projectDeleted: deleted, canEdit: can(req.user, 'projects.edit') && !deleted };
+}
+
+/**
+ * R18 in front of every page and form under a project's address (business profile,
+ * stories): a project in Recently deleted answers 404 to everyone but admins, who see
+ * it read-only; a change is refused until it is restored (409). Used by stories.js too.
+ */
+export function openProjectOnly(req, res, next) {
+  if (!/^\d{1,15}$/.test(String(req.params.id ?? ''))) return next();
+  // The pages that only lead to a change (a new story, the "take it off?" question) count as one.
+  const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method) || /\/(new|unpublish)$/.test(req.path);
+  return assertProjectOpen(req.params.id, { user: req.user, write }).then(() => next(), next);
 }
 
 /** A date-time in the staff time zone, as the version lists show it. */
@@ -99,6 +113,8 @@ function flash(req, type, message) {
 
 const GUIDE = 'stories-and-business-profiles';
 
+router.use('/projects/:id/business', openProjectOnly);
+
 async function renderBusiness(req, res, projectId, { values, details, errors = {}, detailErrors = {} } = {}) {
   if (Object.keys(errors).length || Object.keys(detailErrors).length) res.status(422);
   const [locals, business, photos, fmt] = await Promise.all([
@@ -111,7 +127,7 @@ async function renderBusiness(req, res, projectId, { values, details, errors = {
     res.status(404);
     return res.renderPage('admin/businesses/none', { ...locals, title: `${locals.project.name}: business profile`, guideAnchor: GUIDE }, { layout: 'admin' });
   }
-  const userCanPublish = can(req.user, 'website.publish');
+  const userCanPublish = can(req.user, 'website.publish') && !locals.projectDeleted;
   const working = business.working ?? { name: '', whatItDoes: null, photoMediaId: null };
   return res.renderPage(
     'admin/businesses/edit',

@@ -6,9 +6,12 @@
   entries" (the deleted.purge job never deletes those). Restore puts it back as it was
   (on the website and the map if it was); Delete for good asks for a sign-in code from
   the last 15 minutes on its own page. Select more does both for several (D1).
-  Locals: rows (services/projects.js listDeleted), tabs, currentTab, bulk.
+  Locals: rows (services/projects.js listDeleted; purgeOn is the purge job's first run
+  after the 30 days, purgeDateFor), tabs, currentTab, bulk, staffTz.
 %><%
-  const day = (d) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
+  // In the staff time zone, as every admin screen shows dates (admin/format.js).
+  const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric' });
+  const day = (d) => dayFmt.format(new Date(d));
   const purgeHref = (id) => `/admin/projects/deleted/bulk/confirm?action=purge&ids=${id}`;
 %><%- include('_head', { head: { title: 'Projects', tabs, currentTab } }) %>
 

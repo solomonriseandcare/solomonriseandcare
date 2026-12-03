@@ -183,6 +183,7 @@ export function baseSelect(q) {
       'p.public_lat as project_lat',
       'p.public_lon as project_lon',
       'p.is_example as project_is_example',
+      'p.deleted_at as project_deleted_at',
       db.raw("coalesce(nullif(su.display_name, ''), su.email::text) as submitted_by_name"),
       db.raw("coalesce(nullif(ru.display_name, ''), ru.email::text) as reviewed_by_name"),
       db.raw(`${OPEN_CONFLICT_SQL} as has_open_conflict`),
@@ -377,6 +378,7 @@ function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
     id: r.id,
     projectId: r.project_id,
     projectName: r.project_name,
+    projectDeleted: Boolean(r.project_deleted_at),
     projectPoint,
     entryType: r.entry_type,
     entryTypeLabel: ENTRY_TYPE_LABELS[r.entry_type] ?? r.entry_type,
@@ -499,10 +501,13 @@ function compareRows(a, b, ctx) {
  *   can(user, 'consent.manage'); without it only the number of records is returned
  *   (see consentsFor)
  */
-export async function getEntry(id, { consentDetails = false } = {}) {
+export async function getEntry(id, { consentDetails = false, user } = {}) {
   const reportId = parseReportId(id);
   const row = await baseSelect(db('field_reports as fr').where('fr.id', reportId)).first();
   if (!row) throw new HttpError(404, 'not_found', 'That field entry was not found.');
+  // R18: an entry of a project in Recently deleted is shown to admins only (read-only);
+  // everyone else is told it was not found. Callers that pass no user are services.
+  if (row.project_deleted_at && user !== undefined && !can(user, 'projects.delete')) throw new HttpError(404, 'not_found', 'That field entry was not found.');
   const [entry] = await decorateAll(db, [row], { consentDetails });
   const [catalog, tz, today] = await Promise.all([metricCatalog(), staffZone(), staffToday()]);
 
@@ -929,6 +934,7 @@ export async function sendBack(id, input, opts = {}) {
     const r = await lockReport(trx, reportId);
     assertWaiting(r);
     assertVersion(r, p.expectedVersion);
+    await assertProjectNotDeleted(trx, r.project_id);
     await trx('field_reports')
       .where({ id: reportId })
       .update({ status: 'needs_changes', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: p.comment });
@@ -954,6 +960,7 @@ export async function rejectEntry(id, input, opts = {}) {
     const r = await lockReport(trx, reportId);
     assertWaiting(r);
     assertVersion(r, p.expectedVersion);
+    await assertProjectNotDeleted(trx, r.project_id);
     await trx('field_reports')
       .where({ id: reportId })
       .update({ status: 'rejected', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: p.reason });
@@ -990,6 +997,9 @@ export async function withdrawEntry(id, input, opts = {}) {
     const r = await lockReport(trx, reportId);
     if (r.status !== 'approved') throw new HttpError(409, 'not_approved', 'Only an approved entry can be withdrawn.');
     assertVersion(r, p.expectedVersion);
+    // R18: withdrawing would also turn a project "kept for the record" into one the
+    // purge job deletes for good.
+    await assertProjectNotDeleted(trx, r.project_id);
     await trx('field_reports')
       .where({ id: reportId })
       .update({ status: 'withdrawn', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: p.reason });
@@ -1025,6 +1035,7 @@ export async function setPhotoDecision(id, mediaId, decisionInput, opts = {}) {
     const r = await lockReport(trx, reportId);
     if (r.status !== 'approved') throw new HttpError(409, 'not_approved', 'Decide on the photos when you approve the entry.');
     const ownEntry = decision === 'approve' && assertNotOwn(r, user);
+    await assertProjectNotDeleted(trx, r.project_id);
     // Locked so a consent link or withdrawal touching this photo waits for this
     // decision, and the "was it public?" answer below can't go stale before the update.
     const photo = await trx('media').where({ id: mid.data.toLowerCase(), report_id: reportId, kind: 'field_photo' }).whereNull('deleted_at').forUpdate().first('id', 'review_status');
@@ -1072,6 +1083,7 @@ export async function reviewPendingPhotos(id, input, opts = {}) {
     const r = await lockReport(trx, reportId);
     if (r.status !== 'approved') throw new HttpError(409, 'not_approved', 'Decide on the photos when you approve the entry.');
     const ownEntry = Object.values(p.photoDecisions).includes('approve') && assertNotOwn(r, user);
+    await assertProjectNotDeleted(trx, r.project_id);
     const { photoChanges, unreviewed, fallback } = await applyPhotoReview(trx, r, p, { user, req: opts.req, onlyPending: true });
     for (const c of photoChanges) {
       await audit(
@@ -1254,6 +1266,7 @@ export async function staffEdit(id, input, opts = {}) {
     if (['rejected', 'withdrawn'].includes(r.status)) throw new HttpError(409, 'not_editable', `This entry was ${STATUS_LABELS[r.status].toLowerCase()}, so it can no longer be changed.`);
     const ownEntry = r.status === 'approved' && assertNotOwn(r, user, 'correct');
     assertVersion(r, p.expectedVersion);
+    await assertProjectNotDeleted(trx, r.project_id);
     const before = await currentSnapshot(trx, reportId);
     const metrics = Object.fromEntries(Object.entries(p.metrics).filter(([, v]) => v != null).sort(([a], [b]) => Number(a) - Number(b)));
     const after = { ...before, visitDate: p.visitDate, note: p.note, metrics };
@@ -1323,6 +1336,7 @@ export async function resolveConflict(id, revisionId, keep, opts = {}) {
   if (!revId.success) throw new HttpError(404, 'not_found', 'That version was not found.');
   return db.transaction(async (trx) => {
     const r = await lockReport(trx, reportId);
+    await assertProjectNotDeleted(trx, r.project_id);
     const rev = await trx('field_report_revisions').where({ id: revId.data, report_id: reportId, is_conflict: true }).first();
     if (!rev) throw new HttpError(404, 'not_found', 'That version was not found.');
     if (rev.resolution) throw new HttpError(409, 'already_resolved', 'Someone already chose which version to keep. Reload the page.');

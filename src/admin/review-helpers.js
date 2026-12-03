@@ -8,17 +8,8 @@ import { can } from '../middleware/roles.js';
 import { projectsAttention } from '../services/review.js';
 import { BADGE_TEXT, tabPending } from './nav.js';
 import { item as projectsArea } from './nav/projects.js';
-import db from '../db.js';
-
-/** How many drafts and deleted projects there are (the tabs' counts, R18-R19). */
-async function stateCounts() {
-  const { rows } = await db.raw(
-    `select count(*) filter (where is_draft and deleted_at is null)::int as drafts,
-            count(*) filter (where deleted_at is not null)::int as deleted
-       from projects`,
-  );
-  return rows[0];
-}
+// The tabs' Drafts and Recently deleted counts (R18-R19): one definition, the service's.
+import { projectStateCounts as stateCounts } from '../services/projects.js';
 
 export function flash(req, type, message) {
   req.session.flash = { type, message };

@@ -45,7 +45,7 @@
   const sec = { page, values, errors, ro, isNew, isDraft };
   const back = deleted ? { href: '/admin/projects/deleted', label: 'Recently deleted' } : isDraft ? { href: '/admin/projects/drafts', label: 'Drafts' } : { href: '/admin/projects', label: 'All projects' };
   const followers = Number(page.followers ?? 0);
-  const dateWords = (d) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
+  const dateWords = (d) => new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
 %><%- include('_head', { head: { title: isNew ? 'New project' : p.name, back, tabs: false, badges } }) %>
 <% if (!isNew && !isDraft && !deleted) { %><p class="proj-followers muted" data-followers><%= followers === 1 ? '1 person follows this project' : `${followers} people follow this project` %>.</p><% } %>
 <% if (deleted) { %>
