@@ -724,7 +724,8 @@ create table checkins (
     check (skipped_at is null or coalesce(char_length(btrim(skipped_reason)), 0) > 0)
 );
 create index ix_checkins_skipped_by on checkins (skipped_by);
--- The field app's "next updates" and the daily digest select by due date (§10.2, §12).
+-- The field app's "next updates" and the staff summary email select by due date (§10.2,
+-- §12; the digest became the weekly Monday summary, job digest.send, in the redesign).
 create index ix_checkins_due_date on checkins (due_date);
 
 
@@ -1475,11 +1476,16 @@ create table crm_records (
   -- Shown as New, Contacted, In conversation, Partner/Donor, Closed (§5.2).
   status                text not null default 'new'
                           check (status in ('new', 'contacted', 'in_conversation', 'partner_donor', 'closed')),
+  -- Retired in the redesign (owners were dropped, see inquiry_types): new records get
+  -- null, Data → Tables shows it read-only, and only old rows still hold a value.
   owner_id              bigint references users (id),
   country_code          char(2) not null references countries (code),
   region                text check (char_length(region) <= 100),  -- the US state code when the country is US
   notes                 text constraint crm_records_notes_check check (char_length(notes) <= 4000),  -- Added (brief 2.5): what staff want to remember
   -- Public partner listing, only with the partner's permission (§9.4).
+  -- Retired: About → Current partners is now a Website editor list (content_lists).
+  -- src/content/first-values.js copied these rows into it once; Data → Tables shows
+  -- the four columns read-only, and no public page reads them.
   show_as_partner       boolean not null default false,
   public_name           text check (char_length(public_name) <= 200),
   public_logo_media_id  uuid references media (id),
@@ -1508,7 +1514,8 @@ create index ix_crm_records_type_status on crm_records (relationship_type, statu
 create index ix_crm_records_status on crm_records (status);
 create index ix_crm_records_last_activity on crm_records (last_activity_at desc);
 create index ix_crm_records_display_name_trgm on crm_records using gin (display_name gin_trgm_ops);
--- About → Current partners (§6.3).
+-- About → Current partners (§6.3). (Retired with show_as_partner, see above; the
+-- index stays so a fresh build matches production.)
 create index ix_crm_records_partners on crm_records (public_name) where show_as_partner;
 
 -- A person at a record who wrote in or was added by staff. Their inquiries,
@@ -1551,6 +1558,8 @@ create index ix_crm_contacts_email_trgm on crm_contacts using gin ((email::text)
 -- Added (brief 2.5, §4): a contact's emails and phones. An address belongs to one
 -- contact only (citext: compared lower-case), so a message from any of them finds the
 -- same contact.
+-- "Contact" here is the Contacts screen's word for a crm_records row (record_id), not a
+-- crm_contacts person. The intake (services/crm.js) looks an address up here first.
 create table crm_contact_emails (
   id          bigint generated always as identity primary key,
   record_id   bigint not null references crm_records (id) on delete cascade,

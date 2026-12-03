@@ -587,6 +587,11 @@ on conflict (label) do nothing;
 --                                                    never in the totals; srca_show_example_projects()
 -- "Empty" and "—" in §9.13 are stored as JSON null, meaning "not set".
 -- -----------------------------------------------------------------------------
+-- Since the admin redesign online_giving_link is no longer read: Donate's "Give online"
+-- is a website block, filled once from this setting (src/content/first-values.js).
+-- Settings with no row here (key_figures, share_kit, news_sending_enabled,
+-- project_updates_enabled, ai_features_enabled) use services/settings.js's defaults
+-- until someone first saves them; the sending and AI switches start off.
 -- Each value is a JSON literal written as SQL text: 'true' is a JSON boolean, '"..."'
 -- (double quotes inside single quotes) a JSON string, '[1, 2, 3, 4, 5]' an array.
 -- The views read show_example_data and show_example_projects only when the stored value
