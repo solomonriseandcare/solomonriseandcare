@@ -1,6 +1,23 @@
 // Who is signed in, and the guards every route uses (§4, §15). The exported names and
 // responses are the contract in docs/CONVENTIONS.md.
 //
+// app.js runs loadUser on every request after express-session (so after static files and
+// the cheap health probe). Route files then put a guard in front of each handler:
+//   requireAuth        anyone signed in
+//   requireRole(...)   one of these roles (app.js uses it to keep field-only accounts
+//                      and visitors out of all of /admin, deny by default)
+//   requireCan(cap)    a capability from roles.js (the usual guard inside /admin)
+//   requireAnyCan(...) any one of several capabilities (overview screens)
+//   requireRecentMfa   a sign-in code within the last 15 minutes (exports, role changes,
+//                      MFA resets: §15)
+//   requireFieldClient the X-SRCA-Client: field header on the field sync API
+// Answers: pages redirect to /login (401) or show the editable 403 page; /api/* gets
+// JSON {error:{code,message}} so the field app and admin scripts can branch on `code`.
+//
+// Tables read on every signed-in request: users, user_roles and roles (getSessionUser),
+// settings (require_mfa_for_field, cached), and users.last_seen_at is written at most
+// every 5 minutes (touchLastSeen).
+//
 // The session holds only ids and timestamps: userId (kept at the top level of `sess`
 // so "sign out everywhere" can delete a user's rows by an indexed lookup, §5.2) and
 // mfaAt (when MFA was last passed). Roles and status are read from the database on
@@ -77,6 +94,9 @@ function isApi(req) {
 }
 
 /**
+ * The one way every guard below refuses. 401 (not signed in): JSON for /api, else a 303
+ * to /login carrying ?next= for GET pages. 403 (signed in, not allowed): JSON for /api,
+ * else an HttpError for the error handler's editable 403 page.
  * @param {{capabilities?: string[], roles?: string[]}} [needs] what would have opened
  *   it, so the admin's 403 page can say who may (final polish R23); never sent to APIs
  */
@@ -97,6 +117,7 @@ function deny(req, res, next, status, needs) {
   return next(err);
 }
 
+/** Replace the session with an empty one under a new id (ends a session loadUser refuses). */
 function regenerate(req) {
   return new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
 }
@@ -194,7 +215,8 @@ export function requireAuth(req, res, next) {
  * addresses is checked the day it is added.
  */
 export const GUARD_INFO = Symbol.for('srca.guardInfo');
-const tagged = (handler, info) => Object.defineProperty(handler, GUARD_INFO, { value: Object.freeze(info) });
+// Attach that description to a guard (non-enumerable, frozen) and return the guard.
+const tagged =(handler, info) => Object.defineProperty(handler, GUARD_INFO, { value: Object.freeze(info) });
 
 /**
  * Requires at least one of the roles. Not signed in → as requireAuth; signed in

@@ -51,11 +51,16 @@ import { VISITOR_SESSION_MS } from './auth.js';
 
 /** The visitor token's cookie. __Host- in production for the same reason as the session's. */
 export const VISITOR_CSRF_COOKIE = config.isProd ? '__Host-srca.csrf' : 'srca.csrf';
+// Prefixed to the nonce before the HMAC, so this MAC can never be confused with another
+// use of SESSION_SECRET (express-session signs its cookie with it too); v1 allows a change.
 const VISITOR_CONTEXT = 'srca:csrf:v1:';
+// 32 random bytes in base64url are exactly 43 characters; any other cookie value is ignored.
 const NONCE = /^[A-Za-z0-9_-]{43}$/;
 
+// Methods that must never change anything, so they are never checked.
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+/** Constant-time string comparison, so response timing cannot leak a token byte by byte. */
 function safeEqual(a, b) {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
@@ -85,6 +90,7 @@ function readCookie(req, name) {
   return null;
 }
 
+// The form token for a visitor cookie value: HMAC-SHA256 under SESSION_SECRET.
 const visitorTokenFor = (nonce) => createHmac('sha256', config.sessionSecret).update(VISITOR_CONTEXT + nonce).digest('base64url');
 
 /**
@@ -154,6 +160,11 @@ function isOwnOrigin(req, origin) {
   return origin === `${req.protocol}://${req.get('host')}`;
 }
 
+/**
+ * Check 1 (see the top of this file). Returns why the request looks cross-site, or null.
+ * Origin decides when present; else Referer's origin; with neither, null (the token
+ * check alone decides).
+ */
 function originProblem(req) {
   const origin = req.get('Origin');
   if (origin !== undefined) {
@@ -200,6 +211,7 @@ function fail(req, reason) {
 const ONE_CLICK_PATH = /^\/unsubscribe\/[^/]+$/;
 const ONE_CLICK_KEY = 'List-Unsubscribe';
 const ONE_CLICK_VALUE = 'One-Click';
+// The real body is under 200 bytes; reading stops (and the exemption is refused) past this.
 const MULTIPART_MAX_BYTES = 2048;
 
 /** A parsed form body that is exactly List-Unsubscribe=One-Click. */
@@ -284,7 +296,15 @@ export function csrf(req, res, next) {
   return checkForm(req, res, next);
 }
 
-/** The Origin and token checks of every other non-GET request. */
+/**
+ * The Origin and token checks of every other non-GET request, in order:
+ *   1. Origin/Referer must be this site (for every request, the field API included);
+ *   2. the field sync exemption: /api/field/* with X-SRCA-Client: field passes once its
+ *      body is JSON or multipart (anything else is 415, since a plain HTML form could
+ *      send it);
+ *   3. the token: the session's token, or (only when nobody is signed in) a valid
+ *      visitor token. Anything else is the same 403 csrf_failed.
+ */
 function checkForm(req, res, next) {
 
   const problem = originProblem(req);

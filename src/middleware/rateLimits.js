@@ -2,9 +2,10 @@
 //
 //   signIn      10 per 15 min per IP and email, and 30 per 15 min per IP (failed
 //               attempts; /login, the MFA steps and invite acceptance)
-//   inquiryForm 5 per hour per IP, and 3 per hour per email, counting only posts the
-//               form accepted (a send-back for fixing is handed back); plus 30 posts an
-//               hour per IP over every post, send-backs included
+//   inquiryForm 20 per hour per IP (§15 said 5; final polish call 26 raised it for a
+//               classroom behind one address), and 3 per hour per email, counting only
+//               posts the form accepted (a send-back for fixing is handed back); plus 30
+//               posts an hour per IP over every post, send-backs included
 //   application the same three limits, kept apart from the inquiry form's (separate
 //               counts), split around multer for the upload (see below)
 //   portalLink  3 per hour per IP, and 3 per hour per email address asked for
@@ -34,6 +35,16 @@
 // On a multipart route the per-IP half goes before multer, so a client already over its
 // limit is refused before the server reads (and holds in memory) up to 10 MB of upload;
 // only the per-email half needs the parsed body.
+//
+// Where each is used: signIn in routes/auth.js; inquiryForm in routes/site/inquiries.js;
+// applicationBeforeUpload, applicationPerEmail, portalLink and portalPost in
+// routes/site/universities.js; fieldApi in routes/api/field.js; media and
+// chargeMediaBytes in routes/media.js; backstop in app.js for every request after
+// loadUser. A refusal is an HttpError 429 'rate_limited', so it looks like any other
+// error (the editable "Too many attempts" page, or JSON for /api).
+//
+// "IP" here is req.ip as app.js's trust proxy setting (2 hops: ALB, then nginx) reads
+// it from X-Forwarded-For, so it is the visitor's address, not the load balancer's.
 
 import { createHash } from 'node:crypto';
 import { rateLimit, ipKeyGenerator, MemoryStore } from 'express-rate-limit';
@@ -56,6 +67,11 @@ function quietHandler(req, res, next, options) {
   handler(req, res, next, options);
 }
 
+/**
+ * One express-rate-limit middleware with its own in-memory store (remembered in
+ * `stores` so tests can reset every count). Defaults: the draft-8 RateLimit headers and
+ * the shared 429 handler; `opts` override them.
+ */
 function limiter(opts) {
   const store = new MemoryStore();
   stores.push(store);
@@ -77,7 +93,11 @@ function emailOf(req) {
   return normalizeEmail(fromBody || req.session?.pending?.email || req.user?.email || '').slice(0, 254);
 }
 
-/** Run several limiters as one middleware, stopping at the first that answers. */
+/**
+ * Run several limiters as one middleware, stopping at the first that answers. Each
+ * limiter calls `step` when the request may go on, or step(err) with the 429; the
+ * chain then hands that to the route's own `next`.
+ */
 function chain(...middlewares) {
   return (req, res, next) => {
     let i = 0;
@@ -123,14 +143,15 @@ const signInPerIp = limiter({
 export const signIn = chain(signInPerIp, signInPerIpEmail);
 
 // ---------------------------------------------------------------------------------
-// The public forms (§15: 5 per hour per IP, 3 per hour per email), final sweep BB-3/FP-1.
+// The public forms (§15: 5 per hour per IP, now 20 after call 26; 3 per hour per
+// email), final sweep BB-3/FP-1.
 //
 // The inquiry form and the University application each have their own counts: a few
 // contact forms from a classroom or campus address must not block that address's
 // applications for an hour, and three posts naming someone's email on one form must not
 // block that person on the other.
 //
-// The 5 and the 3 count only posts the form took. A form sent back for fixing stores
+// The 20 and the 3 count only posts the form took. A form sent back for fixing stores
 // nothing (the route sets res.locals.formSentBack before its 303 to #…-errors), so it
 // is handed back: an applicant sent back three times can still send the fixed form, and
 // nobody can use up someone else's email allowance with invalid posts. A refused post
