@@ -406,8 +406,11 @@ async function signOut() {
   // cookie would sign this person straight back in. That run comes as soon as there is
   // signal (autoSync on `online` and on coming back to the app), or from Background Sync
   // while the app is closed (final sweep FP-5), not only the next time the app opens.
+  // The flag names who signed out (state.user is still set here), so the run that
+  // finishes it never ends the session of someone who signed in since (sync.js
+  // finishPendingLogout).
   if (!ended) {
-    await meta.set('pendingLogout', true);
+    await meta.set('pendingLogout', { userId: state.user?.id ?? null });
     registerBackgroundSync();
   }
   await clearCachedData();

@@ -193,9 +193,12 @@ export const canUseField = (roles) => Array.isArray(roles) && (roles.includes('f
 
 /**
  * Make `serverUser` the phone's current user. A different person than last time gets
- * none of the previous person's cached projects or history (§10.10). Outboxes are
- * never touched here: every outbox row carries its userId, and only the signed-in
- * person's rows are ever sent.
+ * none of the previous person's cached projects or history (§10.10), and neither does
+ * anyone when no user is cached: cached data with no user is stale by definition (a
+ * sync still running during a sign-out can write its download after clearCachedData),
+ * and on a first sign-in there is nothing to clear. Outboxes are never touched here:
+ * every outbox row carries its userId, and only the signed-in person's rows are ever
+ * sent.
  * @returns {Promise<{id:number, firstName:string, roles:string[]}>}
  */
 export async function adoptUser(serverUser) {
@@ -207,7 +210,7 @@ export async function adoptUser(serverUser) {
     email: serverUser.email ?? (current?.id === serverUser.id ? current?.email : null) ?? null,
     roles: serverUser.roles ?? [],
   };
-  if (current && current.id !== user.id) await clearCachedData();
+  if (!current || current.id !== user.id) await clearCachedData();
   if (!current || current.id !== user.id || current.firstName !== user.firstName || current.displayName !== user.displayName || current.email !== user.email || String(current.roles) !== String(user.roles)) {
     await meta.set('user', user);
     if (!current || current.id !== user.id) emit('user-changed', { userId: user.id });
@@ -276,12 +279,18 @@ async function sessionUser() {
 
 /**
  * End the server session that a sign-out made while offline could not reach (§10.10).
- * Without this, the still-valid cookie would quietly sign the person back in.
+ * Without this, the still-valid cookie would quietly sign the person back in. Only the
+ * session of the person who signed out is ended: meta pendingLogout is {userId} (app.js
+ * signOut), and when their session has already lapsed and someone else signed in at
+ * /login since, that new session is left alone. An older phone's flag (`true`) names
+ * nobody and ends whatever session the cookie holds, as before.
  */
 async function finishPendingLogout() {
+  const pending = await meta.get('pendingLogout');
+  const who = pending && typeof pending === 'object' ? (pending.userId ?? null) : null;
   const res = await request('/api/auth/session', { timeoutMs: PING_MS });
   const body = res.ok ? await readJson(res) : null;
-  if (body?.user && body.csrfToken) {
+  if (body?.user && body.csrfToken && (who == null || String(body.user.id) === String(who))) {
     const out = await request('/logout', { method: 'POST', json: {}, headers: { ...FIELD_HEADERS, 'X-CSRF-Token': body.csrfToken }, timeoutMs: REPORT_MS });
     if (!out.ok && out.status !== 401) throw new SyncStop('unreachable');
   }
