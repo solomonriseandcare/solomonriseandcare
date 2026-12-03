@@ -2,7 +2,9 @@
   Included by dashboard/index.ejs for the card of kind 'cost' (admins and View only).
   c.data is services/costs.js dashboardCost(): { connected, monthToDate, estimate,
   budget, currency, monthStart, asOf }. Two states: the figures (the UTC month so far,
-  the linear month-end estimate, the $70 budget alert) or "Not connected yet". fmt is
+  the linear month-end estimate, the $70 budget alert) or "Not connected yet". The
+  estimate is null until AWS has reported a whole day of the month; the "on track for"
+  words are then left out, as on Spending & traffic (fmt.money(null) would read $0.00). fmt is
   src/admin/format.js adminFormat (money in US dollars, dates as "Nov 1"). The icon is
   an <svg><use> of the page's symbol sheet, hidden from screen readers; the card is a
   <section> named by its heading (aria-labelledby).
@@ -13,7 +15,7 @@
   <% if (c.state === 'ok') { %>
     <% if (d.connected) { %>
     <p class="stat"><%= fmt.money(d.monthToDate) %></p>
-    <p class="stat__note">AWS, <%= fmt.date(d.monthStart) %> to today · on track for about <%= fmt.money(d.estimate) %> · budget alert at <%= fmt.money(d.budget) %></p>
+    <p class="stat__note">AWS, <%= fmt.date(d.monthStart) %> to today<% if (d.estimate != null) { %> · on track for about <%= fmt.money(d.estimate) %><% } %> · budget alert at <%= fmt.money(d.budget) %></p>
     <% } else { %>
     <p class="stat stat--words">Not connected yet</p>
     <p class="stat__note">Cost figures appear once SRCA’s AWS account allows the app to read them. See Spending &amp; traffic.</p>

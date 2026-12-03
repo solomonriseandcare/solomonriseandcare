@@ -186,3 +186,35 @@ describe('a rejected or withdrawn entry is not reopened by a late phone version'
   });
 });
 
+// ---------------------------------------------------------------------------------
+// 2. The Dashboard's cost card on the first day of a UTC month
+
+describe('the Dashboard cost card before AWS has reported a whole day of the month', () => {
+  test('has no estimate, as Spending & traffic, and does not say "on track for about $0.00"', async () => {
+    const costs = await import('../../src/services/costs.js');
+    const { adminFormat } = await import('../../src/admin/format.js');
+    // A good copy made at 06:00 UTC on 1 December: AWS has nothing for December yet.
+    await db('aws_cost_fetches').insert({ kind: 'scheduled', outcome: 'ok', detail: null, attempted_at: new Date('2026-12-01T06:00:00Z') });
+    await db('aws_cost_cache').insert({ month: '2026-11-01', service: 'Amazon Relational Database Service', amount: 30, currency: 'USD', is_estimated: false, fetched_at: new Date('2026-12-01T06:00:00Z') });
+    const now = new Date('2026-12-01T12:00:00Z');
+    const pageFigures = await costs.costPage({ now });
+    assert.equal(pageFigures.current.estimate, null, 'Spending & traffic shows no estimate yet');
+    const card = await costs.dashboardCost({ now });
+    assert.equal(card.connected, true);
+    assert.equal(card.estimate, null, 'the Dashboard shows the same: none');
+
+    const html = await ejs.renderFile(path.join(ROOT_DIR, 'src/views/admin/dashboard/_cost-card.ejs'), {
+      c: { key: 'cost', icon: 'icon-cost', title: 'Hosting cost', state: 'ok', data: card, more: null },
+      fmt: adminFormat({ now }),
+    });
+    assert.doesNotMatch(html, /on track for/);
+    assert.match(html, /to today · budget alert at \$70\.00/);
+    // With an estimate the words are there.
+    const withEstimate = await ejs.renderFile(path.join(ROOT_DIR, 'src/views/admin/dashboard/_cost-card.ejs'), {
+      c: { key: 'cost', icon: 'icon-cost', title: 'Hosting cost', state: 'ok', data: { ...card, estimate: 61.5 }, more: null },
+      fmt: adminFormat({ now }),
+    });
+    assert.match(withEstimate, /on track for about \$61\.50 · budget alert/);
+  });
+});
+

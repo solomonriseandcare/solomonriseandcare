@@ -481,7 +481,8 @@ export async function costSummary({ now = new Date() } = {}) {
  * its card: { connected, monthToDate, estimate, budget, currency, monthStart
  * 'YYYY-MM-01', asOf }. The same figures as Spending & traffic: AWS's month is the UTC
  * month, and the estimate divides by the days AWS has reported (up to yesterday, UTC),
- * not by today's date, so the two screens never disagree.
+ * not by today's date, so the two screens never disagree. estimate is null when
+ * Spending & traffic shows none either.
  */
 export async function dashboardCost({ now = new Date() } = {}) {
   const s = await costSummary({ now });
@@ -489,9 +490,10 @@ export async function dashboardCost({ now = new Date() } = {}) {
   return {
     connected,
     monthToDate: s.monthToDate,
-    // Before AWS has reported a whole day of this month there is no linear estimate; the
-    // card then shows the month so far (usually $0.00) as its "on track for" figure.
-    estimate: connected ? (s.estimate ?? s.monthToDate) : null,
+    // Null before AWS has reported a whole day of this month (about the first 30 hours
+    // of each UTC month): there is no linear estimate yet, and the card then leaves out
+    // its "on track for" words, as Spending & traffic does.
+    estimate: connected ? s.estimate : null,
     budget: s.budget,
     currency: 'USD',
     monthStart: firstOfMonthUtc(now),
