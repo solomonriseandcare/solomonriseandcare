@@ -211,7 +211,9 @@ HTTPS (or `localhost`) for its offline features and the camera.
 you turn the examples on: in the admin open **Website → Projects on the website**, switch on
 **Show example projects on the website** and press **Save**. Example projects shown this way
 never count in SRCA's public totals, so the figures on Home, Our impact and Reports and
-documents stay at 0 until real entries are approved. `show_example_data` (**Data → Tables →
+documents stay at 0 until real entries are approved. They carry an **Example** label unless
+**Mark example projects with an Example label**, in the same card, is switched off (it is on
+until an admin turns it off; the admin keeps its labels either way). `show_example_data` (**Data → Tables →
 Settings**; `db:migrate` sets it to `false`) goes further: set to `true`, it counts the example
 data everywhere, in the admin's badges and Dashboard and also in the public totals and the
 three impact numbers on Home, so leave it off to see the site as it will look with real data.

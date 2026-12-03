@@ -8035,3 +8035,41 @@ stays as the section cited describes it.
    recorded the opt-in; capitalised words are removed from story text before Claude.
 10. The privacy page's words about Claude stay as built: story text is sent "without names"
     (`src/content/pages/privacy.js`, `docs/PRIVACY_POLICY.md`).
+
+## 151. Example projects without an "Example" label, as an admin's choice (Julian, 2026-12-03)
+
+Julian decided on 2026-12-03 that example projects shown on the public website beside SRCA's own
+("Show example projects on the website", D7, R56) must be able to show with no "Example" label at
+all. It is a choice an admin can turn back on, not a removal:
+
+1. **One new setting, `label_example_projects`** (boolean, in `src/services/settings.js` with the
+   others, validated, cached and audited `settings.update` like every setting, named "Mark example
+   projects with an Example label" in Activity history). **The default keeps the labels on**: a
+   missing row means on, so deploying the change (code only, no migration) changes nothing on the
+   site until an admin turns it off.
+2. **The switch** is in Website → Projects on the website, in the Example projects card, beside
+   "Show example projects on the website", saved with the card by the same `settings.manage`
+   capability (a Website editor sees it read-only). The card now posts the values it was drawn
+   with (`was_show`, `was_label`), the lost-update guard of Settings → Organization: a save writes
+   only the switches this person changed. A post from a page drawn before the label switch existed
+   leaves the label alone.
+3. **With the labels off, no public surface marks an example**, whatever made it public (the
+   example projects of the switch, or every example row while `show_example_data` is on):
+   `middleware/cmsLocals.js` puts the setting on every page as `exampleLabels`, and every
+   `global.example_badge` badge in `src/views/public` and `src/views/partials/public` checks it, as
+   do the inquiry form's "Example" group (example projects then join the one list) and the Home
+   tour (no "Example data" chip, `home.outro.text` rather than `home.outro.text_example`, no
+   `home.outro.example_note`). `#story` carries `data-example-labels="0"`, the CSP-safe page data
+   `public/js/map/tour.js` reads, so the cards and dots it draws carry no badge and no "(Example)".
+4. **Everything else about examples stays as it was:** they never count in public totals, the three
+   figures, Donate, follows, emails or the field app; `show_example_projects` still decides whether
+   they appear at all; the admin keeps its Example badges, because staff must always know which
+   projects are samples. The public JSON (`/api/public/results`, `/api/public/map-pins`) is
+   unchanged and still flags `isExample`, so a partner reading it can't take an example for SRCA's
+   work. No email to the public or share kit flyer carried an example marker (examples never reach
+   them), so none needed changing.
+
+`tests/api/example-labels.test.js` and `tests/e2e/example-labels.desktop.spec.js` check both states;
+every earlier test runs with the default and stays as it was, apart from two pinned lists: the
+defaults in `tests/api/settings.test.js` gain the new key, and `tests/api/docs.test.js` counts this
+section.
