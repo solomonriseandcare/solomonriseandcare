@@ -135,7 +135,7 @@ describe('who can open the admin', () => {
   });
 
   test('a Website editor gets 403 everywhere but the Website, their Settings and the guide, and the page says who can open it', async () => {
-    for (const path of ['/admin/inquiries', '/admin/projects', '/admin/board', '/admin/team', '/admin/activity', '/admin/data', '/admin/settings/organization']) {
+    for (const path of ['/admin/inquiries', '/admin/projects', '/admin/board/problems', '/admin/team', '/admin/activity', '/admin/data', '/admin/settings/organization']) {
       const res = await people.editor.get(path);
       assert.equal(res.status, 403, path);
       assert.match(res.text, /data-cms-key="errors\.forbidden\.title"/, path);

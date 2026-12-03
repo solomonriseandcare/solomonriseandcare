@@ -70,7 +70,7 @@ describe('Display', () => {
     assert.equal(prefs.notify.inquiries.on, true, 'notifications kept');
     // Any admin page: the shell's layout writes the choices on <html> (MASTER_PLAN §3.3).
     // A tree without the new layout yet shows none of them, and that is all it checks.
-    for (const url of ['/admin/settings', '/admin/board']) {
+    for (const url of ['/admin/settings', '/admin/board/problems']) {
       const html = (await editor.get(url).expect(200)).text;
       const tag = /<html[^>]*>/.exec(html)[0];
       if (/data-text-size=/.test(tag)) {

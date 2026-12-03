@@ -694,11 +694,16 @@ export async function mediaUses(conn, mediaId) {
   }
   const apps = await conn('application_files as af').join('applications as a', 'a.id', 'af.application_id').where('af.media_id', mediaId).select('a.id', 'a.team_name');
   for (const a of apps) {
-    out.push({ kind: 'application_file', kindLabel: USE_KIND_LABELS.application_file, id: a.id, label: `University application: ${a.team_name}`, href: '/admin/board', live: false, draft: false });
+    out.push({ kind: 'application_file', kindLabel: USE_KIND_LABELS.application_file, id: a.id, label: `University application: ${a.team_name}`, href: `/admin/board/applications/${a.id}`, live: false, draft: false });
   }
-  const reports = await conn('progress_report_files').where({ media_id: mediaId }).select('progress_report_id as id');
+  // R28 (board-requests 1): the application's own page, at the milestone's report.
+  const reports = await conn('progress_report_files as f')
+    .join('progress_reports as pr', 'pr.id', 'f.progress_report_id')
+    .join('milestones as m', 'm.id', 'pr.milestone_id')
+    .where('f.media_id', mediaId)
+    .select('f.progress_report_id as id', 'm.application_id', 'm.id as milestone_id');
   for (const r of reports) {
-    out.push({ kind: 'progress_report_file', kindLabel: USE_KIND_LABELS.progress_report_file, id: r.id, label: 'University progress report', href: '/admin/board', live: false, draft: false });
+    out.push({ kind: 'progress_report_file', kindLabel: USE_KIND_LABELS.progress_report_file, id: r.id, label: 'University progress report', href: `/admin/board/applications/${r.application_id}#milestone-${r.milestone_id}`, live: false, draft: false });
   }
   const help = await conn('field_help_messages').where({ media_id: mediaId }).orderBy('id').select('id');
   for (const h of help) {

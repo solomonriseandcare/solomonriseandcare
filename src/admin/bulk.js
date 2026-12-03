@@ -158,9 +158,10 @@ export const BULK_LISTS = Object.freeze({
     noun: ['problem', 'problems'],
     ids: 'number',
     actions: {
-      close: action({ label: 'Close', capability: 'board.manage', done: 'closed' }),
+      // Board review (board-requests 7): both change what the public sees, so they ask first (D1).
+      close: action({ label: 'Close', capability: 'board.manage', done: 'closed', confirm: 'Close {count}? Teams can no longer apply to them.' }),
       archive: action({ label: 'Archive', capability: 'board.manage', done: 'archived', confirm: 'Archive {count}? They move to Archived, where you can unarchive them.' }),
-      unarchive: action({ label: 'Unarchive', capability: 'board.manage', icon: 'i-restore', done: 'unarchived' }),
+      unarchive: action({ label: 'Unarchive', capability: 'board.manage', icon: 'i-restore', done: 'unarchived', confirm: 'Unarchive {count}? Each comes back as it was when archived: closed, with its page on the website, or a draft, off the website.' }),
     },
   }),
 });

@@ -51,7 +51,7 @@ test('the sidebar, its Tab order and targets, and axe on three screens', async (
   const [{ n }] = await query("select count(*)::int as n from field_reports where status = 'pending_review' and entry_type <> 'story'");
   if (n > 0) await expect(page.locator('[data-admin-area="projects"] .side-badge')).toBeVisible();
 
-  for (const path of ['/admin/board', '/admin/guide']) {
+  for (const path of ['/admin/board/problems', '/admin/guide']) {
     await page.goto(path);
     await expect(page.locator('main#main h1')).toBeVisible();
     expect(await seriousViolations(page), path).toEqual([]);

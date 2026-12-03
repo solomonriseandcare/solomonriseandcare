@@ -36,7 +36,7 @@ test('every screen of the four areas passes axe and fits a phone', async ({ page
   for (const url of [
     `/admin/team?person=${person.id}`,
     `/admin/team/help?message=${HELP_ID}`,
-    `/admin/board${app ? `?app=${app.id}` : ''}`,
+    app ? `/admin/board/applications/${app.id}` : '/admin/board/problems',
     '/admin/board/problems',
     `/admin/activity${entry ? `?entry=${entry.id}` : ''}`,
     '/admin/settings',

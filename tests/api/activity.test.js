@@ -825,7 +825,7 @@ describe('(h) carried over from the first Activity history (DECISIONS §59, §61
     assert.equal(activity.directItemHref('setting', 'business_days'), null);
     assert.equal(activity.directItemHref('setting', 'notification_email'), '/admin/settings/organization');
     assert.equal(activity.directItemHref('user', '12'), '/admin/team?person=12#person');
-    assert.equal(activity.directItemHref('application', '7'), '/admin/board?app=7#application');
+    assert.equal(activity.directItemHref('application', '7'), '/admin/board/applications/7');
     assert.equal(activity.directItemHref('project', '<x>'), null);
     assert.equal(activity.directItemHref('legacy_thing', 'abc'), null);
     assert.deepEqual(await mineOn('?entityType=legacy_thing&entityId=abc'), [ids.unknown]);

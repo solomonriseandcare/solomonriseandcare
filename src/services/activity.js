@@ -793,7 +793,7 @@ const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'en
  */
 const SCREENS = {
   user: { href: (id) => (id ? adminLinks.team.person(id) : adminLinks.team.home()), label: 'Team → People' },
-  application: { href: (id) => adminLinks.board.applicationPanel(id), label: 'University board → Applications' },
+  application: { href: (id) => adminLinks.board.applicationPanel(id), label: 'University board → Application' },
   field_help_message: { href: (id) => adminLinks.team.helpMessage(id), label: 'Team → Field app help' },
   project: { href: (id) => adminLinks.projects.project(id), label: 'Projects → All projects' },
   // Photos & files is gone (brief §2.13): pictures are chosen where they are used.
@@ -806,7 +806,7 @@ const SCREENS = {
   crm_contact: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
   crm_note: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
   inquiry: { href: (id) => adminLinks.inquiries.message({ id }), label: 'Inquiries → Messages' },
-  milestone: { needs: 'application_id', href: (id, row) => adminLinks.board.application(row.application_id), label: 'University board → Applications' },
+  milestone: { needs: 'application_id', href: (id, row) => adminLinks.board.application(row.application_id), label: 'University board → Application' },
   open_problem: { href: (id) => `${adminLinks.board.problems()}/${id}`, label: 'University board → Open problems' },
   business_profile: { needs: 'project_id', href: (id, row) => `${adminLinks.projects.project(row.project_id)}/business`, label: 'Projects → the project’s Business profile' },
   public_document: { href: () => adminLinks.website.accountability(), label: 'Website → Accountability' },
