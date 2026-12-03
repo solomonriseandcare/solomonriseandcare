@@ -40,6 +40,47 @@
 --     ACTION, so deleting something that is still used fails, and the Data screen
 --     (§9.14) can tell the admin what still uses it.
 --   * Columns or tables added beyond §5.2 are marked "Added:" with the reason.
+--
+-- Who runs it, and how it relates to db/migrations/
+--   * A fresh database is always built from this file: `npm run db:reset` and the test
+--     helper (scripts/lib/dbsetup.mjs resetDatabase), and scripts/db-init.mjs for a new
+--     production database (infra/DB_INIT.md). db/roles.sql runs first, db/seed.sql
+--     after.
+--   * Production was built once and is then changed only by the files in
+--     db/migrations/, applied with `node scripts/db-init.mjs --migrate <file>`. Each
+--     migration's change is also folded into this file, so a fresh build and a
+--     migrated production database end up identical. tests/api/db-migrate.test.js
+--     proves it: it builds this file, applies the newest migrations, and requires the
+--     catalog (columns, constraints, indexes, triggers, view definitions, an md5 of
+--     every function body, grants) to be unchanged.
+--   * Because that test hashes function bodies, comments in this file sit above each
+--     CREATE FUNCTION, never inside a $$ ... $$ body: a comment inside a body changes
+--     the stored source and would make a fresh build differ from production.
+--
+-- Map of this file, top to bottom
+--   1. Extensions and the updated_at trigger function.
+--   2. Identity and access: users, roles, invites, MFA codes, preferences, sessions.
+--   3. Reference lists (pillars, focus areas, provinces, countries, project types).
+--   4. Projects, tags, field teams; metric definitions; check-in plans and check-ins.
+--   5. Field data: entries (field_reports) and everything hanging off them; consent;
+--      media and its bytes; field app help messages.
+--   6. Version tables of the publishable records; stories; website content (CMS);
+--      public documents; settings; map pins.
+--   7. CRM (contacts, inquiries, notes), holidays, the University project board.
+--   8. Operations: audit_log, email_log, traffic and AWS cost tables, email out
+--      (followers, suppressions, the quarterly report, AI requests, share counts).
+--   9. The publishable pointer keys, the updated_at triggers, helper functions, the
+--      computed views (§5.3) and, last, the grants (§5.4).
+--
+-- Privacy rules that live in the schema (so no app bug can break them)
+--   * Exact GPS and street addresses (projects.exact_*, field_reports.gps_*,
+--     media.gps_*) are never selected by any view; the public map point is rounded to
+--     2 decimals by a column type and a trigger (projects_public_point).
+--   * Public figures, photos and progress come only from views that filter to approved
+--     entries, live projects (not a draft, not in Recently deleted) and, unless the
+--     settings say otherwise, non-example data.
+--   * Passwords, MFA secrets, recovery codes and token links are stored only as hashes
+--     or ciphertext, and srca_readonly can't read even those columns.
 
 begin;
 set local role srca_owner;
@@ -81,7 +122,22 @@ $$;
 -- =============================================================================
 -- Identity and access (§4, §5.2, §15)
 -- =============================================================================
+-- Staff accounts for the admin site and the field app. One table for both: a person's
+-- roles (user_roles) decide which app they may use and what they may do there, and
+-- src/middleware/roles.js turns roles into capabilities. Visitors, donors and
+-- university teams never have accounts; they are CRM rows (crm_records, crm_contacts).
 
+-- One row per staff member. Written by services/users.js (invite acceptance, password
+-- and MFA changes, sign-in counters), services/team.js (Team screen) and the sign-in
+-- routes (src/routes/auth.js); read by middleware/auth.js on every signed-in request.
+-- Sign-in lockout: failed_logins counts wrong sign-in codes and recovery codes (the
+-- step after the password), and locked_until holds the account shut once it reaches
+-- the limit; a completed sign-in resets both (services/users.js). Wrong passwords are
+-- counted per address in memory instead (signInThrottle.js), so a stranger who only
+-- knows the email can't lock the owner out.
+-- status 'disabled' keeps the row (and every audit and authorship reference to it)
+-- but refuses sign-in. Most foreign keys into users keep NO ACTION, so a person who
+-- wrote anything can't be deleted by accident.
 create table users (
   id              bigint generated always as identity primary key,
   email           citext not null unique check (email ~ '^[^@\s]+@[^@\s]+$'),
@@ -111,6 +167,9 @@ create table users (
   constraint users_mfa_needs_secret check (not mfa_enabled or mfa_secret_enc is not null)
 );
 
+-- The four roles (admin, editor, viewer, field), seeded by db/seed.sql and found by
+-- key. What each may do is not stored: src/middleware/roles.js maps roles to
+-- capabilities, and the words staff see come from its ROLE_LABELS, not from label.
 create table roles (
   id          smallint generated always as identity primary key,
   key         text not null unique,
@@ -119,6 +178,9 @@ create table roles (
   updated_at  timestamptz(3) not null default now()
 );
 
+-- Which roles each person holds (a person may hold several, e.g. editor + field).
+-- Changed on the Team screen (services/team.js) and when an invite is accepted, from
+-- invite_roles. Read on every request to work out capabilities.
 create table user_roles (
   user_id     bigint not null references users (id) on delete cascade,
   role_id     smallint not null references roles (id),
@@ -133,6 +195,14 @@ create table user_roles (
 create index ix_user_roles_role_id on user_roles (role_id);
 create index ix_user_roles_granted_by on user_roles (granted_by);
 
+-- An emailed sign-up link (Team → Invite, admins; services/users.js createInvite).
+-- Inviting also makes the users row at once, with status 'invited', so the person shows
+-- on the Team screen. The link carries a random token; only its hash is kept, so a
+-- database leak can't be turned into working links. Only the newest link per person
+-- works (a new one ends the old by moving its expires_at to now). Accepting sets
+-- accepted_at, the name and password, and the roles. The hourly invites.expire job
+-- (src/jobs/auth.js) writes one user.invite_expire activity row per link that lapsed
+-- unused; it changes no invite.
 create table invites (
   id           bigint generated always as identity primary key,
   email        citext not null check (email ~ '^[^@\s]+@[^@\s]+$'),
@@ -148,6 +218,7 @@ create index ix_invites_email on invites (email);
 -- The hourly "expire invites" job (§12) only looks at open invites.
 create index ix_invites_open_expires_at on invites (expires_at) where accepted_at is null;
 
+-- The roles an invite will grant, copied into user_roles on acceptance.
 create table invite_roles (
   invite_id   bigint not null references invites (id) on delete cascade,
   role_id     smallint not null references roles (id),
@@ -156,6 +227,8 @@ create table invite_roles (
 );
 create index ix_invite_roles_role_id on invite_roles (role_id);
 
+-- One-time recovery codes shown once when a person turns on two-step sign-in. Using
+-- one sets used_at; making new ones deletes the old set first (services/users.js).
 create table mfa_recovery_codes (
   id          bigint generated always as identity primary key,
   user_id     bigint not null references users (id) on delete cascade,
@@ -166,6 +239,10 @@ create table mfa_recovery_codes (
 );
 create index ix_mfa_recovery_codes_user_id on mfa_recovery_codes (user_id);
 
+-- Written by services/preferences.js (My settings in the admin, and the field app's
+-- settings, which arrive through sync and carry field_prefs_updated_at so an older
+-- phone copy never overwrites a newer one); read by services/notify.js to decide who
+-- gets each staff email.
 -- Added (brief 2.11, 1.6): each person's own choices. No row, or a null notify_* column,
 -- means "the default for my roles" (admins get new inquiries, entries to review, field
 -- app help and the weekly summary; university applications off; everyone else off).
@@ -213,7 +290,12 @@ create index ix_session_pending_user_id on "session" ((sess -> 'pending' ->> 'us
 -- =============================================================================
 -- Reference lists (§5.2). Seeded by db/seed.sql.
 -- =============================================================================
+-- Small lists that dropdowns and filters read. Code finds rows by key or name, never
+-- by id (ids differ between databases). An admin can add or rename rows on Data →
+-- Tables; deleting a row that is still used fails on the foreign keys.
 
+-- SRCA's three pillars (Education, Basic human needs, Job creation). page_slug is the
+-- address of the public pillar page, /our-work/:pillar (src/routes/public.js).
 create table pillars (
   id          smallint generated always as identity primary key,
   key         text not null unique,
@@ -224,6 +306,9 @@ create table pillars (
   updated_at  timestamptz(3) not null default now()
 );
 
+-- A project's kind of work within a pillar (education, water, shelter, jobs). A
+-- project stores its focus area, and its pillar is always read through it, never
+-- stored twice.
 create table focus_areas (
   id          smallint generated always as identity primary key,
   key         text not null unique,
@@ -234,6 +319,8 @@ create table focus_areas (
 );
 create index ix_focus_areas_pillar_id on focus_areas (pillar_id);
 
+-- The nine provinces of the Solomon Islands and Honiara, for a project's location
+-- (the project form, the public filters and the quarterly report's facts).
 create table provinces (
   id          smallint generated always as identity primary key,
   name        text not null unique,
@@ -289,6 +376,21 @@ create index ix_project_types_default_focus_area_id on project_types (default_fo
 -- versions table (added in the "Publishable pointers" section, once both tables
 -- exist), so a record can only ever point at one of its own versions.
 
+-- A project: one piece of SRCA's work in one place (a school, a water tank, a
+-- business). The centre of the data model: check-ins, entries, stories, pins,
+-- indicators, followers and the business profile all hang off it.
+-- Written by services/projects.js (Projects screens: create, edit, publish, Save as
+-- draft, Delete to Recently deleted, Restore) and the deleted.purge job
+-- (src/jobs/deleted.js); read by nearly every screen, the field app's sync and the
+-- public pages (always through the live/published filters, see is_draft and
+-- deleted_at below).
+-- Name, slug, type, place, dates and goal are plain columns: changing them is live at
+-- once. The longer public text (summary, goals, cover photo) is versioned in
+-- project_versions and reaches the website only when published.
+-- Lifecycle: draft (is_draft) -> saved -> on the website (is_published) -> Recently
+-- deleted (deleted_at set, is_published false) -> restored, or purged after 30 days
+-- (DECISIONS §104, §105). The two CHECKs at the end make "a draft or deleted project
+-- is on the website" impossible, whoever writes the row.
 create table projects (
   id                     bigint generated always as identity primary key,
   slug                   text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 80),
@@ -400,6 +502,9 @@ create table project_tags (
 );
 create unique index ux_project_tags_name on project_tags (lower(name));
 
+-- Which tags each project carries (many to many). Our impact's tag filter
+-- (/about/impact?tag=<slug>) reads it; services/projects.js and services/projectTags.js
+-- write it.
 create table project_tag_links (
   project_id  bigint not null references projects (id) on delete cascade,
   tag_id      smallint not null references project_tags (id) on delete cascade,
@@ -409,6 +514,10 @@ create table project_tag_links (
 create index ix_project_tag_links_tag_id on project_tag_links (tag_id);
 
 -- Field staff on a project: field accounts see and post only to these (§4).
+-- This table is the field app's whole permission boundary: the field API
+-- (src/routes/api/field.js, services/sync.js) sends a field account only its assigned
+-- projects and refuses a post for any other (403 not_assigned), and
+-- src/routes/media.js lets it see those projects' photos.
 create table project_assignments (
   project_id  bigint not null references projects (id) on delete cascade,
   user_id     bigint not null references users (id) on delete cascade,
@@ -421,6 +530,21 @@ create index ix_project_assignments_user_id on project_assignments (user_id);
 -- =============================================================================
 -- Metric definitions: what each public number means (§5.2, §9.6)
 -- =============================================================================
+-- A metric ("indicator" on the screens) is a kind of number field teams report:
+-- people served, employees, hours worked. The row holds how it is counted (unit, type,
+-- aggregation, period, pillar) and whether it is approved for the website; its public
+-- words (label, meaning, how double counting is avoided) are versioned in
+-- metric_definition_versions. Written by services/metrics.js (Indicators screens);
+-- the values themselves are field_metric_values.
+--   aggregation  how values become one figure: sum adds every approved value, latest
+--                takes each project's newest value (then adds projects up), max keeps
+--                the highest (see v_public_metric_entries).
+--   period       the window the figure covers: month, quarter or year = the calendar
+--                period of the newest value; all_time = no window.
+-- A number reaches the website only when is_public, approved_at is set (an admin's
+-- "Approve for the public site") and the text has been published (v_public_metrics).
+-- Changing how it is counted clears the approval (services/metrics.js), so a changed
+-- figure leaves the website until an admin approves it again.
 
 create table metric_definitions (
   id                     bigint generated always as identity primary key,
@@ -479,7 +603,16 @@ create index ix_projects_goal_metric_id on projects (goal_metric_id);
 -- self-sustaining progress) are not stored as rule metrics. They are a fixed rule of
 -- the product, resolved by metric key in code; the *_rule_metrics tables hold only a
 -- check-in's own extra numbers, "added on top of these".
+--
+-- The flow: a project type has template rules (checkin_template_rules). Creating a
+-- project copies them into project_checkin_rules (its own plan, editable). Each night
+-- at 02:00 staff time the checkins.generate job (src/jobs/checkins.js ->
+-- services/checkins.js) writes one checkins row per due date up to 60 days ahead, and a
+-- save of a plan does the same at once for that project. Field workers' entries cover
+-- check-ins (field_report_checkins); v_checkins works out each one's state.
 
+-- A project type's suggested plan (Projects → Check-in templates). Copied, never
+-- linked live: editing a template changes only projects created afterwards.
 create table checkin_template_rules (
   id                        bigint generated always as identity primary key,
   project_type_id           bigint not null references project_types (id) on delete cascade,
@@ -511,7 +644,10 @@ create table checkin_template_rule_metrics (
 create index ix_checkin_template_rule_metrics_metric on checkin_template_rule_metrics (metric_definition_id);
 
 -- A project's own plan: copied from its type's template when the project is created,
--- then editable (§9.6).
+-- then editable (§9.6). Several rules per project are allowed, each with its entry type
+-- and how often (DECISIONS §72 as reversed in §100). An edit that changes a rule's
+-- requirements keeps the old values on an inactive copy (is_active false, end_date =
+-- its last day), so past check-ins keep the rules they were due under (see v_checkins).
 create table project_checkin_rules (
   id                        bigint generated always as identity primary key,
   project_id                bigint not null references projects (id) on delete cascade,
@@ -542,6 +678,8 @@ create table project_checkin_rules (
 create index ix_project_checkin_rules_project_id on project_checkin_rules (project_id, sort_order);
 create index ix_project_checkin_rules_from_template on project_checkin_rules (from_template_rule_id);
 
+-- Which extra numbers each of a project's check-ins asks for (copied from the template's
+-- checkin_template_rule_metrics, then editable).
 create table project_checkin_rule_metrics (
   rule_id               bigint not null references project_checkin_rules (id) on delete cascade,
   metric_definition_id  bigint not null references metric_definitions (id),
@@ -586,14 +724,30 @@ create table checkins (
     check (skipped_at is null or coalesce(char_length(btrim(skipped_reason)), 0) > 0)
 );
 create index ix_checkins_skipped_by on checkins (skipped_by);
--- The field app's "next updates" and the daily digest select by due date (§10.2, §12).
+-- The field app's "next updates" and the staff summary email select by due date (§10.2,
+-- §12; the digest became the weekly Monday summary, job digest.send, in the redesign).
 create index ix_checkins_due_date on checkins (due_date);
 
 
 -- =============================================================================
 -- Field data: entries ("posts" in the field app) and their history (§5.2, §10, §11.2)
 -- =============================================================================
+-- The flow: a field worker fills in the Entry form on the phone, offline if need be.
+-- The phone makes the uuids (entry, photos, consents) and queues the requests; when
+-- online, the field API (src/routes/api/field.js -> services/sync.js, consent.js,
+-- media.js) replays them: POST /api/field/consents writes consent_records, POST
+-- /api/field/reports writes the field_reports row with its numbers
+-- (field_metric_values) and covered check-ins (field_report_checkins) in one
+-- transaction, and PUT /api/field/photos/:id stores each photo (media + media_blobs).
+-- A resend of the same uuid is recognised and changes nothing. The entry waits as
+-- pending_review until a reviewer (Entries screen, services/review.js) approves it,
+-- sends it back with a comment (needs_changes; the worker fixes and resends, a new
+-- revision via POST /api/field/reports/:id/revisions), or rejects it. Only approved
+-- entries feed check-in progress and public figures (the views at the end).
 
+-- One entry. status: pending_review (sent, waiting) -> approved | needs_changes |
+-- rejected; withdrawn when the worker takes it back. version counts revisions, so a
+-- "Fix and resend" made from an older copy is detected (field_report_revisions).
 create table field_reports (
   id                  uuid primary key default gen_random_uuid(),  -- made on the phone (§10.6); the default serves staff-created rows
   project_id          bigint not null references projects (id),
@@ -649,7 +803,8 @@ create index ix_field_reports_status_received on field_reports (status, received
 -- to approved, or a new reviewer), so a historic self-approved row whose admin later
 -- lost the role can still be updated (a photo decision, a staff edit, check-in
 -- linking). The error is a 23514 check_violation naming the constraint, as the old
--- CHECK's was (src/services/data.js maps it).
+-- CHECK's was (src/services/data.js maps it). The decision is DECISIONS §106; Activity
+-- history flags each self-approval so it stays visible.
 create function field_reports_self_approval_admin_only() returns trigger
 language plpgsql
 set search_path = public, pg_temp
@@ -681,6 +836,11 @@ create table field_report_checkins (
 );
 create index ix_field_report_checkins_checkin_id on field_report_checkins (checkin_id);
 
+-- The numbers an entry reports, one row per metric (so an entry can't give the same
+-- number twice). value is plain numeric: the metric's value_type is checked by the
+-- field API, not here. Every public figure is built from these rows, only for
+-- approved entries (v_public_metric_entries, v_business_figures,
+-- v_project_goal_progress).
 create table field_metric_values (
   report_id             uuid not null references field_reports (id) on delete cascade,
   metric_definition_id  bigint not null references metric_definitions (id),
@@ -729,6 +889,14 @@ comment on column field_report_revisions.snapshot is
 -- =============================================================================
 -- One row per person shown in a photo, or per story subject. Names are staff-only;
 -- the public site shows a name only when allows_name is true.
+-- Recorded on the phone (POST /api/field/consents) or in the admin (People & consent,
+-- services/consent.js). Withdrawing sets withdrawn_at, withdrawn_by and a reason; the
+-- row stays, so the record of what was agreed survives (even a project's Delete for
+-- good keeps consent records, DECISIONS §104). The effect is immediate:
+-- v_media_public_usable stops listing every photo linked to it (media_consents), so
+-- /media/:id answers 404 to the public on the next request, and the same transaction
+-- withdraws the stories built on it and swaps the photo out of website places that
+-- used it (services/consent.js withdraw).
 
 create table consent_records (
   id                 uuid primary key default gen_random_uuid(),  -- made on the phone or in the admin
@@ -773,6 +941,14 @@ create index ix_consent_records_filters on consent_records (withdrawn_at, subjec
 -- =============================================================================
 -- Media: images and PDFs, bytes stored in Postgres (§3, §5.2, §8.4)
 -- =============================================================================
+-- Every picture and document: field photos from the phone, images and logos uploaded
+-- in the Website editor or Media library, PDFs for Accountability and the University
+-- board, and field app help pictures. Keeping the bytes in Postgres (no S3) means one
+-- backup holds everything and the visibility check and the bytes are read in one
+-- place: GET /media/:id (src/routes/media.js), which serves the public only what
+-- v_media_public_usable lists. Written by services/media.js and the field API.
+-- kind: field_photo (from an entry), site_image (website pictures, logos, map art),
+-- document (PDF), help_picture (attached to a field app help message, never public).
 
 create table media (
   id               uuid primary key default gen_random_uuid(),  -- photo ids are made on the phone; media URLs are public (/media/:id)
@@ -919,7 +1095,14 @@ create index ix_field_help_reply_drafts_author_id on field_help_reply_drafts (au
 -- rewritten and the tables have no updated_at. created_by is null for versions the
 -- system wrote (seeds, CMS registry defaults at boot). unique (<record>_id, id) is the
 -- target of the record's composite pointer keys.
+-- All six kinds are handled by one service, services/versions.js (saveDraft, publish,
+-- discard, restore), which is also where "Require approval before publishing" turns an
+-- editor's Publish into a request. version_no counts 1, 2, 3 per record for the
+-- History list; id is what the pointers hold.
 
+-- A project's public text: summary, goals and the chosen cover photo. A cover only
+-- shows while v_media_public_usable lists it; otherwise the page falls back to the
+-- project's newest usable photo (v_project_latest_photo).
 create table project_versions (
   id              bigint generated always as identity primary key,
   project_id      bigint not null references projects (id) on delete cascade,
@@ -960,6 +1143,8 @@ create table business_profiles (
 create index ix_business_profiles_published_by on business_profiles (published_by);
 create index ix_business_profiles_approval_requested_by on business_profiles (approval_requested_by);
 
+-- A business profile's public text: its name, what it does and its photo. Until its
+-- first version is published the public page uses the project's name.
 create table business_profile_versions (
   id                   bigint generated always as identity primary key,
   business_profile_id  bigint not null references business_profiles (id) on delete cascade,
@@ -997,6 +1182,12 @@ create index ix_metric_definition_versions_created_by on metric_definition_versi
 -- =============================================================================
 -- Stories (§5.2, §9.6, §9.7)
 -- =============================================================================
+-- A short story about a person, for a project page. It starts either from a field
+-- worker's story entry (report_id set) or in the admin, always tied to the subject's
+-- consent (consent_record_id is required). status: draft -> in_review (waiting for an
+-- admin when approval is required) -> published; withdrawn when its consent is
+-- withdrawn or staff take it down. Written by services/stories.js; the text is
+-- versioned in story_versions.
 
 create table stories (
   id                     uuid primary key default gen_random_uuid(),
@@ -1027,6 +1218,7 @@ create index ix_stories_consent_record_id on stories (consent_record_id);
 create index ix_stories_published_by on stories (published_by);
 create index ix_stories_approval_requested_by on stories (approval_requested_by);
 
+-- A story's title and body (at most 1500 characters, short enough to read on a phone).
 create table story_versions (
   id           bigint generated always as identity primary key,
   story_id     uuid not null references stories (id) on delete cascade,
@@ -1047,6 +1239,12 @@ create index ix_story_versions_created_by on story_versions (created_by);
 -- =============================================================================
 -- Blocks are declared in src/content/registry.js and inserted at boot with their
 -- default as published version 1 (§8.1).
+-- The public site never has words typed into its templates: every heading, paragraph,
+-- image and link is a content block. services/cms.js loads a page's published
+-- versions for the views (middleware/cmsLocals.js); the Website editor
+-- (services/website-editor.js) saves drafts and publishes through services/versions.js.
+-- key is "page.section.field" and never changes; is_placeholder marks a block still
+-- holding the registry's stand-in text, listed as "needs content" for staff.
 
 create table content_blocks (
   id                     bigint generated always as identity primary key,
@@ -1075,6 +1273,9 @@ create index ix_content_blocks_placeholders on content_blocks (page) where is_pl
 create index ix_content_blocks_published_by on content_blocks (published_by);
 create index ix_content_blocks_approval_requested_by on content_blocks (approval_requested_by);
 
+-- One saved value of a block. Which columns matter depends on block_type: text and
+-- rich_text use text_value; image uses media_id, alt_text, decorative and focal_x/y;
+-- link uses text_value (its words) and href.
 create table content_versions (
   id           bigint generated always as identity primary key,
   block_id     bigint not null references content_blocks (id) on delete cascade,
@@ -1113,6 +1314,10 @@ create table content_lists (
   updated_at  timestamptz(3) not null default now()
 );
 
+-- One item of a list (one FAQ, one board member). status: draft (added, not yet
+-- published), published, removed. A published item's removal or move only takes
+-- effect on Publish (pending_remove, pending_sort_order), so the live page never shows
+-- half an edit.
 create table content_list_items (
   id          bigint generated always as identity primary key,
   list_id     bigint not null references content_lists (id) on delete cascade,
@@ -1176,6 +1381,12 @@ comment on column settings.value is
 -- Map pins: featured projects and businesses on the home tour (§5.2, §7, §9.5)
 -- =============================================================================
 -- A pin has no location of its own: it is its project's public location (§9.5).
+-- The home page's map tour scrolls from stop to stop in tour_order. A pin shows to the
+-- public only when it is published, not deleted, its card text is filled in, and its
+-- project is published, has a public location and at least one approved entry (the
+-- "public gate", §7.10, applied in SQL by services/pins.js). Because the point is the
+-- project's public_lat/public_lon (rounded to about 1 km), the map can never show a
+-- household's exact spot. Written by services/pins.js (Website → Map tour).
 
 create table map_pins (
   id                     bigint generated always as identity primary key,
@@ -1208,6 +1419,11 @@ create index ix_map_pins_approval_requested_by on map_pins (approval_requested_b
 alter table projects add constraint projects_deleted_pin_id_fkey
   foreign key (deleted_pin_id) references map_pins (id) on delete set null;
 
+-- A pin's card: title, text, how far the map zooms out around it (span), the
+-- illustration drawn when there is no photo (art_key, public/js/map/art.js) and an
+-- optional photo. The card's photo is the first that qualifies: this photo while it is
+-- publicly usable and photo_consent_confirmed is ticked, then the project's newest
+-- usable field photo, else the illustration.
 create table map_pin_versions (
   id                       bigint generated always as identity primary key,
   map_pin_id               bigint not null references map_pins (id) on delete cascade,
@@ -1232,7 +1448,26 @@ create index ix_map_pin_versions_created_by on map_pin_versions (created_by);
 -- =============================================================================
 -- CRM: records, contacts, inquiries (§5.2, §9.4)
 -- =============================================================================
+-- The flow: a visitor sends a public form (Contact, Donate, Get involved, a project's
+-- "Help with this project"; POST /inquiries in src/routes/site/inquiries.js ->
+-- services/crm.js). In one transaction the service ignores an identical message sent
+-- again within 10 minutes, finds the contact by any of its addresses
+-- (crm_contact_emails; citext, so case never matters) or creates a record and contact,
+-- inserts the inquiry with its pillars and support types, flags suspected spam, and
+-- records a newsletter or project-updates yes. After commit, the thank-you auto-reply
+-- goes to the visitor and an alert to staff (services/notify.js); both are logged in
+-- email_log. Spam is stored and flagged but emails nobody. Staff then work the
+-- message in Messages and Contacts (status, notes, replies, Archive). The
+-- possible_duplicate_* columns are kept from the first build; since the redesign
+-- nothing fills them automatically.
+--   crm_records   who it is: an individual or an organisation ("Contacts" on screen)
+--   crm_contacts  the people at that record who wrote in (one primary)
+--   inquiries     each message received
+--   crm_notes     the record's timeline: notes, calls, emails sent, status changes
 
+-- One person or organisation SRCA is in touch with. Written by services/crm.js,
+-- crm-contacts.js and crm-model.js; the University board adds records for applicants
+-- (services/board.js).
 create table crm_records (
   id                    bigint generated always as identity primary key,
   display_name          text not null check (char_length(btrim(display_name)) between 1 and 200),
@@ -1242,11 +1477,16 @@ create table crm_records (
   -- Shown as New, Contacted, In conversation, Partner/Donor, Closed (§5.2).
   status                text not null default 'new'
                           check (status in ('new', 'contacted', 'in_conversation', 'partner_donor', 'closed')),
+  -- Retired in the redesign (owners were dropped, see inquiry_types): new records get
+  -- null, Data → Tables shows it read-only, and only old rows still hold a value.
   owner_id              bigint references users (id),
   country_code          char(2) not null references countries (code),
   region                text check (char_length(region) <= 100),  -- the US state code when the country is US
   notes                 text constraint crm_records_notes_check check (char_length(notes) <= 4000),  -- Added (brief 2.5): what staff want to remember
   -- Public partner listing, only with the partner's permission (§9.4).
+  -- Retired: About → Current partners is now a Website editor list (content_lists).
+  -- src/content/first-values.js copied these rows into it once; Data → Tables shows
+  -- the four columns read-only, and no public page reads them.
   show_as_partner       boolean not null default false,
   public_name           text check (char_length(public_name) <= 200),
   public_logo_media_id  uuid references media (id),
@@ -1275,9 +1515,15 @@ create index ix_crm_records_type_status on crm_records (relationship_type, statu
 create index ix_crm_records_status on crm_records (status);
 create index ix_crm_records_last_activity on crm_records (last_activity_at desc);
 create index ix_crm_records_display_name_trgm on crm_records using gin (display_name gin_trgm_ops);
--- About → Current partners (§6.3).
+-- About → Current partners (§6.3). (Retired with show_as_partner, see above; the
+-- index stays so a fresh build matches production.)
 create index ix_crm_records_partners on crm_records (public_name) where show_as_partner;
 
+-- A person at a record who wrote in or was added by staff. Their inquiries,
+-- applications and project follows point here. newsletter_opt_in records a yes to
+-- news, with when and how (form or staff); a no is the default. Unsubscribing writes
+-- an email_suppressions row (which outlives this contact) and also clears the opt-in
+-- here (services/email-suppress.js).
 create table crm_contacts (
   id                    bigint generated always as identity primary key,
   record_id             bigint not null references crm_records (id) on delete cascade,
@@ -1313,6 +1559,8 @@ create index ix_crm_contacts_email_trgm on crm_contacts using gin ((email::text)
 -- Added (brief 2.5, §4): a contact's emails and phones. An address belongs to one
 -- contact only (citext: compared lower-case), so a message from any of them finds the
 -- same contact.
+-- "Contact" here is the Contacts screen's word for a crm_records row (record_id), not a
+-- crm_contacts person. The intake (services/crm.js) looks an address up here first.
 create table crm_contact_emails (
   id          bigint generated always as identity primary key,
   record_id   bigint not null references crm_records (id) on delete cascade,
@@ -1340,17 +1588,26 @@ create unique index ux_crm_contact_phones_record_digits
 create index ix_crm_contact_phones_digits
   on crm_contact_phones ((regexp_replace(phone, '[^0-9]', '', 'g')) text_pattern_ops);
 
+-- The form's "I am a..." choices (donor, funder, business, university, ...). The key
+-- drives which form fields are required (services/crm.js); label is what visitors see.
+-- default_owner_id: §9.4's original rule ("notified on submission; all admins when
+-- null") is out of date. Owners were retired in the redesign: new-inquiry alerts go to
+-- the team inbox and to staff who have them switched on (services/notify.js), and
+-- nothing reads this column any more (tests/api/forms.test.js "owners are retired").
+-- Data → Tables shows it read-only as "Default owner (no longer used)".
 create table inquiry_types (
   id                smallint generated always as identity primary key,
   key               text not null unique,
   label             text not null,
-  default_owner_id  bigint references users (id),  -- notified on submission; all admins when null (§9.4)
+  default_owner_id  bigint references users (id),  -- retired: nothing reads it (see the note above)
   sort_order        smallint not null default 0,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz(3) not null default now()
 );
 create index ix_inquiry_types_default_owner on inquiry_types (default_owner_id);
 
+-- The form's "How would you like to help?" choices (funding, student projects, ...),
+-- several per inquiry through inquiry_support_types.
 create table support_types (
   id          smallint generated always as identity primary key,
   key         text not null unique,
@@ -1359,6 +1616,8 @@ create table support_types (
   updated_at  timestamptz(3) not null default now()
 );
 
+-- The donor and funder form's optional "How much are you thinking of giving?" bands.
+-- SRCA takes no payments in this app; this only helps staff plan the conversation.
 create table giving_ranges (
   id          smallint generated always as identity primary key,
   -- Added unique: two identical ranges in the dropdown would be meaningless, and it
@@ -1369,6 +1628,13 @@ create table giving_ranges (
   updated_at  timestamptz(3) not null default now()
 );
 
+-- One message received through a public form, or entered by staff. The Messages
+-- screen never rewrites the visitor's words; staff change its flags (spam, archived,
+-- first response) and add notes and replies around it. ip_hash is a salted hash
+-- recorded for the record, never the address itself (§15).
+-- Since the final polish the Contacts screen has no Move or Merge (DECISIONS §108), but
+-- the ON UPDATE CASCADE keys below still carry inquiries and their notes along
+-- whenever a contact's record changes (srca_crm_merge, a Data screen edit).
 create table inquiries (
   id                       bigint generated always as identity primary key,
   record_id                bigint not null references crm_records (id),
@@ -1487,7 +1753,12 @@ create index ix_crm_notes_record_timeline on crm_notes (record_id, created_at de
 create index ix_crm_notes_inquiry_id on crm_notes (inquiry_id);
 create index ix_crm_notes_author_id on crm_notes (author_id);
 
--- US public holidays from the Nager.Date API (§14), for business-day counting.
+-- Public holidays from the Nager.Date API (§14), for business-day counting (the
+-- inquiry reply limit, "Late" messages, board deadlines). Since final polish R35 the
+-- country read is the Solomon Islands, 'SB' (services/holidays.js HOLIDAY_COUNTRY);
+-- before that it was the US. US rows stored earlier stay and are simply not read.
+-- Filled by the daily holidays.refresh job (03:00 UTC, src/jobs/holidays.js); pages
+-- read only this table, never the API, so a slow or failed API never slows a page.
 create table holidays (
   date          date not null,
   country_code  char(2) not null references countries (code),
@@ -1502,7 +1773,27 @@ create index ix_holidays_country_code on holidays (country_code, date);
 -- =============================================================================
 -- University project board (§5.2, §9.10)
 -- =============================================================================
+-- SRCA posts problems university teams can work on; teams apply (or hand in finished
+-- work), staff review and score them against a rubric, decide, and follow funded work
+-- milestone by milestone. Admin side: the Board screens (src/routes/admin/board.js,
+-- services/board.js; capabilities board.view, board.manage and board.score, all
+-- admins only in src/middleware/roles.js). Public side: /universities, its apply form
+-- and a team's private portal at /universities/my/:token (src/routes/site/
+-- universities.js, services/portal.js), reached by a link whose token only exists as
+-- a hash here (applications.access_token_hash).
+-- The flow:
+--   open_problems (draft -> open -> closed -> archived)
+--     -> applications (a team's application or submission; creates or matches a CRM
+--        record and contact by email; status submitted -> under_review -> approved |
+--        declined, or withdrawn, later completed)
+--       -> application_reviews + review_scores (one review per reviewer, a score per
+--          rubric criterion; conflicts of interest can't score)
+--       -> milestones (approved applications: planned -> report_due 14 days before
+--          the due date, by the daily milestones.report_due job -> report_submitted ->
+--          approved -> funds_released, recorded with a reference; no money moves here)
+--         -> progress_reports (+ files) written by the team in the portal.
 
+-- A problem SRCA wants help with, shown on /universities while open.
 create table open_problems (
   id                     bigint generated always as identity primary key,
   slug                   text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 80),
@@ -1527,6 +1818,10 @@ create table open_problems (
 create index ix_open_problems_pillar_id on open_problems (pillar_id);
 create index ix_open_problems_status on open_problems (status);
 
+-- How a problem's applications are scored: each criterion has a weight and a maximum
+-- score. The weighted score is worked out on every read, never stored
+-- (services/board.js weightedScores): per submitted review, sum(weight x score / max)
+-- / sum(weight); per application, the mean of its reviews as a percentage.
 create table rubric_criteria (
   id           bigint generated always as identity primary key,
   problem_id   bigint not null references open_problems (id) on delete cascade,
@@ -1540,6 +1835,10 @@ create table rubric_criteria (
 );
 create index ix_rubric_criteria_problem_id on rubric_criteria (problem_id, sort_order);
 
+-- A team's application or submission for one problem, sent from the public apply form.
+-- The team never signs in: the portal link's token (32 random bytes) is emailed to the
+-- lead contact and only its SHA-256 is kept, with an expiry, so a database reader can't
+-- open anyone's portal. A new link can be asked for from the portal page.
 create table applications (
   id                       bigint generated always as identity primary key,
   problem_id               bigint not null references open_problems (id),
@@ -1593,6 +1892,8 @@ create index ix_applications_contact_id on applications (contact_id);
 create index ix_applications_decided_by on applications (decided_by);
 create index ix_applications_project_id on applications (project_id);
 
+-- The PDFs sent with an application. Never public: v_media_public_usable admits a PDF
+-- only while a published public document uses it.
 create table application_files (
   application_id  bigint not null references applications (id) on delete cascade,
   media_id        uuid not null references media (id),
@@ -1601,6 +1902,9 @@ create table application_files (
 );
 create index ix_application_files_media_id on application_files (media_id);
 
+-- One reviewer's review of one application (unique pair). A draft until submitted_at
+-- is set. Declaring a conflict of interest makes the review unable to recommend or
+-- score (the CHECK below and the two triggers after review_scores).
 create table application_reviews (
   id                    bigint generated always as identity primary key,
   application_id        bigint not null references applications (id) on delete cascade,
@@ -1619,6 +1923,7 @@ create table application_reviews (
 );
 create index ix_application_reviews_reviewer_id on application_reviews (reviewer_id);
 
+-- A review's score on one rubric criterion, with an optional comment.
 create table review_scores (
   review_id     bigint not null references application_reviews (id) on delete cascade,
   criterion_id  bigint not null references rubric_criteria (id),
@@ -1697,6 +2002,8 @@ create trigger application_reviews_conflict_guard
   when (new.conflict_of_interest and not old.conflict_of_interest)
   execute function application_reviews_conflict_guard();
 
+-- The steps of a funded piece of work, with the amount released at each. SRCA pays
+-- outside this app; releasing funds only records the date and a reference.
 create table milestones (
   id                 bigint generated always as identity primary key,
   application_id     bigint not null references applications (id) on delete cascade,
@@ -1722,6 +2029,8 @@ create index ix_milestones_approved_by on milestones (approved_by);
 -- The daily job moves milestones to report_due 14 days before the due date (§12).
 create index ix_milestones_status_due on milestones (status, due_date);
 
+-- The team's report for one milestone, written in the portal; staff accept it or ask
+-- for changes (which puts the milestone back to report_due).
 create table progress_reports (
   id                bigint generated always as identity primary key,
   milestone_id      bigint not null unique references milestones (id) on delete cascade,  -- one per milestone (§9.10)
@@ -1751,6 +2060,11 @@ create index ix_progress_report_files_media_id on progress_report_files (media_i
 
 -- Append-only at the database level: srca_app gets SELECT and INSERT only (grants at
 -- the end of this file), so even a compromised app can't rewrite history.
+-- Every change staff make, every sign-in try and every job's action writes one row,
+-- through services/audit.js audit(), in the same transaction as the change itself, so
+-- a change and its record commit or roll back together. Read by Activity history
+-- (services/activity.js) and the record history panels. Personal details are kept out
+-- of before/after where the services say so (for example about_name and GPS).
 create table audit_log (
   id             bigint generated always as identity primary key,
   at             timestamptz not null default now(),  -- when the event happened
@@ -1785,6 +2099,14 @@ comment on column audit_log.before is
 comment on column audit_log.after is
   'Intentional jsonb exception (§5.1): immutable snapshot of the changed row after the event, read whole.';
 
+-- One row per email the app tried to send, written by services/email.js sendEmail(),
+-- the record staff check when someone says an email never arrived. status: logged
+-- (EMAIL_MODE=log, nothing sent: development and tests), sent (Amazon SES accepted
+-- it; provider_message_id), failed (error says why), suppressed (the address
+-- unsubscribed from this kind), held (mail not ready yet, e.g. SES still in its
+-- sandbox; jobs retry later). It holds recipients' addresses, so the weekly
+-- email_log.prune job (Sundays 04:00 UTC, src/jobs/email.js) deletes rows older than
+-- 180 days.
 create table email_log (
   id                   bigint generated always as identity primary key,
   to_email             citext not null,
@@ -1808,6 +2130,9 @@ create index ix_email_log_related on email_log (related_type, related_id);
 -- Added (brief 2.10): Data -> Spending & traffic.
 -- Page views counted by the site itself: the address and the SRCA day are the whole row
 -- (no cookie, IP, user agent or visitor id). No updated_at: the only change is views + n.
+-- middleware/pageViews.js counts a shown public page in memory; services/pageViews.js
+-- adds the counts here with one upsert every 30 seconds and at shutdown, so a busy page
+-- never writes a row per visit.
 create table page_view_counts (
   path        text not null,
   day         date not null,
@@ -1819,7 +2144,9 @@ create table page_view_counts (
 );
 create index ix_page_view_counts_day on page_view_counts (day);
 
--- What AWS charged, by month and service, copied once a day from Cost Explorer.
+-- What AWS charged, by month and service, copied once a day from Cost Explorer by the
+-- costs.fetch job (06:00 UTC, services/costs.js), so Data → Spending never calls AWS
+-- while a page loads. A month still running is is_estimated.
 create table aws_cost_cache (
   month         date not null,
   service       text not null,
@@ -1852,6 +2179,12 @@ create index ix_aws_cost_fetches_attempted_at on aws_cost_fetches (attempted_at 
 -- Who asked for a project's update emails (R10, R12). One row per person and project;
 -- Stop sets stopped_at (a new tick restarts it). last_sent_through is the watermark: the
 -- update job sends the entries approved after it, then moves it to the run's start.
+-- The job is project_updates.send, daily at 18:00 staff time (src/jobs/project-updates.js
+-- -> services/project-follow.js). Each run takes its start time T and sends the entries
+-- approved after the watermark and at or before T; the watermark moves to T only once
+-- that email went out, so an entry approved during the run comes next evening, a held
+-- or capped email is retried, and a rerun sends nothing twice. Only live, published,
+-- non-example projects can be followed (DECISIONS §122).
 create table project_followers (
   id                 bigint generated always as identity primary key,
   project_id         bigint not null constraint project_followers_project_id_fkey references projects (id) on delete cascade,
@@ -1872,6 +2205,12 @@ create index ix_project_followers_inquiry_id on project_followers (inquiry_id);
 -- contact privacy delete (pseudonymous: named in the privacy policy). project_id only
 -- for project_updates (null = every project). account, service and staff mail never
 -- read this table.
+-- Checked by sendEmail() before every news, project-update and automatic email
+-- (services/email-suppress.js isSuppressed): 'all' stops all three kinds; 'news',
+-- 'project_updates' and 'automatic' stop their own. Written by the unsubscribe page and
+-- one-click links (services/email-links.js), and by staff (Stop news, or recording an
+-- "unsubscribe" reply). Hashing means the list never stores who unsubscribed in plain
+-- text, yet still matches the address when it comes back.
 create table email_suppressions (
   id          bigint generated always as identity primary key,
   email_hash  text not null constraint email_suppressions_email_hash_check check (email_hash ~ '^[0-9a-f]{64}$'),
@@ -1890,6 +2229,17 @@ create index ix_email_suppressions_project_id on email_suppressions (project_id)
 -- contacts. jsonb (like audit_log): body holds intro, sections[] {heading, body,
 -- project} and closing, read and written whole; facts_snapshot the public-safe facts the
 -- draft was made from.
+-- Written by services/quarterly-reports.js (Inquiries → Quarterly reports, admins).
+-- status: draft -> drafting (an AI draft is being written, services/ai-draft.js; any
+-- failure keeps the earlier draft) -> draft -> sending (one email per opted-in person,
+-- about one a second, in-process; the quarterly_report.send job, every 5 minutes,
+-- resumes a report still sending after a restart) -> sent; or cancelled. email_log is
+-- the record of who already got it, so nothing is sent twice. source says who wrote
+-- the text: the built-in template, the AI, or a person. A test send to oneself is
+-- required before the real send, and again after any edit (edited_after_test).
+-- Facts come only from services/public-safe.js (what the website already shows: no
+-- GPS, notes, CRM data or unapproved entries), and the AI gets a further-reduced shape
+-- of them (forAi): no person's name, no photos, every figure a token the app fills in.
 create table quarterly_reports (
   id                  bigint generated always as identity primary key,
   period_start        date not null,
@@ -1932,6 +2282,9 @@ comment on column quarterly_reports.facts_snapshot is
 
 -- Every AI drafting call (R14): the daily and monthly draft limits and the token log.
 -- Never the prompt or the reply text.
+-- services/ai-draft.js inserts a 'queued' row before calling Anthropic's API and sets
+-- status, tokens and finished_at afterwards; the limits are counted from these rows
+-- under an advisory lock, so ten presses of "Draft with AI" make one call.
 create table ai_requests (
   id                bigint generated always as identity primary key,
   purpose           text not null constraint ai_requests_purpose_check check (char_length(purpose) between 1 and 60),
@@ -1973,6 +2326,10 @@ create table share_click_counts (
 -- composite onto (<record>_id, id) so a record can only point at its own versions;
 -- they're added here because record and version tables reference each other.
 -- No indexes needed: the leading column of each key is the record's primary key.
+-- Example: projects (id 7, published_version_id 31) must match a project_versions row
+-- with (project_id 7, id 31); pointing project 7 at project 8's version fails.
+-- MATCH SIMPLE (the default) skips the check while the pointer is null (never
+-- published, or no draft yet).
 
 alter table projects
   add constraint projects_published_version_fk foreign key (id, published_version_id) references project_versions (project_id, id),
@@ -2005,6 +2362,9 @@ alter table map_pins
 -- Attached by looking for the column rather than listed by hand, so a table added
 -- later with an updated_at can't be forgotten. The WHEN clause skips no-op saves, so
 -- re-saving an unchanged pin doesn't invalidate someone else's optimistic lock.
+-- This loop runs once, here. A table a migration adds later gets its trigger from that
+-- migration (the db-migrate test would catch a missing one, since triggers are part of
+-- the catalog it compares). Trigger names are <table>_set_updated_at.
 
 do $$
 declare
@@ -2038,6 +2398,12 @@ create trigger users_set_updated_at before update on users for each row
 -- =============================================================================
 -- Helper functions used by the views
 -- =============================================================================
+-- The view helpers (srca_today, srca_show_example_data, srca_show_example_projects,
+-- checkin_due_dates) are STABLE or IMMUTABLE, so one query sees one answer however
+-- many rows call them, and SECURITY INVOKER (the default), so they run with the
+-- caller's rights. The settings readers read the settings table directly, so a change
+-- on the Settings or Website screen takes effect on the very next query, with no cache
+-- to clear. srca_crm_merge, which writes, sits here too.
 
 -- "Today" for check-in states (§5.3) is the date in the staff time zone (setting
 -- staff_time_zone, default Pacific/Guadalcanal, the Solomon Islands since the 2026-12
@@ -2113,6 +2479,19 @@ $$;
 --     moved. Security invoker: runs with srca_app's rights. Before deleting, it checks every
 --     single-column foreign key into crm_records, so a table added later that this
 --     function does not move makes the merge fail instead of losing rows to a cascade.
+-- Out of date since the final polish: Merge was removed from the screens, routes and
+--     services (DECISIONS §108), so no app code calls this function now. It stays because
+--     migrations only add (production has it), and its tests call it directly. The
+--     "Called by" sentence above describes the redesign build.
+-- Inputs: p_keep (the record that stays), p_other (the record merged into it and then
+--     deleted), p_main_email (a crm_contact_emails id of either record to become the main
+--     address, or null to keep p_keep's). Output: jsonb counts {persons, inquiries,
+--     applications, notes, emails, phones, phonesAlreadyThere}.
+-- Errors: 22023 for the same id twice or a main email from elsewhere, P0002 when a
+--     record does not exist, 23503 when a table it does not know still points at p_other.
+-- What does not carry over: p_other's own columns (name, kind, status, country,
+--     partner listing and archive state) go with it; only its notes text, owner (when
+--     p_keep has none), latest activity and example flag are combined into p_keep.
 create function srca_crm_merge(p_keep bigint, p_other bigint, p_main_email bigint)
 returns jsonb
 language plpgsql
@@ -2227,6 +2606,9 @@ $$;
 -- date (first + n months), never chained, so Jan 31 → Feb 28 → Mar 31 instead of
 -- drifting to the 28th. A recurring rule needs p_until (the generator passes today + 60
 -- days, capped by the rule's end_date); a 'once' rule with null p_until is unbounded.
+-- Example: start 2026-01-31, offset 0, 'monthly', interval 1, until 2026-04-30 gives
+-- 2026-01-31, 2026-02-28, 2026-03-31, 2026-04-30. A rule with an unknown schedule word
+-- can't reach here (the CHECK on schedule).
 -- Kept in SQL so the check-in generator (§12) and v_project_progress use the same
 -- schedule; the daily job can then be one idempotent statement:
 --   insert into checkins (rule_id, due_date)
@@ -2299,6 +2681,14 @@ $$;
 -- photos. There is no 'submitted' public state. public_done_by_example: the check-in is
 -- publicly done only thanks to example entries, so what it feeds carries the
 -- "Example" badge.
+-- Read by services/checkins.js (project plan screens), services/sync.js (the field
+-- app's check-in list), services/progress.js, reports.js, dashboard.js and notify.js
+-- (overdue lines in the weekly summary), and by v_project_progress below. today comes from srca_today(), so every
+-- state is judged on the staff calendar (Pacific/Guadalcanal), not the server's UTC.
+-- Worked example: due 2026-03-10 with a 7-day window, nothing sent: 'upcoming' until
+-- 03-09, 'due' 03-10 to 03-17 (due_by), 'overdue' from 03-18. An entry sent on 03-20
+-- makes it 'submitted' (public_state stays 'overdue' until approved); approval makes
+-- it 'done' in both.
 create view v_checkins as
 with today as (select srca_today() as d, srca_show_example_data() as show_examples,
                       srca_show_example_projects() as show_example_projects)
@@ -2423,6 +2813,13 @@ cross join lateral (
 --   * Check-ins an inactive rule keeps only for their entry (is_tracked false once
 --     that entry is rejected or withdrawn) count nowhere. Every list of check-ins to
 --     act on should filter is_tracked the same way (services/checkins.js does).
+-- Read by routes/public.js (project and pillar pages, the featured gate), services/
+-- pins.js (the map tour's gate), project-website.js, projects.js, progress.js,
+-- checkins.js and insights.js.
+-- Worked example: a project with two completion rules of weight 1 and 2 whose
+-- check-ins are done (weight 1) and submitted (weight 2) shows completion_pct 33
+-- (staff solid bar), completion_pct_with_submitted 100 (staff striped bar) and
+-- public_progress_pct 33 until the second entry is approved.
 create view v_project_progress as
 with ci as (
   select
@@ -2581,6 +2978,8 @@ from pct;
 -- Shared by v_public_results and v_project_results so both apply the same gate.
 -- is_percent: percentages are averaged, never added (v_public_results). unit is free
 -- text (§5.2), so both ways an admin might write it count.
+-- The label and texts are always the published version (published_version_id), never
+-- a draft: an unpublished rewording can't reach the website.
 create view v_public_metrics as
 select
   md.id,
@@ -2628,6 +3027,13 @@ where md.is_public
 -- (every project's newest for Our impact, the project's own newest for a project
 -- page), so "Hours worked" is that month's total, not a lifetime sum labelled
 -- monthly; all_time has no window.
+-- Worked example: "Employees" (latest, all_time) with business A reporting 4 then 6 and
+-- business B reporting 3: the rows that count are A's 6 and B's 3, so Our impact says 9
+-- and each business page its own figure. "Hours worked" (sum, month) with entries in
+-- October and November: only November's entries count, and their sum is the figure.
+-- Read by v_public_results, v_project_results and v_pillar_metric_entries, and directly
+-- by services/metrics.js metricSources ("Where does this number come from?") and
+-- services/pins.js.
 create view v_public_metric_entries as
 with pool as (
   select
@@ -2730,6 +3136,9 @@ from ranked;
 -- among those that make the figure (§5.3). is_example is true when the metric is an
 -- example or any of those entries is, so a real metric's figure shows the "Example"
 -- badge (§2.3) while sample entries are part of it.
+-- Read by Our impact (routes/public.js, content/pages/impact.js, services/metrics.js),
+-- the public JSON API (routes/api/public.js), services/indicator-readings.js and the
+-- public-safe facts for emails and the quarterly report (services/public-safe.js).
 create view v_public_results as
 with totals as (
   select
@@ -2779,6 +3188,10 @@ where srca_show_example_data() or not m.is_example;
 -- the period window is the project's own newest period, latest is the project's most
 -- recent value, max its highest, and a percent metric's entries are averaged as
 -- above. Only projects with at least one included entry get a row.
+-- Unlike v_public_results it does not drop example rows: an example project shown on
+-- the website (show_example_projects) gets its own figures there, badged, while the
+-- organisation-wide totals still leave them out. Callers show a project's figures
+-- only for a published project (routes/public.js, services/pins.js, public-safe.js).
 create view v_project_results as
 with totals as (
   select
@@ -2877,6 +3290,9 @@ select
 from in_period
 where aggregation <> 'max' or value = top_value;
 
+-- One row per pillar and pillar-less public metric: v_pillar_metric_entries added up
+-- the same way v_public_results adds its entries (max, average for percentages, else
+-- sum). Read by the Our work pillar pages (routes/public.js) and services/metrics.js.
 create view v_pillar_results as
 with totals as (
   select
@@ -2929,6 +3345,10 @@ where srca_show_example_data() or not m.is_example;
 -- project is an example); employees_is_example and self_sustaining_progress_is_example
 -- mark a figure taken from an example entry, so a real business's number carries the
 -- badge while it comes from sample data.
+-- It does not check whether the business's project is live or published: callers do
+-- (routes/public.js loadBusinesses requires both the profile and the project to be
+-- published, which a draft or deleted project can never be). Also read by
+-- services/businesses.js for the admin's "Where does this number come from?".
 create view v_business_figures as
 with latest as (
   select distinct on (r.project_id, md.key)
@@ -2982,6 +3402,14 @@ where srca_show_example_data() or (not bp.is_example and not p.is_example)
 --     one. The field API refuses that pair and linkMedia rewrites 'none' to 'yes', so
 --     this only catches a row written some other way (the Data screen, psql), where
 --     a refusal of photos must still win (§2.5).
+-- Read on every public /media/:id request (src/routes/media.js) and joined by every
+-- public query that shows a picture (covers, pins, business photos, website images,
+-- documents), so one rule decides what the public may see.
+-- What it does not check: the state of the photo's entry or project. A real
+-- (non-example) photo stays usable while its entry is later withdrawn or its project
+-- is a draft or in Recently deleted; pages stop linking to it because they list only
+-- published projects and approved entries, but its /media/:id address keeps
+-- answering until the photo itself is rejected, deleted or loses its consent.
 create view v_media_public_usable as
 select m.id as media_id
 from media m
@@ -3030,6 +3458,9 @@ where m.deleted_at is null
 -- the face of a project. Newest by when it was taken, else when it arrived.
 -- is_example: the photo or its entry is sample data, so a real project's card can
 -- badge an example photo (§2.3).
+-- distinct on (project_id) with the order by below keeps exactly one row per project:
+-- the newest. Read by the public project list and pages (routes/public.js), the pin
+-- cards (services/pins.js), project-website.js, projects.js and services/sync.js.
 create view v_project_latest_photo as
 select distinct on (r.project_id)
   r.project_id,
@@ -3063,6 +3494,13 @@ order by r.project_id, coalesce(m.taken_at, m.created_at) desc, m.id desc;
 --                   statement); otherwise the website shows "Ongoing since {start_year}".
 -- Always qualify progress_mode, and never select it next to v_project_progress's
 -- progress_kind (the check-in bar) under the same name.
+-- Worked example: goal "People served" (sum), target 200, approved entries 60 and 70:
+-- goal_total 130, goal_pct 65, and the project page says "130 of 200 people served".
+-- An indicator that does not add up (latest, max) reads its newest approved value.
+-- The goal does not need the indicator to be approved for the public site: setting a
+-- goal on a published project is itself the public statement (brief 2.3.5).
+-- Read by routes/public.js (project cards and pages), services/public-safe.js,
+-- progress.js, insights.js and indicator-readings.js.
 create view v_project_goal_progress as
 with goal as (
   select
@@ -3139,6 +3577,10 @@ from reading g;
 -- =============================================================================
 -- srca_app: read and write every table; read-only views; no DDL (it owns nothing and
 -- roles.sql gave it no CREATE anywhere); audit_log append-only.
+-- Not granted to anyone: TRUNCATE, REFERENCES and TRIGGER. So even srca_app can't
+-- empty a table in one statement or attach code to one. docs/DB_ROLES.md lists every
+-- grant in words; tests/api/db-roles.test.js checks them on a database built the way
+-- production is.
 grant select, insert, update, delete on all tables in schema public to srca_app;
 -- "all tables" includes views, and simple views are auto-updatable; views are outputs,
 -- so writes go to the tables. Every view in the schema, found from the catalog rather
@@ -3190,6 +3632,8 @@ grant execute on function srca_today(), srca_show_example_data(), srca_show_exam
   checkin_due_dates(date, integer, text, integer, date)
 to srca_app, srca_readonly;
 -- Merging contacts is the app's alone (Inquiries -> Contacts).
+-- (The Contacts screen's Merge was removed in the final polish, DECISIONS §108; the grant
+-- stays so production and a fresh build keep identical privileges.)
 revoke all on function srca_crm_merge(bigint, bigint, bigint) from public;
 grant execute on function srca_crm_merge(bigint, bigint, bigint) to srca_app;
 

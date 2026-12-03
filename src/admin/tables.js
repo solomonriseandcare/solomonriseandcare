@@ -443,15 +443,19 @@ T.push({
   label: 'Inquiry types',
   one: 'inquiry type',
   group: 'reference',
-  about: 'The “I am a…” choices on the contact form, and who is told about each.',
+  about: 'The “I am a…” choices on the contact form.',
   key: ['id'],
   title: ['label'],
   actions: { create: true, update: true, delete: true },
   columns: [
     idKey(),
-    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Get involved offers the six built-in code names other than “other”. Messages from the Contact page are filed as “other”, so its “Who is told about new ones” decides who hears about them. A new code name needs a change to the website’s code.' }),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Get involved offers the six built-in code names other than “other”. A new code name needs a change to the website’s code.' }),
     text('label', 'Name shown', 120, { required: true }),
-    ref('default_owner_id', 'Who is told about new ones', 'users', { help: 'Leave empty to tell every admin.' }),
+    // Retired (DECISIONS: owners are retired from routing): a new message goes to the
+    // team inbox and to staff whose inquiry emails are on in their own settings (admins
+    // start with them on; services/notify.js), and nothing reads this column. Read-only,
+    // so no one sets it believing it routes mail; a JSON save naming it gets 422.
+    ref('default_owner_id', 'Default owner (no longer used)', 'users', { readOnly: true, help: 'No longer used (2026-12 redesign). New messages go to the team inbox and to staff whose inquiry emails are on in their own settings.' }),
     int('sort_order', 'Position in lists', -32768, 32767),
     ...stamps(),
   ],
