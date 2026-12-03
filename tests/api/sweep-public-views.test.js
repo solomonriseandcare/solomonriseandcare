@@ -114,3 +114,57 @@ describe('2. Home’s project dots mark an example project', () => {
     assert.ok(strings['global.example_badge'], 'global.example_badge is in #tour-strings');
   });
 });
+
+describe('3. a submission sent back for "a link or a PDF"', () => {
+  test('the Link to your work box is marked invalid and described by the error', async () => {
+    await resetRateLimits();
+    const { id: pillarId } = await db('pillars').where({ key: 'education' }).first('id');
+    const [problem] = await db('open_problems')
+      .insert({
+        slug: `sweep-pv-problem-${tag()}`,
+        title: 'Sweep submission problem',
+        summary: 'A problem with no funding.',
+        details: 'Details.',
+        pillar_id: pillarId,
+        skills_wanted: 'Testing',
+        funding_available_usd: null,
+        applications_open_at: db.raw("now() - interval '1 day'"),
+        applications_close_at: db.raw("now() + interval '30 days'"),
+        status: 'open',
+      })
+      .returning(['id', 'slug']);
+    const here = `${portal.APPLY_PATH}/${problem.slug}`;
+    const a = agent();
+    const csrf = csrfFrom((await a.get('/login').expect(200)).text);
+    const answers = {
+      form_ts: signRenderTime(Date.now() - 5000),
+      website: '',
+      name: 'Lena Lead',
+      email: `lena-${tag()}@uni-sweep.edu`,
+      team_name: 'Team Sweep',
+      university: 'Sweep University',
+      program: 'Civil engineering',
+      faculty_advisor: '',
+      country: 'US',
+      state: 'UT',
+      proposal_summary: 'We designed and tested a simple water log.',
+      work_link: '',
+      consent: '1',
+    };
+    let req = a.post(`${here}?_csrf=${encodeURIComponent(csrf)}`);
+    for (const [k, v] of Object.entries(answers)) req = req.field(k, v);
+    const res = await req;
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, `${here}#apply-errors`);
+
+    const doc = html(await a.get(here).expect(200));
+    assert.ok(doc.querySelector('#app-work-error[data-cms-key="universities.apply.errors.work"]'), 'the server printed the error');
+    const box = doc.querySelector('#app-work_link');
+    assert.equal(box.getAttribute('aria-invalid'), 'true');
+    const describedBy = (box.getAttribute('aria-describedby') ?? '').split(' ');
+    assert.ok(describedBy.includes('app-work-error'), `aria-describedby="${describedBy.join(' ')}"`);
+    assert.ok(describedBy.includes('app-work_link-help'), 'its help is still named');
+    // The error list's link still lands on that box.
+    assert.ok(doc.querySelector('[data-error-summary] a[href="#app-work_link"]') ?? doc.querySelector('a[href="#app-work_link"]'), 'summary link to the box');
+  });
+});

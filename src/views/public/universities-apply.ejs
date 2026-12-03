@@ -96,12 +96,17 @@
     errs[name]
       ? cms.text(`universities.apply.errors.${errs[name]}`, { tag: 'p', attrs: { class: 'field__error', id: `app-${name}-error`, 'data-error-for': name } })
       : `<p class="field__error" id="app-${name}-error" data-error-for="${name}"></p>`;
+  // A submission's "a link or a PDF" error ('work', printed as #app-work-error beside
+  // the PDF box) belongs to the Link to your work box, as in apply.js (idOf) and the
+  // error list (targetOf): that box is marked invalid and names the message too, so the
+  // send-back without JavaScript ties it as the browser check does.
+  const workOn = (name) => name === 'work_link' && Boolean(errs.work);
   const describedBy = (name, helpKey) => {
-    const ids = [helpKey ? `app-${name}-help` : null, errs[name] ? `app-${name}-error` : null].filter(Boolean);
+    const ids = [helpKey ? `app-${name}-help` : null, errs[name] ? `app-${name}-error` : null, workOn(name) ? 'app-work-error' : null].filter(Boolean);
     return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
   };
   const help = (name, key) => cms.text(key, { tag: 'p', attrs: { class: 'field__help', id: `app-${name}-help` } });
-  const invalid = (name) => (errs[name] ? ' aria-invalid="true"' : '');
+  const invalid = (name) => (errs[name] || workOn(name) ? ' aria-invalid="true"' : '');
   const required = () => cms.text('forms.inquiry.required_hint', { attrs: { class: 'field__optional' } });
   const optional = () => cms.text('universities.apply.optional_hint', { attrs: { class: 'field__optional' } });
   const targetOf = (name) => (name === 'closed' || name === 'changed' ? 'apply-form' : name === 'work' ? 'app-work_link' : `app-${name}`);
