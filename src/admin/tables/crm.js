@@ -1,6 +1,18 @@
 // The Data screen's descriptors of the CRM tables (Inquiries; §5.2, §9.4). Kept in their
 // own file so the Inquiries area changes them without touching src/admin/tables.js,
 // which lists them in its 'crm' group in this order. Fields: see src/admin/tables.js.
+//
+// Data → Tables (routes/admin/data-tables.js, services/data.js) reads these objects to
+// draw each table's list, its row form and its download, and to decide what it allows:
+//   actions   true = allowed; a string = refused, and the string is what the page says
+//             instead (where to make that change). The contact tables are view-only
+//             here, so an address can never be moved off its contact by hand and the
+//             "one address, one contact" rule holds.
+//   columns   one helper per column (helpers.js): its label, type and limits; readOnly
+//             columns are shown but never written; fixed ones are set once on create.
+//   secret    a column that is never shown or exported (inquiries.ip_hash).
+// The spelling "organisation" in some labels is this file's older wording; the screens
+// elsewhere say "organization".
 
 import {
   col,
@@ -21,6 +33,8 @@ import {
 
 /** Contacts and their addresses are changed in Inquiries → Contacts, never by hand here. */
 export const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact.';
+// The help text for columns the redesign stopped using (kept in the database so older
+// rows and the migrations stay valid, shown read-only).
 const RETIRED = 'No longer used (2026-12 redesign).';
 
 export const CRM_TABLES = [
@@ -128,7 +142,10 @@ export const CRM_TABLES = [
     title: ['submitted_at', 'organization_and_role'],
     mainScreen: { label: 'Inquiries → Messages', href: '/admin/inquiries', rowHref: '/admin/inquiries/messages/:key' },
     // §15 "Suspected spam … is never deleted", and a real inquiry is the CRM's record of
-    // what was asked, so neither is offered a delete.
+    // what was asked, so neither is offered a delete here. The one way to delete a
+    // single message is Inquiries → Messages → Select more → Delete (final polish R6:
+    // admins, a fresh sign-in code, refused for spam), and the contact's privacy delete
+    // removes all of a person's messages.
     actions: {
       create: true,
       update: true,

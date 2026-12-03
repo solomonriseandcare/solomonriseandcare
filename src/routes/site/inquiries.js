@@ -31,6 +31,18 @@
 // intake stores the inquiry flagged as spam (or, for a repeat of their own message,
 // nothing new). Only the rate limits answer differently (429 page), because they
 // protect the server rather than judge the message.
+//
+// Mounting: src/app.js loads every file in src/routes/site alphabetically and mounts
+// each router at the site root, after the admin routers and before the public pages
+// router (routes/public.js). So the GET middleware below runs for every public page
+// request that reaches the site routers, and the page view that follows (public.js)
+// finds res.locals.inquiryForm ready. Anyone may post the form: no sign-in, CSRF token
+// checked app-wide, rate limits from middleware/rateLimits.js (inquiryForm: 5 accepted
+// posts an hour per IP, 3 an hour per address, 30 posts an hour per IP in all).
+//
+// Privacy: the visitor's IP is stored only as a salted hash (audit.js hashIp) on the
+// inquiry; the answers sent back for fixing live in the visitor's own session for at
+// most 30 minutes.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -61,6 +73,7 @@ const router = Router();
 // 60 s). A project published a moment ago may be missing from the list for those
 // seconds; one unpublished a moment ago may still be offered, and is then treated as no
 // project when the form is sent (findPublicProject reads the database every time).
+// Off (0) outside production so tests and local work always see the current list.
 const PUBLIC_PROJECTS_CACHE_MS = config.isProd ? 30_000 : 0;
 export const cachedPublicProjects = shortCache(() => listPublicProjects(), { ttlMs: PUBLIC_PROJECTS_CACHE_MS });
 
@@ -94,6 +107,7 @@ export const FIELD_NAMES = Object.freeze([
 // Answers sent back for fixing live in the session only until the page shows them
 // once; an abandoned one is dropped after this long rather than reappearing later.
 const STICKY_MS = 30 * 60 * 1000;
+// Where a post with a missing or unsafe source_page is sent back to.
 const FALLBACK_PAGE = '/contact';
 
 /** The form's modes (see the top of this file); anything else is 'standard'. */
@@ -115,14 +129,18 @@ const WAYS_LIST = 'donate.ways.items';
 // ---------------------------------------------------------------------------------
 // Validation
 
+// A trimmed text answer of at most `max` characters; a missing box is ''. A non-string
+// (an array from a repeated field) fails z.string() and is reported against its field.
 const text = (max) =>
   z.preprocess((v) => (v === undefined || v === null ? '' : typeof v === 'string' ? v.trim() : v), z.string().max(max));
+// The same, with an empty answer as null.
 const optionalText = (max) => text(max).transform((v) => v || null);
 // Repeated names arrive as arrays (urlencoded, extended:false); one box ticked is a string.
 const choices = z.preprocess(
   (v) => (v === undefined || v === '' ? [] : Array.isArray(v) ? v : [v]),
   z.array(z.string().max(40)).max(INQUIRY_LIMITS.maxChoices),
 );
+// A checkbox: ticked when it arrives with one of the usual "on" values, else false.
 const ticked = z.preprocess((v) => v === '1' || v === 'on' || v === 'yes' || v === 'true', z.boolean());
 
 // Digits plus the punctuation people write phone numbers with, and at least one digit.
@@ -137,6 +155,8 @@ const PROJECT_UPDATES_CHOSEN = 'forms.inquiry.project_updates_chosen';
  * the browser script use.
  * @param {Awaited<ReturnType<typeof inquiryLookups>>} lookups
  * @param {{mode: string, wayIds: Set<string>}} opts
+ * Issue messages are field names, not words: errorsFrom turns each into the CMS key
+ * 'forms.inquiry.errors.<name>', so every word the visitor reads is editable (§8.1).
  */
 function formSchema(lookups, { mode, wayIds }) {
   const donate = mode === 'donate';
@@ -182,6 +202,9 @@ function formSchema(lookups, { mode, wayIds }) {
       // Donate's first step must be answered: a project, or "Where it's needed most".
       project: donate ? text(80).refine((v) => v === GENERAL_GIFT || SLUG.test(v)) : optionalText(80),
     })
+    // The rules that depend on more than one answer: the US state for the United
+    // States, and the kind's conditional fields (INQUIRY_FIELD_RULES). Contact asks
+    // no kind-dependent fields, so it stops after the common checks.
     .superRefine((v, ctx) => {
       const issue = (field, message) => ctx.addIssue({ code: 'custom', path: [field], message });
       if (!v.message) issue('message', 'message');
@@ -216,10 +239,18 @@ function errorsFrom(error) {
  * target, so anything that could leave the site ("//evil.example", "/\evil") is refused.
  */
 function sourcePageOf(value) {
+  // One leading slash not followed by another slash or a backslash (both would make a
+  // protocol-relative address to another site), then only path characters: no query,
+  // no fragment, no spaces, nothing that could split a header.
   return typeof value === 'string' && value.length <= 500 && /^\/(?![/\\])[A-Za-z0-9\-._~/%]*$/.test(value) ? value : FALLBACK_PAGE;
 }
 
-/** What to put back in the form after a failed check: the visitor's own answers, trimmed to size. */
+/**
+ * What to put back in the form after a failed check: the visitor's own answers, trimmed to size.
+ * Each text keeps one character more than its limit, so an answer that was too long
+ * still shows as too long when the page redraws it (the visitor sees what to shorten),
+ * while the session never stores more than the form allows. Only strings are kept.
+ */
 function stickyValues(body) {
   const one = (v, max) => (typeof v === 'string' ? v.slice(0, max + 1) : '');
   const many = (v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]).filter((x) => typeof x === 'string').slice(0, INQUIRY_LIMITS.maxChoices);
@@ -246,6 +277,8 @@ function stickyValues(body) {
   };
 }
 
+// Save the session before redirecting, so the next GET (perhaps on another instance)
+// reads the answers sent back; express-session would otherwise save after the response.
 const saveSession = (req) => new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
 
 // ---------------------------------------------------------------------------------
@@ -269,6 +302,9 @@ function typeResolver(types, sticky, queryType) {
 /**
  * Everything the partial needs for one page view (res.locals.inquiryForm). Takes the
  * answers sent back for this page out of the session, so they show exactly once.
+ * Side effect: may delete req.session.inquiryForm (shown now, or too old). Reads the
+ * cached lookups and project list, so a normal page view adds no database query once
+ * the caches are warm.
  * @param {import('express').Request} req
  */
 export async function inquiryFormLocals(req) {
@@ -300,6 +336,9 @@ export async function inquiryFormLocals(req) {
     if (chosen?.pillarKey) values.pillars = [chosen.pillarKey];
   }
 
+  // Everything the partial (views/partials/public/inquiry-form.ejs) reads. The rules,
+  // limits and field names are the server's own objects, passed through to the page as
+  // JSON for forms.js, so the browser and the server check the same things.
   return {
     action: '/inquiries',
     sourcePage: req.path,
@@ -336,6 +375,8 @@ export async function inquiryFormLocals(req) {
   };
 }
 
+// Every GET and HEAD that reaches the site routers: prepare the form's locals. Pages
+// without the form simply never include the partial.
 router.use(async (req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   try {
@@ -352,6 +393,14 @@ router.use(async (req, res, next) => {
 // ---------------------------------------------------------------------------------
 // POST
 
+/**
+ * POST /inquiries: one form from any page. Public (no sign-in); CSRF is checked by the
+ * app-wide middleware before this runs, then the inquiryForm rate limits.
+ * Answers: 303 back to the page with a success flash; 303 back with the answers and
+ * field messages in the session (send-back); a 429 page from the rate limiter. Spam is
+ * never an error. An unexpected database error reaches the error handler (500).
+ * Writes: through receiveInquiry (inquiries and the CRM tables, emails after commit).
+ */
 router.post('/inquiries', inquiryForm, async (req, res) => {
   const body = req.body ?? {};
   const sourcePage = sourcePageOf(body.source_page);
@@ -361,7 +410,9 @@ router.post('/inquiries', inquiryForm, async (req, res) => {
   const ways = mode === 'donate' ? cms.list(WAYS_LIST).map((item) => ({ id: String(item.id), label: String(item.fields.title ?? '').trim() })) : [];
   const lookups = await inquiryLookups();
   const contact = mode === 'contact';
-  const parsed = formSchema(lookups, { mode, wayIds: new Set(ways.map((w) => w.id)) }).safeParse(contact ? { ...body, type: CONTACT_TYPE } : body);
+  // Contact's type is forced to "Other" here, so a crafted post cannot file a Contact
+  // message under another kind.
+  const parsed =formSchema(lookups, { mode, wayIds: new Set(ways.map((w) => w.id)) }).safeParse(contact ? { ...body, type: CONTACT_TYPE } : body);
 
   // Send the answers back to the page with what needs fixing.
   const sendBack = async (errors) => {
@@ -381,11 +432,16 @@ router.post('/inquiries', inquiryForm, async (req, res) => {
   if (!parsed.success) return sendBack(errorsFrom(parsed.error));
 
   const v = parsed.data;
+  // The project is looked up again here, never trusted from the page: a draft, deleted,
+  // hidden or (in production) example project is treated as no project.
   const project = v.project && v.project !== GENERAL_GIFT && !contact ? await findPublicProject(v.project) : null;
   // A project unpublished while the Donate page was open can't be sponsored: the donor
   // chooses again rather than having the choice dropped without a word.
   if (mode === 'donate' && v.project !== GENERAL_GIFT && !project) return sendBack({ project: 'project' });
 
+  // The field-only spam rules (honeypot, time stamp, links). The repeat rule runs in
+  // the intake, where the database is. A reason here does not stop the intake: the
+  // message is stored with is_spam and the visitor still sees the thank-you.
   const spamReason = spamCheck({
     honeypot: body[SPAM_RULES.honeypotField],
     timestamp: body[SPAM_RULES.timestampField],
@@ -414,6 +470,8 @@ router.post('/inquiries', inquiryForm, async (req, res) => {
       // Donate doesn't ask for these: the sponsored project gives the area of work.
       pillarKeys: mode === 'donate' ? (project ? [project.pillarKey] : []) : contact ? [] : v.pillars,
       supportKeys: mode === 'donate' || contact ? [] : v.support,
+      // The ways are stored by their published titles (not ids), so the message still
+      // reads right after the CMS list changes.
       waysToGive: ways.filter((w) => chosenWays.has(w.id) && w.label).map((w) => w.label),
       givingRangeId: !contact && isShownFor('giving_range', v.type) && v.giving_range ? Number(v.giving_range) : null,
       message: v.message,

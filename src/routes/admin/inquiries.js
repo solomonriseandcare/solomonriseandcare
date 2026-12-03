@@ -15,6 +15,13 @@
 // (crm.edit). Every form works without JavaScript and answers 303 with a status line, or
 // redraws the page with the problem beside the field (422/409/502) keeping what was typed.
 // Old /admin/crm addresses are 301 rows in src/admin/redirects/inquiries.js.
+//
+// Mounted at /admin by src/app.js, behind the admin guard (requireRole for the admin
+// site's roles), so every path here starts /admin/inquiries. Each route then names its
+// own capability (requireCan): reading and acting are checked separately, never by
+// hiding a button alone. CSRF tokens are checked app-wide; every form prints
+// csrfToken. Services do the work and the audit rows; this file only reads the form,
+// calls one service function, and chooses the redirect or the redraw.
 
 import { Router } from 'express';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
@@ -57,9 +64,21 @@ function filterChips(f, list) {
   return { chips, clearHref: '/admin/inquiries' };
 }
 
+/**
+ * Draw the Messages screen (views/admin/inquiries/messages.ejs): the filters, the list
+ * and one message's detail. Used by the list GET, a message's GET, and every refused
+ * POST (with the message, the values typed and the field errors).
+ *   message     the open message (getMessage); without it the newest in the list is
+ *               shown beside the list on a wide screen (detailOpen false)
+ *   detailOpen  true at /messages/:id: on a phone the detail replaces the list, and
+ *               Select more is not offered there
+ *   status      the HTTP status (a refused form answers 409/422/502 with the page)
+ * Reads `?starter=` to fill the Reply box without JavaScript.
+ */
 async function renderMessages(req, res, { message = null, detailOpen = false, values = {}, errors = {}, status = 200, filters } = {}) {
   const f = filters ?? parseMessageFilters(req.query);
   const list = await listMessages(f);
+  // A message deleted between the list read and this read is simply not shown.
   const selected = message ?? (list.rows[0] ? await getMessage(list.rows[0].id).catch(() => null) : null);
   const starters = selected && !selected.isSpam ? await replyStarters() : [];
   const starterKey = typeof req.query.starter === 'string' ? req.query.starter : null;
@@ -92,12 +111,15 @@ async function renderMessages(req, res, { message = null, detailOpen = false, va
       errors,
       statuses: RECORD_STATUSES.map((key) => ({ key, label: STATUS_LABELS[key] })),
       canReplyByEmail: replyByEmailAvailable(),
+      // key → text for every starter, printed as JSON in a <script type="application/json">
+      // (no inline code under the CSP) for public/js/admin/inquiries.js.
       starterJson: Object.fromEntries(REPLY_STARTERS.map((s) => [s.key, (starters.find((x) => x.key === s.key) ?? s).body])),
     },
     { layout: 'admin' },
   );
 }
 
+// GET /admin/inquiries?kind=&show=&page=&select=1 (crm.view): the Messages tab.
 router.get('/inquiries', canView, async (req, res) => renderMessages(req, res));
 
 // ---------------------------------------------------------------------------------
@@ -111,6 +133,12 @@ const BULK_RUN = {
   delete: (req) => (id) => deleteMessage(id, { req }),
 };
 
+// POST /admin/inquiries/bulk: Select more's actions. canView only lets the request in;
+// bulkRequest then checks the chosen action's own capability (crm.edit for Move and
+// Archive, data.manage for Delete) and answers 403 before any message is touched.
+// Delete always needs a fresh code: without one, freshCodeOk redirects to the GET
+// confirmation page. runBulk runs each id through its service in its own transaction
+// and finishBulk flashes "N done, M skipped: reasons" and returns to the list.
 router.post('/inquiries/bulk', canView, bulkRequest('messages'), async (req, res) => {
   const { policy, ids, action } = req.bulk;
   if (!freshCodeOk(req, res, { needed: needsFreshCode(policy, { count: ids.length }) })) return;
@@ -120,6 +148,8 @@ router.post('/inquiries/bulk', canView, bulkRequest('messages'), async (req, res
 
 // The confirmation page for Delete (a fresh sign-in code; an old one goes through /mfa
 // and comes back here with the choice still in the address).
+// bulkConfirmChoice re-checks the action's capability (403) and the ids (422). The page
+// lists each chosen message by contact and date, and says which spam ones will be kept.
 router.get('/inquiries/bulk/confirm', canView, requireRecentMfa(15), async (req, res) => {
   const choice = bulkConfirmChoice(req, 'messages');
   const rows = await db('inquiries as i')
@@ -142,20 +172,37 @@ router.get('/inquiries/bulk/confirm', canView, requireRecentMfa(15), async (req,
 // ---------------------------------------------------------------------------------
 // One message
 
+/**
+ * The message named in the address, or null when :id is not a number (the caller then
+ * calls next(), so the 404 page answers). getMessage throws a 404 for a missing one.
+ */
 async function messageFor(req) {
   if (!isId(req.params.id)) return null;
   return getMessage(req.params.id);
 }
 
+// GET /admin/inquiries/messages/:id (crm.view): one message opened beside the list.
 router.get('/inquiries/messages/:id', canView, async (req, res, next) => {
   const message = await messageFor(req);
   if (!message) return next();
   return renderMessages(req, res, { message, detailOpen: true });
 });
 
+// The message's own address with the list's filters kept (the forms post to an address
+// that carries them) and a #fragment that brings the person back to the form they used.
 const backTo = (req, id, hash = '') => `/admin/inquiries/messages/${id}${messageFilterParams(parseMessageFilters(req.query))}${hash}`;
 
-/** Run one form's action; a refusal redraws the message with the problem beside the field. */
+/**
+ * Run one form's action; a refusal redraws the message with the problem beside the field.
+ *   run    (message) => the service call
+ *   ok     the success flash, or (result, message) => text or {type, message}
+ *   form   which form on the page this is ('reply', 'status', …): the redraw shows the
+ *          errors and the typed values only on that form, and the redirect's #anchor
+ *   after  optional (result, message) => where to go instead of back to the message
+ * Post/redirect/get on success (303), so a reload never repeats the action. A refusal
+ * the person can fix (formErrors: Zod, 409, 422, 429, 502) redraws with that status;
+ * anything else (403, 404, 500) goes to the error handler.
+ */
 async function act(req, res, next, { run, ok, form, after }) {
   const message = await messageFor(req);
   if (!message) return next();
@@ -179,6 +226,9 @@ async function act(req, res, next, { run, ok, form, after }) {
   }
 }
 
+// Reply by email (crm.edit): sendContactEmail sends with the crm_reply template, then
+// keeps the reply, answers this message and moves a New contact to Contacted. `lastOf`
+// takes the last value when a field arrives twice (a crafted post).
 router.post('/inquiries/messages/:id/reply', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'reply',
@@ -187,6 +237,7 @@ router.post('/inquiries/messages/:id/reply', canEdit, (req, res, next) =>
   }),
 );
 
+// "Answered another way?" (crm.edit): a call or meeting note that answers this message.
 router.post('/inquiries/messages/:id/answered', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'answered',
@@ -195,6 +246,8 @@ router.post('/inquiries/messages/:id/answered', canEdit, (req, res, next) =>
   }),
 );
 
+// The contact's status (crm.edit). `from` is the status the page showed, so a change
+// someone else made meanwhile is refused (409) rather than overwritten.
 router.post('/inquiries/messages/:id/status', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'status',
@@ -220,6 +273,8 @@ router.post('/inquiries/messages/:id/move', canEdit, (req, res, next) =>
   }),
 );
 
+// Archive (crm.edit): back to the list afterwards, because the archived message has
+// left the list the person was looking at.
 router.post('/inquiries/messages/:id/archive', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'archive',
@@ -229,6 +284,8 @@ router.post('/inquiries/messages/:id/archive', canEdit, (req, res, next) =>
   }),
 );
 
+// Unarchive (crm.edit). There is no single-message Delete route: the open message's
+// Delete button links to the Select more confirmation page (data.manage, fresh code).
 router.post('/inquiries/messages/:id/unarchive', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'archive',

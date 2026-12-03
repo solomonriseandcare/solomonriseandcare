@@ -4,6 +4,11 @@
 // call these builders. Final polish (R14): a fourth tab, Quarterly reports (admins,
 // news.manage), whose screens the email/report lane builds at /admin/inquiries/reports.
 
+// The sidebar entry, read by src/admin/nav.js to draw the sidebar and decide who sees
+// it: `capabilities` (anyone with crm.view), `aliases` (older addresses that still
+// light this entry up), `badges` (the "New" count, from inquiryCounts through nav.js),
+// and the tabs, each with its own capability. A tab hidden here is also refused by its
+// route; this file only decides what is drawn.
 /** @type {import('../nav.js').NavItem} */
 export const item = {
   key: 'inquiries',
@@ -24,8 +29,12 @@ export const item = {
   ],
 };
 
+// The template key is encoded, so a key can never break out of its path segment.
 const emailTemplate = (key) => `/admin/inquiries/emails/${encodeURIComponent(key)}`;
 
+// The one place every other area builds an Inquiries address (Home's cards, alert
+// emails, Data's row links, the visual editor's "edit this email" link). Change an
+// address here and every caller follows.
 export const links = {
   home: () => '/admin/inquiries',
   newMessages: () => '/admin/inquiries?show=new',

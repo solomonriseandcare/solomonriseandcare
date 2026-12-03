@@ -10,6 +10,14 @@
 // POST checks the code again). A contact with university applications is skipped.
 //
 // crm.view reads; crm.edit changes; data.manage + a recent sign-in code deletes.
+//
+// Mounted at /admin by src/app.js behind the admin role guard; CSRF is checked app-wide.
+// The list and the open contact are one page (views/admin/inquiries/contacts.ejs): the
+// panel beside the list on a wide screen, the panel alone on a phone. Every form posts
+// to its own route, answers 303 on success (post/redirect/get), and on a fixable
+// refusal redraws the same page with the problem beside the field and what was typed.
+// Route order matters: /contacts/new and /contacts/bulk/confirm come before
+// /contacts/:id, and isId() sends any other non-numeric :id on to the 404 page.
 
 import { Router } from 'express';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
@@ -38,12 +46,16 @@ const canView = requireCan('crm.view');
 const canEdit = requireCan('crm.edit');
 const canDelete = requireCan('data.manage');
 
+// A row's input name: "email.12" (row id 12) or "phone.n3" (the third added row).
 const ROW_FIELD = /^(email|phone)\.(\d{1,15}|n\d{1,2})$/;
 
 /**
  * The contact form's fields: name, kind, status, notes, expectedUpdatedAt; `email.<key>`
  * and `phone.<key>` per row (key = row id, or n1…n20 for a new row), `removeEmail` /
  * `removePhone` (ticked keys), `mainEmail` / `mainPhone` (the chosen key).
+ * Pure: turns the flat urlencoded body into the shape updateContact validates. Rows are
+ * sorted existing first (by id) then new (n1, n2, …), and at most 25 of each are kept.
+ * Exported for tests.
  */
 export function parseContactForm(body = {}) {
   const ticked = (name) => new Set([].concat(body[name] ?? []).map(String));
@@ -80,6 +92,13 @@ export function parseContactForm(body = {}) {
 // University board lines (applications and the board's notes) are in a contact's
 // history only for people who may open the board: getContactDetail({ user }) leaves
 // them out for a viewer (SC-5, R55), so their links never answer 403 either.
+/**
+ * Draw the Contacts screen: the search and list, and the open contact's panel when
+ * `contact` is given. `form` names the form a refused POST came from ('contact',
+ * 'note', 'email'), so its errors and typed values show on that form only. The list
+ * keeps ?q= and ?archived=1 in every link (keep()), so opening a contact never loses
+ * the search.
+ */
 async function renderContacts(req, res, { contact = null, form = null, errors = {}, values = {}, status = 200 } = {}) {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   const archived = lastOf(req.query.archived) === '1';
@@ -120,11 +139,13 @@ async function renderContacts(req, res, { contact = null, form = null, errors = 
   );
 }
 
+// GET /admin/inquiries/contacts?q=&archived=1&page=&select=1 (crm.view).
 router.get('/inquiries/contacts', canView, async (req, res) => renderContacts(req, res));
 
 // ---------------------------------------------------------------------------------
 // + Add a contact
 
+/** Draw "+ Add a contact" (views/admin/inquiries/contact-new.ejs), empty or with errors. */
 async function renderNew(req, res, { values = {}, errors = {}, status = 200 } = {}) {
   res.status(status);
   return res.renderPage(
@@ -145,6 +166,8 @@ async function renderNew(req, res, { values = {}, errors = {}, status = 200 } = 
 
 router.get('/inquiries/contacts/new', canEdit, async (req, res) => renderNew(req, res));
 
+// POST /admin/inquiries/contacts (crm.edit): create, then open the new contact. An
+// address already on another contact redraws with a link to that contact (otherId).
 router.post('/inquiries/contacts', canEdit, async (req, res) => {
   const b = req.body ?? {};
   const values = { name: lastOf(b.name), kind: lastOf(b.kind), countryCode: lastOf(b.countryCode), region: lastOf(b.region), email: lastOf(b.email), phone: lastOf(b.phone), notes: lastOf(b.notes) };
@@ -163,12 +186,16 @@ router.post('/inquiries/contacts', canEdit, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Select more (R7, D1)
 
+// Each Select more action, one contact at a time through its service (so a contact
+// with University applications is skipped by deleteContact's own 409, not by this file).
 const BULK_RUN = {
   archive: (req) => (id) => archiveContact(id, { req }),
   unarchive: (req) => (id) => unarchiveContact(id, { req }),
   delete: (req) => (id) => deleteContact(id, {}, { req }),
 };
 
+// As on Messages: canView lets the request in, bulkRequest checks the action's own
+// capability (403), and Delete goes through the fresh-code confirmation page.
 router.post('/inquiries/contacts/bulk', canView, bulkRequest('contacts'), async (req, res) => {
   const { policy, ids, action } = req.bulk;
   if (!freshCodeOk(req, res, { needed: needsFreshCode(policy, { count: ids.length }) })) return;
@@ -176,6 +203,8 @@ router.post('/inquiries/contacts/bulk', canView, bulkRequest('contacts'), async 
   return finishBulk(req, res, results);
 });
 
+// The Delete confirmation: each chosen contact with its message count, and which ones
+// will be kept because the University board holds their applications.
 router.get('/inquiries/contacts/bulk/confirm', canView, requireRecentMfa(15), async (req, res) => {
   const choice = bulkConfirmChoice(req, 'contacts');
   const rows = await db('crm_records as r')
@@ -198,12 +227,18 @@ router.get('/inquiries/contacts/bulk/confirm', canView, requireRecentMfa(15), as
 // ---------------------------------------------------------------------------------
 // One contact
 
+// GET /admin/inquiries/contacts/:id (crm.view): the list with this contact open.
 router.get('/inquiries/contacts/:id', canView, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const contact = await getContactDetail(req.params.id, { user: req.user });
   return renderContacts(req, res, { contact });
 });
 
+/**
+ * A refused form on the contact panel: redraw with the errors beside `form`'s fields,
+ * re-reading the contact (it may have changed). Rethrows anything that is not a
+ * fixable refusal, so a 404 or a database error reaches the error handler.
+ */
 async function redrawContact(req, res, err, form, values) {
   const errors = formErrors(err);
   if (!errors) throw err;
@@ -212,6 +247,7 @@ async function redrawContact(req, res, err, form, values) {
   return renderContacts(req, res, { contact, form, errors, values, status: err instanceof HttpError ? err.status : 422 });
 }
 
+// The contact form's one Save (crm.edit): name, kind, status, notes, emails, phones.
 router.post('/inquiries/contacts/:id', canEdit, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const input = parseContactForm(req.body ?? {});
@@ -224,6 +260,7 @@ router.post('/inquiries/contacts/:id', canEdit, async (req, res, next) => {
   }
 });
 
+// "Add a note" (crm.edit): a plain note on the history; back to #history.
 router.post('/inquiries/contacts/:id/notes', canEdit, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const body = lastOf(req.body?.body);
@@ -236,6 +273,8 @@ router.post('/inquiries/contacts/:id/notes', canEdit, async (req, res, next) => 
   }
 });
 
+// "Email" (crm.edit): the same service as a message's Reply, with no message named,
+// so it answers every message of this contact still waiting.
 router.post('/inquiries/contacts/:id/email', canEdit, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const values = { to: lastOf(req.body?.to), emailBody: lastOf(req.body?.body) };
@@ -249,6 +288,9 @@ router.post('/inquiries/contacts/:id/email', canEdit, async (req, res, next) => 
   }
 });
 
+// Archive (crm.edit). "Already archived" is a gentle info flash, not an error page;
+// a missing contact (404) or a server error still goes to the error handler. Back to
+// the contact with ?archived=1, so it stays visible in the list beside it.
 router.post('/inquiries/contacts/:id/archive', canEdit, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   try {
@@ -261,6 +303,7 @@ router.post('/inquiries/contacts/:id/archive', canEdit, async (req, res, next) =
   return res.redirect(303, `/admin/inquiries/contacts/${req.params.id}?archived=1`);
 });
 
+// Unarchive (crm.edit), the same way.
 router.post('/inquiries/contacts/:id/unarchive', canEdit, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   try {
@@ -276,11 +319,15 @@ router.post('/inquiries/contacts/:id/unarchive', canEdit, async (req, res, next)
 // ---------------------------------------------------------------------------------
 // Delete (privacy)
 
+/** Draw the privacy delete's confirmation page (views/admin/inquiries/contact-delete.ejs). */
 async function renderDelete(req, res, { preview, errors = {}, values = {}, status = 200 }) {
   res.status(status);
   return res.renderPage('admin/inquiries/contact-delete', { title: `Delete ${preview.name}?`, ...(await screenLocals(req, 'contacts')), preview, errors, values }, { layout: 'admin' });
 }
 
+// GET and POST both need data.manage and a sign-in code from the last 15 minutes
+// (requireRecentMfa sends an older session through /mfa and back here). The POST checks
+// again because a code can expire while the page is open.
 router.get('/inquiries/contacts/:id/delete', canDelete, requireRecentMfa(15), async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   return renderDelete(req, res, { preview: await deletePreview(req.params.id) });
@@ -288,6 +335,8 @@ router.get('/inquiries/contacts/:id/delete', canDelete, requireRecentMfa(15), as
 
 router.post('/inquiries/contacts/:id/delete', canDelete, requireRecentMfa(15), async (req, res, next) => {
   if (!isId(req.params.id)) return next();
+  // The optional reason is kept for good in the audit row (the page asks staff not to
+  // name the person in it).
   const reason = lastOf(req.body?.reason) || null;
   try {
     const out = await deleteContact(req.params.id, { reason }, { req });
