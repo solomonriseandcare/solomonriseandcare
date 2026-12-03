@@ -7,6 +7,12 @@
 // Each person gets a ready-made session row, which goes through the real session
 // store, loadUser and role guards exactly as a browser's cookie would.
 
+// Set-up: one database (plain seed) and the app; five people with different roles are
+// made once in before(). The shell is the frame around every admin screen: the sidebar
+// (src/admin/nav.js, ADMIN_NAV), the page header partial, the Menu button for phones,
+// the skip link, the confirm dialog and the toast region. These tests treat nav.js as
+// the source of truth for addresses and capabilities and the brief for words and
+// order, so a role change made in one place but not the other shows up here.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -20,6 +26,8 @@ const { ADMIN_NAV, adminLinks, canOpen, areaForPath, tabsFor, initials, roleLabe
 const { renderMarkdown } = await import('../../src/routes/admin/guide.js');
 
 // Brief §2.1, in order: the words staff see.
+// The sidebar's words, typed from the brief on purpose: if nav.js renames an item, this
+// fails, because staff training and the Admin guide use these names.
 const SIDEBAR = [
   ['dashboard', 'Dashboard'],
   ['inquiries', 'Inquiries'],
@@ -52,6 +60,8 @@ function lockedKeys(html) {
   return [...nav.matchAll(/data-locked-area="([a-z]+)"/g)].map((m) => m[1]);
 }
 /** What the sidebar should hold for these roles, from the area modules and can(). */
+// What each role should see, computed from nav.js and can(): items the role may open
+// are links, the others are drawn locked (greyed, not focusable, R23).
 const expectedKeys = (roles) => ADMIN_NAV.filter((i) => canOpen({ roles }, i)).map((i) => i.key);
 const expectedLocked = (roles) => ADMIN_NAV.filter((i) => !canOpen({ roles }, i)).map((i) => i.key);
 
@@ -64,6 +74,8 @@ before(async () => {
   people.viewerField = await signedIn(['viewer', 'field'], 'Vera Both');
 });
 
+// nav.js on its own: the item list, which area owns a path, when tabs show, and the
+// initials and role names in the person block.
 describe('the navigation model (src/admin/nav.js)', () => {
   test('the eleven sidebar items are the brief’s, in its order, with a divider before Activity history', () => {
     assert.deepEqual(ADMIN_NAV.map((i) => [i.key, i.label]), SIDEBAR);
@@ -111,6 +123,9 @@ describe('the navigation model (src/admin/nav.js)', () => {
   });
 });
 
+// Each role's front door: visitors go to sign-in, a Website editor lands on the Website
+// and gets a helpful 403 elsewhere, and a field-only account is pointed back to its app
+// with a bare shell (no admin links it cannot use).
 describe('who can open the admin', () => {
   test('a visitor who is not signed in is sent to sign in', async () => {
     const res = await request.get('/admin').expect(303);
@@ -182,6 +197,9 @@ describe('who can open the admin', () => {
   });
 });
 
+// The sidebar per role, in the brief's order, with locked items announced to screen
+// readers as "not available with your role", the current area marked aria-current, and
+// Sign out as a POST carrying the CSRF token (never a GET link a page could trigger).
 describe('the sidebar shows only what the roles allow (brief §2.1, §4)', () => {
   test('each role’s items, in the brief’s order, split by the divider; the rest locked (R23)', async () => {
     for (const who of ['admin', 'editor', 'viewer', 'viewerField']) {
@@ -272,6 +290,9 @@ describe('the sidebar shows only what the roles allow (brief §2.1, §4)', () =>
   });
 });
 
+// The shared page-header partial is rendered directly with EJS here so its options can
+// be tested one by one: tabs with counts, back link, actions (only data- and aria-
+// attributes pass, so no inline handler can slip in) and a lede whose parts are escaped.
 describe('the page header', () => {
   test('"Help with this screen" opens the area’s guide topic; the guide itself has none', async () => {
     const dash = await people.admin.get('/admin').expect(200);
@@ -342,6 +363,9 @@ describe('the page header', () => {
   });
 });
 
+// A crawl from /admin checks rules every screen must keep: the CSRF meta tag, the skip
+// link first, one h1, private no-store caching, and the strict CSP rule (no inline
+// script, style attribute or event handler).
 describe('the shell on every screen', () => {
   /** Admin screens reachable by links from /admin (one per address pattern, at most 40). */
   async function crawl(person, limit = 40) {
@@ -429,6 +453,9 @@ describe('the shell on every screen', () => {
   });
 });
 
+// docs/ADMIN_GUIDE.md is rendered inside the admin. Every area's "Help with this
+// screen" link must land on a heading that exists, and the small Markdown renderer must
+// escape HTML and refuse javascript: and protocol-relative links.
 describe('Admin guide (brief §2.12; MASTER_PLAN §3.22)', () => {
   const guideMd = readFileSync(`${ROOT_DIR}/docs/ADMIN_GUIDE.md`, 'utf8');
   const { headings } = renderMarkdown(guideMd);
