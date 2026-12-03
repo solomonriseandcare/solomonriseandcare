@@ -1,0 +1,37 @@
+<%#
+  Send a quarterly report (final polish R14, D1): the confirmation page, reached only
+  with a sign-in code from the last 15 minutes (the POST checks it again). It names the
+  exact number of people and can cap this send (the rest get it with a later Send).
+  Locals: tabs, report, numbers {total, done, remaining, failed}, blockers, errors, cap, base.
+%>
+<link rel="stylesheet" href="<%= asset('/css/admin-reports.css') %>">
+<%- include('../_header', { tabs }) %>
+<section class="card inq-form-card qr-confirm" aria-labelledby="qr-confirm-title">
+  <p class="inq-back"><a class="page-header__back" href="<%= base %>/<%= report.id %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg><%= report.title %></a></p>
+  <h2 id="qr-confirm-title">Send “<%= report.title %>”</h2>
+  <% if (errors._form) { %><div class="notice notice--error" role="alert"><p><%= errors._form %></p></div><% } %>
+  <% if (blockers.length) { %>
+  <p>This report can’t be sent yet:</p>
+  <ul class="qr-blockers">
+    <% for (const b of blockers) { %><li data-blocker="<%= b.code %>"><%= b.text %></li><% } %>
+  </ul>
+  <p><a class="button" href="<%= base %>/<%= report.id %>">Back to the report</a></p>
+  <% } else { %>
+  <p class="qr-confirm__count">This sends the report to <strong><%= numbers.remaining %> <%= numbers.remaining === 1 ? 'person' : 'people' %></strong> who asked for news from SRCA<% if (numbers.done) { %> and don’t have it yet (<%= numbers.done %> already do)<% } %>.</p>
+  <p>Each email goes to the person’s own address with their own link to stop news. Emails go out about one a second, and sending carries on if you leave the page. Sent emails can’t be called back.</p>
+  <form method="post" action="<%= base %>/<%= report.id %>/send" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expected" value="<%= numbers.remaining %>">
+    <div class="field">
+      <label class="field__label" for="qr-cap">Send to at most this many people now (optional)</label>
+      <input class="control field__input qr-cap" id="qr-cap" name="cap" type="number" min="1" max="<%= numbers.remaining %>" inputmode="numeric" value="<%= cap %>" aria-describedby="qr-cap-help<%= errors.cap ? ' qr-cap-error' : '' %>"<% if (errors.cap) { %> aria-invalid="true"<% } %>>
+      <% if (errors.cap) { %><p class="field__error" id="qr-cap-error"><%= errors.cap %></p><% } %>
+      <p class="field__help" id="qr-cap-help">Leave it empty to send to everyone. For a first real send, a small number (for example 25) lets you check that the emails arrive well; the rest get it when you press Send again.</p>
+    </div>
+    <p class="button-row">
+      <button class="button button--primary" type="submit">Send now</button>
+      <a class="button" href="<%= base %>/<%= report.id %>">Cancel</a>
+    </p>
+  </form>
+  <% } %>
+</section>
