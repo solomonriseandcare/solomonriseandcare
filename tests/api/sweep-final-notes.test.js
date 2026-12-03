@@ -12,6 +12,9 @@
 //      transaction's connection ("Calling client.query() when the client is already
 //      executing a query", an error from pg 9). A page view now writes nothing, and no
 //      query is sent to a pg client that is still busy with another.
+//   2 and 7: the hand-over records MIG-1 and the migrations server.js needs, and
+//      docs/infrastructure.md's launch step replaces the preview record (a 308 for
+//      /unsubscribe/*) instead of deleting it.
 //
 // Set-up: createTestApp with the demo seed (this file's own database); one demo project
 // is made real so a report's facts have a project to read. The dbsetup tests use a throwaway
@@ -21,10 +24,12 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import pg from 'pg';
 import { createTestApp } from '../helpers/app.js';
 import { csrfFrom, signedInCookie } from '../helpers/auth.js';
-import { dropDatabase, resetDatabase, storedPasswordMatches } from '../../scripts/lib/dbsetup.mjs';
+import { ROOT_DIR, dropDatabase, resetDatabase, storedPasswordMatches } from '../../scripts/lib/dbsetup.mjs';
 
 const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const qr = await import('../../src/services/quarterly-reports.js');
@@ -208,5 +213,43 @@ describe('RB-7: the Quarterly reports list', () => {
       watcher.stop();
     }
     assert.deepEqual(watcher.busy, []);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// 2 and 7: the documents say what the code does
+
+const read = (file) => readFileSync(path.join(ROOT_DIR, file), 'utf8');
+// Markdown with its line breaks and indents folded, so a phrase can be matched across lines.
+const flat = (text) => text.replace(/\s+/g, ' ');
+/** The text of a numbered item in a Markdown list, from "N. " up to the next item. */
+function item(text, n, next = n + 1) {
+  const start = text.search(new RegExp(`^\\s*${n}\\. `, 'm'));
+  assert.ok(start >= 0, `item ${n}`);
+  const rest = text.slice(start);
+  const end = rest.slice(3).search(new RegExp(`^\\s*(${next}\\. |## )`, 'm'));
+  return flat(end < 0 ? rest : rest.slice(0, end + 3));
+}
+
+describe('the documents match the code', () => {
+  const handover = read('docs/REDESIGN_HANDOVER.md');
+  const build = handover.slice(handover.indexOf('## 5. For the build session'));
+
+  test('item 2: the hand-over applies every migration server.js needs and records MIG-1', () => {
+    const needed = [...new Set(read('server.js').match(/\d{4}-\d\d-\d\d-[a-z0-9-]+\.sql/g))];
+    assert.ok(needed.includes('2026-12-04-final-polish.sql'), needed.join(', '));
+    const step3 = item(build, 3);
+    for (const file of needed) assert.ok(step3.includes(file), `§5 step 3 names ${file}`);
+    assert.match(step3, /MIG-1/);
+    assert.match(step3, /quiet database/);
+    assert.match(step3, /deadlock detected/);
+    // The frozen file keeps its comment: the correction lives in the hand-over only.
+    assert.match(read('db/migrations/2026-12-04-final-polish.sql'), /views first \(a query locks the\s+-- views it names before their base tables/);
+  });
+
+  test('item 7: at launch the preview record is replaced with a 308 for /unsubscribe/*, not deleted', () => {
+    const infra = flat(read('docs/infrastructure.md'));
+    assert.doesNotMatch(infra, /then delete the preview record/);
+    assert.match(infra, /`https:\/\/preview-rl9vjv\.solomonriseandcare\.org\/unsubscribe\/\*` with a \*\*308\*\* to the same path on `https:\/\/solomonriseandcare\.org`/);
   });
 });
