@@ -224,8 +224,16 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const picked = main(await page('/get-involved?type=volunteer_mentor'));
     assert.equal(picked.querySelector('#message-form select#inq-type option[selected]').getAttribute('value'), 'volunteer_mentor');
     // "Help with this project" (?project=) picks the project and ticks its area of interest.
-    const project = await db('projects as p').join('focus_areas as fa', 'fa.id', 'p.focus_area_id').join('pillars as pl', 'pl.id', 'fa.pillar_id')
-      .where({ 'p.is_published': true }).orderBy('p.id').first('p.slug', 'pl.key');
+    // The form offers only real, live, published projects (D7, R10): use one, made for the
+    // test when the seed has none (the demo seed's projects are all examples).
+    let project = await db('projects as p').join('focus_areas as fa', 'fa.id', 'p.focus_area_id').join('pillars as pl', 'pl.id', 'fa.pillar_id')
+      .where({ 'p.is_published': true, 'p.is_example': false, 'p.is_draft': false }).whereNull('p.deleted_at').orderBy('p.id').first('p.slug', 'pl.key');
+    if (!project) {
+      const [base] = await db('projects').orderBy('id').limit(1).select('project_type_id', 'focus_area_id', 'province_id', 'area_label', 'start_date');
+      const [made] = await db('projects').insert({ ...base, slug: 'public-pages-real', name: 'Public pages real project', is_published: true, is_example: false }).returning(['slug', 'focus_area_id']);
+      const { key } = await db('focus_areas as fa').join('pillars as pl', 'pl.id', 'fa.pillar_id').where('fa.id', made.focus_area_id).first('pl.key');
+      project = { slug: made.slug, key };
+    }
     const helped = main(await page(`/get-involved?project=${project.slug}`));
     assert.equal(helped.querySelector(`#inq-project option[value="${project.slug}"]`).hasAttribute('selected'), true);
     assert.deepEqual(helped.querySelectorAll('input[name="pillars"][checked]').map((i) => i.getAttribute('value')), [project.key]);

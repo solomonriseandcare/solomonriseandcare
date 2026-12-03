@@ -212,10 +212,16 @@ describe('items the public may not see', () => {
     await request.get(`/media/${m.id}`).set('If-None-Match', `"${m.sha}"`).expect(404);
   });
 
-  test('editors and viewers see every item too (§11.4 "signed-in staff: any item")', async () => {
+  test('viewers see every item too (§11.4 "signed-in staff: any item"); a Website editor not a field photo before it is approved (final polish D4)', async () => {
     const m = await makeMedia({ kind: 'field_photo', review: 'pending' });
-    await request.get(`/media/${m.id}`).set('Cookie', editor.cookie).expect(200);
     await request.get(`/media/${m.id}`).set('Cookie', viewer.cookie).expect(200);
+    await request.get(`/media/${m.id}`).set('Cookie', editor.cookie).expect(403);
+    const rejected = await makeMedia({ kind: 'field_photo', review: 'rejected', keepInternal: true });
+    await request.get(`/media/${rejected.id}`).set('Cookie', editor.cookie).expect(403);
+    const approved = await makeMedia({ kind: 'field_photo', review: 'approved', keepInternal: true });
+    await request.get(`/media/${approved.id}`).set('Cookie', editor.cookie).expect(200);
+    const site = await makeMedia({ keepInternal: true });
+    await request.get(`/media/${site.id}`).set('Cookie', editor.cookie).expect(200);
   });
 
   test('a field account sees its own uploads and its assigned projects’ photos, nothing else', async () => {
@@ -246,7 +252,7 @@ describe('items the public may not see', () => {
     for (const who of [editor, viewer, otherField]) await request.get(`/media/${m.id}`).set('Cookie', who.cookie).expect(404);
   });
 
-  test('a photo staff deleted: its uploader and teammates get 404, admins and editors still see it (final sweep BB-7)', async () => {
+  test('a photo staff deleted: its uploader and teammates get 404, admins and viewers still see it (final sweep BB-7)', async () => {
     const m = await makeMedia({ kind: 'field_photo', review: 'pending', uploadedBy: otherField.id, reportId: await makeReport(assignedProject, otherField.id) });
     await request.get(`/media/${m.id}`).set('Cookie', otherField.cookie).expect(200);
     await request.get(`/media/${m.id}?size=thumb`).set('Cookie', field.cookie).expect(200);
@@ -254,7 +260,9 @@ describe('items the public may not see', () => {
     await request.get(`/media/${m.id}`).set('Cookie', otherField.cookie).expect(404);
     await request.get(`/media/${m.id}?size=thumb`).set('Cookie', field.cookie).expect(404);
     await request.get(`/media/${m.id}`).set('Cookie', admin.cookie).expect(200);
-    await request.get(`/media/${m.id}`).set('Cookie', editor.cookie).expect(200);
+    await request.get(`/media/${m.id}`).set('Cookie', viewer.cookie).expect(200);
+    // A Website editor never saw it: it was never approved (final polish D4).
+    await request.get(`/media/${m.id}`).set('Cookie', editor.cookie).expect(403);
     // A deleted help picture: Team → Field app help still opens it, its sender no longer.
     const help = await makeMedia({ kind: 'help_picture', review: 'rejected', keepInternal: true, uploadedBy: field.id, deleted: true });
     await request.get(`/media/${help.id}`).set('Cookie', field.cookie).expect(404);

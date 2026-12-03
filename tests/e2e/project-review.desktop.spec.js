@@ -5,6 +5,7 @@
 // that consent. axe at desktop width with the panel and the dialog open.
 
 import { test, expect } from '@playwright/test';
+import { addAccount } from './helpers/accounts.js';
 import { readFileSync } from 'node:fs';
 import { randomUUID, createHash } from 'node:crypto';
 import { staffSession } from './helpers/admin.js';
@@ -62,7 +63,9 @@ async function postEntries(browser, baseURL) {
 test('send back needs a reason; record a consent from the card; approve with it', async ({ browser, baseURL }) => {
   test.slow();
   const { projectId, sendBackId, approveId, photoId } = await postEntries(browser, baseURL);
-  const editor = await staffSession(browser, 'editor', { baseURL });
+  // R23: entries are reviewed by admins now (the Website editor opens only the Website).
+  addAccount('entryreviewer', { roles: ['admin'], displayName: 'Test Entry Reviewer' });
+  const editor = await staffSession(browser, 'entryreviewer', { baseURL });
   const page = editor.page;
   try {
     await page.goto(`/admin/projects/review?project=${projectId}`);

@@ -18,11 +18,14 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
-import { DB_DIR, ROOT_DIR, loadLocalEnv } from './lib/dbsetup.mjs';
+import { DB_DIR, ROOT_DIR, envValue, loadLocalEnv } from './lib/dbsetup.mjs';
 
 loadLocalEnv();
 
-const { NODE_ENV, DB_ADMIN_URL, DB_NAME = 'srca' } = process.env;
+// Empty means unset, as in src/config.js: an empty DB_NAME= gets the default.
+const NODE_ENV = envValue('NODE_ENV');
+const DB_ADMIN_URL = envValue('DB_ADMIN_URL');
+const DB_NAME = envValue('DB_NAME', 'srca');
 const checkOnly = process.argv.includes('--check');
 
 if (NODE_ENV === 'production') {

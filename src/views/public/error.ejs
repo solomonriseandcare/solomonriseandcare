@@ -13,7 +13,9 @@
   <% } %>
   <% if (locals.isAdmin) { %>
   <%# Inside the admin layout (staff only): admin wording, not public CMS text (F-12). %>
-  <p><a class="button" href="/admin">Go to the Dashboard</a></p>
+  <%# The person's own start (errors.js passes adminHome since R23): the Dashboard, or a
+      Website editor's Website. -%>
+  <p><a class="button" href="<%= locals.adminHome?.href ?? '/admin' %>">Go to <%= locals.adminHome?.label ?? 'the Dashboard' %></a></p>
   <% } else { %>
   <p><%- cms.link('errors.home_link', { attrs: { class: 'button' } }) %></p>
   <% } %>

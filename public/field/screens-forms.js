@@ -1,5 +1,5 @@
-// Add entry (brief §1.4): the sheet with three choices, and the Entry, Photos and Story
-// forms, plus Fix (the Entry form filled in with a sent-back entry, the reason on top;
+// Add entry (brief §1.4): the sheet with two choices, and the Entry and Story forms
+// (field app 2.2.0: no Photos form; an Entry with only photos takes its place), plus Fix (the Entry form filled in with a sent-back entry, the reason on top;
 // sending it replaces that entry, photos included: one taken off with its × leaves the
 // entry, final sweep FP-4). Everything is checked on the phone (offline too) and
 // saved to the phone first: the draft as it is typed (IndexedDB `drafts`, so a camera
@@ -14,14 +14,13 @@ import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, requiredMark, 
 import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import { unitSuffix } from './entries.js';
-import { checkinHref, formOf, whatOf } from './todo.js';
+import { checkinHref, formOf, whatOf, linkedCheckin, postLinks } from './todo.js';
 import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords } from './screens-projects.js';
 import {
   MAX_PHOTOS,
   NOTE_MAX,
   ABOUT_MAX,
   entryProblems,
-  photosProblems,
   storyProblems,
   stepValue,
   draftKey,
@@ -29,6 +28,9 @@ import {
   entryTypeFor,
   draftHasContent,
   fromOldDraft,
+  convertPhotosDrafts,
+  fixFormOf,
+  withoutCheckinNumbers,
 } from './form-rules.js';
 
 const MB = 1024 * 1024;
@@ -45,7 +47,7 @@ let open = null;
 /**
  * Add entry. The project's late and due check-ins come first, as big rows under "Due
  * now" (or "Coming up" when none is due yet), each opening its form linked to it; the
- * three choices Photos, Entry and Story stay below.
+ * two choices Entry and Story stay below (call 23: the Photos choice is gone).
  */
 export function openAddSheet(projectId) {
   const d = $('#add-sheet');
@@ -84,8 +86,8 @@ export function openAddSheet(projectId) {
           h('h3', { class: 'sheet__h', text: t('add.other') }),
         ]
       : null,
-    // Photos, Entry, Story, in that order (brief §1.4).
-    h('div', { class: 'choices' }, choice('photos', 'camera', 'choose-photos'), choice('entry', 'entry', 'choose-entry'), choice('story', 'heart', 'choose-story')),
+    // Entry, Story (field app 2.2.0).
+    h('div', { class: 'choices' }, choice('entry', 'entry', 'choose-entry'), choice('story', 'heart', 'choose-story')),
     h('button', { type: 'button', class: 'sheet__close', data: { testid: 'add-close' }, on: { click: () => d.close() } }, t('nav.close')),
   );
   openSheet(d);
@@ -170,7 +172,8 @@ export function flushDraft() {
 
 /**
  * Drafts the old app left (one per project or check-in) become drafts of the new forms,
- * once (meta draftsV2). A converted draft never overwrites one the new app made.
+ * once (meta draftsV2). A converted draft never overwrites one the new app made, and
+ * every draft keeps the check-ins it ticked (fromOldDraft).
  */
 export async function migrateOldDrafts() {
   if (await meta.get('draftsV2')) return;
@@ -189,6 +192,22 @@ export async function migrateOldDrafts() {
     }
   });
   await meta.set('draftsV2', true);
+}
+
+/**
+ * Field app 2.2.0: drafts of the Photos form become Entry drafts, once (meta draftsV3;
+ * form-rules.js convertPhotosDrafts says how). No photo is lost.
+ */
+export async function convertPhotosDraftsOnce() {
+  if (await meta.get('draftsV3')) return;
+  const { put, remove } = convertPhotosDrafts(await getAll(S.drafts));
+  if (put.length || remove.length) {
+    await tx(S.drafts, 'readwrite', (s) => {
+      for (const key of remove) s[S.drafts].delete(key);
+      for (const d of put) s[S.drafts].put(d);
+    });
+  }
+  await meta.set('draftsV3', true);
 }
 
 function newDraft(project, form, checkinId) {
@@ -215,7 +234,8 @@ function fixDraft(entry) {
     key: fixDraftKey(state.user.id, entry.id),
     userId: state.user.id,
     projectId: entry.projectId,
-    form: entry.form,
+    // An old Photos entry is fixed in the Entry form.
+    form: fixFormOf(entry.entryType),
     mode: 'fix',
     reportId: entry.id,
     visitDate: entry.visitDate ?? todayISO(),
@@ -312,7 +332,7 @@ function unitLabel(ind) {
  * with its × unless staff already approved it (`locked`), then the new ones.
  */
 function photoGrid(d, { one = false, locked = new Set() } = {}) {
-  const grid = h('div', { class: 'add-photos', id: 'photos', data: { testid: 'draft-photos' } });
+  const grid = h('div', { class: 'add-photos', id: 'photos', role: 'group', 'aria-labelledby': 'photos-label', data: { testid: 'draft-photos' } });
   const draw = () => {
     const existing = d.existing ?? [];
     const total = existing.length + d.photos.length;
@@ -371,20 +391,7 @@ function photoGrid(d, { one = false, locked = new Set() } = {}) {
           ),
         ),
       ),
-      (one && total >= 1) || total >= MAX_PHOTOS
-        ? null
-        : h(
-            'button',
-            {
-              type: 'button',
-              class: 'add-photos__slot',
-              id: 'add-photo',
-              'aria-label': t(one && open?.form === 'contact' ? 'contact.addPicture' : 'form.addPhoto'),
-              data: { testid: 'add-photo' },
-              on: { click: () => pickPhotos(one) },
-            },
-            icon('camera'),
-          ),
+      (one && total >= 1) || total >= MAX_PHOTOS ? null : photoTiles({ one }),
       h('p', { class: 'add-photos__busy', id: 'photo-busy', role: 'status', hidden: !preparing, text: preparing ? t('form.preparing') : '' }),
     );
   };
@@ -393,13 +400,36 @@ function photoGrid(d, { one = false, locked = new Set() } = {}) {
   return grid;
 }
 
+/**
+ * The two ways to add photos (R44, FE §2), as two tiles with their words under the
+ * icons: Take photo opens the camera (#photo-camera, capture="environment"), Choose
+ * photos the phone's photos (#photo-input, several at once; #photo-input-one where the
+ * form holds one). The Choose tile keeps id="add-photo", where a photo problem points.
+ * Contact us draws the same tiles (screens-menu.js).
+ * @param {{one?: boolean, testids?: [string, string]}} [opts]
+ */
+export function photoTiles({ one = false, testids = ['add-photo-camera', 'add-photo'] } = {}) {
+  const tile = (which, iconName, words, testid, id) =>
+    h(
+      'button',
+      { type: 'button', class: 'add-photos__slot add-photos__slot--tile', id, data: { testid }, on: { click: () => pickPhotos(which) } },
+      icon(iconName),
+      h('span', { class: 'add-photos__word', text: words }),
+    );
+  return [
+    tile('camera', 'camera', t('form.takePhoto'), testids[0], null),
+    tile(one ? 'one' : 'many', 'image', t(one ? 'form.choosePhoto' : 'form.choosePhotos'), testids[1], 'add-photo'),
+  ];
+}
+
 let preparing = false;
-function pickPhotos(one) {
+const PICKERS = { camera: '#photo-camera', one: '#photo-input-one', many: '#photo-input' };
+function pickPhotos(which) {
   if (preparing) return;
   if (state.storage === 'full') return toast(t('form.phoneFull'));
   // Kept inside the tap's user activation: waiting for anything first makes mobile
   // browsers refuse to open the picker.
-  $(one ? '#photo-input-one' : '#photo-input').click();
+  $(PICKERS[which] ?? PICKERS.many).click();
 }
 
 /** Files from either picker, for whichever form (or Contact us) is open. */
@@ -449,16 +479,15 @@ function setPreparing(on) {
     busy.hidden = !on;
     busy.textContent = on ? t('form.preparing') : '';
   }
-  const slot = $('#add-photo');
-  if (slot) {
+  for (const slot of document.querySelectorAll('#main .add-photos__slot')) {
     slot.disabled = on;
     slot.setAttribute('aria-busy', on ? 'true' : 'false');
   }
 }
 
 /**
- * Draw a form. route: { form: 'entry'|'photos'|'story', projectId, checkinId } for a new
- * one, or { fixId } for a Fix.
+ * Draw a form. route: { form: 'entry'|'story', projectId, checkinId } for a new one, or
+ * { fixId } for a Fix (an old Photos entry is fixed in the Entry form).
  */
 export async function renderForm(el, route) {
   let entry = null;
@@ -470,7 +499,7 @@ export async function renderForm(el, route) {
     if (!entry || !entry.mine) return fill(el, h('p', { class: 'empty', data: { testid: 'not-found' }, text: t('entry.notFound') }));
     project = projectById(entry.projectId);
     if (!project) return fill(el, h('p', { class: 'empty', data: { testid: 'not-found' }, text: t('entry.notAssigned') }));
-    form = entry.form;
+    form = fixFormOf(entry.entryType);
     key = fixDraftKey(state.user.id, entry.id);
   } else {
     project = projectById(route.projectId);
@@ -479,6 +508,8 @@ export async function renderForm(el, route) {
     key = draftKey(state.user.id, project.id, form);
   }
   let draft = (await get(S.drafts, key)) ?? (entry ? fixDraft(entry) : newDraft(project, form, null));
+  // A Fix draft of a Photos entry saved by 2.1.x (draftsV3 converts it too).
+  if (draft.form === 'photos') draft.form = 'entry';
   draft.photos ??= [];
   draft.metrics ??= {};
   // A Fix keeps the entry's photos it still has on the server (staff may have rejected
@@ -491,20 +522,26 @@ export async function renderForm(el, route) {
   }
   // A To do row, a "Due now" row or a project's "Next" passes its check-in: the post
   // covers it (DECISIONS overnight), when it is one this form answers.
+  // Linking it again undoes an earlier × (noAutoLink) and the old app's ticks.
   if (route.checkinId && !entry) {
     const c = (project.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
-    if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) draft.checkinIds = [c.id];
+    if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) {
+      draft.checkinIds = [c.id];
+      delete draft.noAutoLink;
+      delete draft.oldTicks;
+    }
   }
   // The project's indicators (the admin's choice, brief §1.4), plus any number the
   // check-in this entry is for asks for that is not one of them (a plan made before the
-  // project had indicators), so the worker can always give what To do asked for.
+  // project had indicators), so the worker can always give what To do asked for. Those
+  // (`forCheckin`) go again with the check-in's × (withoutCheckinNumbers).
   const indicators = indicatorsFor(project);
   const checkin = entry ? null : linkedCheckin(project, draft, form);
   const photosNeeded = photosNeededFor(checkin, form);
   for (const id of checkin?.metricIds ?? []) {
     if (indicators.some((i) => String(i.metricId) === String(id))) continue;
     const def = metricDef(id);
-    if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false });
+    if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false, forCheckin: true });
   }
   // A Fix replaces every number of the entry (the server rewrites them all), so a number
   // the entry holds that is not one of the project's indicators any more (removed or
@@ -537,7 +574,6 @@ export async function renderForm(el, route) {
   parts.push(h('p', { class: 'form__for', data: { testid: 'form-for' }, text: t('form.for', { project: project.name }) }));
   if (checkin) parts.push(checkinLine(checkin, draft, project, form, photosNeeded));
   parts.push(h('div', { id: 'form-problems', class: 'problems', role: 'alert', tabindex: '-1', data: { testid: 'form-problems' } }));
-  if (form === 'photos') parts.push(h('p', { class: 'lead', text: t('form.pickPhotos') }));
   parts.push(dateField(draft));
   if (form === 'entry') {
     for (const ind of indicators) parts.push(indicatorField(draft, ind));
@@ -557,12 +593,10 @@ export async function renderForm(el, route) {
           },
         },
       }),
-      label('add-photo', t('form.photos'), photosNeeded ? photosMark() : null),
+      photosLabel(t('form.photos'), photosNeeded),
       grid,
       photoError(),
     );
-  } else if (form === 'photos') {
-    parts.push(h('p', { class: 'f', id: 'photos-label', text: t('form.photos') }), grid, photoError());
   } else {
     parts.push(
       label('story-who', t('form.storyWho')),
@@ -600,7 +634,7 @@ export async function renderForm(el, route) {
         },
       }),
       h('p', { class: 'field__error', id: 'story-err', hidden: true }),
-      label('add-photo', t('form.photo'), photosNeeded ? photosMark() : null),
+      photosLabel(t('form.photo'), photosNeeded),
       grid,
       photoError(),
     );
@@ -613,14 +647,6 @@ export async function renderForm(el, route) {
   if (!entry) locate();
 }
 
-/**
- * The check-in a new post is for: the one its draft is linked to, while the phone still
- * lists it as open and it is of this form's type; null when none.
- */
-function linkedCheckin(project, draft, form) {
-  return (project.checkins ?? []).find((c) => formOf(c) === form && (draft.checkinIds ?? []).some((x) => String(x) === String(c.id))) ?? null;
-}
-
 /** What the linked check-in asks for in photos ({count, name}), or null (a Story holds one). */
 function photosNeededFor(checkin, form) {
   const count = Math.min(Math.max(0, Number(checkin?.photosRequired) || 0), form === 'story' ? 1 : MAX_PHOTOS);
@@ -629,9 +655,11 @@ function photosNeededFor(checkin, form) {
 
 /**
  * The quiet line under "For {project}": the check-in this post is for ("Monthly update
- * · Due 5 Dec"), what it asks for in photos, and a small × that posts it without the
- * link (the server then links it to the earliest due check-in of the same type, as for
- * a post made from the three choices).
+ * · Due 5 Dec"), what it asks for in photos, and a small × ("Not for Monthly update")
+ * that posts it without the link. The post then counts for no check-in: it says
+ * noAutoLink, so neither the server nor To do on this phone links it to the earliest
+ * due one of its type, which is usually this very check-in (field app 2.1.1). The
+ * number boxes shown only for this check-in go with it (withoutCheckinNumbers).
  */
 function checkinLine(checkin, draft, project, form, photosNeeded) {
   const day = todayISO();
@@ -645,7 +673,7 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
       'p',
       { class: 'form__checkin-text' },
       h('span', { data: { testid: 'form-checkin-text' }, text: t('form.checkin', { name, when: whenWords(row, day) }) }),
-      photosNeeded && !(form === 'photos' && photosNeeded.count === 1) ? h('span', { class: 'form__checkin-need', data: { testid: 'form-checkin-photos' }, text: t('form.photosNeeded', { count: photosNeeded.count }) }) : null,
+      photosNeeded ? h('span', { class: 'form__checkin-need', data: { testid: 'form-checkin-photos' }, text: t('form.photosNeeded', { count: photosNeeded.count }) }) : null,
     ),
     h(
       'button',
@@ -657,6 +685,16 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
         on: {
           click: () => {
             draft.checkinIds = [];
+            draft.noAutoLink = true;
+            delete draft.oldTicks;
+            // Its own number boxes go too: the post must not carry a number only this
+            // check-in asked for (the server refuses it for good).
+            const left = open?.draft === draft ? withoutCheckinNumbers(open.indicators, draft.metrics) : null;
+            if (left) {
+              open.indicators = left.indicators;
+              draft.metrics = left.metrics;
+              for (const ind of left.removed) document.querySelector(`#main [data-testid="indicator"][data-metric-id="${CSS.escape(String(ind.metricId))}"]`)?.remove();
+            }
             saveDraft({ now: true, draft });
             // The address stops naming the check-in, so Back to this form or a reload
             // keeps the post unlinked; tapping the row again links it again.
@@ -667,7 +705,7 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
             }
             line.remove();
             for (const mark of document.querySelectorAll('#main .photos-mark')) mark.remove();
-            toast(t('form.unlinked', { name }));
+            toast(t(left?.removed.length ? 'form.unlinkedNumbers' : 'form.unlinked', { name }));
             $('#title').focus();
           },
         },
@@ -680,6 +718,12 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
 
 /** "Required" on the photos' label while the linked check-in asks for photos. */
 const photosMark = () => h('span', { class: 'photos-mark' }, requiredMark());
+
+/**
+ * The photos' heading. The two tiles under it are buttons with their own words, so the
+ * heading names their group (role="group" on the grid) instead of being a <label>.
+ */
+const photosLabel = (words, photosNeeded) => h('p', { class: 'f', id: 'photos-label' }, words, photosNeeded ? photosMark() : null);
 
 /** The photo slots' error line (F17), outside the grid so a redraw keeps it. */
 const photoError = () => h('p', { class: 'field__error', id: 'add-photo-err', hidden: true });
@@ -759,14 +803,19 @@ async function savePost() {
   const existing = kept.length;
   // The check-in this post is for, while the phone still lists it as open: one that
   // left the list (another entry covered it) is dropped, and the server then links the
-  // post to the earliest due one of the same type instead.
+  // post to the earliest due one of the same type instead, unless the worker took it
+  // off with the × (postLinks: noAutoLink).
   const checkin = entry ? null : linkedCheckin(p, d, form);
+  // A Fix of a post sent after the × keeps it from being linked as well (the server
+  // links a Fix with no check-in otherwise); this phone knows it from its history.
+  const links = entry
+    ? { checkinIds: [], noAutoLink: state.history.some((x) => String(x.id) === String(entry.id) && x.payload?.noAutoLink === true) }
+    : postLinks(p, d, form);
   const photosNeeded = photosNeededFor(checkin, form);
   const photoCount = d.photos.length + existing;
   let problems;
   let metrics = {};
   if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount, photosNeeded }));
-  else if (form === 'photos') problems = photosProblems({ visitDate: d.visitDate, today, photoCount, photosNeeded });
   else problems = storyProblems({ visitDate: d.visitDate, today, text: d.note, photoCount, photosNeeded });
   showProblems(problems);
   if (problems.length) return;
@@ -787,11 +836,13 @@ async function savePost() {
   const consents = Object.values(d.consents ?? {});
   const payload = {
     form,
-    entryType: entry ? entry.entryType : entryTypeFor(p, form),
+    // A Fix keeps its entry's type, except an old Photos entry, which is sent as an
+    // Entry (its photos kept; the server refuses form entry with type photos).
+    entryType: entry && entry.entryType !== 'photos' ? entry.entryType : entryTypeFor(p, form),
     visitDate: d.visitDate,
-    note: form === 'photos' ? '' : String(d.note ?? '').trim(),
+    note: String(d.note ?? '').trim(),
     aboutName: form === 'story' ? String(d.aboutName ?? '').trim() || null : null,
-    checkinIds: checkin ? [checkin.id] : [],
+    checkinIds: links.checkinIds,
     metrics: form === 'entry' ? metrics : {},
     gps: entry ? null : gpsPayload(),
     consentIds: consents.map((c) => c.id),
@@ -799,6 +850,7 @@ async function savePost() {
     photoIds: [...kept, ...newPhotoIds],
     planAsOf,
   };
+  if (links.noAutoLink) payload.noAutoLink = true;
   if (entry) Object.assign(payload, { revisionOf: entry.id, revisionId: id, baseVersion: entry.version ?? 1 });
 
   clearTimeout(saveTimer);

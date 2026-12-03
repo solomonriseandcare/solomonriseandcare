@@ -1,8 +1,13 @@
 <%#
   Admin → Team → People (brief §2.6, prototype #a-team): everyone who can sign in (name,
-  role, projects, last active), the chosen person's panel beside the list (after it on
-  phones; ?person=<id>#person), and the Invite someone card. Rows are links, so all of
-  it works without JavaScript; split-panel.js swaps the panel in place when it can.
+  role, projects, last active), the chosen person, and the Invite someone card.
+  Final polish R25 (Clint and Jaemin: "it should also just have a popup that shows that
+  person. When clicked outside of the box it should go back to the page"): choosing a
+  row opens the person in the centred detail dialog (public/js/admin/detail-dialog.js,
+  filled from /admin/team/<id>/panel; Escape, Close or a click outside closes it, Back
+  too). Its actions still go to their confirmation pages, which come back to
+  ?person=<id>#person, where the dialog opens again. Rows are links, so without
+  JavaScript the person is drawn in the panel under the list.
   Locals: tabs, rows [{id, name, email, initials, status, roleText, projectsText,
   lastActiveText, panelHref, selected, isSelf}], panel, panelMissing, invite, choices,
   inviteDays.
@@ -28,7 +33,7 @@
             <th scope="row">
               <span class="team-name">
                 <span class="avatar avatar--team" aria-hidden="true"><%= r.initials %></span>
-                <a href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/team/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.name %></a>
+                <a href="<%= r.panelHref %>" data-dialog-link="person-dialog" data-dialog-src="/admin/team/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.name %></a>
                 <% if (r.isSelf) { %><span class="badge">You</span><% } %>
                 <% if (r.status === 'invited') { %><span class="badge badge--waiting">Invited</span><% } else if (r.status === 'disabled') { %><span class="badge badge--off">Deactivated</span><% } %>
               </span>
@@ -41,7 +46,7 @@
         </tbody>
       </table>
     </div>
-    <section class="detail-panel team-panel" id="person" data-panel aria-labelledby="person-title" tabindex="-1">
+    <section class="detail-panel team-panel" id="person" data-panel data-dialog-panel="person-dialog" aria-labelledby="person-title" tabindex="-1">
       <% if (panel) { %>
       <%- include('_person', { panel }) %>
       <% } else { %>
@@ -54,5 +59,6 @@
     <%- include('_invite-card', { invite, choices, inviteDays }) %>
   </div>
 </div>
-<script type="module" src="<%= asset('/js/admin/split-panel.js') %>"></script>
+<%- include('../../partials/admin/detail-dialog', { id: 'person-dialog', variant: 'card', param: 'person', srcTemplate: '/admin/team/{id}/panel', listHref: '/admin/team', label: 'Person' }) %>
+<script type="module" src="<%= asset('/js/admin/detail-dialog.js') %>"></script>
 <script type="module" src="<%= asset('/js/admin/team.js') %>"></script>

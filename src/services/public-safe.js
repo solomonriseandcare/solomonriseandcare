@@ -263,7 +263,13 @@ export async function listApprovedUpdates(projectIds, { limit = 24, site = false
   const conn = trx ?? db;
   const list = ids(projectIds);
   if (!list.length) return [];
-  const exampleRule = (column) => (site ? conn.raw('(srca_show_example_data() or not ??)', [column]) : conn.raw('not ??', [column]));
+  // The website (site: true) follows the views' rule (v_public_metric_entries, D7): example
+  // entries and projects while example data is on, and an example project's approved
+  // entries while "Show example projects on the website" is on (R56). Everything else
+  // (update emails, the report, flyers) is real-only.
+  const SITE_EXAMPLE_RULE =
+    'exists (select 1 from projects ep where ep.id = r.project_id and (srca_show_example_data() or (not r.is_example and not ep.is_example) or (ep.is_example and srca_show_example_projects())))';
+  const exampleRule = (column) => (site ? conn.raw(SITE_EXAMPLE_RULE) : conn.raw('not ??', [column]));
   const reports = await conn('field_reports as r')
     .whereIn('r.project_id', list)
     .where('r.status', 'approved')

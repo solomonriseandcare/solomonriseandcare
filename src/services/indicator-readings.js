@@ -1,0 +1,299 @@
+// Data → Indicators (final polish R31; call 16: "see and filter through all of the
+// different indicators they have and what numbers those are on at that point").
+//
+// One row per indicator (not removed; "Show removed" adds removed ones) with:
+//   - Now: its reading as of the period's last day, combined across projects by its
+//     own rule, as the public figures are (v_public_results): `sum` adds every
+//     approved value, `latest` adds each project's latest, `max` takes the highest, and
+//     a percentage is averaged, never added (for `sum` the entries' average, for
+//     `latest` the projects' latest values averaged).
+//   - In this period: what the period added for an indicator that adds up; for
+//     `latest`, `max` and percentages, how far the reading moved from the day before
+//     the period started.
+//   - Target: the goal targets of the projects whose goal is this indicator, combined
+//     by the same rule (added up; the highest for `max`; averaged for a percentage).
+//   - As of: the latest approved entry behind the reading.
+//   - Each project's reading, its goal target and how far along it is.
+//
+// What counts (the same rules as every Data figure): approved entries only, the
+// loader's baseline entries ('srca-program-data', real SRCA figures) included; live
+// projects only (D8: drafts and Recently deleted leave every figure); example rows
+// only while example data is shown (srca_show_example_data()). Nothing about places
+// or people is read: no exact point, address, GPS or note.
+//
+// Staff see the indicator's working name (the numbers picker's rule,
+// services/metrics.js). "Now" is all time up to the period's last day, while a public
+// figure with a period (for example "this month") shows only its newest period: the
+// page says so.
+
+import { z } from 'zod';
+import db from '../db.js';
+import { liveProjectSql } from './project-state.js';
+import { isPercentUnit, formatFigure, AGGREGATION_WORDS } from './metrics.js';
+
+const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
+
+const idText = z.string().trim().regex(/^\d{1,9}$/).transform(Number);
+const keyText = z.string().trim().regex(/^[a-z][a-z0-9_]{0,59}$/);
+
+/**
+ * The filters from the address: project (an id), area of work (a pillar key), search
+ * (part of the indicator's name), show removed. Anything unusable is simply not a
+ * filter (the page never answers 400).
+ * @param {Record<string, unknown>} query
+ * @returns {{ project: number|null, pillar: string|null, q: string, removed: boolean }}
+ */
+export function parseIndicatorFilters(query = {}) {
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  const project = idText.safeParse(one(query.project));
+  const pillar = keyText.safeParse(one(query.pillar));
+  const qRaw = one(query.q);
+  const q = typeof qRaw === 'string' ? qRaw.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, 80) : '';
+  return { project: project.success ? project.data : null, pillar: pillar.success ? pillar.data : null, q, removed: one(query.removed) === '1' };
+}
+
+/** "%" and "_" in a search are letters, not wildcards. */
+const likeText = (q) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+const num = (v) => (v === null || v === undefined ? null : Number(v));
+const round = (n, digits = 4) => (n === null ? null : Math.round(n * 10 ** digits) / 10 ** digits);
+const finite = (xs) => xs.filter((x) => x !== null && Number.isFinite(x));
+
+/**
+ * Combine per-project readings by the indicator's rule.
+ * @param {{ aggregation: string, percent: boolean }} m
+ * @param {Array<number|null>} readings one per project
+ * @param {Array<number|null>} [entryValues] every entry's value (a summed percentage averages these)
+ * @returns {number|null}
+ */
+export function combine(m, readings, entryValues = readings) {
+  const xs = finite(readings);
+  if (!xs.length) return null;
+  if (m.aggregation === 'max') return Math.max(...xs);
+  if (m.percent) {
+    const pool = m.aggregation === 'sum' ? finite(entryValues) : xs;
+    return pool.length ? round(pool.reduce((a, b) => a + b, 0) / pool.length, 1) : null;
+  }
+  return round(xs.reduce((a, b) => a + b, 0));
+}
+
+/** A project's reading of one indicator from its row of the grouped query. */
+function projectReading(m, r, which) {
+  const now = which === 'now';
+  if (!now && r.before_count === 0) return null;
+  if (m.aggregation === 'sum') return m.percent ? num(now ? r.avg_now : r.avg_before) : num(now ? r.sum_now : r.sum_before);
+  if (m.aggregation === 'max') return num(now ? r.max_now : r.max_before);
+  return num(now ? r.latest_now : r.latest_before);
+}
+
+const fmt = (value, m) => {
+  if (value === null || value === undefined) return null;
+  const f = formatFigure(value, { unit: m.unit, valueType: m.valueType });
+  return f.unit ? `${f.number} ${f.unit}` : f.number;
+};
+const signed = (value, m) => {
+  if (value === null) return null;
+  if (value === 0) return 'No change';
+  return `${value > 0 ? '+' : '−'}${fmt(Math.abs(value), m)}`;
+};
+
+/**
+ * The projects whose numbers count, with the filters, as one SQL fragment on
+ * `projects as p` and its bindings.
+ */
+function projectFilter(f) {
+  const where = [liveProjectSql('p'), SHOW('p')];
+  const bindings = [];
+  if (f.project) {
+    where.push('p.id = ?');
+    bindings.push(f.project);
+  }
+  if (f.pillar) {
+    where.push('exists (select 1 from focus_areas fa join pillars pp on pp.id = fa.pillar_id where fa.id = p.focus_area_id and pp.key = ?)');
+    bindings.push(f.pillar);
+  }
+  return { sql: where.join(' and '), bindings };
+}
+
+/**
+ * The indicators section of the Data page for one period.
+ * @param {{ from: string, to: string }} win the period (services/insights.js rangeWindow)
+ * @param {{ project?: number|null, pillar?: string|null, q?: string, removed?: boolean }} [filters]
+ * @param {{ conn?: import('knex').Knex }} [opts]
+ */
+export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
+  const f = { project: null, pillar: null, q: '', removed: false, ...filters };
+  const pf = projectFilter(f);
+
+  // Each project's reading of each indicator: as of the period's last day, and as of
+  // the day before it starts (for "In this period"). One grouped query.
+  const { rows: readings } = await conn.raw(
+    `with vals as (
+       select v.metric_definition_id as metric_id, fr.project_id, v.value, fr.visit_date, fr.received_at
+         from field_metric_values v
+         join field_reports fr on fr.id = v.report_id and fr.status = 'approved'
+         join projects p on p.id = fr.project_id
+        where ${SHOW('fr')} and fr.visit_date <= ?::date and ${pf.sql}
+     )
+     select metric_id, project_id,
+            sum(value) as sum_now,
+            avg(value) as avg_now,
+            max(value) as max_now,
+            (array_agg(value order by visit_date desc, received_at desc))[1] as latest_now,
+            (count(*) filter (where visit_date >= ?::date))::int as period_count,
+            sum(value) filter (where visit_date >= ?::date) as sum_period,
+            (count(*) filter (where visit_date < ?::date))::int as before_count,
+            sum(value) filter (where visit_date < ?::date) as sum_before,
+            avg(value) filter (where visit_date < ?::date) as avg_before,
+            max(value) filter (where visit_date < ?::date) as max_before,
+            (array_agg(value order by visit_date desc, received_at desc) filter (where visit_date < ?::date))[1] as latest_before,
+            max(visit_date)::text as as_of,
+            count(*)::int as entries,
+            array_agg(value) as all_values,
+            array_agg(value) filter (where visit_date < ?::date) as before_values
+       from vals
+      group by metric_id, project_id`,
+    [win.to, ...pf.bindings, win.from, win.from, win.from, win.from, win.from, win.from, win.from, win.from],
+  );
+
+  // Projects whose goal is an indicator, and the indicators each project tracks.
+  const [goals, tracked] = await Promise.all([
+    conn('projects as p')
+      .whereRaw(pf.sql, pf.bindings)
+      .whereNotNull('p.goal_metric_id')
+      .whereNotNull('p.goal_target')
+      .select('p.id', 'p.goal_metric_id', 'p.goal_target', db.raw('p.goal_date::text as goal_date')),
+    conn('project_indicators as pi')
+      .join('projects as p', 'p.id', 'pi.project_id')
+      .whereRaw(pf.sql, pf.bindings)
+      .select('pi.metric_definition_id as metric_id', 'pi.project_id'),
+  ]);
+
+  const projectIds = [...new Set([...readings.map((r) => Number(r.project_id)), ...goals.map((g) => Number(g.id)), ...tracked.map((t) => Number(t.project_id))])];
+  const projects = projectIds.length ? await conn('projects as p').whereIn('p.id', projectIds).select('p.id', 'p.name', 'p.is_example') : [];
+  const projectById = new Map(projects.map((p) => [Number(p.id), p]));
+
+  // The indicators: not removed (unless asked), examples only while shown, the name search.
+  const mq = conn('metric_definitions as md')
+    .leftJoin('metric_definition_versions as lv', 'lv.id', 'md.published_version_id')
+    .leftJoin('metric_definition_versions as dv', 'dv.id', db.raw('coalesce(md.draft_version_id, md.published_version_id)'))
+    .leftJoin('pillars as pl', 'pl.id', 'md.pillar_id')
+    .whereRaw(SHOW('md'))
+    .select(
+      'md.id',
+      'md.key',
+      'md.unit',
+      'md.value_type',
+      'md.aggregation',
+      'md.is_public',
+      'md.approved_at',
+      'md.retired_at',
+      'md.is_example',
+      'pl.name as pillar_name',
+      db.raw('coalesce(dv.label, lv.label, md.key) as label'),
+    )
+    .orderByRaw('lower(coalesce(dv.label, lv.label, md.key)), md.id');
+  if (!f.removed) mq.whereNull('md.retired_at');
+  if (f.q) mq.whereRaw("coalesce(dv.label, lv.label, md.key) ilike ? escape '\\'", [likeText(f.q)]);
+  const defs = await mq;
+
+  const group = (list, key) => {
+    const out = new Map();
+    for (const x of list) {
+      const k = Number(x[key]);
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push(x);
+    }
+    return out;
+  };
+  const byMetric = group(readings, 'metric_id');
+  const goalsByMetric = group(goals, 'goal_metric_id');
+  const trackedByMetric = group(tracked, 'metric_id');
+  const narrowed = Boolean(f.project || f.pillar);
+
+  const rows = [];
+  for (const d of defs) {
+    const id = Number(d.id);
+    const m = { aggregation: d.aggregation, percent: isPercentUnit(d.unit), unit: d.unit, valueType: d.value_type };
+    const rs = byMetric.get(id) ?? [];
+    const gs = goalsByMetric.get(id) ?? [];
+    const ts = (trackedByMetric.get(id) ?? []).map((t) => Number(t.project_id));
+    // With a project or area filter, an indicator none of those projects uses is not listed.
+    if (narrowed && !rs.length && !gs.length && !ts.length) continue;
+
+    const now = combine(m, rs.map((r) => projectReading(m, r, 'now')), rs.flatMap((r) => (r.all_values ?? []).map(Number)));
+    const beforeRows = rs.filter((r) => r.before_count > 0);
+    const before = combine(m, beforeRows.map((r) => projectReading(m, r, 'before')), beforeRows.flatMap((r) => (r.before_values ?? []).map(Number)));
+    const adds = d.aggregation === 'sum' && !m.percent;
+    let inPeriod;
+    if (adds) inPeriod = round(rs.reduce((a, r) => a + (num(r.sum_period) ?? 0), 0));
+    else inPeriod = now === null ? null : round(now - (before ?? 0), m.percent ? 1 : 4);
+    const targets = gs.map((g) => num(g.goal_target));
+    const target = targets.length ? combine({ ...m, aggregation: d.aggregation === 'max' ? 'max' : 'sum' }, targets) : null;
+    const asOf = rs.reduce((a, r) => (r.as_of > a ? r.as_of : a), '') || null;
+
+    const perProject = new Map(rs.map((r) => [Number(r.project_id), { reading: projectReading(m, r, 'now'), asOf: r.as_of, entries: r.entries }]));
+    for (const pid of [...gs.map((g) => Number(g.id)), ...ts]) if (!perProject.has(pid)) perProject.set(pid, { reading: null, asOf: null, entries: 0 });
+    const projectRows = [...perProject.entries()]
+      .map(([pid, v]) => {
+        const p = projectById.get(pid);
+        const goal = gs.find((g) => Number(g.id) === pid);
+        const tgt = goal ? num(goal.goal_target) : null;
+        return {
+          id: pid,
+          name: p?.name ?? `Project ${pid}`,
+          isExample: Boolean(p?.is_example),
+          href: `/admin/projects/${pid}`,
+          reading: v.reading,
+          readingText: fmt(v.reading, m),
+          target: tgt,
+          targetText: fmt(tgt, m),
+          goalDate: goal?.goal_date ?? null,
+          pct: tgt && v.reading !== null ? Math.max(0, Math.floor((100 * v.reading) / tgt)) : null,
+          asOf: v.asOf,
+          entries: v.entries,
+        };
+      })
+      .sort((a, b) => (b.reading ?? -Infinity) - (a.reading ?? -Infinity) || a.name.localeCompare(b.name));
+
+    const onWebsite = Boolean(d.is_public && d.approved_at && !d.retired_at);
+    rows.push({
+      id,
+      key: d.key,
+      label: d.label,
+      unit: d.unit,
+      aggregation: d.aggregation,
+      aggregationWords: AGGREGATION_WORDS[d.aggregation] ?? d.aggregation,
+      percent: m.percent,
+      pillarName: d.pillar_name ?? null,
+      isExample: Boolean(d.is_example),
+      removed: Boolean(d.retired_at),
+      onWebsite,
+      sourcesHref: onWebsite ? `/admin/projects/numbers/${id}/sources` : null,
+      now,
+      nowText: fmt(now, m),
+      inPeriod,
+      inPeriodText: adds ? fmt(inPeriod, m) : signed(inPeriod, m),
+      periodEntries: rs.reduce((a, r) => a + r.period_count, 0),
+      target,
+      targetText: fmt(target, m),
+      targetPct: target && now !== null ? Math.max(0, Math.floor((100 * now) / target)) : null,
+      asOf,
+      projects: projectRows,
+      projectCount: rs.length,
+    });
+  }
+  return { rows, filters: f, narrowed };
+}
+
+/**
+ * The filter form's choices: live projects (examples only while shown) and the areas of work.
+ * @returns {Promise<{ projects: Array<{ id: number, name: string, isExample: boolean }>, pillars: Array<{ key: string, name: string }> }>}
+ */
+export async function indicatorFilterChoices({ conn = db } = {}) {
+  const [projects, pillars] = await Promise.all([
+    conn('projects as p').whereRaw(`${liveProjectSql('p')} and ${SHOW('p')}`).orderByRaw('lower(p.name), p.id').select('p.id', 'p.name', 'p.is_example'),
+    conn('pillars').orderBy([{ column: 'sort_order' }, { column: 'id' }]).select('key', 'name'),
+  ]);
+  return { projects: projects.map((p) => ({ id: Number(p.id), name: p.name, isExample: Boolean(p.is_example) })), pillars };
+}

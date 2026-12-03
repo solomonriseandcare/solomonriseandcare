@@ -30,6 +30,18 @@ export function loadLocalEnv() {
   if (existsSync(file)) process.loadEnvFile(file);
 }
 
+/**
+ * A variable from the environment, read as src/config.js reads it: empty or blank is
+ * unset (`cp .env.example .env` leaves names present but empty), so the default applies.
+ * @param {string} name
+ * @param {string} [fallback]
+ * @returns {string|undefined}
+ */
+export function envValue(name, fallback = undefined) {
+  const v = process.env[name];
+  return v === undefined || v.trim() === '' ? fallback : v.trim();
+}
+
 /** 64-bit advisory-lock key from a name, as a string pg can cast to bigint. */
 export function lockKey(name) {
   return createHash('sha256').update(name).digest().readBigInt64BE(0).toString();

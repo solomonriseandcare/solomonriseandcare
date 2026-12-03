@@ -466,8 +466,9 @@ describe('who may use it (§4)', () => {
       await api(who, 'patch', `/api/admin/data/pillars/${fx.pillars[0]}`).send({ name: 'Nope' }).expect(403);
       await api(who, 'delete', `/api/admin/data/provinces/${fx.province}`).send({}).expect(403);
       await get(who, '/admin/data/tables').expect(403);
-      // Data insights (brief 2.9) are for every staff member; the table editor is not.
-      await get(who, '/admin/data').expect(who === field ? 403 : 200);
+      // Data insights (brief 2.9) are for admins and View only (a Website editor opens only
+      // the Website since R23); the table editor is admins' alone.
+      await get(who, '/admin/data').expect(who === viewer ? 200 : 403);
       await get(who, '/admin/data/pillars').expect(403);
       await form(who, '/admin/data/provinces', { _csrf: who.csrf, name: 'Nope' }).expect(403);
     }

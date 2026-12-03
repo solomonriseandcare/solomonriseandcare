@@ -244,9 +244,9 @@ describe('guardrails (§8.7)', () => {
     const res = await send(people.admin, 'post', '/api/admin/content/publish', { keys: [key] }).expect(422);
     assert.equal(res.body.error.details.problems[0].code, 'bad_colour');
     assert.match(res.body.error.details.problems[0].message, /light page background/);
-    await send(people.admin, 'put', block(key), { textValue: '#ff6b57' }).expect(200);
+    await send(people.admin, 'put', block(key), { textValue: '#287a57' }).expect(200);
     const ok = await send(people.admin, 'post', '/api/admin/content/publish', { keys: [key], dryRun: true }).expect(200);
-    assert.equal(ok.body.problems.length, 0, 'the default coral is always allowed');
+    assert.equal(ok.body.problems.length, 0, 'the default Forest Green is always allowed');
     await send(people.admin, 'post', `${block(key)}/discard`, {}).expect(200);
   });
 

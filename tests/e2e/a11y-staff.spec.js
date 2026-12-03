@@ -30,7 +30,7 @@ import { scanLog, smallTargets, tabThrough, walkAdmin } from './helpers/axe.js';
 import { signIn, testUser } from './helpers/auth.js';
 import { closeDb } from './helpers/db.js';
 import { openFieldApp, openForm, openMenuItem, openProject, currentScreen } from './helpers/field.js';
-import { addPhoto } from './helpers/field-post.js';
+import { addPhoto, fillRequired } from './helpers/field-post.js';
 
 test.afterAll(closeDb);
 
@@ -188,8 +188,8 @@ test.describe('the field app (§10)', () => {
     await addPhoto(page, cameraPhoto(1));
     await check('the Entry form with a photo');
 
-    await openForm(page, projectId, 'photos');
-    await check('the Photos form');
+    // Field app 2.2.0 has no Photos form (R43): an Entry with only photos replaces it, and
+    // the Entry form is checked above.
     await openForm(page, projectId, 'story');
     await check('the Story form');
 
@@ -254,9 +254,10 @@ test.describe('the field app (§10)', () => {
     // Offline: Send keeps it on the phone.
     await context.setOffline(true);
     await expect(page.getByTestId('sync-banner')).toHaveAttribute('data-state', 'offline');
-    await openForm(page, projectId, 'photos');
+    await openForm(page, projectId, 'entry');
     await addPhoto(page, cameraPhoto(2));
-    await check('the Photos form with a photo, offline');
+    await fillRequired(page, 1);
+    await check('the Entry form with a photo, offline');
     await currentScreen(page).getByTestId('send').click();
     await expect(page.locator('#screen-project [data-testid="entry-card"][data-status="onPhone"]').first()).toBeVisible();
     await check('a project with an entry on the phone, offline');

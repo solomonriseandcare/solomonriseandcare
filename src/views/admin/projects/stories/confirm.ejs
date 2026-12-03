@@ -8,7 +8,8 @@
 %><%
   const err = (name) => errors[name];
   const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
-  const own = report.own;
+  // R20: an admin may confirm their own story (flagged in Activity history).
+  const own = report.own && !report.ownAllowed;
 %>
 <%- include('../_head', { head: { title: 'Confirm a story’s consent', back: { href: back, label: 'Stories' }, tabs: false } }) %>
 
@@ -25,6 +26,7 @@
 <% } else if (report.hasConflict) { %>
 <p class="notice notice--warning">Two versions to choose from. <a href="/admin/entries/<%= report.id %>">Open the entry</a> to choose one first.</p>
 <% } else { %>
+<% if (report.own) { %><p class="rev-card__own muted" data-own-entry>You sent this story. As an admin you can confirm it; Activity history notes it.</p><% } %>
 <% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
 <form method="post" action="/admin/projects/stories/confirm/<%= report.id %>" class="card rev-confirm-form" data-review-form data-story-confirm novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">

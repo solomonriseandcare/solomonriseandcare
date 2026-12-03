@@ -263,22 +263,19 @@ describe('the form on the page (§6.3)', () => {
     assert.ok(elsewhere.inquiryForm, 'not consumed by another page');
   });
 
-  test('a sample project is marked "Example" in the project list (§2.3)', async () => {
-    const doc = await renderForm({ query: { project: project.example.slug } });
-    const option = doc.querySelector('#inq-project option[selected]');
-    assert.equal(option.getAttribute('value'), project.example.slug);
-    assert.equal(option.text, 'Sample canoe library');
-    assert.equal(option.parentNode.rawTagName, 'optgroup', 'sample projects are grouped');
-    assert.equal(option.parentNode.getAttribute('label'), 'Example', 'under the one editable "Example" wording');
-
-    // With example data hidden the sample project is not offered at all.
-    await setSettings({ show_example_data: false }, settingsAdmin);
-    try {
-      const hidden = await renderForm({ query: { project: project.example.slug } });
-      assert.equal(hidden.querySelector(`#inq-project option[value="${project.example.slug}"]`), null);
-      assert.equal(hidden.querySelector('#inq-project option[selected]'), null);
-    } finally {
-      await setSettings({ show_example_data: true }, settingsAdmin);
+  // Final polish D7 / R10: example projects show on the public site, but the inquiry
+  // form never offers them (with example data on or off), so nobody can ask about or
+  // follow a sample project.
+  test('a sample project is never offered in the project list (D7)', async () => {
+    for (const on of [true, false]) {
+      await setSettings({ show_example_data: on }, settingsAdmin);
+      try {
+        const doc = await renderForm({ query: { project: project.example.slug } });
+        assert.equal(doc.querySelector(`#inq-project option[value="${project.example.slug}"]`), null, `show_example_data ${on}`);
+        assert.equal(doc.querySelector('#inq-project option[selected]'), null);
+      } finally {
+        await setSettings({ show_example_data: true }, settingsAdmin);
+      }
     }
   });
 
@@ -674,7 +671,7 @@ describe('rate limits (§15)', () => {
     assert.equal((await inquiriesFor(email)).length, 3);
   });
 
-  test('a form sent back for fixing is not counted: six bounces, then five accepted posts (FP-1)', async () => {
+  test('a form sent back for fixing is not counted: six bounces, then twenty accepted posts (FP-1; call 26)', async () => {
     const email = uniqueEmail('bounce');
     const v = await visitor();
     for (let i = 0; i < 6; i += 1) {
@@ -687,13 +684,13 @@ describe('rate limits (§15)', () => {
       assert.equal(res.status, 303);
       assert.doesNotMatch(res.headers.location, /#inquiry-errors$/, `accepted post ${i}`);
     }
-    for (let i = 0; i < 2; i += 1) assert.equal((await send({}, v, { keepLimits: true })).res.status, 303);
+    for (let i = 0; i < 17; i += 1) assert.equal((await send({}, v, { keepLimits: true })).res.status, 303);
     assert.equal((await inquiriesFor(email)).length, 3);
-    assert.equal((await send({}, v, { keepLimits: true })).res.status, 429, 'the sixth accepted post is over the 5');
+    assert.equal((await send({}, v, { keepLimits: true })).res.status, 429, 'the 21st accepted post is over the 20');
   });
 
-  test('5 per hour per IP', async () => {
-    for (let i = 0; i < 5; i += 1) {
+  test('20 per hour per IP (call 26: was 5)', async () => {
+    for (let i = 0; i < 20; i += 1) {
       const { res } = await send({ email: uniqueEmail('limit-ip') }, undefined, { keepLimits: true });
       assert.equal(res.status, 303);
     }

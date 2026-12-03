@@ -364,15 +364,18 @@ describe('emails a stranger can trigger are capped, counted in email_log', () =>
 // ACC-1
 
 describe('the content sources API keeps University board records from viewers (ACC-1)', () => {
-  test('a viewer gets nothing for problems, applications, milestones and board files; an editor gets them', async () => {
+  test('a viewer and a Website editor get nothing for problems, applications, milestones and board files; an admin gets them', async () => {
     const app = await fundedApplication();
     const { problem_id: problemId } = await db('applications').where({ id: app.applicationId }).first('problem_id');
     const boardFile = (await db('application_files').where({ application_id: app.applicationId }).first('media_id'))?.media_id;
     assert.ok(boardFile, 'the proposal is a board file');
-    const [viewer, editor] = await Promise.all([signedInCookie(['viewer']), signedInCookie(['editor'])]);
+    // R23: the board is admins' now, so the one who gets them is an admin (the variable
+    // keeps its old name); a Website editor is refused like a viewer.
+    const [viewer, editor, websiteEditor] = await Promise.all([signedInCookie(['viewer']), signedInCookie(['admin']), signedInCookie(['editor'])]);
     const ask = (who, type, id) => request.get(`/api/admin/content/sources/${type}/${id}`).set('Cookie', who.cookie).expect(200).then((r) => r.body.source);
     for (const [type, id] of [['open_problem', problemId], ['application', app.applicationId], ['milestone', app.open], ['media', boardFile]]) {
       assert.deepEqual(await ask(viewer, type, id), { type, id: String(id), area: null, name: null, href: null }, `viewer: ${type}`);
+      assert.deepEqual(await ask(websiteEditor, type, id), { type, id: String(id), area: null, name: null, href: null }, `Website editor: ${type}`);
       const seen = await ask(editor, type, id);
       assert.ok(seen.href, `editor: ${type}`);
     }

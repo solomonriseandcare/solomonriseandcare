@@ -4,9 +4,10 @@
 //     email, phone, role, projects, last activity, sign-in set-up and entries sent, and
 //     Change role, Send new invite (also how a password is reset) and Deactivate. The
 //     Invite someone card sits beside the list: email and role (Field staff, Admin,
-//     View only).
-//   Field app help: the Contact us messages from the field app (?message=), with Reply
-//     (by email), Send new invite and Mark as answered / new.
+//     Website editor).
+//   Field app help: the Contact us messages from the field app (?message=, opened in a
+//     full-screen dialog: final polish R24), with Reply (by email; an unsent reply is
+//     kept as the author's own draft), Mark as answered / new, Mark as unread and Pin.
 // Admin only (team.manage). The rules (last admin, invite tokens, roles granted on
 // acceptance, ending sessions) and their audit rows live in services/users.js; the read
 // models in services/team.js and services/field-help.js; this file is the screens.
@@ -25,19 +26,32 @@ import { HttpError } from '../../middleware/errors.js';
 import { ROLES, can } from '../../middleware/roles.js';
 import { sendEmail } from '../../services/email.js';
 import { getSetting } from '../../services/settings.js';
-import { countNewHelpMessages, getHelpMessage, listHelpMessages, replyToHelpMessage, setHelpStatus } from '../../services/field-help.js';
+import {
+  countNewHelpMessages,
+  getHelpMessage,
+  listHelpMessages,
+  markHelpOpened,
+  replyToHelpMessage,
+  saveHelpDraft,
+  setHelpPin,
+  setHelpRead,
+  setHelpStatus,
+} from '../../services/field-help.js';
+import { adminLinks } from '../../admin/nav.js';
 import { INVITE_CHOICES, ROLE_CHOICES, choiceForRoles, getPerson, lastActiveText, latestInvites, listPeople, roleText, rolesForChoice } from '../../services/team.js';
 import {
   INVITE_DAYS,
   createInvite,
   getUser,
   getUserByEmail,
+  lockState,
   mfaRequired,
   normalizeEmail,
   resetMfa,
   setUserRoles,
   setUserStatus,
   signOutEverywhere,
+  unlockAccount,
   updateUserDetails,
   withdrawInvite,
 } from '../../services/users.js';
@@ -58,7 +72,7 @@ async function findUser(rawId) {
   const parsed = idParam.safeParse(rawId);
   const user = parsed.success ? await getUser(parsed.data) : null;
   if (!user) throw new HttpError(404, 'not_found', 'That person was not found.');
-  return { ...user, name: user.displayName ?? user.email };
+  return { ...user, name: user.displayName ?? user.email, lock: await lockState(user.id) };
 }
 
 async function inviteFor(user) {
@@ -228,6 +242,28 @@ const ACTIONS = {
       return ended ? `The invite for ${u.email} was withdrawn. Its link no longer works.` : `The invite for ${u.email} had already stopped working.`;
     },
   },
+  // Final polish R27: Unlock now clears what can be cleared (services/users.js
+  // unlockAccount): the database-held locks and this server's own password locks. A lock
+  // another server holds lapses on its own, and the page says so.
+  unlock: {
+    mfa: true,
+    applies: (u) => u.status === 'active' && Boolean(u.lock?.locked),
+    confirm: (u) => ({
+      title: 'Unlock now',
+      heading: `Unlock ${u.name}'s account now?`,
+      lines: [
+        'This ends the lock from wrong sign-in codes, the limit on wrong passwords for the whole account, and the locks this server holds for wrong passwords from particular places.',
+        'If the website runs on more than one server, a lock another server holds for wrong passwords from one place ends on its own, at most 24 hours after it started.',
+        'Use it when you know it was them, for example after a phone call. If it might not have been them, ask them to change their password once they are in.',
+      ],
+      button: 'Unlock now',
+      danger: false,
+    }),
+    async apply(req, u) {
+      await unlockAccount(u.id, req);
+      return `${u.name}'s account is unlocked on this server. A lock another server holds for wrong passwords from one place ends on its own (at most 24 hours).`;
+    },
+  },
   // Deactivate and Reactivate change who can sign in, so they ask for a sign-in code
   // from the last 15 minutes, as the same change in Data → Tables → Staff accounts does
   // (finding BB-5). Sign out and withdraw only take access away, so they don't.
@@ -281,15 +317,15 @@ function tabs(current, helpCount) {
 }
 
 /** Everything the person panel shows, in words, with the actions that apply. */
-async function personPanel(req, person, { timeZone, fmt, helpId = null } = {}) {
+async function personPanel(req, person, { timeZone, fmt } = {}) {
   const isSelf = person.id === req.user.id;
   const invite = person.invite;
   const actions = isSelf
     ? []
     : Object.entries(ACTIONS)
         .filter(([, a]) => a.applies({ ...person, name: person.name }, invite))
-        .map(([name, a]) => ({ name, href: `/admin/team/${person.id}/${name}${helpId && (name === 'new-link' || name === 'resend') ? `?help=${helpId}` : ''}`, label: a.confirm({ ...person, name: person.name }, invite).button, danger: a.confirm({ ...person, name: person.name }, invite).danger }));
-  const main = actions.filter((a) => ['new-link', 'resend', 'disable', 'enable'].includes(a.name));
+        .map(([name, a]) => ({ name, href: `/admin/team/${person.id}/${name}`, label: a.confirm({ ...person, name: person.name }, invite).button, danger: a.confirm({ ...person, name: person.name }, invite).danger }));
+  const main = actions.filter((a) => ['unlock', 'new-link', 'resend', 'disable', 'enable'].includes(a.name));
   const other = actions.filter((a) => !main.includes(a));
   let signIn;
   if (person.signIn.mfaOn) signIn = 'On';
@@ -308,7 +344,7 @@ async function personPanel(req, person, { timeZone, fmt, helpId = null } = {}) {
     joinedText: new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone }).format(new Date(person.createdAt)),
     lastActiveText: lastActiveText(person.lastActiveAt, person.lastActiveApp, { timeZone, withApp: true }),
     signInText: signIn,
-    lockedText: person.lockedUntil ? `Locked after too many wrong tries, until ${fmt.dateTime(person.lockedUntil)}` : null,
+    lockedText: lockWords(person.lock, fmt),
     inviteText,
     entriesText: e.sent ? `${e.sent} · ${e.sentBack} sent back · ${e.waiting} waiting` : 'None yet',
     canChangeRole: !isSelf && person.status !== 'disabled',
@@ -316,6 +352,19 @@ async function personPanel(req, person, { timeZone, fmt, helpId = null } = {}) {
     mainActions: main,
     otherActions: other,
   };
+}
+
+const withLock = async (person) => (person ? { ...person, lock: await lockState(person.id) } : null);
+
+/** What the panel says about a locked account (R27), or null. */
+function lockWords(lock, fmt) {
+  if (!lock?.locked) return null;
+  const parts = [];
+  if (lock.lockedUntil) parts.push(`locked after too many wrong sign-in codes, until ${fmt.dateTime(lock.lockedUntil)}`);
+  if (lock.addressLocks) parts.push(`wrong passwords locked it from ${lock.addressLocks === 1 ? 'one place' : `${lock.addressLocks} places`}`);
+  if (lock.ceiling) parts.push('too many wrong passwords: it only signs in from places it has used before');
+  const text = parts.join('; ');
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
 }
 
 async function timeZoneOf() {
@@ -345,7 +394,7 @@ function fieldErrors(zodError) {
 async function renderPeople(req, res, { invite = { values: { email: '', role: 'field' }, errors: {} } } = {}) {
   const [people, helpCount, fmt, timeZone] = await Promise.all([listPeople(), countNewHelpMessages(), formatter(), timeZoneOf()]);
   const selectedId = /^\d{1,15}$/.test(String(req.query.person ?? '')) ? Number(req.query.person) : null;
-  const person = selectedId ? await getPerson(selectedId) : null;
+  const person = selectedId ? await withLock(await getPerson(selectedId)) : null;
   if (Object.keys(invite.errors).length) res.status(422);
   return res.renderPage(
     'admin/team/people',
@@ -373,7 +422,7 @@ router.get('/team', canManage, (req, res) => renderPeople(req, res));
 
 router.get('/team/:id/panel', canManage, async (req, res, next) => {
   if (!/^\d{1,15}$/.test(req.params.id)) return next();
-  const person = await getPerson(req.params.id);
+  const person = await withLock(await getPerson(req.params.id));
   if (!person) throw new HttpError(404, 'not_found', 'That person was not found.');
   const [fmt, timeZone] = await Promise.all([formatter(), timeZoneOf()]);
   res.set('Cache-Control', 'private, no-store');
@@ -417,7 +466,7 @@ router.post('/team/invite', canManage, recentMfa, async (req, res) => {
 
 /**
  * The roles someone holds for Change role: their own, or, while they are invited, the
- * roles their invite will grant (an invited Website editor keeps Website editor on offer).
+ * roles their invite will grant (an invited View only account keeps View only on offer).
  */
 async function heldRoles(user) {
   if (user.status !== 'invited') return user.roles;
@@ -426,7 +475,7 @@ async function heldRoles(user) {
 
 async function renderRoles(req, res, user, { selected, errors = {} }) {
   if (Object.keys(errors).length) res.status(422);
-  // Website editor only for someone who already holds it, also when a refused form
+  // View only only for someone who already holds it, also when a refused form
   // comes back asking for it.
   const held = await heldRoles(user);
   const choices = ROLE_CHOICES.filter((c) => !c.existingOnly || held.includes(c.value));
@@ -516,16 +565,20 @@ router.post('/team/:id/details', canManage, recentMfa, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------------
-// Field app help
+// Field app help (final polish R24: the whole row opens the message in a full-screen
+// dialog; Mark as unread and Pin instead of Send new invite; reply drafts per author)
 
 const helpWhen = (fmt) => (d) => (d ? fmt.dateTime(d) : '');
+const helpHref = (id) => `/admin/team/help?message=${String(id).toLowerCase()}#message`;
 
-async function renderHelp(req, res, { replyValue = '', replyError = null, messageId = null } = {}, status = 200) {
+async function renderHelp(req, res, { replyValue = null, replyError = null, messageId = null } = {}, status = 200) {
   const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
-  const [list, helpCount, fmt] = await Promise.all([listHelpMessages({ page }), countNewHelpMessages(), formatter()]);
   const asked = messageId ?? req.query.message;
   const selectedId = UUID.test(String(asked ?? '')) ? String(asked).toLowerCase() : null;
-  const message = selectedId ? await getHelpMessage(selectedId) : null;
+  // Opening a message (its address, after a form, or a reply refused) marks it read.
+  if (selectedId && status < 400) await markHelpOpened(selectedId, { user: req.user }).catch(() => false);
+  const [list, helpCount, fmt] = await Promise.all([listHelpMessages({ page, userId: req.user.id }), countNewHelpMessages(), formatter()]);
+  const message = selectedId ? await getHelpMessage(selectedId, { userId: req.user.id }) : null;
   const when = helpWhen(fmt);
   res.status(status);
   return res.renderPage(
@@ -541,7 +594,8 @@ async function renderHelp(req, res, { replyValue = '', replyError = null, messag
       },
       panel: message ? helpPanel(message, fmt) : null,
       panelMissing: selectedId !== null && !message,
-      replyValue,
+      // The box starts from what was just refused, else from this person's own draft.
+      replyValue: replyValue ?? message?.draft ?? '',
       replyError,
     },
     { layout: 'admin' },
@@ -551,39 +605,38 @@ async function renderHelp(req, res, { replyValue = '', replyError = null, messag
 function helpPanel(m, fmt) {
   const when = helpWhen(fmt);
   const apart = m.receivedAt && m.sentAt && Math.abs(new Date(m.receivedAt) - new Date(m.sentAt)) > 10 * 60_000;
-  const invite =
-    m.user.status === 'active' && m.user.roles.length
-      ? { href: `/admin/team/${m.user.id}/new-link?help=${m.id}` }
-      : m.user.status === 'invited'
-        ? { href: `/admin/team/${m.user.id}/resend?help=${m.id}` }
-        : null;
   return {
     ...m,
     sentText: when(m.sentAt),
     receivedText: apart ? when(m.receivedAt) : null,
     statusText: m.status === 'answered' ? `Answered${m.answeredBy ? ` by ${m.answeredBy}` : ''}${m.answeredAt ? `, ${fmt.date(m.answeredAt)}` : ''}` : 'New',
-    invite,
+    pinnedText: m.pinned ? `Pinned${m.pinnedBy ? ` by ${m.pinnedBy}` : ''}${m.pinnedAt ? `, ${fmt.date(m.pinnedAt)}` : ''}` : null,
+    personHref: adminLinks.team.person(m.user.id),
     deactivated: m.user.status === 'disabled',
     replies: m.replies.map((r) => ({ ...r, whenText: when(r.createdAt) })),
   };
 }
 
+const notFoundMessage = () => new HttpError(404, 'not_found', 'That message was not found.');
+
 router.get('/team/help', canManage, (req, res) => renderHelp(req, res));
 
 router.get('/team/help/:id/panel', canManage, async (req, res) => {
-  const message = UUID.test(req.params.id) ? await getHelpMessage(req.params.id) : null;
-  if (!message) throw new HttpError(404, 'not_found', 'That message was not found.');
+  if (!UUID.test(req.params.id)) throw notFoundMessage();
+  await markHelpOpened(req.params.id, { user: req.user }).catch(() => false);
+  const message = await getHelpMessage(req.params.id, { userId: req.user.id });
+  if (!message) throw notFoundMessage();
   res.set('Cache-Control', 'private, no-store');
-  return res.render('admin/team/_help-message', { panel: helpPanel(message, await formatter()), replyValue: '', replyError: null });
+  return res.render('admin/team/_help-message', { panel: helpPanel(message, await formatter()), replyValue: message.draft ?? '', replyError: null });
 });
 
 router.post('/team/help/:id/reply', canManage, async (req, res) => {
-  if (!UUID.test(req.params.id)) throw new HttpError(404, 'not_found', 'That message was not found.');
+  if (!UUID.test(req.params.id)) throw notFoundMessage();
   const body = String(req.body?.body ?? '');
   try {
     const out = await replyToHelpMessage(req.params.id, body, { user: req.user, req });
     flash(req, out.emailStatus === 'sent' ? 'success' : 'info', out.emailStatus === 'sent' ? 'Reply sent.' : 'Reply saved. Email sending is not switched on here, so it was written to the server log instead of being sent.');
-    return res.redirect(303, `/admin/team/help?message=${req.params.id.toLowerCase()}#message`);
+    return res.redirect(303, helpHref(req.params.id));
   } catch (err) {
     if (err instanceof z.ZodError) {
       return renderHelp(req, res, { messageId: req.params.id, replyValue: body.slice(0, 5000), replyError: err.issues[0]?.message ?? 'Write your reply.' }, 422);
@@ -595,8 +648,33 @@ router.post('/team/help/:id/reply', canManage, async (req, res) => {
   }
 });
 
+/**
+ * Keep the signed-in admin's unsent reply (R24). Three callers: team.js while typing
+ * (JSON with X-CSRF-Token: answers JSON), the no-JS "Save draft" button (a form: back to
+ * the message), and sendBeacon when the page goes away (urlencoded with _csrf and
+ * beacon=1: answers 204). An empty body deletes the draft.
+ */
+router.post('/team/help/:id/draft', canManage, async (req, res) => {
+  if (!UUID.test(req.params.id)) throw notFoundMessage();
+  const body = typeof req.body?.body === 'string' ? req.body.body : '';
+  const asJson = req.is('application/json');
+  let out;
+  try {
+    out = await saveHelpDraft(req.params.id, body, { user: req.user });
+  } catch (err) {
+    if (!(err instanceof z.ZodError)) throw err;
+    const message = err.issues[0]?.message ?? 'A reply is at most 5,000 characters.';
+    if (asJson || req.body?.beacon === '1') return res.status(422).json({ error: { code: 'invalid_input', message } });
+    return renderHelp(req, res, { messageId: req.params.id, replyValue: body.slice(0, 5000), replyError: err.issues[0]?.message }, 422);
+  }
+  if (asJson) return res.json({ saved: out.saved, deleted: out.deleted });
+  if (req.body?.beacon === '1') return res.status(204).end();
+  flash(req, 'success', out.saved ? 'Draft saved. Only you can see it.' : 'Draft deleted.');
+  return res.redirect(303, helpHref(req.params.id));
+});
+
 router.post('/team/help/:id/status', canManage, async (req, res) => {
-  if (!UUID.test(req.params.id)) throw new HttpError(404, 'not_found', 'That message was not found.');
+  if (!UUID.test(req.params.id)) throw notFoundMessage();
   const status = String(req.body?.status ?? '');
   try {
     const out = await setHelpStatus(req.params.id, status, { user: req.user, req });
@@ -605,7 +683,28 @@ router.post('/team/help/:id/status', canManage, async (req, res) => {
     if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
     flash(req, 'error', err.message);
   }
-  return res.redirect(303, `/admin/team/help?message=${req.params.id.toLowerCase()}#message`);
+  return res.redirect(303, helpHref(req.params.id));
+});
+
+// Mark as unread goes back to the list: reopening the message would mark it read again.
+router.post('/team/help/:id/read', canManage, async (req, res) => {
+  if (!UUID.test(req.params.id)) throw notFoundMessage();
+  const read = String(req.body?.read ?? '') === '1';
+  const out = await setHelpRead(req.params.id, read, { user: req.user });
+  if (read) {
+    flash(req, out.changed ? 'success' : 'info', out.changed ? 'Marked as read.' : 'Nothing changed.');
+    return res.redirect(303, helpHref(req.params.id));
+  }
+  flash(req, out.changed ? 'success' : 'info', out.changed ? 'Marked as unread.' : 'Nothing changed.');
+  return res.redirect(303, '/admin/team/help');
+});
+
+router.post('/team/help/:id/pin', canManage, async (req, res) => {
+  if (!UUID.test(req.params.id)) throw notFoundMessage();
+  const pin = String(req.body?.pin ?? '') === '1';
+  const out = await setHelpPin(req.params.id, pin, { user: req.user });
+  flash(req, out.changed ? 'success' : 'info', out.changed ? (pin ? 'Pinned: it stays at the top of the list.' : 'Unpinned.') : 'Nothing changed.');
+  return res.redirect(303, helpHref(req.params.id));
 });
 
 // ---------------------------------------------------------------------------------
@@ -623,14 +722,6 @@ function refuseSelf(req, res, user) {
   return true;
 }
 
-/** A field app help message this action was started from (Send new invite on a message). */
-async function helpFor(req, user) {
-  const raw = req.method === 'GET' ? req.query.help : req.body?.help;
-  if (!UUID.test(String(raw ?? ''))) return null;
-  const m = await getHelpMessage(String(raw));
-  return m && m.user.id === user.id ? m : null;
-}
-
 for (const [name, act] of Object.entries(ACTIONS)) {
   const guards = act.mfa ? [canManage, recentMfa] : [canManage];
 
@@ -638,24 +729,18 @@ for (const [name, act] of Object.entries(ACTIONS)) {
     const user = await findUser(req.params.id);
     if (refuseSelf(req, res, user)) return;
     const invite = await inviteFor(user);
-    const help = await helpFor(req, user);
-    const back = help ? `/admin/team/help?message=${help.id}#message` : `/admin/team?person=${user.id}#person`;
+    const back = `/admin/team?person=${user.id}#person`;
     if (!act.applies(user, invite)) return res.redirect(303, back);
     // The words may depend on how this person signs in (Sign out all devices).
     const who = { ...user, signInNeedsCode: await mfaRequired(user) };
-    return res.renderPage(
-      'admin/team/confirm',
-      { ...act.confirm(who, invite), action: `/admin/team/${user.id}/${name}`, fields: help ? { help: help.id } : {}, cancelHref: back },
-      { layout: 'admin' },
-    );
+    return res.renderPage('admin/team/confirm', { ...act.confirm(who, invite), action: `/admin/team/${user.id}/${name}`, fields: {}, cancelHref: back }, { layout: 'admin' });
   });
 
   router.post(`/team/:id/${name}`, ...guards, async (req, res) => {
     const user = await findUser(req.params.id);
     if (refuseSelf(req, res, user)) return;
     const invite = await inviteFor(user);
-    const help = await helpFor(req, user);
-    const back = help ? `/admin/team/help?message=${help.id}#message` : `/admin/team?person=${user.id}#person`;
+    const back = `/admin/team?person=${user.id}#person`;
     if (!act.applies(user, invite)) {
       flash(req, 'info', 'Nothing to change: someone may have done this already.');
       return res.redirect(303, back);
@@ -663,10 +748,6 @@ for (const [name, act] of Object.entries(ACTIONS)) {
     try {
       const result = await act.apply(req, user, invite);
       const outcome = typeof result === 'string' ? { type: 'success', message: result } : result;
-      // Sending a new invite from a help message answers it.
-      if (help && (name === 'new-link' || name === 'resend') && outcome.type !== 'error') {
-        await setHelpStatus(help.id, 'answered', { user: req.user, req, reason: 'Sent a new invite' });
-      }
       flash(req, outcome.type, outcome.message);
     } catch (err) {
       // The service's refusals (the last admin, an invite still pending) are plain

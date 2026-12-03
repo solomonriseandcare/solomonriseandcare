@@ -19,6 +19,7 @@ import { HttpError } from '../middleware/errors.js';
 import { reorderPins, setProjectFeature } from './pins.js';
 import { setPictureFraming, setProjectShown } from './projects.js';
 import { clearCache as clearCmsCache } from './cms.js';
+import { LIVE_PROJECT_SQL } from './project-state.js';
 
 export const CARD_TEXT_MAX = 280;
 
@@ -52,6 +53,9 @@ export async function listWebsiteProjects({ trx } = {}) {
     .leftJoin('map_pins as mp', (j) => j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at'))
     .leftJoin('map_pin_versions as v', 'v.id', db.raw('coalesce(mp.draft_version_id, mp.published_version_id)'))
     .where(exampleVisible('p.is_example'))
+    // Drafts and projects in Recently deleted are not on the website and can't be shown
+    // there (D8; setProjectShown refuses them), so the list leaves them out.
+    .whereRaw(LIVE_PROJECT_SQL)
     .orderByRaw('lower(p.name), p.id')
     .select(
       'p.id',

@@ -9,8 +9,9 @@
 // directly, so they never lag. Every change is audited as settings.update (§15).
 //
 // Since the 2026-12 redesign most keys are fixed: the Settings screen shows only the
-// team inbox (notification_email), and Inquiries → Automatic emails shows the
-// automatic-reply switch, the reply limit and the email signature. show_example_data,
+// team inbox (notification_email); Settings → Organization shows the automatic-reply
+// switch, the reply limit and the news, project-update and AI switches; Inquiries →
+// Automatic emails shows the email signature. show_example_data,
 // require_publish_approval, business_days, staff_time_zone, require_mfa_for_field,
 // field_* and online_giving_link are changed, when the admin guide says so, in
 // Data → Tables (admins only). They stay here, typed and validated, because the app
@@ -68,7 +69,7 @@ export const SETTING_DEFAULTS = Object.freeze({
     text: null, // null: the CMS default wording
     hashtags: Object.freeze([]),
     link: '/',
-    buttons: Object.freeze({ facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, copy: true }),
+    buttons: Object.freeze({ facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, linkedin: true, copy: true }),
     flyers: Object.freeze({ square: null, tall: null, link: null }),
   }),
   // Going live (D5, call 32, section 13): news and project-update emails stay off until
@@ -219,7 +220,7 @@ export const SETTING_SCHEMAS = Object.freeze({
         return path;
       }),
       buttons: z
-        .object({ facebook: z.boolean(), whatsapp: z.boolean(), instagram: z.boolean(), tiktok: z.boolean(), x: z.boolean(), copy: z.boolean() })
+        .object({ facebook: z.boolean(), whatsapp: z.boolean(), instagram: z.boolean(), tiktok: z.boolean(), x: z.boolean(), linkedin: z.boolean().default(true), copy: z.boolean() })
         .strict(),
       flyers: z.object({ square: flyerSchema, tall: flyerSchema, link: flyerSchema }).strict(),
     })

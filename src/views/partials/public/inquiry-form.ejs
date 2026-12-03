@@ -73,6 +73,10 @@
       : name === 'project' && donate ? `inq-project-${donateProjects[0]?.slug ?? 'general'}`
       : `inq-${name}`;
     const has = (list, key) => Array.isArray(list) && list.includes(key);
+    // R10: the projects a visitor may follow, by slug → name (the form's list and
+    // Donate's featured projects, never an example one), and the one chosen now.
+    const followable = Object.fromEntries([...f.projects, ...donateProjects].filter((p) => p && p.slug && !p.isExample).map((p) => [p.slug, p.name]));
+    const followName = chosenProject && Object.hasOwn(followable, chosenProject) ? followable[chosenProject] : null;
 
     const errorNames = ['summary', ...f.fields, 'message_long', 'too_long'];
     const config = {
@@ -84,6 +88,9 @@
       usCode: f.usCode,
       maxMessage: f.limits.message,
       types: Object.fromEntries(f.types.map((t) => [t.key, { id: t.id, label: t.label }])),
+      // "Email me updates on {project}" (R10): the label's words, and which projects can be
+      // followed (never an example project, nor "Where it's needed most").
+      projectUpdates: asks ? { label: cms.value('forms.inquiry.project_updates'), projects: followable } : null,
       messages: Object.fromEntries(errorNames.map((n) => [n, { key: `forms.inquiry.errors.${n}`, text: cms.value(`forms.inquiry.errors.${n}`) }])),
     };
 -%>
@@ -356,6 +363,16 @@
   <div class="field">
     <label class="check"><input type="checkbox" id="inq-newsletter" name="newsletter" value="1"<%= v.newsletter ? ' checked' : '' %>> <%- cms.text('forms.inquiry.newsletter') %></label>
   </div>
+<% if (Object.keys(followable).length) { -%>
+  <%# R10: a second, unticked box, only while a project that can be followed is chosen
+      (forms.js shows and hides it and names the project). Without JavaScript it shows
+      when the page knows the project (?project=, an answer sent back); a tick without a
+      project is ignored by the server. -%>
+  <div class="field" data-project-updates<%= followName ? '' : ' hidden' %>>
+    <label class="check"><input type="checkbox" id="inq-project_updates" name="project_updates" value="1"<%= v.project_updates ? ' checked' : '' %> aria-describedby="inq-project_updates-help"> <%- cms.text('forms.inquiry.project_updates', { attrs: { 'data-project-updates-label': true }, vars: { project: followName ?? '' } }) %></label>
+    <%- help('project_updates') %>
+  </div>
+<% } -%>
 <% } -%>
 
   <div class="field">
@@ -369,5 +386,7 @@
   </div>
 </form>
 <script type="application/json" id="inquiry-form-config"><%- jsonForScript(config) %></script>
-<script type="module" src="<%= asset('/js/site/forms.js') %>"></script>
+<%# forms.js loads after the first paint (LE C.1 #16, docs/PERFORMANCE.md): this small
+    module runs once the stylesheets have arrived, then asks for forms.js. -%>
+<script type="module" src="<%= asset('/js/site/forms-boot.js') %>"></script>
 <% } -%>

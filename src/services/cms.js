@@ -563,7 +563,7 @@ export const ACCENT_KEY = 'global.brand.accent';
 
 /**
  * The accent to use for a content snapshot: the published value (or the pending draft
- * when `drafts`), if it passes the §6.4 check; otherwise the default coral.
+ * when `drafts`), if it passes the §6.4 check; otherwise the default (Forest Green, D12).
  * @param {Snapshot|null|undefined} snapshot
  * @param {{drafts?: boolean}} [opts]
  * @returns {ReturnType<typeof checkAccent> & {fellBack: boolean}}

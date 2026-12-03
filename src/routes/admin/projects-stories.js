@@ -16,6 +16,7 @@ import { confirmFieldStory } from '../../services/reports.js';
 import { fieldStoryToConfirm, parseReviewForm } from '../../services/review.js';
 import { staffToday } from '../../services/checkins.js';
 import { flash, formErrors, isUserFacing, projectTabsFor, safeBack } from '../../admin/review-helpers.js';
+import { LIVE_PROJECT_SQL } from '../../services/project-state.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -37,7 +38,8 @@ router.get('/projects/stories', canView, async (req, res) => {
   const [rows, tabs, projects] = await Promise.all([
     listAllStories({ projectId }, { user: req.user }),
     projectTabsFor(req, res),
-    db('projects').orderByRaw('lower(name), id').select('id', 'name'),
+    // D8: drafts and deleted projects leave the picker.
+    db('projects as p').whereRaw(LIVE_PROJECT_SQL).orderByRaw('lower(p.name), p.id').select('p.id', 'p.name'),
   ]);
   return render(res, 'stories/index', {
     title: 'Stories',
@@ -56,7 +58,7 @@ router.get('/projects/stories', canView, async (req, res) => {
 // "+ Add a story": choose the project, then write it on the project's story page.
 router.get('/projects/stories/new', canEdit, canConsent, async (req, res) => {
   const projectId = projectIdOf(req.query.project);
-  const project = projectId ? await db('projects').where({ id: projectId }).first('id') : null;
+  const project = projectId ? await db('projects as p').where('p.id', projectId).whereRaw(LIVE_PROJECT_SQL).first('p.id') : null;
   if (!project) {
     flash(req, 'error', 'Choose the project the story belongs to.');
     return res.redirect(303, STORIES_HREF);
@@ -114,7 +116,8 @@ router.post('/projects/stories/confirm/:reportId', canReview, canConsent, async 
 // ---------------------------------------------------------------------------------
 // On website switch
 
-router.post('/projects/stories/:storyId/website', canPublish, async (req, res) => {
+// D4: the area's own capability in front of website.publish (a Website editor holds only the latter).
+router.post('/projects/stories/:storyId/website', canEdit, canPublish, async (req, res) => {
   const back = safeBack(req.body?.back, STORIES_HREF);
   const on = req.body?.on === '1' || req.body?.on === 'true' || req.body?.on === 'on';
   try {

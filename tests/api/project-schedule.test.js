@@ -1,5 +1,6 @@
 // The project page's check-ins (Julian, 2026-12-02; they replace DECISIONS §72's one
-// line): any number per project, each with a name, a type (Entry, Photos or Story), how
+// line): any number per project, each with a name, a type (Entry or Story, R21: an Entry
+// has Photos needed; a page from before R21 posting Photos is taken as Entry), how
 // often (once on a date, every week, 2 weeks, month or 3 months) and a starting day, all
 // saved by the page's one Save. An edit keeps past check-ins on an earlier version of the
 // rule, Remove keeps them too, every other check-in stays, an old schedule none of the
@@ -55,6 +56,7 @@ function ckFields(rows) {
     out[`ckType-${n}`] = r.type;
     out[`ckEvery-${n}`] = r.every;
     out[`ckStart-${n}`] = r.startOn;
+    if (r.photos != null) out[`ckPhotos-${n}`] = String(r.photos);
     if (r.remove) out[`ckRemove-${n}`] = '1';
   });
   return out;
@@ -88,7 +90,8 @@ const activeRules = (projectId) => db('project_checkin_rules').where({ project_i
 
 before(async () => {
   people.admin = await session(['admin']);
-  people.editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  people.editor = await session(['admin']);
   people.viewer = await session(['viewer']);
   people.adminUser = await createUser({ roles: ['admin'] });
   today = await staffToday();
@@ -103,9 +106,10 @@ describe('types and how often', () => {
     const start = daysFrom(today, -70);
     const id = await addViaPage(people.editor, [
       { name: '', type: 'entry', every: 'month', startOn: start },
-      { name: 'Quarterly photos', type: 'photos', every: 'three_months', startOn: daysFrom(start, 14) },
+      { name: 'Quarterly photos', type: 'entry', photos: 2, every: 'three_months', startOn: daysFrom(start, 14) },
       { name: '', type: 'story', every: 'once', startOn: daysFrom(today, 30) },
       { name: 'Weekly count', type: 'entry', every: 'week', startOn: daysFrom(today, 1) },
+      // A page loaded before R21 still posts the old Photos type: an Entry asking for a photo.
       { name: '', type: 'photos', every: 'two_weeks', startOn: start },
     ]);
     const rules = await activeRules(id);
@@ -113,13 +117,13 @@ describe('types and how often', () => {
       rules.map((r) => [r.name, r.entry_type, r.schedule, r.interval_count, r.photos_required, r.first_due_offset_days]),
       [
         ['Monthly update', 'visit', 'monthly', 1, 0, 0],
-        ['Quarterly photos', 'visit', 'quarterly', 1, 1, 14],
+        ['Quarterly photos', 'visit', 'quarterly', 1, 2, 14],
         ['One-time story', 'story', 'once', 1, 0, 100],
         ['Weekly count', 'visit', 'weekly', 1, 0, 71],
-        ['Photos every 2 weeks', 'visit', 'weekly', 2, 1, 0],
+        ['Update every 2 weeks', 'visit', 'weekly', 2, 1, 0],
       ],
     );
-    assert.deepEqual(rules.map((r) => checkinFormOf(r)), ['entry', 'photos', 'story', 'entry', 'photos']);
+    assert.deepEqual(rules.map((r) => checkinFormOf(r)), ['entry', 'entry', 'story', 'entry', 'entry']);
     // Each has its check-ins (a new plan: back to the start), the one-time one on its day.
     const story = await db('checkins').where({ rule_id: rules[2].id }).pluck('due_date');
     assert.deepEqual(story, [daysFrom(today, 30)]);
@@ -128,7 +132,10 @@ describe('types and how often', () => {
 
     // The page shows them back: types, how often, "On" for the one-time one.
     const res = await page(people.editor, `/admin/projects/${id}`).expect(200);
-    assert.match(res.text, /id="ckType-2" name="ckType-2"[^>]*>[\s\S]*?<option value="photos" selected>Photos<\/option>/);
+    assert.match(res.text, /id="ckType-2" name="ckType-2"[^>]*>[\s\S]*?<option value="entry" selected>Entry<\/option>/);
+    assert.doesNotMatch(res.text, /<option value="photos"/, 'no Photos type any more (R21)');
+    assert.match(res.text, /id="ckPhotos-2" name="ckPhotos-2" type="number" min="0" max="20"[^>]*value="2"/);
+    assert.match(res.text, /id="ckPhotos-5" name="ckPhotos-5" type="number" min="0" max="20"[^>]*value="1"/);
     assert.match(res.text, /id="ckEvery-3" name="ckEvery-3"[^>]*>[\s\S]*?<option value="once" selected>Once on a date<\/option>/);
     assert.match(res.text, /<label class="field__label" for="ckStart-3" data-ck-start-label>On<\/label>/);
     assert.match(res.text, /<label class="field__label" for="ckStart-1" data-ck-start-label>Starting<\/label>/);
@@ -142,14 +149,14 @@ describe('types and how often', () => {
       ['Once on a date', 'Every week', 'Every 2 weeks', 'Every month', 'Every 3 months'],
     );
     assert.equal(defaultCheckinName('entry', 'month'), 'Monthly update');
-    assert.equal(defaultCheckinName('photos', 'three_months'), 'Photos every 3 months');
+    assert.equal(defaultCheckinName('photos', 'three_months'), 'Update every 3 months', 'the old Photos type reads as Entry (R21)');
     assert.equal(defaultCheckinName('story', 'once'), 'One-time story');
   });
 
-  test('the type is read from the rule: the old plans\' photo check-ins are Photos, the rest Entry', () => {
+  test('the type is read from the rule: Story, else Entry; the old plans\' photo check-ins are Entry (R21)', () => {
     const r = (entryType, photosRequired, reportRequired = false, metricIds = []) => checkinFormOf({ entryType, photosRequired, reportRequired, metricIds });
-    assert.equal(r('visit', 2), 'photos', 'Installation photos');
-    assert.equal(r('visit', 1), 'photos', 'Quarterly photo');
+    assert.equal(r('visit', 2), 'entry', 'Installation photos: an Entry that asks for 2 photos');
+    assert.equal(r('visit', 1), 'entry', 'Quarterly photo');
     assert.equal(r('visit', 1, false, [7]), 'entry', 'Monthly check-in: a photo and attendance');
     assert.equal(r('visit', 1, true), 'entry', 'a photo and a written report');
     assert.equal(r('visit', 0), 'entry');
@@ -157,7 +164,8 @@ describe('types and how often', () => {
     assert.equal(r('business_metrics', 0), 'entry');
     assert.equal(r('story', 1), 'story');
     // The view's row shape too (bootstrap and lists read v_checkins).
-    assert.equal(checkinFormOf({ entry_type: 'visit', photos_required: 1, report_required: false, metric_definition_ids: [] }), 'photos');
+    assert.equal(checkinFormOf({ entry_type: 'visit', photos_required: 1, report_required: false, metric_definition_ids: [] }), 'entry');
+    assert.equal(checkinFormOf({ entry_type: 'story', photos_required: 0 }), 'story');
   });
 
   test('createProject (Data, the board, the loader) starts with one Monthly update Entry', async () => {
@@ -212,15 +220,15 @@ describe('editing keeps the past', () => {
     const weeklyBefore = await db('checkins').where({ rule_id: weekly.id }).orderBy('id').pluck('id');
 
     const rows = await savedRows(id);
-    rows[0].type = 'photos';
+    rows[0].type = 'story';
     const res = await saveViaPage(people.editor, id, rows);
     assert.equal(res.status, 303, res.text?.slice(0, 200));
 
     const after = await activeRules(id);
     assert.deepEqual(after.map((r) => r.id), [monthly.id, weekly.id], 'both stay active, the edited one keeps its id');
-    assert.equal(after[0].photos_required, 1);
-    assert.equal(after[0].name, 'Monthly photos', 'the untouched friendly name follows the type');
-    assert.equal(checkinFormOf(after[0]), 'photos');
+    assert.equal(after[0].entry_type, 'story');
+    assert.equal(after[0].name, 'Monthly story', 'the untouched friendly name follows the type');
+    assert.equal(checkinFormOf(after[0]), 'story');
     // The past moved onto an inactive earlier version that still asks what it asked.
     const earlier = await db('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').whereIn('c.id', pastIds).select('r.id', 'r.is_active', 'r.photos_required', 'r.name');
     assert.ok(earlier.every((r) => r.id !== monthly.id && !r.is_active && r.photos_required === 0 && r.name === 'Monthly update'));
@@ -251,7 +259,7 @@ describe('editing keeps the past', () => {
   test('saving the same rows again changes nothing', async () => {
     const id = await addViaPage(people.editor, [
       { type: 'entry', every: 'month', startOn: daysFrom(today, -70) },
-      { name: 'After photos', type: 'photos', every: 'once', startOn: daysFrom(today, 10) },
+      { name: 'After photos', type: 'entry', photos: 2, every: 'once', startOn: daysFrom(today, 10) },
     ]);
     const before = await db('project_checkin_rules').where({ project_id: id }).orderBy('id').select('id', 'updated_at', 'is_active');
     const res = await saveViaPage(people.editor, id, await savedRows(id));
@@ -263,7 +271,7 @@ describe('editing keeps the past', () => {
   });
 
   test('a one-time check-in nobody sent moves with its day (the same check-in)', async () => {
-    const id = await addViaPage(people.editor, [{ name: 'Before photos', type: 'photos', every: 'once', startOn: daysFrom(today, 5) }]);
+    const id = await addViaPage(people.editor, [{ name: 'Before photos', type: 'entry', photos: 1, every: 'once', startOn: daysFrom(today, 5) }]);
     const [rule] = await activeRules(id);
     const [c] = await db('checkins').where({ rule_id: rule.id }).select('id', 'due_date');
     const rows = await savedRows(id);
@@ -318,7 +326,9 @@ describe('editing keeps the past', () => {
     const { rule } = await createProjectRule(id, { name: 'Monthly check-in', entryType: 'visit', schedule: 'monthly', photosRequired: 1, metricIds: [attendance.id] }, { user: people.adminUser });
     const counted = await createProjectRule(id, { name: 'Households helped', entryType: 'people_served', schedule: 'quarterly' }, { user: people.adminUser });
     const shown = await page(people.editor, `/admin/projects/${id}`).expect(200);
-    assert.match(shown.text, /Also asks for 1 photo and attendance\. Changing its type clears this\./);
+    // R21: the photo is its Photos needed field now; the rest is named.
+    assert.match(shown.text, /Also asks for attendance\. Changing its type clears this\./);
+    assert.match(shown.text, /id="ckPhotos-2" name="ckPhotos-2" type="number"[^>]*value="1"/);
     assert.match(shown.text, /Also asks for people served\./);
     const rows = await savedRows(id);
     assert.deepEqual(rows.map((r) => r.type), ['entry', 'entry', 'entry']);
@@ -352,7 +362,7 @@ describe('removing', () => {
     const id = await addViaPage(people.editor, [
       { type: 'entry', every: 'month', startOn: start },
       { name: 'Weekly count', type: 'entry', every: 'week', startOn: start },
-      { type: 'photos', every: 'three_months', startOn: start },
+      { type: 'entry', photos: 1, every: 'three_months', startOn: start },
     ]);
     const [monthly, weekly, photos] = await activeRules(id);
     const past = await db('checkins').where({ rule_id: weekly.id }).where('due_date', '<=', today).pluck('id');
@@ -407,7 +417,7 @@ describe('refusals', () => {
     assert.match(early.text, /id="ckStart-2" name="ckStart-2" type="date" value="[^"]*" data-ck-start aria-invalid="true"/);
     const odd = await saveViaPage(people.editor, id, [...rows, { type: 'video', every: 'yearly', startOn: today }]);
     assert.equal(odd.status, 422);
-    assert.match(odd.text, /href="#ckType-2">Choose Entry, Photos or Story/);
+    assert.match(odd.text, /href="#ckType-2">Choose Entry or Story/);
     assert.match(odd.text, /href="#ckEvery-2">Choose how often/);
     assert.equal((await activeRules(id)).length, 1, 'nothing was added');
   });
@@ -475,10 +485,10 @@ describe('refusals', () => {
   });
 
   test('a viewer reads the check-ins but cannot save them', async () => {
-    const id = await addViaPage(people.editor, [{ type: 'photos', every: 'three_months', startOn: daysFrom(today, -70) }]);
+    const id = await addViaPage(people.editor, [{ type: 'entry', photos: 1, every: 'three_months', startOn: daysFrom(today, -70) }]);
     const res = await page(people.viewer, `/admin/projects/${id}`).expect(200);
     assert.match(res.text, /<fieldset class="proj-form__all" disabled>/);
-    assert.match(res.text, /name="ckName-1"[^>]*value="Photos every 3 months"/);
+    assert.match(res.text, /name="ckName-1"[^>]*value="Update every 3 months"/);
     assert.doesNotMatch(res.text, /name="ckRemove-|\+ Add a check-in|data-ck-template/);
     const rows = await savedRows(id);
     rows[0].remove = true;
@@ -494,7 +504,7 @@ describe('what workers are asked now', () => {
     const id = await addViaPage(people.editor, [
       { name: 'Weekly count', type: 'entry', every: 'week', startOn: start },
       { name: 'Final story', type: 'story', every: 'once', startOn: daysFrom(today, 40) },
-      { name: 'Opening photos', type: 'photos', every: 'once', startOn: today },
+      { name: 'Opening photos', type: 'entry', photos: 1, every: 'once', startOn: today },
     ]);
     const { asked } = await projectCheckins(id);
     assert.deepEqual(asked.map((a) => [a.kind, a.name]), [

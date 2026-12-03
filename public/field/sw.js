@@ -32,6 +32,7 @@ const SHELL = [
   '/field/entries.js',
   '/field/todo.js',
   '/field/form-rules.js',
+  '/field/places.js',
   '/field/prefs.js',
   '/field/icons.js',
   '/field/idb.js',
@@ -56,6 +57,10 @@ const SHELL = [
   '/js/map/coastline.js',
   // The top bar logo: the one-colour white mark of the admin dark bars (final sweep F23).
   '/brand/v1/logo-icon-white.svg',
+  // Noto Sans (the brand guide, D12; field app 2.2.0): regular and bold, latin only, so
+  // the app looks the same offline. field.css falls back to the system font.
+  '/fonts/noto-sans-latin-400.woff2',
+  '/fonts/noto-sans-latin-700.woff2',
 ];
 const SHELL_PATHS = new Set(SHELL);
 

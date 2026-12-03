@@ -1,6 +1,6 @@
 // Inquiries (brief 2.5): what happens when someone sends a website form (the intake),
 // and the Messages tab (every inquiry, newest first, with its reply box and status).
-// Contacts, merge and the privacy delete are services/crm-contacts.js; the words and
+// Contacts, archive and the privacy delete are services/crm-contacts.js; the words and
 // helpers both share are services/crm-model.js (re-exported here for older importers).
 //
 // Intake, in one transaction per submission:
@@ -9,8 +9,7 @@
 //   2. The address (trimmed, lower-cased) finds the contact it belongs to, by ANY of the
 //      contact's emails (crm_contact_emails, unique across contacts). A known address adds
 //      the inquiry to that contact; a new one makes a contact (status New) with that
-//      address as its main email. Nothing detects duplicates automatically: staff merge
-//      two contacts by hand (Inquiries → Contacts).
+//      address as its main email. Nothing detects duplicates automatically.
 //   3. The inquiry, its areas of work and its support types are inserted, pointing at the
 //      person who wrote (crm_contacts), made on first contact from that address.
 // Then, after commit (nobody is emailed about a rolled-back inquiry): the thank-you reply
@@ -27,6 +26,7 @@
 // longer than the reply limit in working days (crmClock). The sidebar badge, the
 // Messages tab count and the weekly summary use the same rule.
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import config from '../config.js';
 import db from '../db.js';
@@ -44,6 +44,8 @@ import { SPAM_RULES, spamReasonText } from './spam.js';
 import { audit } from './audit.js';
 import { auditRequest } from './versions.js';
 import { getBusinessCalendar } from './holidays.js';
+import { recordFollow } from './project-follow.js';
+import { liveProjectSql } from './project-state.js';
 import {
   AUDIT_VALUE_COLUMNS,
   MESSAGE_MAX,
@@ -187,14 +189,17 @@ export function clearInquiryLookups() {
   lookupCache = null;
 }
 
-// A project the public may see: published, and an example only while example data is
-// shown (§2.3).
+// A project a visitor may name on the form: published and live (not a draft, not in
+// Recently deleted: D8), and never an example project (D7: example projects are shown
+// on the site but are never offered in the inquiry form or Donate, and cannot be
+// followed; final polish R10).
 const publicProjects = () =>
   db('projects as p')
     .join('focus_areas as fa', 'fa.id', 'p.focus_area_id')
     .join('pillars as pl', 'pl.id', 'fa.pillar_id')
     .where('p.is_published', true)
-    .andWhereRaw('(srca_show_example_data() or not p.is_example)');
+    .andWhereRaw(liveProjectSql('p'))
+    .andWhere('p.is_example', false);
 const toPublicProject = (r) => ({ id: r.id, slug: r.slug, name: r.name, isExample: r.is_example, pillarKey: r.pillar_key });
 const PUBLIC_PROJECT_COLUMNS = ['p.id', 'p.slug', 'p.name', 'p.is_example', 'pl.key as pillar_key'];
 
@@ -247,9 +252,32 @@ const intakeSchema = z
     consent: z.literal(true),
     sourcePage: z.string().min(1).max(500),
     projectId: z.number().int().positive().nullable().default(null),
+    // "Email me updates on {project}" (final polish R10): stored on the inquiry as the
+    // consent record; followed only with a project, never for spam, at most
+    // FOLLOWS_PER_DAY new follows per address a day.
+    projectUpdates: z.boolean().default(false),
     isExample: z.boolean().default(false),
   })
   .strict();
+
+/** At most this many new project follows per address a day (R10, abuse limit). */
+export const FOLLOWS_PER_DAY = 3;
+
+/**
+ * How many new project follows this address started in the last 24 hours, counted from
+ * the follow audit rows of its contacts (ids only; no address is stored in the log).
+ */
+async function followsToday(trx, email) {
+  const row = await trx('audit_log as a')
+    .join('crm_contacts as c', function () {
+      this.on(trx.raw("(a.after ->> 'contactId')::bigint"), '=', 'c.id');
+    })
+    .where('a.action', 'project.follow')
+    .andWhere('c.email', email)
+    .andWhereRaw("a.at > now() - interval '24 hours'")
+    .first(trx.raw('count(*)::int as n'));
+  return row?.n ?? 0;
+}
 
 /**
  * Record one inquiry from a website form (or a test or seed script).
@@ -262,7 +290,7 @@ const intakeSchema = z
  *   newRecord: boolean, newContact: boolean,
  *   possibleDuplicateOf: null, possibleDuplicateRecordId: null, suggestion: null,
  *   emails: {autoReply: string|null, notifications: string[]},
- * }>}  (the three nulls are kept for older callers: duplicates are merged by hand now)
+ * }>}  (the three nulls are kept for older callers: duplicates are no longer flagged)
  */
 export async function receiveInquiry(input, { ipHash = null, spamReason = null } = {}) {
   const data = intakeSchema.parse({ ...input, email: normalizeEmail(input.email) });
@@ -354,6 +382,7 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
         message: data.message,
         consent_to_contact: true,
         newsletter_opt_in: data.newsletter,
+        project_updates_opt_in: Boolean(data.projectUpdates && data.projectId),
         source_page: data.sourcePage,
         is_spam: isSpam,
         spam_reason: isSpam ? spamReasonText(reason) : null,
@@ -363,6 +392,29 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
       .returning(['id']);
     if (pillarIds.length) await trx('inquiry_pillars').insert(pillarIds.map((id) => ({ inquiry_id: inquiry.id, pillar_id: id })));
     if (supportIds.length) await trx('inquiry_support_types').insert(supportIds.map((id) => ({ inquiry_id: inquiry.id, support_type_id: id })));
+
+    // A new message un-archives the thread (R6): the contact and its archived messages
+    // come back to the lists. Spam changes nothing staff rely on, so it leaves them.
+    if (!isSpam) await unarchiveOnArrival(trx, recordId);
+
+    // "Email me updates on {project}" (R10): stored above as the consent record;
+    // followed only when not spam (spam "subscribes nobody", THREAT_MODEL), with a
+    // project, within the daily limit. recordFollow refuses example, draft, deleted and
+    // hidden projects. A new tick restarts a stopped follow and lifts this address's
+    // project_updates suppression for that project (never an `all` one).
+    let follow = null;
+    // Only a project the public sees (published, live, not an example): the form only
+    // offers those, and a hidden project must not be followable by a crafted post.
+    const followable = !isSpam && data.projectUpdates && data.projectId ? await publicProjects().transacting(trx).where('p.id', data.projectId).first('p.id') : null;
+    if (followable) {
+      if ((await followsToday(trx, data.email)) >= FOLLOWS_PER_DAY) {
+        logger.info({ inquiryId: inquiry.id }, 'crm: project follow not made: daily limit for this address');
+        follow = { followed: false, reason: 'limit' };
+      } else {
+        follow = await recordFollow(trx, { projectId: data.projectId, contactId: person.contactId, inquiryId: inquiry.id }, {});
+        if (follow.followed) await liftProjectSuppression(trx, data.email, data.projectId);
+      }
+    }
 
     if (claimed) {
       await trx('crm_notes').insert({
@@ -381,6 +433,7 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
       newRecord,
       newContact: person.newPerson,
       ...none,
+      follow,
       typeLabel: type.label,
     };
   });
@@ -390,6 +443,23 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
   if (result.status !== 'created') return out;
   out.emails = await sendInquiryEmails({ inquiryId: result.inquiryId, name: data.name, email: data.email, typeLabel });
   return out;
+}
+
+/** A new message from an archived contact brings the contact and its messages back (R6). */
+async function unarchiveOnArrival(trx, recordId) {
+  const rec = await trx('crm_records').where({ id: recordId }).whereNotNull('archived_at').update({ archived_at: null, archived_by: null, updated_at: trx.fn.now() }).returning(['id']);
+  const msgs = await trx('inquiries').where({ record_id: recordId }).whereNotNull('archived_at').update({ archived_at: null, archived_by: null, updated_at: trx.fn.now() }).returning(['id']);
+  if (rec.length) await audit(null, { action: 'crm.record_unarchive', actorLabel: 'system', entityType: 'crm_record', entityId: recordId, after: { recordId, reason: 'new_message' } }, trx);
+  for (const m of msgs) await audit(null, { action: 'crm.inquiry_unarchive', actorLabel: 'system', entityType: 'inquiry', entityId: m.id, after: { recordId, reason: 'new_message' } }, trx);
+}
+
+/**
+ * An explicit new tick on a project's box lifts that address's project_updates
+ * suppression for that project (R10). An `all` suppression is never lifted here.
+ */
+async function liftProjectSuppression(trx, email, projectId) {
+  const hash = createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex');
+  await trx('email_suppressions').where({ email_hash: hash, category: 'project_updates', project_id: projectId }).delete();
 }
 
 /** Ids for a list of reference keys; every key must exist (the form offered them). */
@@ -473,7 +543,8 @@ async function sendInquiryEmails({ inquiryId, name, email, typeLabel }) {
 // Messages (Inquiries → Messages)
 // =================================================================================
 
-export const MESSAGE_SHOWS = Object.freeze(['all', 'new', 'replied', 'spam']);
+/** Messages → Message type (R5): All, New, Replied, Spam, Archived. */
+export const MESSAGE_SHOWS = Object.freeze(['all', 'new', 'replied', 'spam', 'archived']);
 export const MESSAGES_PAGE_SIZE = 50;
 
 const filterSchema = z.object({
@@ -498,12 +569,15 @@ export function messageFilterParams(f, { page = false } = {}) {
   return s ? `?${s}` : '';
 }
 
-const SHOW_WHERE = {
-  all: 'not i.is_spam',
-  new: 'not i.is_spam and i.first_staff_response_at is null',
-  replied: 'not i.is_spam and i.first_staff_response_at is not null',
-  spam: 'i.is_spam',
-};
+// Archived messages (R6, D2) leave All, New, Replied and Spam and show only under
+// Archived; they are never New or Late, never in the badge or the weekly summary.
+export const SHOW_WHERE = Object.freeze({
+  all: 'not i.is_spam and i.archived_at is null',
+  new: 'not i.is_spam and i.first_staff_response_at is null and i.archived_at is null',
+  replied: 'not i.is_spam and i.first_staff_response_at is not null and i.archived_at is null',
+  spam: 'i.is_spam and i.archived_at is null',
+  archived: 'i.archived_at is not null',
+});
 
 const preview = (text) => {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -511,7 +585,9 @@ const preview = (text) => {
 };
 
 /**
- * Messages, newest first, with the chip counts and the kinds that have messages.
+ * Messages, newest first, with the counts for both dropdowns (R5): each Message type
+ * counted within the chosen Donor type, and each of the seven Donor types counted
+ * within the chosen Message type, so every number matches the list it would show.
  * @param {{show: string, kind: string|null, page: number}} f
  */
 export async function listMessages(f, { now } = {}) {
@@ -522,21 +598,17 @@ export async function listMessages(f, { now } = {}) {
   const byKind = (qb) => (kind ? qb.where('t.key', kind) : qb);
   const base = () => db('inquiries as i').join('inquiry_types as t', 't.id', 'i.inquiry_type_id');
 
-  const [counts, kinds] = await Promise.all([
+  const [counts, kindCounts, types] = await Promise.all([
     base()
       .modify(byKind)
-      .first(
-        db.raw(`(count(*) filter (where ${SHOW_WHERE.all}))::int as "all"`),
-        db.raw(`(count(*) filter (where ${SHOW_WHERE.new}))::int as "new"`),
-        db.raw(`(count(*) filter (where ${SHOW_WHERE.replied}))::int as replied`),
-        db.raw(`(count(*) filter (where ${SHOW_WHERE.spam}))::int as spam`),
-      ),
+      .first(...MESSAGE_SHOWS.map((key) => db.raw(`(count(*) filter (where ${SHOW_WHERE[key]}))::int as ??`, [key]))),
     base()
-      .where('i.is_spam', false)
-      .groupBy('t.key', 't.label', 't.sort_order')
-      .orderBy([{ column: 't.sort_order' }, { column: 't.key' }])
-      .select('t.key', 't.label', db.raw('count(*)::int as count')),
+      .whereRaw(SHOW_WHERE[show])
+      .groupBy('t.key')
+      .select('t.key', db.raw('count(*)::int as count')),
+    db('inquiry_types').whereIn('key', INQUIRY_TYPE_KEYS).orderBy([{ column: 'sort_order' }, { column: 'key' }]).select('key', 'label'),
   ]);
+  const perKind = new Map(kindCounts.map((k) => [k.key, k.count]));
 
   const rows = await base()
     .join('crm_records as r', 'r.id', 'i.record_id')
@@ -555,6 +627,7 @@ export async function listMessages(f, { now } = {}) {
       'i.first_staff_response_at',
       'i.is_spam',
       'i.is_example',
+      'i.archived_at',
       't.key as kind_key',
       't.label as kind_label',
       'r.display_name as contact_name',
@@ -564,7 +637,8 @@ export async function listMessages(f, { now } = {}) {
   const total = counts?.[show] ?? 0;
   return {
     rows: rows.map((i) => {
-      const isNew = !i.is_spam && !i.first_staff_response_at;
+      const archived = Boolean(i.archived_at);
+      const isNew = !i.is_spam && !i.first_staff_response_at && !archived;
       return {
         id: i.id,
         recordId: i.record_id,
@@ -579,14 +653,16 @@ export async function listMessages(f, { now } = {}) {
         isLate: isNew && i.submitted_at < clock.submittedBefore,
         isReplied: !i.is_spam && Boolean(i.first_staff_response_at),
         isSpam: i.is_spam,
+        isArchived: archived,
         isExample: i.is_example,
       };
     }),
     total,
     page: pageNo,
     pageCount: Math.max(1, Math.ceil(total / MESSAGES_PAGE_SIZE)),
-    counts: { all: counts?.all ?? 0, new: counts?.new ?? 0, replied: counts?.replied ?? 0, spam: counts?.spam ?? 0 },
-    kinds: kinds.map((k) => ({ key: k.key, label: k.label, count: k.count })),
+    counts: Object.fromEntries(MESSAGE_SHOWS.map((key) => [key, counts?.[key] ?? 0])),
+    kinds: types.map((t) => ({ key: t.key, label: t.label, count: perKind.get(t.key) ?? 0 })),
+    kindTotal: kindCounts.reduce((n, k) => n + k.count, 0),
     days: clock.days,
   };
 }
@@ -646,7 +722,7 @@ export async function getMessage(id, { now } = {}) {
   add('Support offered', supports.join(', '));
   add('Country', placeText(i.country_code, i.region));
   add('Wants the newsletter', i.newsletter_opt_in ? 'Yes' : null);
-  const isNew = !i.is_spam && !i.first_staff_response_at;
+  const isNew = !i.is_spam && !i.first_staff_response_at && !i.archived_at;
   const personEmail = i.person_email ? emails.find((e) => e.email === i.person_email) : null;
   return {
     id: i.id,
@@ -660,6 +736,8 @@ export async function getMessage(id, { now } = {}) {
     replyBy: isNew ? clock.calendar.responseDueDate(i.submitted_at, clock.days) : null,
     days: clock.days,
     isSpam: i.is_spam,
+    isArchived: Boolean(i.archived_at),
+    archivedAt: i.archived_at,
     spamReason: spamReasonForStaff(i.spam_reason),
     isExample: i.is_example,
     autoReplySentAt: i.auto_reply_sent_at,
@@ -698,6 +776,7 @@ export async function inquiryCounts({ now } = {}) {
   const row = await db('inquiries')
     .where('is_spam', false)
     .whereNull('first_staff_response_at')
+    .whereNull('archived_at')
     .first(
       db.raw('count(*)::int as listed_waiting'),
       db.raw(`(count(*) filter (where ${late}))::int as listed_overdue`, [clock.submittedBefore]),
@@ -852,6 +931,149 @@ export async function setInquirySpam(id, inquiryId, spam, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------------
+// Move, Archive and Delete (final polish R6; Messages → Select more and the open
+// message's "Move to"). Each is one message in its own transaction, so a bulk run
+// (src/admin/bulk.js runBulk) skips a refused one and carries on.
+
+/** Messages → Move to: where a message can go, and its words. */
+export const MOVE_TARGETS = Object.freeze({ new: 'New', replied: 'Replied', spam: 'Spam' });
+
+/** Which of New, Replied, Spam a message is in now. */
+const placeOf = (row) => (row.is_spam ? 'spam' : row.first_staff_response_at ? 'replied' : 'new');
+
+/** A skip for a bulk run (and a plain answer for one message): 422 with a short reason. */
+const skip = (reason, message) => new HttpError(422, 'skipped', message, { reason, field: '_form' });
+
+async function lockMessage(trx, inquiryId) {
+  const iid = idOf(inquiryId, MESSAGE_NOT_FOUND);
+  const row = await trx('inquiries').where({ id: iid }).first('id', 'record_id');
+  if (!row) throw new HttpError(404, 'not_found', MESSAGE_NOT_FOUND);
+  // The contact first, then the message: the order every CRM change takes.
+  await lockRecord(trx, row.record_id);
+  return trx('inquiries').where({ id: iid }).forUpdate().first('id', 'record_id', 'is_spam', 'spam_reason', 'first_staff_response_at', 'submitted_at', 'archived_at');
+}
+
+/**
+ * Move one message to New, Replied or Spam by hand (R6). To Spam is Mark as spam; to New
+ * clears the spam flag and the answer (it is waiting again); to Replied clears the spam
+ * flag and counts it as answered now unless it already was. A system note on the
+ * contact's history and one audit row (crm.inquiry_move: from, to). Already there:
+ * refused with the reason "already <place>" (a bulk run counts it as skipped).
+ * @param {number|string} inquiryId
+ * @param {'new'|'replied'|'spam'} to
+ * @returns {Promise<{from: string, to: string}>}
+ */
+export async function moveMessage(inquiryId, to, opts = {}) {
+  if (!Object.hasOwn(MOVE_TARGETS, to)) throw new HttpError(422, 'invalid_input', 'Choose New, Replied or Spam.', { field: 'to' });
+  const actor = actorOf(opts);
+  const calendar = await getBusinessCalendar();
+  return db.transaction(async (trx) => {
+    const m = await lockMessage(trx, inquiryId);
+    const from = placeOf(m);
+    if (from === to) throw skip(`already ${MOVE_TARGETS[to].toLowerCase()}`, `This message is already under ${MOVE_TARGETS[to]}.`);
+    const patch =
+      to === 'spam'
+        ? { is_spam: true, spam_reason: `Marked as spam by ${nameOf(actor)}`.slice(0, 200) }
+        : to === 'new'
+          ? { is_spam: false, spam_reason: null, first_staff_response_at: null }
+          : { is_spam: false, spam_reason: null, first_staff_response_at: m.first_staff_response_at ?? trx.fn.now() };
+    await trx('inquiries').where({ id: m.id }).update({ ...patch, updated_at: trx.fn.now() });
+    const day = dayText(calendar.dayOf(m.submitted_at));
+    await addTimelineNote(trx, {
+      recordId: m.record_id,
+      inquiryId: m.id,
+      authorId: actor?.id,
+      kind: 'system',
+      body: `${nameOf(actor)} moved the message of ${day} from ${MOVE_TARGETS[from]} to ${MOVE_TARGETS[to]}.`,
+    });
+    await audit(auditRequest(opts.req, actor), { action: 'crm.inquiry_move', entityType: 'inquiry', entityId: m.id, before: { place: from }, after: { recordId: m.record_id, place: to } }, trx);
+    return { from, to };
+  });
+}
+
+/** Move several messages, one transaction each, in id order (the service behind Select more). */
+export async function moveMessages(ids, to, opts = {}) {
+  const out = [];
+  for (const id of [...ids].map(Number).sort((a, b) => a - b)) out.push(await moveMessage(id, to, opts));
+  return out;
+}
+
+/**
+ * Archive one message (D2): hidden from All, New, Replied and Spam, kept whole, shown
+ * under Archived, reversible. Never stops emails the person asked for.
+ */
+export async function archiveMessage(inquiryId, opts = {}) {
+  const actor = actorOf(opts);
+  return db.transaction(async (trx) => {
+    const m = await lockMessage(trx, inquiryId);
+    if (m.archived_at) throw skip('already archived', 'This message is already archived.');
+    await trx('inquiries').where({ id: m.id }).update({ archived_at: trx.fn.now(), archived_by: actor?.id ?? null, updated_at: trx.fn.now() });
+    await audit(auditRequest(opts.req, actor), { action: 'crm.inquiry_archive', entityType: 'inquiry', entityId: m.id, after: { recordId: m.record_id } }, trx);
+    return { archived: true };
+  });
+}
+
+/** Unarchive one message: back in its place (New, Replied or Spam). */
+export async function unarchiveMessage(inquiryId, opts = {}) {
+  const actor = actorOf(opts);
+  return db.transaction(async (trx) => {
+    const m = await lockMessage(trx, inquiryId);
+    if (!m.archived_at) throw skip('not archived', 'This message is not archived.');
+    await trx('inquiries').where({ id: m.id }).update({ archived_at: null, archived_by: null, updated_at: trx.fn.now() });
+    await audit(auditRequest(opts.req, actor), { action: 'crm.inquiry_unarchive', entityType: 'inquiry', entityId: m.id, after: { recordId: m.record_id } }, trx);
+    return { archived: false };
+  });
+}
+
+/** How long a message marked as spam stays undeletable after it was moved out of Spam. */
+export const SPAM_DELETE_WINDOW_DAYS = 30;
+
+/**
+ * Was this message marked as spam, or moved out of Spam, in the last 30 days? From its
+ * own audit rows (Mark as spam, Not spam, Move to/from Spam), so Move to New, which
+ * clears the flag, cannot be used to get round "spam is never deleted".
+ */
+async function spamRecently(trx, inquiryId) {
+  const row = await trx('audit_log')
+    .where({ entity_type: 'inquiry', entity_id: String(inquiryId) })
+    .andWhereRaw(`at > now() - make_interval(days => ?)`, [SPAM_DELETE_WINDOW_DAYS])
+    .andWhere((w) =>
+      w
+        .whereIn('action', ['crm.inquiry_spam', 'crm.inquiry_not_spam'])
+        .orWhere((x) => x.where('action', 'crm.inquiry_move').andWhereRaw("(before ->> 'place' = 'spam' or after ->> 'place' = 'spam')")),
+    )
+    .first('id');
+  return Boolean(row);
+}
+
+/**
+ * Delete one message for good (R6; admins with a fresh sign-in code, checked by the
+ * route). Refused for a message marked as spam, or marked or moved out of Spam in the
+ * last 30 days ("archive it instead"), so suspected spam is never deleted (§15). One
+ * transaction: inquiries that named it as their possible duplicate forget it, its own
+ * timeline notes and its email records go, its areas and support types cascade, and a
+ * project follow it started keeps going without it (inquiry_id set null by the FK).
+ * The audit row keeps counts only.
+ * @returns {Promise<{counts: {notes: number, emailRecords: number}}>}
+ */
+export async function deleteMessage(inquiryId, opts = {}) {
+  const actor = actorOf(opts);
+  return db.transaction(async (trx) => {
+    const m = await lockMessage(trx, inquiryId);
+    if (m.is_spam || (await spamRecently(trx, m.id))) {
+      throw new HttpError(409, 'spam_kept', 'This message is or was recently marked as spam, so it is kept. Archive it instead.', { reason: 'marked as spam: archive it instead', field: '_form' });
+    }
+    await trx('inquiries').where({ possible_duplicate_of: m.id }).update({ possible_duplicate_of: null });
+    const notes = await trx('crm_notes').where({ inquiry_id: m.id }).delete();
+    const emailRecords = await trx('email_log').where({ related_type: 'inquiry', related_id: String(m.id) }).delete();
+    await trx('inquiries').where({ id: m.id }).delete();
+    const counts = { notes, emailRecords };
+    await audit(auditRequest(opts.req, actor), { action: 'crm.inquiry_delete', entityType: 'inquiry', entityId: m.id, before: { recordId: m.record_id, ...counts } }, trx);
+    return { counts };
+  });
+}
+
+// ---------------------------------------------------------------------------------
 // Replies by email
 
 export const REPLY_TEMPLATE_KEY = 'crm_reply';
@@ -904,7 +1126,7 @@ export async function sendContactEmail(recordId, input, opts = {}) {
     throw new HttpError(503, 'reply_unavailable', 'Replying by email is not set up on this server yet. Reply from your own email and add a note here.');
   }
   const record = await db('crm_records').where({ id: rid }).first('id', 'display_name', 'record_kind');
-  if (!record) throw new HttpError(404, 'not_found', 'That contact was not found. It may have been merged into another contact or deleted.');
+  if (!record) throw new HttpError(404, 'not_found', 'That contact was not found. It may have been deleted.');
   const to = await db('crm_contact_emails').where({ id: v.toEmailId, record_id: rid }).first('id', 'email');
   if (!to) throw new HttpError(422, 'not_on_contact', 'That address is not on this contact any more. Choose another.', { field: 'to' });
   // Checked before sending: an email that has left can't be taken back.
@@ -929,7 +1151,12 @@ export async function sendContactEmail(recordId, input, opts = {}) {
     throw new HttpError(429, 'email_capped', 'SRCA has sent a lot of email in the last hour, so this reply was not sent and nothing was saved. Your reply is still below: try again later.', { field: 'body' });
   }
   const logged = sent.id ? await db('email_log').where({ id: sent.id }).first('subject') : null;
-  const notDelivered = sent.status === 'logged' ? `\n\n(Not delivered: ${sent.error ? 'the address is an example that cannot receive email' : 'this server writes emails to its log instead of sending them'}.)` : '';
+  const notDelivered =
+    sent.status === 'logged'
+      ? `\n\n(Not delivered: ${sent.error ? 'the address is an example that cannot receive email' : 'this server writes emails to its log instead of sending them'}.)`
+      : sent.status === 'held'
+        ? '\n\n(Not sent: email isn’t set up yet.)'
+        : '';
   return db.transaction(async (trx) => {
     const rec = await lockRecord(trx, rid);
     const target = await inquiriesAnswered(trx, rid, v.inquiryId ?? 'all');

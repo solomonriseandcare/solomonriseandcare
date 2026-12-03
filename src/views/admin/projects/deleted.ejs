@@ -1,0 +1,62 @@
+<%#
+  Admin → Projects → Recently deleted (final polish R18; Julian, Round 1: "Recently
+  deleted should only replace archived in the projects management page"). Admins only
+  (projects.delete). Each deleted project: who deleted it and when, and either the day
+  it is deleted for good (30 days after) or "Kept for the record: it has approved field
+  entries" (the deleted.purge job never deletes those). Restore puts it back as it was
+  (on the website and the map if it was); Delete for good asks for a sign-in code from
+  the last 15 minutes on its own page. Select more does both for several (D1).
+  Locals: rows (services/projects.js listDeleted), tabs, currentTab, bulk.
+%><%
+  const day = (d) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
+  const purgeHref = (id) => `/admin/projects/deleted/bulk/confirm?action=purge&ids=${id}`;
+%><%- include('_head', { head: { title: 'Projects', tabs, currentTab } }) %>
+
+<p class="muted proj-tab-lede">Deleted projects stay here for 30 days, off the website, the map and the field app, then they are deleted for good. A project with approved field entries is kept for the record until an admin deletes it for good.</p>
+
+<% if (!rows.length) { %>
+<div class="empty-state">
+  <p class="empty-state__title">Nothing was deleted recently.</p>
+</div>
+<% } else { %>
+<div class="list-head">
+  <p class="list-count"><%= rows.length === 1 ? '1 project' : `${rows.length} projects` %></p>
+  <%- include('../../partials/admin/select-bar', { bulk, part: 'toggle' }) %>
+</div>
+<div class="table-wrap">
+<table class="table table--cards proj-state-table" data-deleted>
+  <caption class="visually-hidden">Recently deleted projects</caption>
+  <thead>
+    <tr>
+      <%- include('../../partials/admin/select-bar', { bulk, part: 'head' }) %>
+      <th scope="col">Project</th>
+      <th scope="col">Deleted</th>
+      <th scope="col">What happens next</th>
+      <th scope="col"><span class="visually-hidden">Actions</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    <% for (const r of rows) { %>
+    <tr>
+      <%- include('../../partials/admin/select-bar', { bulk, part: 'cell', id: r.id, name: r.name }) %>
+      <td data-label="Project"><a class="proj-table__name" href="/admin/projects/<%= r.id %>"><%= r.name %></a><% if (r.isDraft) { %> <span class="badge badge--waiting">Draft</span><% } %></td>
+      <td data-label="Deleted"><%= r.deletedBy %>, <span class="nowrap"><%= day(r.deletedAt) %></span></td>
+      <td data-label="What happens next"><%= r.keptForRecord ? 'Kept for the record: it has approved field entries' : `Deleted for good on ${day(r.purgeOn)}` %></td>
+      <td class="proj-state-table__actions">
+        <form method="post" action="/admin/projects/deleted/bulk" class="rev-inline-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="action" value="restore">
+          <input type="hidden" name="ids" value="<%= r.id %>">
+          <input type="hidden" name="back" value="/admin/projects/deleted">
+          <button type="submit" class="button button--small"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-restore"></use></svg>Restore<span class="visually-hidden">: <%= r.name %></span></button>
+        </form>
+        <a class="button button--small button--danger" href="<%= purgeHref(r.id) %>"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-trash"></use></svg>Delete for good<span class="visually-hidden">: <%= r.name %></span></a>
+      </td>
+    </tr>
+    <% } %>
+  </tbody>
+</table>
+</div>
+<%- include('../../partials/admin/select-bar', { bulk }) %>
+<% } %>
+<script type="module" src="<%= asset('/js/admin/select-more.js') %>"></script>

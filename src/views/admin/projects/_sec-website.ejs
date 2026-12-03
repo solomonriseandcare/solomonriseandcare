@@ -1,6 +1,8 @@
 <%#
-  Project page section 7, Website (brief 2.3.7): Show on the website (off = archived:
-  hidden from the public site, kept here), Featured on the home page map (a numbered
+  Project page section 7, Website (brief 2.3.7): Show on the website (off: hidden from
+  the website, kept here; R17 retired the word "Archived"). On a draft (R19) both
+  switches are off and disabled, "Add the project first".
+  Show on the website, Featured on the home page map (a numbered
   stop on the tour, published at once: no approval queue), the map card's one
   sentence, and the cover picture, chosen from this project's approved photos or
   uploaded (media picker), with the picture's framing (PR #8, framing.js, the same
@@ -19,21 +21,23 @@
   const num = (v) => (v === undefined || v === null ? '' : String(v));
   const p = page.project;
   const noPoint = p.publicLat == null && !values.exactLat;
+  const draftOff = Boolean(locals.isDraft);
+  const switchOff = !page.can.publish || draftOff;
 %>
 <section class="card proj-sec" id="website" aria-labelledby="website-h">
   <h2 class="proj-sec__title" id="website-h" tabindex="-1">Website</h2>
 
   <div class="switch-row proj-switch">
-    <input class="switch" type="checkbox" role="switch" id="proj-published" name="isPublished" value="1"<%= values.isPublished ? ' checked' : '' %><%= page.can.publish ? '' : ' disabled' %> aria-describedby="proj-published-help<%= e('isPublished') ? ' proj-published-error' : '' %>">
+    <input class="switch" type="checkbox" role="switch" id="proj-published" name="isPublished" value="1"<%= values.isPublished && !draftOff ? ' checked' : '' %><%= switchOff ? ' disabled' : '' %> aria-describedby="proj-published-help<%= e('isPublished') ? ' proj-published-error' : '' %>">
     <label for="proj-published">Show on the website</label>
-    <p class="field__help" id="proj-published-help">Off = archived: hidden from the website, kept here.</p>
+    <p class="field__help" id="proj-published-help"><%= draftOff ? 'Add the project first. ' : '' %>Off: hidden from the website, kept here.</p>
     <% if (e('isPublished')) { %><p class="field__error" id="proj-published-error"><%= e('isPublished') %></p><% } %>
   </div>
 
   <div class="switch-row proj-switch">
-    <input class="switch" type="checkbox" role="switch" id="proj-featured" name="featured" value="1"<%= values.featured ? ' checked' : '' %><%= page.can.publish ? '' : ' disabled' %> aria-describedby="proj-featured-help<%= e('featured') ? ' proj-featured-error' : '' %>" data-featured>
+    <input class="switch" type="checkbox" role="switch" id="proj-featured" name="featured" value="1"<%= values.featured && !draftOff ? ' checked' : '' %><%= switchOff ? ' disabled' : '' %> aria-describedby="proj-featured-help<%= e('featured') ? ' proj-featured-error' : '' %>" data-featured>
     <label for="proj-featured">Featured on the home page map</label>
-    <p class="field__help" id="proj-featured-help">A numbered stop on the map tour, with its own card. It shows once the project has an approved entry.<% if (noPoint) { %> Set the location first.<% } %></p>
+    <p class="field__help" id="proj-featured-help"><%= draftOff ? 'Add the project first. ' : '' %>A numbered stop on the map tour, with its own card. It shows once the project has an approved entry.<% if (noPoint) { %> Set the location first.<% } %></p>
     <% if (e('featured')) { %><p class="field__error" id="proj-featured-error"><%= e('featured') %></p><% } %>
   </div>
 

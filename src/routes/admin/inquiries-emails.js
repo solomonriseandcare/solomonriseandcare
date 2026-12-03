@@ -1,13 +1,24 @@
-// Inquiries → Automatic emails (brief 2.5): the thank-you reply on/off and "reply to every
-// inquiry within n working days" (admins), the wording of every automatic email (saved
-// and in use at once; admins and editors), and the team signature added to every email
-// with its live preview (admins). Everyone with staff access reads it all.
+// Inquiries → Automatic emails (brief 2.5; final polish R8, R9): the list of every
+// automatic email (the four main ones, then the others, the lines at the bottom of every
+// email and the unsubscribe page's words), where they are sent from, and the team
+// signature with its live preview (admins). Each email's wording opens on its own screen
+// (R9): subject and message first, Save as the first (default) button with its
+// "Saved." line beside it, Preview after it, earlier versions below.
+//
+// The thank-you reply switch and "reply within n working days" moved to Settings →
+// Organization (R8); POST /admin/inquiries/emails/settings is gone (a POST there is a 404).
+//
+// Who: everyone with crm.view reads. Saving wording needs crm.view and website.publish
+// (design D4: the area capability in front of website.publish); the staff account emails
+// (invites, security alerts) also need settings.manage (saveCapabilities). The signature
+// is settings.manage.
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
 import config from '../../config.js';
 import { requireCan } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
+import { can } from '../../middleware/roles.js';
 import { getSetting, setSettings } from '../../services/settings.js';
 import { signatureFor } from '../../services/email.js';
 import { signerName } from '../../services/crm-model.js';
@@ -23,6 +34,7 @@ import {
   liveText,
   previewWording,
   restoreWording,
+  saveCapabilities,
   saveWording,
   tokenWarnings,
   wordingBlocks,
@@ -48,7 +60,8 @@ async function settingOr(key, fallback) {
 async function emailRows() {
   const all = [...EMAIL_GROUPS.main, ...EMAIL_GROUPS.other].map(emailTemplateFor).filter(Boolean);
   const blocks = await wordingBlocks(all.flatMap(emailKeys));
-  const row = (t) => ({ key: t.key, label: t.label, sentTo: t.sentTo, subject: t.key === COMMON.key ? null : liveText(blocks.get(`emails.${t.key}.subject`)) });
+  const subjectOf = (t) => (blocks.has(`emails.${t.key}.subject`) ? liveText(blocks.get(`emails.${t.key}.subject`)) : null);
+  const row = (t) => ({ key: t.key, label: t.label, sentTo: t.sentTo, subject: t.key === COMMON.key ? null : subjectOf(t) });
   return { main: EMAIL_GROUPS.main.map(emailTemplateFor).filter(Boolean).map(row), other: EMAIL_GROUPS.other.map(emailTemplateFor).filter(Boolean).map(row) };
 }
 
@@ -58,66 +71,105 @@ const fromLine = () => {
   return { from: address, replyTo: config.email.replyTo ?? address };
 };
 
-async function renderEmails(req, res, { tpl = null, values = {}, errors = {}, warnings = null, held = false, status = 200, settingsValues = null, signatureValues = null } = {}) {
+/** May this person save this email's words? (saveCapabilities, design D4) */
+const maySave = (user, tpl) => saveCapabilities(tpl).every((c) => can(user, c));
+
+async function renderEmails(req, res, { errors = {}, status = 200, signatureValues = null } = {}) {
   const me = signerName(req.user) ?? 'you';
-  const [rows, autoReply, replyWithin, signature, logo] = await Promise.all([
-    emailRows(),
-    settingOr('auto_reply_enabled', true),
-    settingOr('inquiry_response_business_days', 5),
-    settingOr('email_signature', ''),
-    settingOr('email_signature_logo', true),
-  ]);
+  const [rows, signature, logo] = await Promise.all([emailRows(), settingOr('email_signature', ''), settingOr('email_signature_logo', true)]);
   const sigText = signatureValues?.signature ?? signature;
   const sigLogo = signatureValues ? signatureValues.logo : logo;
   const preview = await signatureFor(me, { text: sigText, logo: sigLogo });
-
-  let editor = null;
-  if (tpl) {
-    const keys = emailKeys(tpl);
-    const blocks = await wordingBlocks(keys);
-    const versions = await wordingVersions(keys);
-    const words = wordsOf(tpl, blocks, values);
-    let emailPreview = null;
-    try {
-      emailPreview = await previewWording(tpl, words, { signer: SIGNED_BY_SENDER.includes(tpl.key) ? me : null });
-    } catch (err) {
-      req.log?.warn({ err, template: tpl.key }, 'email preview could not be drawn');
-    }
-    const field = (key) => {
-      const b = blocks.get(key);
-      return b ? { key, label: b.label, help: b.help, maxLength: b.maxLength, required: b.required, anchor: b.anchor, value: values[key] ?? liveText(b), seen: new Date(b.updatedAt).toISOString(), multiline: !/\.subject$/.test(key) && (key.endsWith('.body') || key === 'emails.common.footer' || (b.maxLength ?? 0) > 300) } : null;
-    };
-    const extras = keys.filter(isExtraKey).map(field).filter(Boolean);
-    editor = {
-      tpl,
-      tokens: Object.entries(tpl.tokens).map(([name, t]) => ({ name, label: t.label })),
-      tokenJson: tpl.tokens,
-      fields: keys.filter((k) => !isExtraKey(k)).map(field).filter(Boolean),
-      extras: extras.length ? { ...(EXTRA_SECTIONS[tpl.key] ?? EXTRA_DEFAULT), fields: extras } : null,
-      warnings: warnings ?? tokenWarnings(tpl, words),
-      held,
-      preview: emailPreview,
-      signedBySender: SIGNED_BY_SENDER.includes(tpl.key),
-      versions: keys
-        .filter((k) => blocks.has(k))
-        .map((k) => ({
-          key: k,
-          label: blocks.get(k).label,
-          rows: (versions.get(k) ?? []).map((v) => ({ id: v.id, versionNo: v.version_no, text: v.text_value, by: v.by_name ?? 'Set up with the website', at: v.created_at, inUse: v.id === blocks.get(k).live?.versionId })),
-        }))
-        .filter((v) => v.rows.length > 1),
-    };
-  }
   res.status(status);
   return res.renderPage(
     'admin/inquiries/emails',
     {
-      title: tpl ? `${tpl.label} · Automatic emails` : 'Automatic emails',
+      title: 'Automatic emails',
       ...(await screenLocals(req, 'emails')),
       rows,
       sender: fromLine(),
-      settings: { autoReply: settingsValues ? settingsValues.autoReply : autoReply, replyWithin: settingsValues?.replyWithin ?? replyWithin },
       signature: { text: sigText, logo: sigLogo, preview, me },
+      errors,
+    },
+    { layout: 'admin' },
+  );
+}
+
+/**
+ * One email's own screen (R9). `note` is the outcome of the last save or restore, drawn
+ * beside Save (role="status", focused by inquiries.js) instead of in the status line at
+ * the top of the page, so it shows where the person is looking.
+ */
+async function renderEditor(req, res, { tpl, values = {}, errors = {}, warnings = null, held = false, status = 200 }) {
+  const me = signerName(req.user) ?? 'you';
+  let note = null;
+  if (req.session?.flash) {
+    note = req.session.flash;
+    delete req.session.flash;
+  }
+  const keys = emailKeys(tpl);
+  const blocks = await wordingBlocks(keys);
+  const versions = await wordingVersions(keys);
+  const words = wordsOf(tpl, blocks, values);
+  let emailPreview = null;
+  try {
+    emailPreview = await previewWording(tpl, words, { signer: SIGNED_BY_SENDER.includes(tpl.key) ? me : null });
+  } catch (err) {
+    req.log?.warn({ err, template: tpl.key }, 'email preview could not be drawn');
+  }
+  const field = (key) => {
+    const b = blocks.get(key);
+    return b
+      ? {
+          key,
+          label: b.label,
+          help: b.help,
+          maxLength: b.maxLength,
+          required: b.required,
+          anchor: b.anchor,
+          value: values[key] ?? liveText(b),
+          seen: new Date(b.updatedAt).toISOString(),
+          multiline: !/\.subject$/.test(key) && (key.endsWith('.body') || key === 'emails.common.footer' || (b.maxLength ?? 0) > 300 || /\n/.test(liveText(b))),
+        }
+      : null;
+  };
+  const main = keys.filter((k) => !isExtraKey(k)).map(field).filter(Boolean);
+  const extras = keys.filter(isExtraKey).map(field).filter(Boolean);
+  // A screen with no subject and message (the unsubscribe page) edits its words directly.
+  const fields = main.length ? main : extras;
+  const allFields = [...main, ...extras];
+  const editor = {
+    tpl,
+    tokens: Object.entries(tpl.tokens).map(([name, t]) => ({ name, label: t.label })),
+    tokenJson: tpl.tokens,
+    fields,
+    extras: main.length && extras.length ? { ...(EXTRA_SECTIONS[tpl.key] ?? EXTRA_DEFAULT), fields: extras } : null,
+    warnings: warnings ?? tokenWarnings(tpl, words),
+    held,
+    preview: emailPreview,
+    signedBySender: SIGNED_BY_SENDER.includes(tpl.key),
+    canSave: maySave(req.user, tpl),
+    adminOnly: tpl.category === 'account',
+    firstField: allFields[0]?.anchor ?? null,
+    bodyField: allFields.find((f) => f.key.endsWith('.body'))?.anchor ?? allFields[0]?.anchor ?? null,
+    note,
+    versions: keys
+      .filter((k) => blocks.has(k))
+      .map((k) => ({
+        key: k,
+        label: blocks.get(k).label,
+        rows: (versions.get(k) ?? []).map((v) => ({ id: v.id, versionNo: v.version_no, text: v.text_value, by: v.by_name ?? 'Set up with the website', at: v.created_at, inUse: v.id === blocks.get(k).live?.versionId })),
+      }))
+      .filter((v) => v.rows.length > 1),
+  };
+  res.status(status);
+  return res.renderPage(
+    'admin/inquiries/email-edit',
+    {
+      title: `${tpl.label} · Automatic emails`,
+      ...(await screenLocals(req, 'emails')),
+      // The outcome is drawn beside Save, not in the status line at the top.
+      flash: null,
       editor,
       values,
       errors,
@@ -129,7 +181,7 @@ async function renderEmails(req, res, { tpl = null, values = {}, errors = {}, wa
 router.get('/inquiries/emails', canView, async (req, res) => renderEmails(req, res));
 
 // ---------------------------------------------------------------------------------
-// Reply settings and the signature (admins)
+// The signature (admins)
 
 function settingsErrors(err, map) {
   if (err instanceof ZodError || (err instanceof HttpError && err.status === 400)) {
@@ -143,24 +195,6 @@ function settingsErrors(err, map) {
   }
   return null;
 }
-
-router.post('/inquiries/emails/settings', canManage, async (req, res) => {
-  const autoReply = lastOf(req.body?.autoReply) === 'on' || lastOf(req.body?.autoReply) === '1';
-  const raw = String(lastOf(req.body?.replyWithin) ?? '').trim();
-  const replyWithin = Number(raw);
-  if (!/^\d{1,2}$/.test(raw) || replyWithin < 1 || replyWithin > 30) {
-    return renderEmails(req, res, { errors: { replyWithin: 'Enter a number of working days from 1 to 30.' }, settingsValues: { autoReply, replyWithin: raw }, status: 422 });
-  }
-  try {
-    await setSettings({ auto_reply_enabled: autoReply, inquiry_response_business_days: replyWithin }, req.user, { req });
-  } catch (err) {
-    const errors = settingsErrors(err, { auto_reply_enabled: 'autoReply', inquiry_response_business_days: 'replyWithin' });
-    if (!errors) throw err;
-    return renderEmails(req, res, { errors, settingsValues: { autoReply, replyWithin: raw }, status: 422 });
-  }
-  flash(req, 'success', 'Reply settings saved.');
-  return res.redirect(303, '/admin/inquiries/emails#reply-settings');
-});
 
 router.post('/inquiries/emails/signature', canManage, async (req, res) => {
   const signature = String(lastOf(req.body?.signature) ?? '');
@@ -177,7 +211,7 @@ router.post('/inquiries/emails/signature', canManage, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------------
-// One email's wording
+// One email's wording, on its own screen (R9)
 
 function templateFrom(req) {
   const key = String(req.params.template ?? '');
@@ -186,10 +220,18 @@ function templateFrom(req) {
   return tpl;
 }
 
-router.get('/inquiries/emails/:template', canView, async (req, res) => renderEmails(req, res, { tpl: templateFrom(req) }));
+/** After the route's own guards: the account emails also need settings.manage (D4). */
+function mustSave(req, tpl) {
+  if (!maySave(req.user, tpl)) throw new HttpError(403, 'forbidden', 'Only an admin can change the words of staff invites and security alerts.');
+}
 
-router.post('/inquiries/emails/:template', canPublish, async (req, res) => {
+const editorHref = (tpl, hash = '') => `/admin/inquiries/emails/${tpl.key}${hash}`;
+
+router.get('/inquiries/emails/:template', canView, async (req, res) => renderEditor(req, res, { tpl: templateFrom(req) }));
+
+router.post('/inquiries/emails/:template', canView, canPublish, async (req, res) => {
   const tpl = templateFrom(req);
+  mustSave(req, tpl);
   const keys = emailKeys(tpl);
   const values = {};
   const seen = {};
@@ -199,23 +241,24 @@ router.post('/inquiries/emails/:template', canPublish, async (req, res) => {
     const s = lastOf(req.body?.[`seen.${key}`]);
     if (s) seen[key] = String(s);
   }
-  if (lastOf(req.body?.action) === 'preview') return renderEmails(req, res, { tpl, values });
+  if (lastOf(req.body?.action) === 'preview') return renderEditor(req, res, { tpl, values });
   try {
     const out = await saveWording(tpl, values, { req, seen, acceptTokens: lastOf(req.body?.accept_tokens) === '1' });
     flash(req, 'success', out.published ? 'Saved. The next emails use these words.' : 'Nothing had changed.');
-    return res.redirect(303, `/admin/inquiries/emails/${tpl.key}#email-editor`);
+    return res.redirect(303, editorHref(tpl, '#email-saved'));
   } catch (err) {
-    if (err instanceof HttpError && err.code === 'token_problems') return renderEmails(req, res, { tpl, values, warnings: err.details.warnings, held: true, status: 422 });
-    if (err instanceof HttpError && [409, 422].includes(err.status)) return renderEmails(req, res, { tpl, values, errors: err.details?.fields ?? { _form: err.message }, status: err.status });
+    if (err instanceof HttpError && err.code === 'token_problems') return renderEditor(req, res, { tpl, values, warnings: err.details.warnings, held: true, status: 422 });
+    if (err instanceof HttpError && [409, 422].includes(err.status)) return renderEditor(req, res, { tpl, values, errors: err.details?.fields ?? { _form: err.message }, status: err.status });
     throw err;
   }
 });
 
-router.post('/inquiries/emails/:template/restore', canPublish, async (req, res) => {
+router.post('/inquiries/emails/:template/restore', canView, canPublish, async (req, res) => {
   const tpl = templateFrom(req);
+  mustSave(req, tpl);
   const out = await restoreWording(tpl, lastOf(req.body?.versionId), { req });
   flash(req, 'success', `Version ${out.versionNo} is back and in use.`);
-  return res.redirect(303, `/admin/inquiries/emails/${tpl.key}#email-editor`);
+  return res.redirect(303, editorHref(tpl, '#email-saved'));
 });
 
 export default router;

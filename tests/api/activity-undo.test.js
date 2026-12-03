@@ -9,14 +9,15 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const KEY = 'accessibility.hero.title';
 
-test('an editor undoes a published text from its Activity entry', async () => {
+test('an admin undoes a published text from its Activity entry (a Website editor no longer can: final polish D4)', async () => {
   const { request, db } = await createTestApp();
   const cms = await import('../../src/services/cms.js');
   const versions = await import('../../src/services/versions.js');
   await cms.syncRegistry();
-  const { id, cookie } = await signedInCookie(['editor']);
+  const { id, cookie } = await signedInCookie(['admin']);
   const csrf = (await request.get('/api/auth/session').set('Cookie', cookie).expect(200)).body.csrfToken;
-  const user = { id, roles: ['editor'] };
+  const user = { id, roles: ['admin'] };
+  const editor = await signedInCookie(['editor']);
   const block = await db('content_blocks').where({ key: KEY }).first('id');
   const live = async () => (await db('content_blocks as b').join('content_versions as v', 'v.id', 'b.published_version_id').where('b.id', block.id).first('v.text_value')).text_value;
 
@@ -27,6 +28,7 @@ test('an editor undoes a published text from its Activity entry', async () => {
   assert.equal(await live(), 'Second words');
   const change = await db('audit_log').where({ action: 'content.publish', entity_id: String(block.id) }).orderBy('id', 'desc').first('id');
 
+  await request.get(`/admin/activity/${change.id}/panel`).set('Cookie', editor.cookie).expect(403);
   const panel = await request.get(`/admin/activity/${change.id}/panel`).set('Cookie', cookie).expect(200);
   assert.match(panel.text, /First words/);
   assert.match(panel.text, /Second words/);

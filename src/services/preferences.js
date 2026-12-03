@@ -24,15 +24,25 @@ export const FIELD_LANGUAGES = Object.freeze(['en', 'pis']);
 /**
  * The staff emails a person can switch on or off. `column` is the user_preferences
  * column; only people holding `capability` see (and get) the kind; `teamInbox` kinds
- * also go to the team inbox (settings.notification_email; services/notify.js).
+ * also go to the team inbox (settings.notification_email; services/notify.js);
+ * `template` is the email it sends (src/content/pages/emails.js), so an email's
+ * "Turn off this kind of alert" link (services/email.js, final polish D5) knows which
+ * preference it turns off.
+ *
+ * The weekly summary needs `dashboard.view` (final polish D4): it is the Dashboard's
+ * news by email, and a Website editor (who keeps `admin.home` for the sidebar) neither
+ * sees the Dashboard nor is offered or sent the summary.
  */
 export const NOTIFY_KINDS = Object.freeze({
-  inquiries: Object.freeze({ column: 'notify_inquiries', capability: 'crm.view', teamInbox: true, adminDefault: true, label: 'New inquiries' }),
-  entries: Object.freeze({ column: 'notify_entries', capability: 'entries.review', teamInbox: false, adminDefault: true, label: 'Field entries to review' }),
-  field_help: Object.freeze({ column: 'notify_field_help', capability: 'team.manage', teamInbox: true, adminDefault: true, label: 'Field app help messages' }),
-  applications: Object.freeze({ column: 'notify_applications', capability: 'board.view', teamInbox: true, adminDefault: false, label: 'University board applications' }),
-  weekly_summary: Object.freeze({ column: 'notify_weekly_summary', capability: 'admin.home', teamInbox: false, adminDefault: true, label: 'Weekly summary' }),
+  inquiries: Object.freeze({ column: 'notify_inquiries', capability: 'crm.view', teamInbox: true, adminDefault: true, label: 'New inquiries', template: 'inquiry_notification' }),
+  entries: Object.freeze({ column: 'notify_entries', capability: 'entries.review', teamInbox: false, adminDefault: true, label: 'Field entries to review', template: 'entries_to_review' }),
+  field_help: Object.freeze({ column: 'notify_field_help', capability: 'team.manage', teamInbox: true, adminDefault: true, label: 'Field app help messages', template: 'field_help_notification' }),
+  applications: Object.freeze({ column: 'notify_applications', capability: 'board.view', teamInbox: true, adminDefault: false, label: 'University board applications', template: 'application_notification' }),
+  weekly_summary: Object.freeze({ column: 'notify_weekly_summary', capability: 'dashboard.view', teamInbox: false, adminDefault: true, label: 'Weekly summary', template: 'overdue_digest' }),
 });
+
+/** Email template key → the staff alert kind it belongs to (D5's staff links). */
+export const KIND_BY_TEMPLATE = Object.freeze(Object.fromEntries(Object.entries(NOTIFY_KINDS).map(([kind, k]) => [k.template, kind])));
 
 /** What every admin page uses when a person has no row, or it cannot be read. */
 export const DEFAULT_DISPLAY = Object.freeze({ textSize: 'normal', highContrast: false, reduceMotion: false });
@@ -154,6 +164,27 @@ export async function setNotificationPreferences(user, patch, { trx } = {}) {
   const conn = trx ?? db;
   await upsert(conn, userId, columns);
   return getPreferences(user, { trx: conn });
+}
+
+/**
+ * Turn one staff alert off for one account (the "Turn off this kind of alert" link in a
+ * staff email, final polish D5). Writes only that kind's column, whatever the person's
+ * roles are now, so a link keeps working after a role change; the kind must be one of
+ * NOTIFY_KINDS, so no link can ever reach account mail (invites, security alerts),
+ * which is not a preference at all.
+ * @param {number} userId
+ * @param {string} kind
+ * @param {{trx?: import('knex').Knex.Transaction}} [opts]
+ * @returns {Promise<boolean>} false when the account no longer exists
+ */
+export async function turnOffNotification(userId, kind, { trx } = {}) {
+  const k = kindOf(kind);
+  const id = userIdOf({ id: userId });
+  const conn = trx ?? db;
+  const user = await conn('users').where({ id }).first('id');
+  if (!user) return false;
+  await upsert(conn, id, { [k.column]: false });
+  return true;
 }
 
 const displaySchema = z

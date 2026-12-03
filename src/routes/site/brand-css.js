@@ -11,7 +11,7 @@
 // request: the 30 s per-instance cache for visitors, the live database with drafts in
 // the editor's preview. A stored value that fails the §6.4 check (typed in somewhere
 // other than the Brand screen, or a rule tightened later) is never served; the site
-// falls back to the default coral rather than ship unreadable buttons. The colour
+// falls back to the default (Forest Green) rather than ship unreadable buttons. The colour
 // rules (accentFor, brandCss) live in services/cms.js beside the snapshot.
 //
 // Caching (§16): layouts link /brand.css?v=<hash of the stylesheet> (cms.brandCssHref),

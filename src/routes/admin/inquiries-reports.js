@@ -1,0 +1,203 @@
+// Inquiries → Quarterly reports (final polish R14, call 22): the list with New report,
+// one report's page (the words in plain-text boxes, a preview in the email's layout,
+// Draft with AI, Send a test to me, Send to N people), the AI status the page polls,
+// and the Send confirmation behind a fresh sign-in code. Admins only (news.manage).
+// The work is in src/services/quarterly-reports.js and ai-draft.js.
+
+import { Router } from 'express';
+import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
+import { HttpError } from '../../middleware/errors.js';
+import { flash, formErrors, inquiryTabs, isId, lastOf, screenLocals } from '../../admin/inquiries-screen.js';
+import { aiAvailability, draftLimits, outcomeMessage, SECTIONS_MAX, SUBJECT_MAX, PREVIEW_MAX, HEADING_MAX, TEXT_MAX } from '../../services/ai-draft.js';
+import * as qr from '../../services/quarterly-reports.js';
+
+const router = Router();
+const canManage = requireCan('news.manage');
+const recentMfa = requireRecentMfa(15);
+const BASE = '/admin/inquiries/reports';
+
+/** Locals every report screen gets; the Quarterly reports tab shows here even before the nav switch. */
+async function locals(req) {
+  const base = await screenLocals(req, 'reports');
+  const messagesTab = base.tabs.find((t) => t.key === 'messages');
+  return { ...base, tabs: inquiryTabs('reports', messagesTab?.count ?? 0, { showReports: true }) };
+}
+
+function reportId(req) {
+  if (!isId(req.params.id)) throw new HttpError(404, 'not_found', 'That report was not found.');
+  return Number(req.params.id);
+}
+
+// ---------------------------------------------------------------------------------
+// The list and New report
+
+router.get('/inquiries/reports', canManage, async (req, res) => {
+  try {
+    await qr.ensureExampleReport();
+  } catch (err) {
+    // The list still opens; the example is made on a later visit.
+    req.log?.error({ err }, 'quarterly report: the example report could not be made');
+  }
+  const [reports, quarters] = await Promise.all([qr.listReports(), qr.quarterOptions()]);
+  return res.renderPage('admin/inquiries/reports/list', { title: 'Quarterly reports', ...(await locals(req)), reports, quarters, errors: {}, values: {} }, { layout: 'admin' });
+});
+
+router.post('/inquiries/reports', canManage, async (req, res) => {
+  try {
+    const id = await qr.createReport({ quarter: lastOf(req.body?.quarter) }, { req });
+    flash(req, 'success', 'Report started from this quarter’s public figures. Edit it, then send a test to yourself.');
+    return res.redirect(303, `${BASE}/${id}`);
+  } catch (err) {
+    const errors = formErrors(err);
+    if (!errors) throw err;
+    const [reports, quarters] = await Promise.all([qr.listReports(), qr.quarterOptions()]);
+    res.status(422);
+    return res.renderPage('admin/inquiries/reports/list', { title: 'Quarterly reports', ...(await locals(req)), reports, quarters, errors, values: { quarter: lastOf(req.body?.quarter) } }, { layout: 'admin' });
+  }
+});
+
+// ---------------------------------------------------------------------------------
+// One report
+
+async function renderReport(req, res, id, { values = null, errors = {}, status = 200 } = {}) {
+  const report = await qr.getReport(id);
+  const [ai, limits, lastAi, numbers, preview] = await Promise.all([
+    aiAvailability(),
+    draftLimits(),
+    qr.latestAiRequest(id),
+    qr.recipientNumbers(id),
+    qr.previewEmail(report, '(their name)').catch((err) => {
+      req.log?.warn({ err }, 'quarterly report: preview could not be drawn');
+      return null;
+    }),
+  ]);
+  const blockers = await qr.sendBlockers(report, { numbers });
+  const shown = values ?? {
+    title: report.title,
+    subject: report.subject,
+    preview: report.preview,
+    intro: report.body.intro,
+    closing: report.body.closing,
+    sections: report.body.sections,
+  };
+  // One empty section to add, up to the limit.
+  const sections = [...shown.sections];
+  const blank = (s, i) => !String(s.heading ?? '').trim() && !String(s.body ?? '').trim() && !errors[`heading_${i}`] && !errors[`body_${i}`];
+  while (sections.length && blank(sections.at(-1), sections.length - 1)) sections.pop();
+  if (qr.isEditable(report) && sections.length < SECTIONS_MAX) sections.push({ heading: '', body: '', project: null });
+  res.status(status);
+  return res.renderPage(
+    'admin/inquiries/reports/report',
+    {
+      title: `${report.title} · Quarterly reports`,
+      ...(await locals(req)),
+      report,
+      values: { ...shown, sections },
+      errors,
+      editable: qr.isEditable(report),
+      ai: { ...ai, limits, last: lastAi ? { ...lastAi, message: outcomeMessage(lastAi) } : null },
+      numbers,
+      blockers,
+      preview,
+      max: { subject: SUBJECT_MAX, preview: PREVIEW_MAX, heading: HEADING_MAX, text: TEXT_MAX, sections: SECTIONS_MAX },
+      base: BASE,
+    },
+    { layout: 'admin' },
+  );
+}
+
+router.get('/inquiries/reports/:id', canManage, async (req, res) => renderReport(req, res, reportId(req)));
+
+router.post('/inquiries/reports/:id', canManage, async (req, res) => {
+  const id = reportId(req);
+  const input = qr.editInput(req.body ?? {});
+  try {
+    const out = await qr.saveReport(id, input, { req, seen: lastOf(req.body?.seen) });
+    flash(req, 'success', out.changed ? 'Saved. Send a new test to yourself before you send it.' : 'Nothing had changed.');
+    return res.redirect(303, `${BASE}/${id}#report-words`);
+  } catch (err) {
+    const errors = formErrors(err);
+    if (!errors) throw err;
+    return renderReport(req, res, id, { values: input, errors, status: err.status ?? 422 });
+  }
+});
+
+/** The small JSON the page polls while Claude drafts or the report sends. */
+router.get('/inquiries/reports/:id/status', canManage, async (req, res) => {
+  const report = await qr.getReport(reportId(req));
+  const lastAi = await qr.latestAiRequest(report.id);
+  res.json({
+    status: report.status,
+    statusLabel: report.statusLabel,
+    source: report.source,
+    updatedAt: report.updatedAt,
+    ai: lastAi ? { status: lastAi.status, message: outcomeMessage(lastAi)?.text ?? null } : null,
+    sending: { sent: report.sentCount, target: report.recipientCount, failed: report.failedCount },
+  });
+});
+
+router.post('/inquiries/reports/:id/draft', canManage, async (req, res) => {
+  const id = reportId(req);
+  try {
+    const out = await qr.startAiDraft(id, { req });
+    if (out.requestId) {
+      const requestId = out.requestId;
+      qr.inBackground('ai_draft', () => qr.finishAiDraft(requestId));
+      flash(req, 'success', 'Claude is writing a draft. This page shows it when it is ready, usually within a minute.');
+    } else {
+      flash(req, 'success', 'Claude is already writing a draft for this report.');
+    }
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
+    flash(req, 'error', err.message);
+  }
+  return res.redirect(303, `${BASE}/${id}#ai-draft`);
+});
+
+router.post('/inquiries/reports/:id/test', canManage, async (req, res) => {
+  const id = reportId(req);
+  try {
+    const out = await qr.sendTest(id, { req });
+    if (out.status === 'sent' || out.status === 'logged') flash(req, 'success', 'Test sent to your own email address. Read it in your inbox before you send it to everyone.');
+    else if (out.status === 'capped') flash(req, 'error', 'The test was not sent: too many emails went out in the last hour. Try again later.');
+    else if (out.status === 'held') flash(req, 'error', 'The test was not sent because email isn’t ready yet (the sending address isn’t set up). It is noted in the email log.');
+    else flash(req, 'error', 'The test could not be sent. Check the email log, then try again.');
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
+    flash(req, 'error', err.message);
+  }
+  return res.redirect(303, `${BASE}/${id}#send`);
+});
+
+// ---------------------------------------------------------------------------------
+// Send: a confirmation page with a fresh sign-in code (D1), the POST checks it too
+
+async function renderSend(req, res, id, { errors = {}, cap = '', status = 200 } = {}) {
+  const report = await qr.getReport(id);
+  const numbers = await qr.recipientNumbers(id);
+  const blockers = await qr.sendBlockers(report, { numbers });
+  res.status(status);
+  return res.renderPage('admin/inquiries/reports/send', { title: `Send ${report.title} · Quarterly reports`, ...(await locals(req)), report, numbers, blockers, errors, cap, base: BASE }, { layout: 'admin' });
+}
+
+router.get('/inquiries/reports/:id/send', canManage, recentMfa, async (req, res) => renderSend(req, res, reportId(req)));
+
+router.post('/inquiries/reports/:id/send', canManage, recentMfa, async (req, res) => {
+  const id = reportId(req);
+  const capRaw = String(lastOf(req.body?.cap) ?? '').trim();
+  const expectedRaw = String(lastOf(req.body?.expected) ?? '').trim();
+  if (capRaw && (!/^\d{1,6}$/.test(capRaw) || Number(capRaw) < 1)) {
+    return renderSend(req, res, id, { errors: { cap: 'Enter a whole number of people, 1 or more, or leave it empty to send to everyone.' }, cap: capRaw, status: 422 });
+  }
+  try {
+    const out = await qr.startSend(id, { req, cap: capRaw ? Number(capRaw) : null, expected: /^\d{1,7}$/.test(expectedRaw) ? Number(expectedRaw) : null });
+    qr.inBackground('send', () => qr.runSendLoop(id));
+    flash(req, 'success', `Sending to ${out.planned} ${out.planned === 1 ? 'person' : 'people'}, about one a second. You can leave this page: sending carries on.`);
+    return res.redirect(303, `${BASE}/${id}#send`);
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status !== 409) throw err;
+    return renderSend(req, res, id, { errors: { _form: err.message }, cap: capRaw, status: 409 });
+  }
+});
+
+export default router;

@@ -67,7 +67,7 @@
 .is-ticked > th,
 .is-ticked > td,
 li.is-ticked {
-  background: #f5f2ea;
+  background: var(--note-bg);
 }
 
 /* The bar: sticky at the bottom of the list, like the project page's save bar. */
@@ -87,7 +87,7 @@ html:has(.bulk-bar:not([hidden])) {
   background: var(--paper);
   color: var(--ink);
   border-top: 1px solid var(--line);
-  box-shadow: 0 -6px 12px rgb(4 30 38 / 0.06);
+  box-shadow: 0 -6px 12px rgb(18 58 82 / 0.06);
 }
 .bulk-bar__count {
   margin: 0 auto 0 0;
@@ -159,10 +159,10 @@ body:has(dialog.detail-dialog[open]) {
   border-radius: var(--r);
   background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 24px 60px rgb(4 30 38 / 0.35);
+  box-shadow: 0 24px 60px rgb(18 58 82 / 0.35);
 }
 .detail-dialog::backdrop {
-  background: rgb(4 30 38 / 0.6);
+  background: rgb(18 58 82 / 0.6);
 }
 /* Field app help: the whole window (a little margin on large screens, none on phones). */
 .detail-dialog--full {

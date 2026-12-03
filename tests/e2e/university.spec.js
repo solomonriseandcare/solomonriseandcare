@@ -266,8 +266,10 @@ test('a team applies with a PDF, is scored, approved with milestones, reports fr
 
     const reviewPage = `/admin/board/applications/${app.id}`;
     const expectedPct = weightedPct(scored);
-    await test.step('an editor scores every criterion and the weighted score appears', async () => {
-      const editor = await staffSession(browser, 'editor', { baseURL });
+    await test.step('a reviewer scores every criterion and the weighted score appears', async () => {
+      // R23: the board's reviewers are admins (board.score); the Website editor opens only the Website.
+      addAccount('reviewer1', { roles: ['admin'], displayName: 'Test First Reviewer' });
+      const editor = await staffSession(browser, 'reviewer1', { baseURL });
       sessions.push(editor);
       await editor.page.goto(reviewPage);
       await expect(editor.page.locator('[data-weighted-score]'), 'no weighted score before a submitted review').not.toContainText('%');
@@ -287,7 +289,7 @@ test('a team applies with a PDF, is scored, approved with milestones, reports fr
     });
 
     await test.step('a second reviewer declares a conflict of interest and cannot score', async () => {
-      addAccount('reviewer2', { roles: ['editor'], displayName: 'Test Second Reviewer' });
+      addAccount('reviewer2', { roles: ['admin'], displayName: 'Test Second Reviewer' });
       const second = await staffSession(browser, 'reviewer2', { baseURL });
       sessions.push(second);
       await second.page.goto(reviewPage);
@@ -321,7 +323,7 @@ test('a team applies with a PDF, is scored, approved with milestones, reports fr
         [app.id],
       );
       expect(reviews).toEqual([
-        { reviewer_id: testUser('editor').id, conflict_of_interest: false, submitted: true, scores: scored.length },
+        { reviewer_id: testUser('reviewer1').id, conflict_of_interest: false, submitted: true, scores: scored.length },
         { reviewer_id: testUser('reviewer2').id, conflict_of_interest: true, submitted: false, scores: 0 },
       ]);
       await second.page.reload();

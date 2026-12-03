@@ -1,11 +1,33 @@
 <%#
   The period chips (brief 2.9): plain links, so they work without JavaScript; the
-  current one carries aria-current. Locals: ranges [{ key, label, current }].
+  current one carries aria-current. Then the custom range (final polish R30): a GET
+  form with two date boxes and Show (no script, no auto-submit). A bad range shows the
+  default period and one error here. Locals: ranges [{ key, label, current, href }],
+  custom { from, to, min, max, error }.
 %>
 <nav class="range-chips" aria-label="Period">
   <ul>
     <% for (const r of ranges) { %>
-    <li><a class="range-chip" href="/admin/data?range=<%= r.key %>"<% if (r.current) { %> aria-current="true"<% } %>><%= r.label %></a></li>
+    <li><a class="range-chip" href="<%= r.href %>"<% if (r.current) { %> aria-current="true"<% } %>><%= r.label %></a></li>
     <% } %>
   </ul>
 </nav>
+<form class="toolbar range-custom" id="range-custom" method="get" action="/admin/data" aria-labelledby="range-custom-title">
+  <input type="hidden" name="range" value="custom">
+  <h2 class="range-custom__title" id="range-custom-title">Custom range</h2>
+  <div class="toolbar__row">
+    <div class="toolbar__field">
+      <label class="field__label" for="range-from">From</label>
+      <input class="control" type="date" id="range-from" name="from" value="<%= custom.from %>" min="<%= custom.min %>" max="<%= custom.max %>" required aria-describedby="<%= custom.error ? 'range-error ' : '' %>range-help"<% if (custom.error) { %> aria-invalid="true"<% } %>>
+    </div>
+    <div class="toolbar__field">
+      <label class="field__label" for="range-to">To</label>
+      <input class="control" type="date" id="range-to" name="to" value="<%= custom.to %>" min="<%= custom.min %>" max="<%= custom.max %>" required aria-describedby="<%= custom.error ? 'range-error ' : '' %>range-help"<% if (custom.error) { %> aria-invalid="true"<% } %>>
+    </div>
+    <div class="toolbar__submit"><button type="submit" class="button button--secondary">Show</button></div>
+    <% if (custom.error) { %>
+    <p class="field__error range-custom__error" id="range-error"><%= custom.error %> Showing the last 3 months instead.</p>
+    <% } %>
+    <p class="toolbar__help" id="range-help">Whole days in the staff time zone, both included, from <%= dayText(custom.min) %> to today.</p>
+  </div>
+</form>

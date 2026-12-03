@@ -119,9 +119,13 @@ describe('public words', () => {
 
   test('the share section and page (R41): the heading, a button per platform, the honest lines', () => {
     assert.equal(def('global.share.heading'), 'Help for free: share our message');
-    assert.deepEqual(SHARE_PLATFORMS, ['facebook', 'whatsapp', 'instagram', 'tiktok', 'x']);
+    assert.deepEqual(SHARE_PLATFORMS, ['facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'linkedin'], 'Julian added LinkedIn (R41)');
     for (const p of SHARE_PLATFORMS) assert.ok(def(`global.share.${p}`));
     assert.equal(def('global.share.facebook_note'), 'Facebook adds the picture and title; write your own words or paste the caption.');
+    assert.equal(def('global.share.linkedin_note'), 'LinkedIn adds the picture and title; write your own words or paste the caption.');
+    // The share page's own words are on its Website editor view; the footer's stay on Everywhere.
+    assert.equal(REGISTRY_BY_KEY.get('share.how.linkedin').page, 'Share page');
+    assert.equal(REGISTRY_BY_KEY.get('global.share.linkedin').page, 'Everywhere');
     assert.equal(def('global.share.caption_copied'), 'Caption copied: paste it in your post. Instagram and TikTok don’t let websites fill in a post for you.');
     assert.match(def('share.how.instagram'), /doesn’t let websites fill in a post/);
     assert.match(def('share.how.tiktok'), /doesn’t let websites fill in a post/);

@@ -9,12 +9,17 @@
 // Production is never reset by this script: there the same files are run once from
 // AWS CloudShell (§17.4).
 
-import { loadLocalEnv, resetDatabase, runFileOn } from './lib/dbsetup.mjs';
+import { envValue, loadLocalEnv, resetDatabase, runFileOn } from './lib/dbsetup.mjs';
 
 loadLocalEnv();
 
 const seedDemo = process.argv.includes('--seed-demo');
-const { NODE_ENV, DB_ADMIN_URL, DB_NAME = 'srca', DB_USERNAME = 'srca_app', DB_PASSWORD } = process.env;
+// Empty means unset, as in src/config.js: an empty DB_NAME= or DB_USERNAME= gets the default.
+const NODE_ENV = envValue('NODE_ENV');
+const DB_ADMIN_URL = envValue('DB_ADMIN_URL');
+const DB_NAME = envValue('DB_NAME', 'srca');
+const DB_USERNAME = envValue('DB_USERNAME', 'srca_app');
+const { DB_PASSWORD } = process.env;
 
 if (NODE_ENV === 'production') {
   console.error('Refusing to run with NODE_ENV=production.');

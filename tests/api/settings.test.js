@@ -53,7 +53,7 @@ describe('defaults', () => {
         text: null,
         hashtags: [],
         link: '/',
-        buttons: { facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, copy: true },
+        buttons: { facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, linkedin: true, copy: true },
         flyers: { square: null, tall: null, link: null },
       },
       news_sending_enabled: false,

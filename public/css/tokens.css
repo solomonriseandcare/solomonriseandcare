@@ -116,4 +116,52 @@
   --font-body: var(--font-brand);
   --font-display: var(--font-brand);
   --font: var(--font-brand);
+
+  /* Brand pass 2 (integration): the names the admin and area stylesheets use whose old
+     values lived in admin.css's and site.css's :root blocks, now on the palette. */
+  --highlight: var(--brand-gold); /* Sunrise Gold: badges, dots, the current item's bar on Deep Ocean */
+  --on-highlight: var(--brand-ocean); /* words on Sunrise Gold, 7.1:1 */
+  --current-line: var(--brand-forest); /* the current item's line on a light background, 5.2:1 */
+  --error: var(--status-fix);
+  --error-bg: var(--status-fix-bg);
+  --bad: var(--status-fix);
+  --bad-bg: var(--status-fix-bg);
+  --needs-bg: var(--status-waiting-bg);
+  --needs-text: var(--status-waiting);
+  --needs-line: var(--brand-gold);
+  --off: var(--neutral-muted);
+  --off-bg: var(--brand-mist);
+  --input-border: var(--neutral-line);
+  --input-line: var(--neutral-line);
+  --control-line: var(--neutral-control);
+
+  /* Functional colours (like the status colours): the charts' series (D13, each checked
+     at 3:1 on white with its darker edge) and the Website editor's marks around the
+     parts of a page. */
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-3-edge: #13865d;
+  --chart-4-edge: #a56f00;
+  --edit-mark: #0a6b8a; /* 6.0:1 on white */
+
+  /* More neutrals and shades. The offline field app keeps its own copy of the palette in
+     public/field/field.css (it never loads this file); these are its other values, so the
+     one allow-list covers both. */
+  --neutral-control: #5b7480; /* frames of chips, segments and secondary buttons, 4.9:1 on white */
+  --neutral-muted-2: #4f6873;
+  --neutral-line-2: #c5d6da;
+  --neutral-black: #000000;
+  --neutral-near-black: #1a1a1a;
+  --neutral-grey: #ececec;
+  --neutral-ocean-3: #1e4a66;
+  --neutral-ocean-dark: #0e2e42;
+  --status-waiting-2: #8a5300;
+  --status-waiting-bg-2: #fbf0dc;
+  --status-approved-bg-2: #e3f3ea;
+  --status-fix-dark: #5c1712;
+  --status-sent-dot: #4ade80; /* the field app's "all sent" dot on Deep Ocean */
+  --hc-approved: #14532d; /* high contrast */
+  --hc-waiting: #6b3f00;
 }

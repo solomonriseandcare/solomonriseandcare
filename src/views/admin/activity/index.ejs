@@ -138,6 +138,8 @@
         <span class="activity-list__meta muted"><%= r.actor.text %><% if (r.actor.note) { %> (<%= r.actor.note %>)<% } %><% if (r.groupLabel) { %> · <%= r.groupLabel %><% } %> · <%= r.whenText %></span>
         <% if (!r.known) { %><span class="activity-list__meta muted">Stored as <%= r.action %></span><% } %>
         <% if (r.reason) { %><span class="activity-list__meta muted">Reason: <%= r.reason %></span><% } %>
+        <% if (r.repeatText) { %><span class="activity-list__meta muted" data-activity-repeat><%= r.repeatText %></span><% } %>
+        <% if (r.ownEntry) { %><span class="activity-list__meta"><span class="badge badge--needs">Their own entry</span></span><% } %>
       </div>
     </li>
     <% } %>

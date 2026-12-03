@@ -5,8 +5,10 @@
   (ckId); a row the page adds carries ckAdd. A one-time check-in field staff already sent
   is finished: only its name can change, so its other fields are words here and travel
   as hidden fields.
+  An Entry check-in has Photos needed (R21: 0-20; hidden for a Story by the page's
+  script, still sent without it and ignored for a Story).
   Locals: r (n, id, isNew, name, type, every, currentText, startOn, finished, extras,
-  startLabel, remove), n (the row number, or __N__ in the script's template), errors, choices
+  photosNeeded, startLabel, remove), n (the row number, or __N__ in the script's template), errors, choices
   ({types, every, names}), ro, blank (the row offered without JavaScript, added only
   when it has a name).
 %><%
@@ -50,6 +52,11 @@
           <% for (const t of choices.types) { %><option value="<%= t.key %>"<%= r.type === t.key ? ' selected' : '' %>><%= t.label %></option><% } %>
         </select>
         <% if (err('ckType')) { %><p class="field__error" id="ckType-<%= n %>-error"><%= err('ckType') %></p><% } %>
+      </div>
+      <div class="field proj-ck__photos" data-ck-photos-field<%= r.type === 'story' ? ' hidden' : '' %>>
+        <label class="field__label" for="ckPhotos-<%= n %>">Photos needed</label>
+        <input class="control" id="ckPhotos-<%= n %>" name="ckPhotos-<%= n %>" type="number" min="0" max="20" step="1" inputmode="numeric" value="<%= r.photosNeeded ?? 0 %>" data-ck-photos<%- invalid('ckPhotos') %><%- described('ckPhotos') %>>
+        <% if (err('ckPhotos')) { %><p class="field__error" id="ckPhotos-<%= n %>-error"><%= err('ckPhotos') %></p><% } %>
       </div>
       <div class="field proj-ck__every">
         <label class="field__label" for="ckEvery-<%= n %>">How often</label>

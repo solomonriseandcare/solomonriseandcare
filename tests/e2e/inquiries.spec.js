@@ -32,10 +32,17 @@ test('every Inquiries screen on a phone: axe, target size, no sideways scrolling
     ['a message', `/admin/inquiries/messages/${message.id}`],
     ['Contacts', '/admin/inquiries/contacts'],
     ['a contact', `/admin/inquiries/contacts/${two[0].id}`],
-    ['Merge these two?', `/admin/inquiries/contacts/merge?ids=${two[0].id}&ids=${two[1].id}`],
+    ['Messages → Archived', '/admin/inquiries?show=archived'],
+    ['Messages → Select more', '/admin/inquiries?select=1'],
+    ['Delete a message?', `/admin/inquiries/bulk/confirm?action=delete&ids=${message.id}`],
+    ['Contacts → Select more', '/admin/inquiries/contacts?select=1&archived=1'],
+    ['Delete these contacts?', `/admin/inquiries/contacts/bulk/confirm?action=delete&ids=${two[0].id}&ids=${two[1].id}`],
     ['+ Add a contact', '/admin/inquiries/contacts/new'],
     ['Automatic emails', '/admin/inquiries/emails'],
-    ['an email’s wording', '/admin/inquiries/emails/inquiry_auto_reply'],
+    ['an email’s wording (its own screen)', '/admin/inquiries/emails/inquiry_auto_reply'],
+    ['the lines at the bottom of every email', '/admin/inquiries/emails/common'],
+    ['the unsubscribe page’s words', '/admin/inquiries/emails/unsubscribe_page'],
+    ['Settings → Organization', '/admin/settings/organization'],
   ];
   for (const [label, path] of screens) {
     const res = await page.goto(path);

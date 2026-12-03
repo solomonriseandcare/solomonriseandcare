@@ -370,7 +370,7 @@ async function check(state, path, { cookie, expect = [200], res } = {}) {
 }
 
 // Token pages answer an unknown link with 410 Gone whoever asks, signed in or not.
-const GONE_PATTERNS = ['/invite/:token', '/get-involved/universities/my/:token'];
+const GONE_PATTERNS = ['/invite/:token', '/get-involved/universities/my/:token', '/unsubscribe/:token'];
 
 const report = (rows) =>
   rows
@@ -407,6 +407,9 @@ before(async () => {
   const samples = {
     '/invite/:token': ['/invite/this-link-does-not-exist'],
     '/get-involved/universities/my/:token': ['/get-involved/universities/my/this-link-does-not-exist'],
+    // A bad unsubscribe link answers 410 with the "This link doesn't work" page (email-mail
+    // lane, R11); a good link's page is checked word by word in unsubscribe.test.js.
+    '/unsubscribe/:token': ['/unsubscribe/this-link-does-not-exist'],
     '/our-work/:pillar': ['/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
     // A business's page is reached from its map card (drawn by the tour's script, which
     // the crawl doesn't run) since the project page stopped linking to it.

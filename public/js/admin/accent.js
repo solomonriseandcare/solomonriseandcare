@@ -1,5 +1,5 @@
 // The accent colour's contrast rule (§6.4), shared by the server: src/services/cms.js
-// (/brand.css falls back to coral for an unreadable colour) and
+// (/brand.css falls back to the default accent for an unreadable colour) and
 // src/services/approvals-website.js (Publish refuses one). Pure: no DOM, no globals.
 // It was the top of public/js/admin/settings.js, whose page wiring served the removed
 // Settings, Website → Brand and Website → Emails screens (LC-3).
@@ -7,13 +7,14 @@
 // ---------------------------------------------------------------------------------
 // Accent colour (§6.4)
 
-/** §6.4 palette: the light page background and the dark map/hero background. */
-export const PAPER = '#fbfcfa';
-export const DEEP = '#041e26';
-/** §6.4 `--accent: var(--coral)`. */
-export const DEFAULT_ACCENT = '#ff6b57';
-/** §6.4: button text switches between these two. */
-export const DARK_TEXT = '#2b0d07';
+/** The brand palette (final polish D12): the light page background (White) and the dark
+ * backgrounds (Deep Ocean: the top bar, the footer, the map and hero). */
+export const PAPER = '#ffffff';
+export const DEEP = '#123a52';
+/** The default accent: Forest Green (D12, web-requests 4b; coral left with the old palette). */
+export const DEFAULT_ACCENT = '#287a57';
+/** Button text switches between these two: Ink and white. */
+export const DARK_TEXT = '#153746';
 export const LIGHT_TEXT = '#ffffff';
 
 const MIN_NON_TEXT = 3; // §6.4 "at least 3:1 against both --paper and --deep"; WCAG 1.4.11
@@ -66,19 +67,20 @@ export function formatRatio(ratio) {
  *
  * The accent is used three ways on the site, and each has its rule:
  *  - as a fill with words on it (the primary buttons): the text colour switches
- *    between dark #2b0d07 and white to reach 4.5:1, and a colour where neither does is
- *    refused;
- *  - as lines, icons and large display text over the dark map and hero: 3:1 against
- *    --deep;
- *  - as lines and fills on light pages: 3:1 against --paper.
- * §6.4's own default coral is 2.7:1 on paper, which §6.4 accepts by allowing coral on
- * light backgrounds only as a fill. That one colour is therefore always accepted (so
- * "Reset to default" always works); every other colour must meet all three rules.
+ *    between dark Ink #153746 and white to reach 4.5:1, and a colour where neither does
+ *    is refused;
+ *  - as lines and fills on light pages: 3:1 against white.
+ * On Deep Ocean (the top bar, the footer, the map) the website uses the accent only as
+ * a button fill behind its words, never as a line or an icon: the map's pins and dots
+ * are Sunrise Gold since brand pass 2 (integration, D12). So 3:1 against Deep Ocean is
+ * no longer asked (with the brand's Deep Ocean and Ink no colour could meet it and the
+ * other two rules at once); a colour below it gets a note. The default is always
+ * accepted, so "Reset to default" always works.
  *
  * @param {unknown} value what the person typed
  * @returns {{ ok: boolean, hex: string|null, isDefault: boolean, onAccent: string|null,
  *   ratios: {deep: number, paper: number, text: number}|null,
- *   problems: Array<{code: 'format'|'text'|'deep'|'paper', message: string}>, notes: string[] }}
+ *   problems: Array<{code: 'format'|'text'|'paper', message: string}>, notes: string[] }}
  */
 export function checkAccent(value) {
   const hex = normalizeHex(value);
@@ -89,7 +91,7 @@ export function checkAccent(value) {
       isDefault: false,
       onAccent: null,
       ratios: null,
-      problems: [{ code: 'format', message: 'Enter a colour code like #ff6b57: a # followed by six letters or numbers (0 to 9 and a to f).' }],
+      problems: [{ code: 'format', message: 'Enter a colour code like #287a57: a # followed by six letters or numbers (0 to 9 and a to f).' }],
       notes: [],
     };
   }
@@ -98,8 +100,8 @@ export function checkAccent(value) {
   const paper = contrastRatio(hex, PAPER);
   const dark = contrastRatio(hex, DARK_TEXT);
   const light = contrastRatio(hex, LIGHT_TEXT);
-  // Dark text unless it falls short: the §6.4 primary button is coral with #2b0d07, so
-  // white is the switch, not the other way round.
+  // Dark text unless it falls short (the §6.4 rule; with the default Forest Green the
+  // dark words fall short, so its buttons get white words).
   const onAccent = dark >= MIN_TEXT || dark >= light ? DARK_TEXT : LIGHT_TEXT;
   const text = onAccent === DARK_TEXT ? dark : light;
 
@@ -112,14 +114,11 @@ export function checkAccent(value) {
     });
   }
   if (deep < MIN_NON_TEXT) {
-    problems.push({
-      code: 'deep',
-      message: `Too dark against the dark map and page tops: ${formatRatio(deep)}, and it needs at least 3:1. Choose a lighter colour.`,
-    });
+    notes.push(`It is ${formatRatio(deep)} on Deep Ocean. That is fine: on the dark top bar and footer the website uses it only as a button fill behind its words.`);
   }
   if (paper < MIN_NON_TEXT) {
     if (isDefault) {
-      notes.push(`The original coral is ${formatRatio(paper)} on the light background. That is allowed for this one colour because the website only ever uses it there as a fill behind dark text.`);
+      notes.push(`The default is ${formatRatio(paper)} on the light background. That is allowed for this one colour because the website only ever uses it there as a fill behind its words.`);
     } else {
       problems.push({
         code: 'paper',

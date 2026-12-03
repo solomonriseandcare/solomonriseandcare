@@ -3,9 +3,8 @@
 // Noto Sans, maps the stylesheets' old names onto them, and never defines the accent
 // (the admin-chosen accent in /brand.css wins over it). Every layout links it after its
 // own stylesheets and before the accent sheet (tests/api/cms-final-polish.test.js checks
-// the order). The colour allow-list holds for every stylesheet once integration's brand
-// pass 2 has replaced the old literals; until then that check is marked todo and lists
-// what is left.
+// the order). The colour allow-list holds for every stylesheet since integration's brand
+// pass 2 replaced the old literals and removed the old :root palettes.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,7 +77,7 @@ test('the public site’s stylesheets and pages no longer name the old faces', (
   }
 });
 
-// D12: after integration's brand pass 2 every colour literal in public/css/** and the
+// D12: since integration's brand pass 2 every colour literal in public/css/** and the
 // field app's stylesheet is in tokens.css's allow-list.
 const ALLOWED = new Set(colourLiterals(tokens).map(expand));
 const STYLESHEETS = [
@@ -87,6 +86,16 @@ const STYLESHEETS = [
 ];
 const leftovers = STYLESHEETS.flatMap((file) => [...new Set(colourLiterals(read(file)).map(expand))].filter((c) => c.startsWith('#') && !ALLOWED.has(c)).map((c) => `${file} ${c}`));
 
-test('every colour literal in the stylesheets is in tokens.css’s allow-list', { todo: leftovers.length ? `brand pass 2 at integration: ${leftovers.length} literals left` : false }, () => {
+test('every colour literal in the stylesheets is in tokens.css’s allow-list (brand pass 2 done at integration)', () => {
   assert.deepEqual(leftovers, []);
+});
+
+test('the old :root palettes are gone: admin.css and site.css define no colour of their own', () => {
+  for (const file of ['public/css/admin.css', 'public/css/site.css']) {
+    const body = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, block] of body.matchAll(/:root\s*\{([^}]*)\}/g)) {
+      assert.deepEqual(colourLiterals(block), [], `${file}: a colour in :root (tokens.css carries them)`);
+      assert.doesNotMatch(block, /--(?:deep|ink|paper|muted|line|coral|lagoon|sand|text2?)\s*:/, `${file}: an old palette name defined in :root`);
+    }
+  }
 });

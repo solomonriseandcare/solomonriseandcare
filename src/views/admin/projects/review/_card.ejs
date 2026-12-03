@@ -37,7 +37,7 @@
   </header>
 
   <% if (card.mode !== 'readonly' && card.reviewer) { %>
-  <% if (card.own && (card.canSendBack || card.photosOnly)) { %>
+  <% if (card.own && !card.ownAllowed && (card.canSendBack || card.photosOnly)) { %>
   <p class="notice rev-card__notice">You sent this entry, so someone else approves it.</p>
   <% } else if (card.hasConflict) { %>
   <p class="notice notice--warning rev-card__notice">Two versions to choose from. <a href="<%= card.href %>">Open the entry</a> to choose one before approving.</p>
@@ -45,6 +45,9 @@
   <p class="notice rev-card__notice">A story is confirmed with the consent of the person it is about. <a href="/admin/projects/stories/confirm/<%= card.id %>">Confirm it in Stories</a>.</p>
   <% } else if (card.photosOnly) { %>
   <p class="notice notice--warning rev-card__notice">New photos to review: the entry is approved already, so decide each new photo.</p>
+  <% } %>
+  <% if (card.own && card.ownAllowed && (card.canSendBack || card.photosOnly)) { %>
+  <p class="rev-card__own muted" data-own-entry>You sent this entry. As an admin you can approve it; Activity history notes it.</p>
   <% } %>
   <% } %>
 

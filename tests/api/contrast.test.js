@@ -1225,46 +1225,44 @@ before(async () => {
 // ---------------------------------------------------------------------------------
 // Tests
 
-test('the stylesheets carry §6.4’s palette exactly', async () => {
-  const PALETTE = {
-    '--deep': '#041e26',
-    '--lagoon': '#5fd3c6',
-    '--coral': '#ff6b57',
-    '--sand': '#efe6d3',
-    '--paper': '#fbfcfa',
-    '--ink': '#0b2f38',
-    '--muted': '#557079',
-    '--text': '#e8f2f0',
-    '--text2': '#a7c3c1',
-    '--line': '#d3e0dd',
-    '--r': '18px',
-    '--accent': 'var(--coral)',
-  };
-  // The admin redesign's cards use the prototype's smaller corner (admin-shell.md §12.1).
-  const ADMIN_R = '14px';
-  for (const file of ['public/css/site.css', 'public/css/admin.css', 'public/field/field.css']) {
+test('the stylesheets carry the brand palette (D12): tokens.css for the site and the admin, field.css for the field app', async () => {
+  // Since brand pass 2 (integration) the site and the admin take every colour from
+  // tokens.css, linked after their own sheets; site.css and admin.css keep no palette.
+  const rootOf = (file) => {
     const rules = parseCss(readFileSync(path.join(ROOT_DIR, file), 'utf8'), file);
-    const root = new Map(rules.filter((r) => r.selectorText === ':root' && !r.media.length).flatMap((r) => r.decls.map((d) => [d.prop, d.value.toLowerCase()])));
-    for (const [name, value] of Object.entries(PALETTE)) {
-      // The accent is the public site's brand setting (§6.4, served by brand-css), which
-      // the offline field app never loads; its stylesheet keeps its own copy of the
-      // palette, and needs --accent only if it uses it.
-      if (name === '--accent' && file.startsWith('public/field/') && !root.has(name) && !/var\(--accent\b/.test(readFileSync(path.join(ROOT_DIR, file), 'utf8'))) continue;
-      assert.equal(root.get(name), name === '--r' && file === 'public/css/admin.css' ? ADMIN_R : value, `${file} ${name}`);
-    }
+    return new Map(rules.filter((r) => r.selectorText === ':root' && !r.media.length).flatMap((r) => r.decls.map((d) => [d.prop, d.value.toLowerCase()])));
+  };
+  const tokens = rootOf('public/css/tokens.css');
+  const BRAND = { '--brand-ocean': '#123a52', '--brand-forest': '#287a57', '--brand-gold': '#f2c14e', '--brand-mist': '#eaf2f3', '--brand-white': '#ffffff', '--brand-ink': '#153746' };
+  for (const [name, value] of Object.entries(BRAND)) assert.equal(tokens.get(name), value, `tokens.css ${name}`);
+  assert.equal(tokens.has('--accent'), false, 'tokens.css never defines the accent (the CMS accent sheet does)');
+  for (const file of ['public/css/site.css', 'public/css/admin.css']) {
+    const root = rootOf(file);
+    for (const name of ['--deep', '--lagoon', '--coral', '--sand', '--paper', '--ink', '--muted', '--text', '--text2', '--line']) assert.equal(root.has(name), false, `${file} ${name}: from tokens.css now`);
   }
-  // The §6.4 pairs the spec names, as numbers, so a palette change shows up here first.
+  assert.equal(rootOf('public/css/admin.css').get('--r'), '14px', 'the admin redesign keeps the prototype’s smaller corner (admin-shell.md §12.1)');
+  assert.equal(rootOf('public/css/site.css').get('--r'), '18px');
+  // The field app moved to the brand palette (D12, field app 2.2.0): its own :root.
+  const FIELD_PALETTE = {
+    '--deep': '#123a52', '--green': '#287a57', '--gold': '#f2c14e', '--mist': '#eaf2f3', '--ink': '#153746',
+    '--paper': '#ffffff', '--sand': '#eaf2f3', '--muted': '#4f6873', '--text': '#ffffff', '--text2': '#eaf2f3',
+    '--line': '#c5d6da', '--lagoon': '#f2c14e', '--primary': '#123a52', '--on-primary': '#ffffff', '--icon-accent': '#287a57', '--r': '18px',
+  };
+  const field = rootOf('public/field/field.css');
+  for (const [name, value] of Object.entries(FIELD_PALETTE)) assert.equal(field.get(name), value, `public/field/field.css ${name}`);
+  assert.ok(!field.has('--coral') && !field.has('--accent'), 'public/field/field.css has no coral and no accent');
+  // The brand pairs, as numbers, so a palette change shows up here first.
   const c = (a, b) => contrast(parseColor(a), parseColor(b));
-  assert.ok(c('#0b2f38', '#fbfcfa') >= 4.5, 'ink on paper');
-  assert.ok(c('#557079', '#fbfcfa') >= 4.5, 'muted on paper');
-  assert.ok(c('#e8f2f0', '#041e26') >= 4.5, 'text on deep');
-  assert.ok(c('#a7c3c1', '#041e26') >= 4.5, 'text2 on deep');
-  assert.ok(c('#a8392a', '#ffe8e2') >= 4.5, 'pill text on pill');
-  assert.ok(c('#2b0d07', '#ff6b57') >= 4.5, 'primary button text on coral');
-  assert.ok(c('#b3261e', '#fbfcfa') >= 4.5, 'error on paper');
-  assert.ok(c('#5fd3c6', '#041e26') >= 3, 'lagoon focus ring on deep');
-  assert.ok(c('#0b2f38', '#fbfcfa') >= 3, 'ink focus ring on paper');
-  assert.ok(c('#ff6b57', '#fbfcfa') < 3, 'coral on paper really is too faint for any text (§6.4 says ~2.7:1)');
+  assert.ok(c('#153746', '#ffffff') >= 4.5, 'Ink on white');
+  assert.ok(c('#4d6570', '#ffffff') >= 4.5, 'muted on white');
+  assert.ok(c('#4d6570', '#eaf2f3') >= 4.5, 'muted on Mist');
+  assert.ok(c('#ffffff', '#123a52') >= 4.5, 'white on Deep Ocean');
+  assert.ok(c('#c5d8de', '#123a52') >= 4.5, 'quiet text on Deep Ocean');
+  assert.ok(c('#287a57', '#ffffff') >= 4.5, 'Forest Green on white (links, Approved)');
+  assert.ok(c('#123a52', '#f2c14e') >= 4.5, 'Deep Ocean words on Sunrise Gold');
+  assert.ok(c('#b3261e', '#ffffff') >= 4.5, 'error on white');
+  assert.ok(c('#eaf2f3', '#123a52') >= 3, 'Mist focus ring on Deep Ocean');
+  assert.ok(c('#f2c14e', '#ffffff') < 3, 'Sunrise Gold on white really is too faint for any text (brand guide: 1.68:1)');
 });
 
 test('the checker itself catches faint text, coral small text, faint rings and field edges', async () => {
@@ -1354,11 +1352,11 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   // read on a project page (whose summary is its intro; the CMS pages' intros start
   // empty), and Home's kicker over the stage gradient's first stop (§7.1).
   assert.deepEqual(probe(project, '.page-hero__intro'), { fg: '#c5d8de', bg: '#123a52', px: 17 }, 'hero intro: text2 on Deep Ocean (tokens.css)');
-  assert.deepEqual(probe(home, '.kick'), { fg: '#eaf2f3', bg: '#0c4655', px: 15 }, 'tour kicker: Mist on the stage');
+  assert.deepEqual(probe(home, '.kick'), { fg: '#eaf2f3', bg: '#1e4a66', px: 15 }, 'tour kicker: Mist on the stage (its first stop, a lighter Deep Ocean)');
   assert.equal(probe(home, '#site-menu-about a', desktop).bg, '#ffffff', 'desktop dropdown: a white card');
   assert.equal(probe(home, '#site-menu-about a', desktop).fg, '#153746', 'with Ink links');
   assert.deepEqual(probe(home, '#site-menu-about a'), { fg: '#ffffff', bg: '#123a52', px: 17 }, 'phone panel: white on Deep Ocean');
-  assert.deepEqual(probe(home, '.site-footer .button--primary'), { fg: '#2b0d07', bg: '#ff6b57', px: 17 }, 'primary button: #2b0d07 on coral');
+  assert.deepEqual(probe(home, '.site-footer .button--primary'), { fg: '#ffffff', bg: '#287a57', px: 17 }, 'primary button: white on Forest Green (the default accent, D12)');
   // The card pill, on a project card on Our impact.
   assert.equal(probe(impact, '.impact-card .pill').fg, '#123a52', 'pill text: Deep Ocean');
   assert.equal(probe(impact, '.impact-card .pill').bg, '#eaf2f3', 'on Mist');
@@ -1454,7 +1452,7 @@ test('the field app shell, with the words app.js puts in it: every colour pair m
     shell ??= cascade;
   }
   assert.ok(shell.pairsChecked > 10, `${shell.pairsChecked} pairs checked in the field app shell`);
-  assert.equal(probe(shell, '#title').bg, '#041e26', 'the title sits on the dark top bar');
+  assert.equal(probe(shell, '#title').bg, '#123a52', 'the title sits on the dark top bar (Deep Ocean)');
   const fieldFailures = failures.filter((f) => f.page.startsWith('/field'));
   assert.equal(summarise(fieldFailures), '', 'every pair in the field app shell meets its target');
 });
@@ -1481,7 +1479,7 @@ test('the field app screens app.js draws: every colour pair, focus ring and fiel
   const res = await request.get('/field/').expect(200);
   const { t: say } = await import('../../public/field/strings.js');
   const escape = (words) => words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const IDS = ['screen-projects', 'screen-project', 'screen-map', 'screen-entry', 'screen-photos', 'screen-story', 'screen-detail', 'screen-todo', 'screen-mine', 'screen-settings', 'screen-contact', 'menu', 'add-sheet'];
+  const IDS = ['screen-projects', 'screen-project', 'screen-map', 'screen-entry', 'screen-story', 'screen-detail', 'screen-todo', 'screen-mine', 'screen-settings', 'screen-contact', 'menu', 'add-sheet'];
   const screens = parse(fixture, { comment: false });
   let pairs = 0;
   const before = failures.length;

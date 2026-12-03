@@ -89,11 +89,30 @@ describe('the footer’s share section (every public page)', () => {
     });
   }
 
-  test('LinkedIn shows once its words are declared (Julian added LinkedIn)', { todo: !cms.isDeclared('global.share.linkedin') && 'web-requests.md: declare global.share.linkedin, linkedin_note, share.how.linkedin' }, async () => {
+  test('LinkedIn: a footer button to its share address, its honest line, its steps on the share page and its Share kit switch (Julian added LinkedIn)', async () => {
+    for (const key of ['global.share.linkedin', 'global.share.linkedin_note', 'share.how.linkedin']) assert.ok(cms.isDeclared(key), `${key} is declared`);
     const doc = html(await request.get('/').expect(200));
     const a = doc.querySelectorAll('footer .share__buttons a').find((x) => x.text.trim() === 'LinkedIn');
-    assert.ok(a);
+    assert.ok(a, 'a LinkedIn button in the footer');
     assert.match(a.getAttribute('href'), /^https:\/\/www\.linkedin\.com\/sharing\/share-offsite\/\?url=/);
+    // The buttons follow SHARE_PLATFORMS' order: LinkedIn after X.
+    const names = doc.querySelectorAll('footer .share__buttons a').map((x) => x.text.trim());
+    assert.ok(names.indexOf('LinkedIn') > names.indexOf('X'), names.join(', '));
+    const page = html(await request.get('/share').expect(200));
+    assert.match(page.toString(), /LinkedIn: press the LinkedIn button/, 'the share page says how to share on LinkedIn');
+    // A share_kit row stored before LinkedIn existed still parses, with LinkedIn on.
+    const { getSetting, setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
+    const kit = await getSetting('share_kit');
+    assert.equal(kit.buttons.linkedin, true, 'LinkedIn is on by default');
+    const old = { ...kit, buttons: { facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, copy: true } };
+    await db('settings').insert({ key: 'share_kit', value: JSON.stringify(old) }).onConflict('key').merge();
+    clearSettingsCache();
+    try {
+      assert.equal((await getSetting('share_kit')).buttons.linkedin, true, 'an older stored row reads LinkedIn as on');
+    } finally {
+      await setSetting('share_kit', kit, null);
+      clearSettingsCache();
+    }
   });
 
   test('no button text promises a pre-filled post', async () => {

@@ -4,12 +4,13 @@
   the server with a one-line summary and a "Show the numbers" table; every figure has
   a help line saying how it is counted (services/insights.js). Locals: ranges, win,
   stats, data, inquiriesChart, entriesChart, viewsChart, sources, projectViews,
-  downloads, canTables, firstViewDay.
+  downloads, canTables, firstViewDay; final polish: custom (the custom range form,
+  R30), indicators, choices, periodQuery (the Indicators section, R31).
 %>
 <%- include('../../partials/admin/page-header', { title: 'Data', lede: 'How SRCA’s work is going, in numbers. Choose a period.' }) %>
 
-<%- include('_range', { ranges }) %>
-<p class="muted data-period"><%= win.label %>: <%= win.text %></p>
+<%- include('_range', { ranges, custom, dayText }) %>
+<p class="muted data-period"><%= win.label %>: <%= win.text %><% if (win.key === 'custom') { %> (<%= win.days === 1 ? '1 day' : `${win.days} days` %>)<% } %></p>
 
 <section class="data-stats" aria-label="This period at a glance">
   <% for (const s of stats) { %><%- include('../../partials/admin/charts/stat', { label: s.label, value: s.value, change: s.change }) %><% } %>
@@ -141,6 +142,8 @@
     <p class="field__help">Counted by the site itself: no cookies, nothing about who visited. Search engines and signed-in staff aren’t counted.</p>
   </section>
 </div>
+
+<%- include('_indicators', { indicators, choices, win, periodQuery, dayText }) %>
 
 <%- include('_downloads', { downloads }) %>
 

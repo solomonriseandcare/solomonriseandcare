@@ -2,8 +2,8 @@
   One contact in the side panel (prototype showContact): name, kind and status, every
   email and phone number (Main / Make main / ✕), notes and Save; then the history
   (messages, thank-you replies, replies, notes, calls, status changes, applications),
-  "Email" and "Add a note". Admins also get "Delete this contact…". Viewers read the
-  same values as text.
+  "Email" and "Add a note"; Archive / Unarchive (final polish R7). Admins also get
+  "Delete this contact…". Viewers read the same values as text.
   Locals: c (getContactDetail), form, errors, values, kinds, statuses, perms, fmt, query.
 %><%
   const editing = form === 'contact';
@@ -136,5 +136,12 @@
     </form>
   </details>
 </div>
+<% } %>
+<% if (c.isArchived) { %><p class="muted inq-archived-note"><span class="badge badge--off">Archived</span> <%= fmt.date(c.archivedAt) %>. Left out of the list until Show archived is ticked; a new message brings the contact back.</p><% } %>
+<% if (perms.canEdit) { %>
+<form class="inq-archive-form" method="post" action="/admin/inquiries/contacts/<%= c.id %>/<%= c.isArchived ? 'unarchive' : 'archive' %>">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <button class="button" type="submit"><%= c.isArchived ? 'Unarchive this contact' : 'Archive this contact' %></button>
+</form>
 <% } %>
 <% if (perms.canDelete) { %><p class="inq-delete"><a class="inq-danger-link" href="/admin/inquiries/contacts/<%= c.id %>/delete">Delete this contact…</a></p><% } %>

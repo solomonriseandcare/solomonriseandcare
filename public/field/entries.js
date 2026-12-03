@@ -168,18 +168,47 @@ export function projectEntries(list, projectId) {
   return list.filter((e) => String(e.projectId) === String(projectId) && (e.status === 'approved' || (e.mine && OWN_SHOWN.has(e.status)))).sort(fixFirst);
 }
 
-/** Your entries' filters (brief §1.5). "All" also holds Not used / On this phone / Couldn't send. */
-export const MINE_FILTERS = Object.freeze(['all', 'fix', 'waiting', 'approved']);
-const IN_FILTER = { all: () => true, fix: (e) => e.status === 'sentBack', waiting: (e) => e.status === 'waiting' || e.status === 'onPhone', approved: (e) => e.status === 'approved' };
+/** The three groups of Your entries, in order. */
+export const MINE_GROUPS = Object.freeze(['fix', 'waiting', 'approved']);
+const GROUP_OF = { sentBack: 'fix', error: 'fix', waiting: 'waiting', onPhone: 'waiting', approved: 'approved' };
+const STATUS_ORDER = { sentBack: 0, error: 1, waiting: 0, onPhone: 1, approved: 0 };
 
-export function mineEntries(list, filter = 'all') {
-  const pick = IN_FILTER[filter] ?? IN_FILTER.all;
-  return list.filter((e) => e.mine && pick(e)).sort(fixFirst);
+/**
+ * Your entries (call 23, FE §3.2, DS 7.8): exactly three groups, as the team asked ("3
+ * separate boxes"), in this order:
+ *   fix       red: sent back to fix, then Couldn't send (refused on the way); their
+ *             count is what needs the worker, and the Menu's badge;
+ *   waiting   brown: waiting for the office, then still on this phone;
+ *   approved  green.
+ * Rejected and withdrawn entries ("Not used") are not a fourth group: they sit at the
+ * foot of Fix as read-only cards (`notUsed`), outside its count and the badge, so no
+ * entry disappears from the list.
+ * @param {object[]} list merged display entries (mergeEntries)
+ * @returns {Array<{key:'fix'|'waiting'|'approved', entries:object[], notUsed:object[], count:number}>}
+ */
+export function mineGroups(list = []) {
+  const mine = list.filter((e) => e.mine);
+  const inGroup = (key) =>
+    mine.filter((e) => GROUP_OF[e.status] === key).sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || newestFirst(a, b));
+  return MINE_GROUPS.map((key) => {
+    const entries = inGroup(key);
+    const notUsed = key === 'fix' ? mine.filter((e) => e.status === 'notUsed').sort(newestFirst) : [];
+    return { key, entries, notUsed, count: entries.length };
+  });
 }
 
-export function mineCounts(list) {
-  const mine = list.filter((e) => e.mine);
-  return Object.fromEntries(MINE_FILTERS.map((f) => [f, mine.filter(IN_FILTER[f]).length]));
+/** What needs the worker in Your entries (the Menu's badge): the Fix group's count. */
+export const fixCount = (list) => mineGroups(list)[0].count;
+
+/**
+ * The words a screen about one entry is titled with: its kind (R46, LE C.1 #15), so a
+ * Story reads "Story" and an old Photos entry "Photos", not "Entry".
+ * @returns {string} a strings key
+ */
+export function detailTitleKey(entry) {
+  if (entry?.form === 'story') return 'title.story';
+  if (entry?.form === 'photos') return 'entry.kind.photos';
+  return 'title.detail';
 }
 
 /** Projects with an own sent-back entry not being fixed on this phone (the red "!"). */
