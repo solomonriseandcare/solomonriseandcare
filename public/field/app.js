@@ -145,9 +145,9 @@ function route(opts) {
 }
 
 // Draw the screen the address names. Order matters: the open draft is written first
-// (flushDraft), dialogs close, the open form lets go of its photo target, maps stop,
-// and only then is the next screen drawn. Focus moves to the title (WCAG 2.4.3) so a
-// screen reader starts at the new screen's heading.
+// (flushDraft, and flushContact for Contact us), dialogs close, the open form lets go
+// of its photo target, maps stop, and only then is the next screen drawn. Focus moves
+// to the title (WCAG 2.4.3) so a screen reader starts at the new screen's heading.
 async function doRoute({ focus = true, force = false } = {}) {
   if (!state.user || state.route.name === 'gate') return;
   // The old Photos form's address (a link, or the screen open when 2.2.0 arrived): the

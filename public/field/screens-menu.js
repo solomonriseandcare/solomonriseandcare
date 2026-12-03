@@ -3,12 +3,14 @@
 // #s-mine, #s-settings, #s-contact).
 
 // Who calls it: app.js (openMenu from the Menu button, drawMenu while it is open,
-// renderTodo, renderMine, renderSettings and renderContact from drawScreen, and
-// menuNeedsYou for the dot). The Menu is a <dialog> (index.html #menu) opened as a
-// modal, so the browser keeps focus inside it and Escape closes it.
+// renderTodo, renderMine, renderSettings and renderContact from drawScreen,
+// menuNeedsYou for the dot, and flushContact next to flushDraft). The Menu is a
+// <dialog> (index.html #menu) opened as a modal, so the browser keeps focus inside it
+// and Escape closes it.
 // Writes: IndexedDB meta (mineOpen, wifiOnly, the preferences through prefs.js,
 // lastHelpPhone), outbox_reports and outbox_photos (Send again, Delete on a refused
-// post) and outbox_help (Contact us, Send again, Delete).
+// post), outbox_help (Contact us, Send again, Delete) and drafts (the Contact us draft,
+// key '<userId>:help').
 import { S, tx, get, meta } from './idb.js';
 import { runSync, registerBackgroundSync, canTellWifi } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
