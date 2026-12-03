@@ -164,11 +164,12 @@ npm run seed:demo
 ```
 
 `db:reset` creates the roles and the database `srca` from `db/roles.sql`, `db/schema.sql`
-and `db/seed.sql` (it refuses anything that looks like production). `db:migrate` records the
-migrations in `db/migrations/` as applied: a new database already has their changes, so it
-prints a NOTICE for each one it skips, which is expected. After a later `git pull`, the
-same command applies new migrations and keeps your data. `seed:demo` adds example
-projects, entries, pictures and stories, all marked as examples.
+and `db/seed.sql` (it refuses anything that looks like production). `db:migrate` then runs
+every migration in `db/migrations/` (on a new database it prints "Done: N migrations
+applied"; each one is safe to run again). One of them switches example data off in the
+admin's counts, which is expected. After a later `git pull`, the same command applies new
+migrations and keeps your data. `seed:demo` adds example projects, entries, pictures and
+stories, all marked as examples. They start hidden: step 7 shows them.
 
 **5. Start the app, with every outside call blocked.**
 
@@ -203,6 +204,13 @@ admin, open **Team**, choose one and **Send new invite** (it asks you to confirm
 with its sign-up link, appears in the terminal running the app (look for `EMAIL_MODE=log`
 and `staff_invite`). Open the link in a private window. The field app is at <http://localhost:8080/field/>; on a phone it needs
 HTTPS (or `localhost`) for its offline features and the camera.
+
+**7. See the example projects.** A new database shows no projects on the public site until
+you turn the examples on: in the admin open **Website → Projects on the website**, switch on
+**Show example projects on the website** and press **Save**. To count the example data in
+the admin's badges and Dashboard too, set `show_example_data` to `true` in **Data → Tables →
+Settings**. Examples never count in SRCA's public totals, so the figures on Home, Our impact
+and Reports and documents stay at 0 until real entries are approved.
 
 **Starting again** at any time: `npm run db:reset && npm run db:migrate && npm run seed:demo`.
 Working beside teammates on one Postgres? Use your own database name
