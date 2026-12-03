@@ -7,11 +7,12 @@
   Which picture becomes og:image, first match wins:
     1. bannerPhoto.src: a record page's own photo (a project's or business's cover,
        set by recordBanner() in src/routes/public.js);
-    2. hero.imageKey: a fixed page's own banner block (About, Contact, ...);
+    2. hero.imageKey: a fixed page's own banner block (About, Contact, ...), or a
+       record page's bannerImageKey (its Our work area's or Our businesses' banner,
+       the picture the page itself shows when the record has no usable photo);
     3. the current 1200×630 flyer (the Share kit's, else /brand/v1/share-link.png).
-  The share page (ogFlyer) always uses the flyer. Note that a record page without a
-  photo of its own passes bannerImageKey, not hero, so its preview is the flyer rather
-  than the area banner the page shows.
+  The share page (ogFlyer) always uses the flyer. A key whose value has no usable src
+  falls through to the flyer too (abs() answers null).
 
   Every address is absolute on the site's own origin (cms.share().origin, from
   PUBLIC_BASE_URL): abs() accepts only a same-site path ("/..." but not "//...") so a
@@ -29,8 +30,8 @@
     if (locals.bannerPhoto?.src) {
       image = abs(locals.bannerPhoto.src);
       imageSize = { width: locals.bannerPhoto.width, height: locals.bannerPhoto.height };
-    } else if (locals.hero?.imageKey) {
-      const v = cms.value(locals.hero.imageKey);
+    } else if (locals.hero?.imageKey || locals.bannerImageKey) {
+      const v = cms.value(locals.hero?.imageKey || locals.bannerImageKey);
       image = abs(v?.src);
       imageSize = v?.width && v?.height ? { width: v.width, height: v.height } : null;
     }
