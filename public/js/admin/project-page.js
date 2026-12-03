@@ -330,8 +330,11 @@ function initCheckins(form) {
     const startLabel = row.querySelector('[data-ck-start-label]');
     const remove = row.querySelector('[data-ck-remove]');
     const removedNote = row.querySelector('[data-ck-removed-note]');
+    const photosField = row.querySelector('[data-ck-photos-field]');
     const sync = () => {
       if (!type || !every) return;
+      // R21: Photos needed belongs to an Entry check-in only.
+      if (photosField) photosField.hidden = type.value === 'story';
       const def = names[type.value]?.[every.value] ?? '';
       // The friendly name follows the choices while it is untouched (or empty).
       if (name && def && (!name.value.trim() || name.value === name.dataset.defaultName)) name.value = def;

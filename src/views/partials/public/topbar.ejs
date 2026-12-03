@@ -15,28 +15,29 @@
   // The menus' structure and addresses live in src/content/siteNav.js (DECISIONS §59),
   // which the website editor also reads, so its page list and these menus agree.
   const NAV_END = siteNav.top;
-
-  // The same three roles as ADMIN_SITE_ROLES in src/middleware/roles.js: only they can
-  // open /admin (§4). A field-only account would get a 403 there, so it is sent to the
-  // field app instead.
-  const roles = Array.isArray(locals.user?.roles) ? locals.user.roles : [];
-  const account = roles.some((r) => r === 'admin' || r === 'editor' || r === 'viewer')
-    ? { key: 'admin', href: '/admin' }
-    : roles.includes('field')
-      ? { key: 'field_app', href: '/field/' }
-      : { key: 'login', href: '/login' };
+  // Staff sign-in lives in the footer now (final polish R37, Julian: "Remove the sign
+  // in/admin from the top of the webpage and put it in the footer").
 -%>
 <header class="site-top surface-dark" data-site-top>
   <div class="site-top__bar">
     <%# §6.5: the white icon on the dark bar, then the name as real text, which is
         also the link's accessible name (the icon is decorative). Not lazy: it is the
         first thing on every page, and lazy images in view still wait for layout. -%>
+    <%# The brand guide: "use the full logo in the header" (final polish D12), the white
+        version on the Deep Ocean bar, at least 180 px wide; its name is the link's
+        accessible name. A logo the owner chose in Website (a library picture) keeps the
+        old arrangement: that picture beside the name as real text. -%>
+<% const chosenLogo = cms.value('global.brand.logo'); -%>
     <a class="site-top__logo" href="/">
+<% if (chosenLogo?.mediaId) { -%>
       <%- cms.img('global.brand.logo', { attrs: { class: 'site-top__mark', loading: 'eager' } }) %>
       <span class="site-top__names">
         <%- cms.text('global.brand.short_name', { attrs: { class: 'site-top__wordmark' } }) %>
         <%- cms.text('global.brand.full_name', { attrs: { class: 'site-top__fullname' } }) %>
       </span>
+<% } else { -%>
+      <img class="site-top__full" src="<%= asset('/brand/v1/logo-full-white.svg') %>" alt="<%= cms.value('global.brand.full_name') %>" width="596" height="170"<%- cms.marks('global.brand.logo') || ' data-cms-key="global.brand.logo"' %>>
+<% } -%>
     </a>
     <%- cms.text('global.nav.menu_button', { tag: 'a', attrs: { class: 'site-top__menu', href: '#site-nav', 'data-nav-open-link': true } }) %>
     <%- cms.text('global.nav.menu_button', { tag: 'button', attrs: { class: 'site-top__menu', type: 'button', hidden: true, 'aria-expanded': 'false', 'aria-controls': 'site-nav', 'data-nav-open': true } }) %>
@@ -49,7 +50,6 @@
 <% for (const node of NAV_END) { -%>
         <%- include('nav-item', { node }) %>
 <% } -%>
-        <%- include('nav-item', { node: account }) %>
       </ul>
     </nav>
   </div>

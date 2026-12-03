@@ -16,8 +16,9 @@ const pub = path.join(root, 'public');
 
 // Pinned in §3. Checked here as well as in package.json because a stray `npm update`
 // would otherwise silently vendor a different MapLibre, whose rendering the tour
-// (Appendix C) was matched against.
-const PINNED = { 'maplibre-gl': '5.24.0', lenis: '1.2.3' };
+// (Appendix C) was matched against. MapLibre 5.24.1 (final polish, LE C.1 #9) fixes
+// advisory GHSA-jrc7-96c5-q579; Noto Sans is the brand guide's typeface (D12).
+const PINNED = { 'maplibre-gl': '5.24.1', lenis: '1.2.3', '@fontsource/noto-sans': '5.3.0' };
 
 async function pkgVersion(name) {
   const pkg = JSON.parse(await readFile(path.join(nm, name, 'package.json'), 'utf8'));
@@ -79,9 +80,18 @@ async function main() {
   for (const [pkg, file, out] of fonts) {
     await put(path.join(nm, pkg, 'files', file), path.join(fontsOut, out));
   }
+  // Noto Sans (brand guide, D12): 400, 600 and 700 in the latin and latin-ext subsets
+  // (latin-ext carries the macrons and other letters of Pijin and place names), woff2.
+  // fonts.css pairs each file with its subset's unicode-range.
+  for (const weight of [400, 600, 700]) {
+    for (const subset of ['latin', 'latin-ext']) {
+      await put(path.join(nm, '@fontsource/noto-sans', 'files', `noto-sans-${subset}-${weight}-normal.woff2`), path.join(fontsOut, `noto-sans-${subset}-${weight}.woff2`));
+    }
+  }
   // The SIL Open Font License requires the licence to travel with the font files.
   await put(path.join(nm, '@fontsource/figtree', 'LICENSE'), path.join(fontsOut, 'LICENSE-figtree.txt'));
   await put(path.join(nm, '@fontsource/instrument-serif', 'LICENSE'), path.join(fontsOut, 'LICENSE-instrument-serif.txt'));
+  await put(path.join(nm, '@fontsource/noto-sans', 'LICENSE'), path.join(fontsOut, 'LICENSE-noto-sans.txt'));
 
   console.log(`Vendored ${outputs.length} files:\n  ${outputs.join('\n  ')}`);
 }

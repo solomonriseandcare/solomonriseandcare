@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Placeholder pictures for the example field entries of the demo seed (phase 3).
+// Placeholder pictures for the example field entries of the demo seed (phases 3 and 10).
 //
-//   node scripts/make-demo-images.mjs
+//   node scripts/make-demo-images.mjs              both blocks
+//   node scripts/make-demo-images.mjs --phase 10   only phase 10's block
 //
-// Draws eight flat illustrations (no people, no text, no cultural motifs: §6.4
-// "Imagery") as JPEGs and writes them into db/seed-demo.sql between the
-// "BEGIN generated demo images" and "END generated demo images" lines, as two INSERTs
+// Draws flat illustrations (no people, no text, no cultural motifs: §6.4 "Imagery";
+// the brand guide's photography rules: no pity imagery) as JPEGs and writes them into
+// db/seed-demo.sql between each phase's "BEGIN generated demo images" and "END
+// generated demo images" lines, as two INSERTs
 // whose bytes are base64 literals decoded by Postgres. That keeps the seed a plain SQL
 // file (§3: "the schema and seed data are plain SQL files") that runs the same through
 // db:reset and through psql in CloudShell, with no image files to ship beside it.
@@ -26,6 +28,13 @@
 // field_photo_max_px default) and a 240 px wide thumbnail (§10.4), at quality 0.72.
 // The media ids are fixed so the seed can attach each picture to its entry by id and
 // running it twice changes nothing; db/seed-demo.sql lists which entry uses which.
+//
+// Phase 3 has eight scenes (the six projects of phase 2). Phase 10 (final polish R39)
+// adds ten, one for each example project on the live site: each is that project's
+// cover and the photo of one of its approved entries. They use the brand palette (D12:
+// Deep Ocean, Forest Green, Sunrise Gold as a fill only, Mist) with earth and plant
+// tones. Run with --phase 10 to redraw only those, so phase 3's bytes stay as they are
+// (a newer Chromium encodes the same picture slightly differently).
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -35,8 +44,11 @@ import { chromium } from '@playwright/test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SEED = path.join(ROOT, 'db', 'seed-demo.sql');
-const BEGIN = '-- BEGIN generated demo images';
-const END = '-- END generated demo images';
+// Each phase's block: its first line starts with begin, its last line is end.
+const BLOCKS = {
+  3: { begin: '-- BEGIN generated demo images (', end: '-- END generated demo images' },
+  10: { begin: '-- BEGIN generated demo images for phase 10 (', end: '-- END generated demo images for phase 10' },
+};
 
 const W = 960;
 const H = 640;
@@ -85,7 +97,7 @@ const palm = (x, y, s = 1) => `
 const cloud = (x, y, s = 1) =>
   `<g fill="${C.paper}" opacity=".92" transform="translate(${x} ${y}) scale(${s})"><ellipse cx="0" cy="0" rx="70" ry="26"/><ellipse cx="45" cy="-14" rx="48" ry="30"/><ellipse cx="-40" cy="-8" rx="40" ry="22"/></g>`;
 
-/** The eight scenes: key, fixed media id, picture. */
+/** Phase 3's eight scenes: key, fixed media id, picture. */
 const IMAGES = [
   {
     key: 'bakery',
@@ -251,6 +263,257 @@ const IMAGES = [
   },
 ];
 
+// The brand palette (D12, brand/BRAND_GUIDE.md) for phase 10's scenes, with the same
+// earth and plant tones as above. Sunrise Gold is only ever a fill (the sun, lamps).
+const B = {
+  ocean: '#123a52',
+  forest: '#287a57',
+  gold: '#f2c14e',
+  mist: '#eaf2f3',
+  ink: '#153746',
+  white: '#ffffff',
+  sea: '#3b7f99',
+  seaLight: '#8cc3d1',
+  sky: '#d9ecf2',
+  skyDusk: '#2a4f68',
+  leaf: '#3f8a5a',
+  grass: '#9cc283',
+  sand: '#ead9b0',
+  wood: '#8a5a33',
+  woodDark: '#5e3b20',
+  wall: '#f4efe4',
+  roof: '#4f6f7a',
+  steel: '#7d949a',
+  tank: '#2f6f86',
+};
+
+const sun = (x, y, r = 56) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${B.gold}"/>`;
+const hills = (y, fill) => `<path d="M0 ${y} C 220 ${y - 50} 420 ${y - 30} 600 ${y - 10} C 760 ${y + 5} 860 ${y - 30} 960 ${y - 20} V640 H0z" fill="${fill}"/>`;
+
+/** Phase 10's ten scenes (R39), one per example project on the live site, in the seed's order. */
+const IMAGES_10 = [
+  {
+    key: 'hand-washing',
+    id: 'eaa00000-0000-4000-8000-000000000001',
+    svg: svg(
+      `${sun(820, 110)}${cloud(220, 100)}
+       ${hills(470, B.grass)}
+       <rect x="80" y="250" width="380" height="240" fill="${B.wall}"/>
+       <path d="M50 255 L270 170 L490 255z" fill="${B.roof}"/>
+       <rect x="230" y="370" width="70" height="120" fill="${B.ocean}"/>
+       <rect x="110" y="300" width="80" height="60" fill="${B.sky}"/><rect x="350" y="300" width="80" height="60" fill="${B.sky}"/>
+       <rect x="560" y="200" width="170" height="210" rx="18" fill="${B.tank}"/>
+       <ellipse cx="645" cy="200" rx="85" ry="18" fill="${B.sea}"/>
+       <path d="M600 410 H860" stroke="${B.steel}" stroke-width="14"/>
+       ${[0, 1, 2].map((i) => `<path d="M${640 + i * 80} 410 v34" stroke="${B.steel}" stroke-width="10" stroke-linecap="round"/><path d="M${615 + i * 80} 470 h56 l-8 30 h-40z" fill="${B.mist}" stroke="${B.steel}" stroke-width="4"/>`).join('')}
+       <rect x="580" y="500" width="300" height="20" fill="${B.wood}"/>
+       <rect x="596" y="520" width="16" height="70" fill="${B.woodDark}"/><rect x="848" y="520" width="16" height="70" fill="${B.woodDark}"/>
+       <rect x="885" y="440" width="34" height="24" rx="6" fill="${B.forest}"/>`,
+      B.sky,
+    ),
+  },
+  {
+    key: 'fish-stall',
+    id: 'eaa00000-0000-4000-8000-000000000002',
+    svg: svg(
+      `${sun(140, 110, 50)}${cloud(700, 90)}
+       <rect x="0" y="300" width="${W}" height="140" fill="${B.sea}"/>
+       <path d="M0 340 H960 M0 390 H960" stroke="${B.seaLight}" stroke-width="5" stroke-dasharray="50 40"/>
+       <path d="M560 360 H840 C 820 395 780 405 700 405 C 620 405 580 395 560 360z" fill="${B.woodDark}"/>
+       <rect x="0" y="430" width="${W}" height="210" fill="${B.sand}"/>
+       <path d="M90 250 H500 L470 300 H120z" fill="${B.forest}"/>
+       <path d="M120 300 H470" stroke="${B.white}" stroke-width="6" stroke-dasharray="30 20"/>
+       <rect x="130" y="300" width="14" height="220" fill="${B.woodDark}"/><rect x="446" y="300" width="14" height="220" fill="${B.woodDark}"/>
+       <rect x="110" y="440" width="370" height="24" fill="${B.wood}"/>
+       <rect x="150" y="380" width="140" height="60" rx="8" fill="${B.white}" stroke="${B.steel}" stroke-width="5"/>
+       <rect x="150" y="372" width="140" height="16" rx="6" fill="${B.ocean}"/>
+       <g fill="${B.steel}"><rect x="330" y="420" width="90" height="20" rx="4"/><rect x="368" y="370" width="14" height="50"/><path d="M330 360 h90 l-12 14 h-66z"/></g>
+       <g fill="${B.seaLight}" stroke="${B.ocean}" stroke-width="3">
+         <path d="M170 480 q40 -22 80 0 q-40 22 -80 0z M250 480 l18 -12 v24z"/>
+         <path d="M300 492 q36 -18 72 0 q-36 18 -72 0z M372 492 l16 -10 v20z"/>
+       </g>
+       <rect x="110" y="464" width="370" height="60" fill="${B.wood}" opacity=".85"/>`,
+      B.sky,
+    ),
+  },
+  {
+    key: 'kindergarten',
+    id: 'eaa00000-0000-4000-8000-000000000003',
+    svg: svg(
+      `${sun(160, 120)}${cloud(760, 110, 1.1)}
+       ${hills(480, B.grass)}
+       ${palm(880, 520, 1)}
+       <g fill="${B.woodDark}">${[260, 360, 460, 560, 660].map((x) => `<rect x="${x}" y="420" width="16" height="90"/>`).join('')}</g>
+       <rect x="230" y="410" width="470" height="18" fill="${B.wood}"/>
+       <rect x="250" y="270" width="430" height="142" fill="${B.wall}"/>
+       <path d="M210 280 L465 175 L720 280z" fill="${B.forest}"/>
+       <rect x="430" y="320" width="70" height="92" fill="${B.ocean}"/>
+       <rect x="280" y="305" width="110" height="70" fill="${B.sky}"/><rect x="540" y="305" width="110" height="70" fill="${B.sky}"/>
+       <path d="M280 305 l-26 70 M390 305 l26 70 M540 305 l-26 70 M650 305 l26 70" stroke="${B.gold}" stroke-width="10"/>
+       <g fill="${B.gold}"><rect x="300" y="462" width="40" height="40" rx="4"/></g>
+       <g fill="${B.forest}"><rect x="350" y="472" width="30" height="30" rx="4"/></g>
+       <g fill="${B.ocean}"><rect x="318" y="432" width="30" height="30" rx="4"/></g>
+       <path d="M430 412 L410 500 M500 412 L520 500" stroke="${B.wood}" stroke-width="10"/>
+       <g fill="${B.tank}"><rect x="580" y="470" width="34" height="8"/><rect x="584" y="478" width="6" height="26"/><rect x="604" y="478" width="6" height="26"/><rect x="580" y="446" width="6" height="26"/></g>`,
+      B.sky,
+    ),
+  },
+  {
+    key: 'home-repairs',
+    id: 'eaa00000-0000-4000-8000-000000000004',
+    svg: svg(
+      `${cloud(200, 110, 1.2)}${cloud(780, 140)}
+       ${hills(500, B.grass)}
+       ${palm(110, 560, 1.1)}
+       <g fill="${B.woodDark}">${[320, 420, 520, 620].map((x) => `<rect x="${x}" y="400" width="18" height="130"/>`).join('')}</g>
+       <rect x="290" y="390" width="380" height="20" fill="${B.wood}"/>
+       <rect x="310" y="260" width="340" height="132" fill="${B.wall}"/>
+       <path d="M270 270 L480 170 L690 270z" fill="${B.steel}"/>
+       <path d="M330 270 V395 M630 270 V395" stroke="${B.forest}" stroke-width="10" stroke-linecap="round"/>
+       <path d="M310 392 L650 262" stroke="${B.wood}" stroke-width="10"/>
+       <path d="M338 410 L412 520 M612 410 L538 520" stroke="${B.wood}" stroke-width="10"/>
+       <rect x="455" y="300" width="60" height="92" fill="${B.ocean}"/>
+       <g stroke="${B.wood}" stroke-width="10" stroke-linecap="round"><path d="M760 520 L820 300 M820 520 L880 300"/><path d="M772 476 h60 M784 432 h60 M796 388 h60 M808 344 h60"/></g>
+       <rect x="150" y="540" width="120" height="50" rx="8" fill="${B.forest}"/>
+       <rect x="185" y="526" width="50" height="18" rx="6" fill="none" stroke="${B.ink}" stroke-width="7"/>`,
+      B.sky,
+    ),
+  },
+  {
+    key: 'carpentry',
+    id: 'eaa00000-0000-4000-8000-000000000005',
+    svg: svg(
+      `<rect x="0" y="0" width="${W}" height="420" fill="${B.wall}"/>
+       <rect x="0" y="420" width="${W}" height="220" fill="#c9a27a"/>
+       <rect x="80" y="70" width="260" height="170" fill="${B.sky}"/>
+       <path d="M80 155 H340 M210 70 V240" stroke="${B.white}" stroke-width="10"/>
+       <rect x="420" y="90" width="460" height="18" fill="${B.wood}"/>
+       <g stroke="${B.ink}" stroke-width="8" stroke-linecap="round">
+         <path d="M470 108 v60"/><path d="M560 108 v80"/><path d="M660 108 v50"/><path d="M760 108 v70"/>
+       </g>
+       <g fill="${B.steel}"><path d="M450 168 h40 v18 h-40z"/><path d="M548 188 l24 0 l-4 40 h-16z"/><path d="M640 158 h40 l-20 30z"/><circle cx="760" cy="196" r="18"/></g>
+       <rect x="80" y="360" width="800" height="30" rx="6" fill="${B.wood}"/>
+       <rect x="110" y="390" width="26" height="170" fill="${B.woodDark}"/><rect x="824" y="390" width="26" height="170" fill="${B.woodDark}"/>
+       <g fill="#d9b07a" stroke="${B.wood}" stroke-width="4"><rect x="140" y="320" width="300" height="20"/><rect x="160" y="300" width="260" height="20"/></g>
+       <path d="M480 330 L640 330 L660 350 L480 350z" fill="${B.steel}"/>
+       <rect x="640" y="318" width="70" height="26" rx="8" fill="${B.forest}"/>
+       <g fill="${B.wood}"><rect x="600" y="470" width="220" height="22"/><rect x="610" y="492" width="16" height="90"/><rect x="794" y="492" width="16" height="90"/><rect x="600" y="400" width="16" height="70"/></g>
+       <path d="M150 600 l40 -40 M200 600 l30 -30 M260 604 l36 -36" stroke="#e7c9a0" stroke-width="8" stroke-linecap="round"/>`,
+      B.wall,
+    ),
+  },
+  {
+    key: 'homework-club',
+    id: 'eaa00000-0000-4000-8000-000000000006',
+    svg: svg(
+      `<g fill="${B.mist}">${[[120, 80], [260, 150], [420, 60], [700, 110], [860, 70], [560, 170]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4"/>`).join('')}</g>
+       <circle cx="800" cy="200" r="40" fill="${B.mist}"/><circle cx="816" cy="190" r="36" fill="${B.skyDusk}"/>
+       <rect x="0" y="300" width="${W}" height="340" fill="${B.ocean}"/>
+       <rect x="120" y="420" width="720" height="30" rx="6" fill="${B.wood}"/>
+       <rect x="150" y="450" width="24" height="150" fill="${B.woodDark}"/><rect x="786" y="450" width="24" height="150" fill="${B.woodDark}"/>
+       <circle cx="480" cy="330" r="140" fill="${B.gold}" opacity=".18"/>
+       <rect x="462" y="330" width="36" height="90" rx="8" fill="${B.steel}"/>
+       <path d="M430 330 h100 l-20 -50 h-60z" fill="${B.forest}"/>
+       <circle cx="480" cy="300" r="18" fill="${B.gold}"/>
+       <path d="M200 416 q70 -24 140 0 v-6 q-70 -24 -140 0z" fill="${B.white}"/>
+       <path d="M270 404 v12" stroke="${B.steel}" stroke-width="3"/>
+       <path d="M600 416 q70 -24 140 0 v-6 q-70 -24 -140 0z" fill="${B.white}"/>
+       <path d="M670 404 v12" stroke="${B.steel}" stroke-width="3"/>
+       <g stroke="${B.steel}" stroke-width="3"><path d="M220 402 h36 M220 396 h30 M620 402 h36 M684 396 h36"/></g>
+       <rect x="560" y="370" width="16" height="46" rx="4" fill="${B.gold}"/>`,
+      B.skyDusk,
+    ),
+  },
+  {
+    key: 'copra-dryer',
+    id: 'eaa00000-0000-4000-8000-000000000007',
+    svg: svg(
+      `${sun(760, 100, 48)}
+       ${palm(100, 540, 1.3)}${palm(880, 540, 1.2)}
+       <rect x="0" y="480" width="${W}" height="160" fill="${B.sand}"/>
+       <path d="M220 230 L480 150 L740 230z" fill="${B.roof}"/>
+       <g fill="#2d4e6b" stroke="${B.sky}" stroke-width="3">${[0, 1, 2, 3].map((i) => `<path d="M${300 + i * 90} ${206 - i * 10} l70 -21 l20 8 l-70 21z"/>`).join('')}</g>
+       <g fill="${B.woodDark}"><rect x="250" y="230" width="18" height="280"/><rect x="692" y="230" width="18" height="280"/></g>
+       ${[300, 380, 460].map((y) => `<rect x="268" y="${y}" width="424" height="14" fill="${B.wood}"/>`).join('')}
+       <g fill="#e8dcc0" stroke="#b39a6a" stroke-width="3">${Array.from({ length: 9 }, (_, i) => `<path d="M${290 + i * 44} ${300} a18 12 0 0 1 36 0z"/>`).join('')}</g>
+       <g fill="#7a4a2a">${Array.from({ length: 22 }, (_, i) => `<ellipse cx="${290 + i * 18}" cy="${374 - (i % 2) * 4}" rx="8" ry="5"/>`).join('')}</g>
+       <g fill="#e8dcc0" stroke="#b39a6a" stroke-width="3">${Array.from({ length: 9 }, (_, i) => `<path d="M${290 + i * 44} ${460} a18 12 0 0 1 36 0z"/>`).join('')}</g>
+       <g fill="${B.woodDark}"><circle cx="160" cy="590" r="24"/><circle cx="206" cy="602" r="22"/><circle cx="790" cy="596" r="24"/></g>`,
+      B.sky,
+    ),
+  },
+  {
+    key: 'rain-tanks',
+    id: 'eaa00000-0000-4000-8000-000000000008',
+    svg: svg(
+      `${cloud(200, 90, 1.2)}${cloud(620, 70)}
+       <g stroke="${B.seaLight}" stroke-width="4" stroke-linecap="round">${Array.from({ length: 12 }, (_, i) => `<path d="M${120 + i * 60} ${140 + (i % 3) * 16} l-12 32"/>`).join('')}</g>
+       <rect x="0" y="420" width="${W}" height="220" fill="${B.sea}"/>
+       <path d="M0 460 C 240 430 520 440 960 420 V640 H0z" fill="#d8cfb4"/>
+       <path d="M0 520 C 300 500 640 510 960 490 V640 H0z" fill="${B.grass}"/>
+       <rect x="160" y="300" width="330" height="190" fill="${B.wall}"/>
+       <path d="M130 305 L325 215 L520 305z" fill="${B.steel}"/>
+       <rect x="290" y="390" width="64" height="100" fill="${B.ocean}"/>
+       <rect x="190" y="340" width="70" height="56" fill="${B.sky}"/><rect x="390" y="340" width="70" height="56" fill="${B.sky}"/>
+       <rect x="120" y="305" width="410" height="12" rx="5" fill="${B.steel}"/>
+       <path d="M525 312 H600 V350" stroke="${B.steel}" stroke-width="12" fill="none" stroke-linejoin="round"/>
+       <rect x="570" y="350" width="190" height="170" rx="16" fill="${B.tank}"/>
+       <ellipse cx="665" cy="350" rx="95" ry="18" fill="${B.sea}"/>
+       <g stroke="${B.sea}" stroke-width="8"><path d="M572 400 H758 M572 450 H758"/></g>
+       <path d="M700 480 h44 v14 h-14 v20" stroke="${B.steel}" stroke-width="10" fill="none"/>
+       <path d="M700 540 h70 l-10 26 h-50z" fill="${B.mist}" stroke="${B.steel}" stroke-width="4"/>
+       ${palm(860, 560, 1)}`,
+      B.sky,
+    ),
+  },
+  {
+    key: 'library',
+    id: 'eaa00000-0000-4000-8000-000000000009',
+    svg: svg(
+      `<rect x="0" y="0" width="${W}" height="${H}" fill="${B.wall}"/>
+       <rect x="0" y="470" width="${W}" height="170" fill="#c9a27a"/>
+       <rect x="600" y="90" width="280" height="210" fill="${B.sky}"/>
+       <rect x="600" y="220" width="280" height="80" fill="${B.sea}"/>
+       <path d="M690 250 H820 C 810 270 790 276 755 276 C 720 276 700 270 690 250z" fill="${B.woodDark}"/>
+       <rect x="730" y="232" width="40" height="20" fill="#e0b064"/>
+       ${sun(820, 140, 26)}
+       <path d="M600 195 H880 M740 90 V300" stroke="${B.white}" stroke-width="10"/>
+       <rect x="70" y="100" width="420" height="380" fill="${B.wood}"/>
+       ${[0, 1, 2].map((r) => `<rect x="86" y="${116 + r * 120}" width="388" height="104" fill="${B.woodDark}"/>`).join('')}
+       ${[0, 1, 2].map((r) => Array.from({ length: 11 }, (_, i) => {
+         const colors = [B.forest, B.ocean, B.gold, '#c4573d', B.tank, B.mist];
+         const h = 70 + ((i * 7 + r * 3) % 4) * 8;
+         return `<rect x="${96 + i * 34}" y="${220 + r * 120 - h}" width="28" height="${h}" fill="${colors[(i + r) % colors.length]}"/>`;
+       }).join('')).join('')}
+       <rect x="560" y="520" width="320" height="70" rx="10" fill="${B.forest}"/>
+       <g fill="#e0b064" stroke="${B.wood}" stroke-width="4"><rect x="120" y="510" width="120" height="70"/><rect x="260" y="520" width="110" height="60"/></g>
+       <path d="M640 520 q50 -26 100 0 v-8 q-50 -26 -100 0z" fill="${B.white}"/>`,
+      B.wall,
+    ),
+  },
+  {
+    key: 'cyclone-homes',
+    id: 'eaa00000-0000-4000-8000-000000000010',
+    svg: svg(
+      `<path d="M0 0 H960 V300 H0z" fill="#b9d3dc"/>
+       ${cloud(260, 120, 1.4)}${cloud(700, 90, 1.2)}
+       <g stroke="${B.white}" stroke-width="5" stroke-linecap="round" opacity=".8"><path d="M80 220 h120 M300 250 h90 M620 210 h140"/></g>
+       ${hills(470, B.leaf)}
+       <g transform="rotate(-8 150 520)">${palm(150, 560, 1.2)}</g>
+       <g transform="rotate(-10 840 520)">${palm(840, 560, 1.1)}</g>
+       <g fill="${B.woodDark}">${[330, 430, 530, 630].map((x) => `<rect x="${x}" y="420" width="18" height="100"/>`).join('')}</g>
+       <rect x="300" y="410" width="380" height="20" fill="${B.wood}"/>
+       <rect x="320" y="290" width="340" height="122" fill="${B.wall}"/>
+       <path d="M290 300 L490 200 L690 300z" fill="${B.forest}"/>
+       <g stroke="${B.steel}" stroke-width="8" stroke-linecap="round"><path d="M360 262 V420"/><path d="M490 205 V300"/><path d="M620 262 V420"/></g>
+       <rect x="460" y="330" width="60" height="82" fill="${B.ocean}"/>
+       <rect x="350" y="320" width="70" height="50" fill="${B.sky}"/><rect x="560" y="320" width="70" height="50" fill="${B.sky}"/>
+       <path d="M350 320 h70 M560 320 h70" stroke="${B.wood}" stroke-width="8"/>`,
+      '#b9d3dc',
+    ),
+  },
+];
+
 /** Paint every SVG at both sizes and return JPEG bytes. */
 async function render(images) {
   const browser = await chromium.launch();
@@ -310,7 +573,7 @@ function assertCleanJpeg(buf, label) {
 // it ignores the newlines, and the file stays diffable and editor-friendly.
 const base64Lines = (buf) => buf.toString('base64').replace(/.{76}/g, '$&\n');
 
-function sqlFor(rendered) {
+function sqlFor(rendered, block) {
   const media = rendered
     .map(
       (r) =>
@@ -321,7 +584,7 @@ function sqlFor(rendered) {
     .map((r) => `  -- ${r.key}\n  ('${r.id}',\ndecode('\n${base64Lines(r.data)}\n', 'base64'),\ndecode('\n${base64Lines(r.thumb)}\n', 'base64'))`)
     .join(',\n');
   return [
-    `${BEGIN} (scripts/make-demo-images.mjs writes this block; do not edit it by hand)`,
+    `${block.begin}scripts/make-demo-images.mjs writes this block; do not edit it by hand)`,
     '-- Illustrations with nobody in them (people_in_photo none), example data, waiting',
     '-- for review until the statements after this block attach each to its entry.',
     'insert into media (id, kind, mime_type, width, height, byte_size, sha256, people_in_photo, review_status, is_example)',
@@ -333,27 +596,40 @@ function sqlFor(rendered) {
     'values',
     `${blobs}`,
     'on conflict (media_id) do nothing;',
-    END,
+    block.end,
   ].join('\n');
 }
 
-const rendered = await render(IMAGES);
-for (const r of rendered) {
-  assertCleanJpeg(r.data, r.key);
-  assertCleanJpeg(r.thumb, `${r.key} thumbnail`);
-}
+const only = process.argv.includes('--phase') ? Number(process.argv[process.argv.indexOf('--phase') + 1]) : null;
+const PHASES = [
+  { phase: 3, images: IMAGES },
+  { phase: 10, images: IMAGES_10 },
+].filter((p) => only === null || p.phase === only);
+if (!PHASES.length) throw new Error('--phase must be 3 or 10.');
 
-const seed = readFileSync(SEED, 'utf8');
-const start = seed.indexOf(BEGIN);
-const stop = seed.indexOf(END);
-if (start < 0 || stop < start) {
-  throw new Error(`db/seed-demo.sql has no "${BEGIN}" … "${END}" block for the pictures to go in.`);
+let seed = readFileSync(SEED, 'utf8');
+for (const { phase, images } of PHASES) {
+  const block = BLOCKS[phase];
+  const rendered = await render(images);
+  for (const r of rendered) {
+    assertCleanJpeg(r.data, r.key);
+    assertCleanJpeg(r.thumb, `${r.key} thumbnail`);
+  }
+  const start = seed.indexOf(block.begin);
+  // The block's own END line: the first one after its BEGIN that is exactly block.end.
+  const endRe = new RegExp(`^${block.end.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
+  const after = start < 0 ? null : endRe.exec(seed.slice(start));
+  if (start < 0 || !after) {
+    throw new Error(`db/seed-demo.sql has no "${block.begin}…" … "${block.end}" block for phase ${phase}'s pictures to go in.`);
+  }
+  const stop = start + after.index;
+  const lineStart = seed.lastIndexOf('\n', start) + 1;
+  seed = seed.slice(0, lineStart) + sqlFor(rendered, block) + seed.slice(stop + block.end.length);
+  for (const r of rendered) {
+    console.log(`${r.key.padEnd(16)} ${String(r.data.length).padStart(6)} bytes, thumbnail ${String(r.thumb.length).padStart(5)} bytes`);
+  }
+  const total = rendered.reduce((n, r) => n + r.data.length + r.thumb.length, 0);
+  console.log(`Phase ${phase}: ${rendered.length} pictures (${Math.round(total / 1024)} KB)`);
 }
-const lineStart = seed.lastIndexOf('\n', start) + 1;
-writeFileSync(SEED, seed.slice(0, lineStart) + sqlFor(rendered) + seed.slice(stop + END.length));
-
-for (const r of rendered) {
-  console.log(`${r.key.padEnd(16)} ${String(r.data.length).padStart(6)} bytes, thumbnail ${String(r.thumb.length).padStart(5)} bytes`);
-}
-const total = rendered.reduce((n, r) => n + r.data.length + r.thumb.length, 0);
-console.log(`Wrote ${rendered.length} pictures (${Math.round(total / 1024)} KB) into db/seed-demo.sql`);
+writeFileSync(SEED, seed);
+console.log('Wrote db/seed-demo.sql');

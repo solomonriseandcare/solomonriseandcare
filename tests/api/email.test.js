@@ -37,6 +37,13 @@ const SECTION_13 = [
   'application_notification',
   // Verification item 7: an account reached the wrong-password ceiling.
   'sign_in_alert',
+  // Final polish: R27's security alerts, R12's project updates, R14's quarterly report.
+  'lockout_alert',
+  'lockout_alert_admin',
+  'wrong_code_alert',
+  'wrong_code_alert_admin',
+  'project_update',
+  'quarterly_report',
 ];
 
 /** Publish new words for a CMS key the way the CMS does: a version, the pointer, a cache clear. */
@@ -222,17 +229,31 @@ describe('sendEmail', () => {
 
   test('an SES failure is recorded as failed and never thrown', async () => {
     const ses = fakeSes(() => {
+      const err = new Error('Rate exceeded.');
+      err.name = 'TooManyRequestsException';
+      throw err;
+    });
+    email.setEmailTransportForTests({ mode: 'ses', sesClient: ses.client });
+    const res = await email.sendEmail(invite);
+    assert.equal(res.status, 'failed');
+    assert.match(res.error, /TooManyRequestsException: Rate exceeded/);
+    const row = await db('email_log').where({ id: res.id }).first();
+    assert.equal(row.status, 'failed');
+    assert.match(row.error, /Rate exceeded/);
+  });
+
+  test('SES refusing because mail is not ready (sandbox: MessageRejected) is held, not failed (final polish house rule 19)', async () => {
+    const ses = fakeSes(() => {
       const err = new Error('Email address is not verified.');
       err.name = 'MessageRejected';
       throw err;
     });
     email.setEmailTransportForTests({ mode: 'ses', sesClient: ses.client });
     const res = await email.sendEmail(invite);
-    assert.equal(res.status, 'failed');
+    assert.equal(res.status, 'held');
     assert.match(res.error, /MessageRejected: Email address is not verified/);
     const row = await db('email_log').where({ id: res.id }).first();
-    assert.equal(row.status, 'failed');
-    assert.match(row.error, /not verified/);
+    assert.equal(row.status, 'held');
   });
 
   test('example addresses are never handed to SES (bounces hurt the sending reputation)', async () => {

@@ -18,7 +18,7 @@ import { ZodError, z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { STATUS_LABELS, getEntry, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
+import { STATUS_LABELS, getEntry, mayApproveOwn, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
 import { defaultMetricIds, metricCatalog, staffToday } from '../../services/checkins.js';
 import { cardForEntry } from '../../services/review.js';
 import { fallbackSentences } from '../../admin/review-helpers.js';
@@ -55,9 +55,13 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
   // Viewers follow reviews but have no access to consent records (§4), so they get the
   // entry without who agreed to what (services/reports.js consentsFor).
   const consentDetails = can(req.user, 'consent.manage');
-  const entry = await getEntry(id, { consentDetails });
-  const reviewer = can(req.user, 'entries.review');
+  const entry = await getEntry(id, { consentDetails, user: req.user });
+  // R18: an entry of a project in Recently deleted is read-only (admins only see it).
+  const reviewer = can(req.user, 'entries.review') && !entry.projectDeleted;
   const isOwn = entry.submittedBy === req.user.id;
+  // R20: an admin may approve and correct their own entry (flagged in Activity history).
+  const ownAllowed = isOwn && mayApproveOwn(req.user);
+  const ownBlocked = isOwn && !ownAllowed;
   const waiting = ['pending_review', 'needs_changes'].includes(entry.status);
   const card = await cardForEntry(entry, { user: req.user });
   res.status(status);
@@ -68,12 +72,14 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
     cardBack: entryHref(entry.id),
     today: await staffToday(),
     isOwn,
+    ownAllowed,
+    projectDeleted: entry.projectDeleted,
     consentDetails,
     canReview: reviewer,
-    canApprove: reviewer && waiting && !isOwn && !entry.conflicts.length,
+    canApprove: reviewer && waiting && !ownBlocked && !entry.conflicts.length,
     canDecide: reviewer && waiting,
     canWithdraw: reviewer && entry.status === 'approved',
-    canEdit: reviewer && !['rejected', 'withdrawn'].includes(entry.status) && !(entry.status === 'approved' && isOwn),
+    canEdit: reviewer && !['rejected', 'withdrawn'].includes(entry.status) && !(entry.status === 'approved' && ownBlocked),
     canDecidePhotos: reviewer && entry.status === 'approved',
     mapData: {
       area: entry.projectPoint,
@@ -123,6 +129,21 @@ const DECISIONS = {
 // choice (services/reports.js closeOpenConflicts); the page says so before, the flash after.
 const PHONE_VERSION_NOT_USED = 'The version from the phone that was waiting for a choice is marked not used; it stays in the entry’s history.';
 
+/**
+ * The entry a decision or correction page works on: 404 for an entry of a project in
+ * Recently deleted unless the person is an admin (getEntry), and nothing to decide
+ * there until the project is restored (R18). Null when the response is sent.
+ */
+async function openEntry(req, res) {
+  const entry = await getEntry(req.params.id, { user: req.user });
+  if (!entry.projectDeleted) return entry;
+  flash(req, 'error', DELETED_PROJECT);
+  res.redirect(303, entryHref(entry.id));
+  return null;
+}
+
+const DELETED_PROJECT = 'This entry’s project is in Recently deleted. Restore the project first.';
+
 async function renderDecide(req, res, action, entry, { value = '', error = null } = {}) {
   if (error) res.status(422);
   const closesConflict = entry.conflicts.length > 0;
@@ -131,7 +152,8 @@ async function renderDecide(req, res, action, entry, { value = '', error = null 
 
 for (const [action, d] of Object.entries(DECISIONS)) {
   router.get(`/entries/:id/${action}`, canReview, async (req, res) => {
-    const entry = await getEntry(req.params.id);
+    const entry = await openEntry(req, res);
+    if (!entry) return undefined;
     if (!d.allowed(entry)) {
       flash(req, 'info', `This entry is ${STATUS_LABELS[entry.status].toLowerCase()}, so this is not possible now.`);
       return res.redirect(303, entryHref(entry.id));
@@ -140,7 +162,8 @@ for (const [action, d] of Object.entries(DECISIONS)) {
   });
 
   router.post(`/entries/:id/${action}`, canReview, async (req, res) => {
-    const entry = await getEntry(req.params.id);
+    const entry = await openEntry(req, res);
+    if (!entry) return undefined;
     let out;
     try {
       out = await d.run(entry.id, { [d.field]: req.body[d.field], expectedVersion: req.body.expectedVersion }, { req });
@@ -187,12 +210,13 @@ async function renderEdit(req, res, entry, { values, errors = {} } = {}) {
 
 function editAllowed(req, entry) {
   if (['rejected', 'withdrawn'].includes(entry.status)) return `This entry is ${STATUS_LABELS[entry.status].toLowerCase()}, so it can no longer be changed.`;
-  if (entry.status === 'approved' && entry.submittedBy === req.user.id) return 'You sent this entry yourself, so someone else needs to correct it.';
+  if (entry.status === 'approved' && entry.submittedBy === req.user.id && !mayApproveOwn(req.user)) return 'You sent this entry yourself, so someone else needs to correct it.';
   return null;
 }
 
 router.get('/entries/:id/edit', canReview, async (req, res) => {
-  const entry = await getEntry(req.params.id);
+  const entry = await openEntry(req, res);
+  if (!entry) return undefined;
   const refusal = editAllowed(req, entry);
   if (refusal) {
     flash(req, 'info', refusal);
@@ -202,7 +226,8 @@ router.get('/entries/:id/edit', canReview, async (req, res) => {
 });
 
 router.post('/entries/:id/edit', canReview, async (req, res) => {
-  const entry = await getEntry(req.params.id);
+  const entry = await openEntry(req, res);
+  if (!entry) return undefined;
   const metrics = {};
   for (const [k, v] of Object.entries(req.body ?? {})) {
     const m = /^metric-(\d{1,16})$/.exec(k);

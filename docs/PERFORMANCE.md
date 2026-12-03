@@ -350,6 +350,14 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
 
 ## Still open
 
+Done in the final polish (DECISIONS §127), so no longer open: the pages with the inquiry
+form load `forms.js` after the first paint through `forms-boot.js`, as `boot.js` does for
+the tour (they were the slowest pages, 4.59–4.68 s locally), and the sign-in pages
+(`layouts/bare.ejs`) link the year-cached `cms.brandCssHref()` instead of the plain
+`/brand.css` (the pin editor that also did was removed in the redesign);
+`tests/api/budgets.test.js` checks `/login` with every other page, with no exception. Both
+are to be measured with the rest.
+
 - **The merged site has not been measured.** Run `node scripts/perf-all.mjs` (through
   `scripts/h2-front.mjs`, on a quiet machine) on the merged tree and replace "Every
   page" with its figures; it finds today's pages itself (`PUBLIC_PAGE_PATHS`, the Our
@@ -361,14 +369,6 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
   preview read 0.25–0.47 s above the local HTTP/2 figures, page by page (Method), so
   the slowest pages (Home and the inquiry-form pages, 4.59–4.68 s locally) may still
   read just over 5 s there when measured from this machine.
-- **The pages with the inquiry form were the slowest** (Contact, the three donor pages,
-  Universities, Nonprofits, as measured; today the form is on Contact, Get involved and
-  Donate only, DECISIONS §45 and §49): their HTML is the largest (9–10 kB compressed) and
-  `forms.js` (3.2 kB) is fetched beside the CSS and runs before the first paint. With
-  `forms.js` blocked, Universities' first paint went from 4.63–4.80 s to 4.56–4.58 s
-  (three runs each, HTTP/2). Loading it after the first paint, as `boot.js` does for
-  the tour, is the next step for those pages (`src/views/partials/public/inquiry-form.ejs`,
-  `public/js/site/forms.js`).
 - **A Home hero picture chosen by the owner** (`home.hero.image`) is rendered with
   `loading="eager"` (`src/views/partials/public/tour-stage.ejs`), so it would share the
   window with the CSS as the banner photos did. With the demo seed's 17.5 kB picture set
@@ -376,10 +376,6 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
   HTTP/2; a photo from the media library (up to 1600 px) is larger and would cost more.
   Without `loading="eager"` (`cms.img` makes it lazy) it would load after the CSS, as
   the banner photos now do.
-- **The sign-in pages and the pin editor link the plain `/brand.css`** (`max-age=60`):
-  `src/views/layouts/bare.ejs` and `src/views/admin/map/index.ejs` can use
-  `cms.brandCssHref()` as the public layout does. `tests/api/budgets.test.js` lists
-  `/login`'s `/brand.css` as the one known exception.
 - **LCP on inner pages is the banner photo, at 8.3–12.4 s.** By the definition above it
   is not the main content; it is reported so it is not lost.
 - **The one larger step left is inlining the critical CSS** in each page. The first

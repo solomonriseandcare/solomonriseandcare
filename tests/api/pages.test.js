@@ -249,12 +249,13 @@ describe('top bar (§6.1)', () => {
         '/about',
         '/about/impact',
         '/about/accountability',
+        '/about/reports', // final polish R-DOCS
         '/contact',
         // Get involved's menu starts with Get involved itself; Donate left the menu.
         '/get-involved',
         '/get-involved',
         '/get-involved/universities',
-        '/login',
+        // Staff sign in moved to the footer (final polish R37).
       ],
     );
     // Parent labels are links with a separate chevron button that controls a menu.
@@ -280,10 +281,16 @@ describe('top bar (§6.1)', () => {
     assert.ok(open.hasAttribute('hidden'));
   });
 
-  test('every label comes from the CMS; signed-out visitors see "Log in"', async () => {
+  test('every label comes from the CMS; the top bar has no sign-in link (R37)', async () => {
     const doc = html(await request.get('/').expect(200));
     assert.deepEqual(unmarkedText(doc.querySelector('header.site-top')), []);
-    assert.equal(doc.querySelector('#site-nav a[href="/login"]').getAttribute('data-cms-key'), 'global.nav.login');
+    // Sign in moved to the footer (final polish R37).
+    assert.equal(doc.querySelector('header.site-top a[href="/login"]'), null);
+    assert.equal(doc.querySelector('header.site-top a[href="/admin"]'), null);
+    const footerLast = doc.querySelectorAll('footer .site-footer__links > li > a').at(-1);
+    assert.equal(footerLast.getAttribute('href'), '/login');
+    assert.equal(footerLast.getAttribute('data-cms-key'), 'global.nav.login');
+    assert.equal(footerLast.text.trim(), 'Staff sign in');
   });
 
   // Signed-in views use a ready-made session row, which goes through the real session
@@ -291,8 +298,9 @@ describe('top bar (§6.1)', () => {
   // shell tests; sign-in itself is the auth tests' job).
   const signedInAs = async (roles) => (await signedInCookie(roles)).cookie;
 
-  test('signed-in staff see "Admin"; field-only accounts get their app', async () => {
+  test('the footer\'s staff link: "Admin" for admin, editor and viewer; field-only accounts get their app (R37)', async () => {
     const cases = [
+      [['admin'], '/admin', 'global.nav.admin'],
       [['editor'], '/admin', 'global.nav.admin'],
       [['viewer', 'field'], '/admin', 'global.nav.admin'],
       [['field'], '/field/', 'global.nav.field_app'],
@@ -301,12 +309,23 @@ describe('top bar (§6.1)', () => {
       const cookie = await signedInAs(roles);
       const res = await request.get('/about').set('Cookie', cookie).expect(200);
       const doc = html(res);
-      const end = doc.querySelectorAll('.site-nav__list--end > li > a').map((a) => a.getAttribute('href'));
-      assert.deepEqual(end, [href], `${roles}: account link`);
-      assert.equal(doc.querySelector(`#site-nav a[href="${href}"]`).getAttribute('data-cms-key'), key);
-      assert.equal(doc.querySelector('#site-nav a[href="/login"]'), null);
+      const last = doc.querySelectorAll('footer .site-footer__links > li > a').at(-1);
+      assert.equal(last.getAttribute('href'), href, `${roles}: account link`);
+      assert.equal(last.getAttribute('data-cms-key'), key);
+      assert.equal(doc.querySelectorAll('a[data-account-link]').length, 1, 'one account link');
+      assert.equal(doc.querySelector('a[href="/login"]'), null);
+      assert.equal(doc.querySelector('header.site-top a[data-account-link]'), null);
       assert.equal(res.headers['cache-control'], 'private, no-store', 'signed-in pages are not cached');
     }
+  });
+
+  test('accountLink follows ADMIN_SITE_ROLES (one list, R37)', async () => {
+    const { accountLink } = await import('../../src/services/cms.js');
+    const { ADMIN_SITE_ROLES } = await import('../../src/middleware/roles.js');
+    for (const role of ADMIN_SITE_ROLES) assert.deepEqual(accountLink({ roles: [role] }), { key: 'admin', href: '/admin' });
+    assert.deepEqual(accountLink({ roles: ['field'] }), { key: 'field_app', href: '/field/' });
+    assert.deepEqual(accountLink(null), { key: 'login', href: '/login' });
+    assert.deepEqual(accountLink({ roles: [] }), { key: 'login', href: '/login' });
   });
 });
 
@@ -325,8 +344,10 @@ describe('footer (§6.2)', () => {
         '/about',
         '/about/impact',
         '/about/accountability',
+        '/about/reports', // final polish R-DOCS
         '/privacy',
         '/accessibility',
+        '/login', // final polish R37: staff sign in is the footer's last link
       ],
     );
     assert.equal(

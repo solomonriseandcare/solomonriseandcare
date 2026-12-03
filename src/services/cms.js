@@ -18,10 +18,29 @@ import config, { ROOT_DIR } from '../config.js';
 import db from '../db.js';
 import logger from '../logger.js';
 import { audit } from './audit.js';
-import { can } from '../middleware/roles.js';
+import { ADMIN_SITE_ROLES, can, hasRole } from '../middleware/roles.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
 import { HERO_WIDTHS, heroVariantPath } from '../content/pages/_page.js';
 import { checkAccent, DEFAULT_ACCENT } from '../../public/js/admin/accent.js';
+import { SETTING_DEFAULTS } from './settings.js';
+import { APP_HOMES, FLYER_PLATFORMS, SHARE_BUTTONS, captionOf, shareLinks } from './share-links.js';
+
+// ---------------------------------------------------------------------------------
+// The staff link at the end of the public footer (final polish R37)
+
+/**
+ * The one account link the public footer shows: "Staff sign in" for visitors, "Admin"
+ * for anyone who may open /admin (ADMIN_SITE_ROLES, the list app.js guards /admin with),
+ * and "Field app" for a field-only account, which /admin would refuse. Labels are the
+ * CMS keys global.nav.<key> (section Footer).
+ * @param {{roles?: string[]}|null|undefined} user
+ * @returns {{key: 'login'|'admin'|'field_app', href: string}}
+ */
+export function accountLink(user) {
+  if (user && hasRole(user, ...ADMIN_SITE_ROLES)) return { key: 'admin', href: '/admin' };
+  if (user && hasRole(user, 'field')) return { key: 'field_app', href: '/field/' };
+  return { key: 'login', href: '/login' };
+}
 
 // ---------------------------------------------------------------------------------
 // Escaping and sanitizing
@@ -284,7 +303,7 @@ const CACHE_TTL_MS = 30_000;
  *   lists: Map<string, Array<{ id: number, status: string, sortOrder: number }>> }} Snapshot */
 
 /** @type {Snapshot} */
-const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map(), mediaFocal: new Map() });
+const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map(), mediaFocal: new Map(), shareKit: null });
 
 let cached = null; // { snapshot, expiresAt }
 let inflight = null;
@@ -304,8 +323,10 @@ function versionColumns(v, m, u) {
 const BLOCKS_SQL = `
   select b.id, b.key, b.block_type, b.is_placeholder,
          ${versionColumns('p', 'pm', 'pu')},
-         ${versionColumns('d', 'dm', 'du')}
+         ${versionColumns('d', 'dm', 'du')},
+         s.href as start_href
   from content_blocks b
+  left join content_versions s on s.block_id = b.id and s.version_no = 1 and b.block_type = 'image'
   left join content_versions p on p.id = b.published_version_id
   left join media pm on pm.id = p.media_id
   left join v_media_public_usable pu on pu.media_id = p.media_id
@@ -332,11 +353,36 @@ function rawVersion(row, p) {
   };
 }
 
+// A list item's picture that came with the site (final polish R57): a founder card made
+// from a list's defaultItems keeps the committed photo (public/img/about) its fixed block
+// showed, because a list field has no default picture of its own (DECISIONS §48). The
+// item's version 1 stores that path in href (unused by images otherwise), and only a
+// path some list declares in its defaultItems is ever drawn, so href can't point anywhere
+// else. That starting picture is the item's own default: like a fixed block's
+// illustration, it shows whenever no library photo is chosen, so a later save (a new
+// description, a decorative tick, framing, a Restore), which versions.js writes with
+// href null, never loses it.
+const COMMITTED_PICTURES = new Map(
+  LISTS.flatMap((l) =>
+    (l.defaultItems ?? []).flatMap((item) =>
+      l.fields.filter((f) => f.type === 'image' && item[f.name]?.src).map((f) => [item[f.name].src, item[f.name]]),
+    ),
+  ),
+);
+
+/** The committed picture an image version names, or null. */
+function committedPicture(href) {
+  return (typeof href === 'string' && COMMITTED_PICTURES.get(href)) || null;
+}
+
 // Framing (DECISIONS §62) belongs to the version that chose it, so it travels with the
 // picture: a fallback to an older version (§9.9) shows that version's framing.
-function imageOf(v, fellBack = false) {
+function imageOf(v, fellBack = false, startHref = null) {
   const focal = v.fx != null && v.fy != null ? { focalX: v.fx, focalY: v.fy } : { focalX: null, focalY: null };
-  if (!v.media) return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack, ...focal };
+  if (!v.media) {
+    const committed = committedPicture(v.href) ?? committedPicture(startHref);
+    return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack, committed, ...focal };
+  }
   return { mediaId: v.media, width: v.w, height: v.h, alt: v.alt ?? v.mediaAlt, decorative: v.decorative, fellBack, ...focal };
 }
 
@@ -346,10 +392,10 @@ function imageOf(v, fellBack = false) {
  * which versions were once live, so "previous" is the newest older version whose image
  * is usable now (or that used the default illustration).
  */
-function fallbackImage(older) {
+function fallbackImage(older, startHref = null) {
   const v = older.find((o) => !o.media || o.usable);
-  if (!v) return { mediaId: null, width: null, height: null, alt: null, decorative: false, fellBack: true, focalX: null, focalY: null };
-  return imageOf(v, true);
+  if (!v) return { mediaId: null, width: null, height: null, alt: null, decorative: false, fellBack: true, committed: committedPicture(startHref), focalX: null, focalY: null };
+  return imageOf(v, true, startHref);
 }
 
 async function readSnapshot() {
@@ -394,8 +440,8 @@ async function readSnapshot() {
       if (row.block_type === 'rich_text') out.html = sanitizeRich(v.text);
       if (row.block_type === 'image') {
         out.image = v.media && !v.usable
-          ? fallbackImage((olderByBlock.get(row.id) ?? []).filter((o) => o.no < v.no))
-          : imageOf(v);
+          ? fallbackImage((olderByBlock.get(row.id) ?? []).filter((o) => o.no < v.no), row.start_href)
+          : imageOf(v, false, row.start_href);
       }
       return out;
     };
@@ -424,8 +470,40 @@ async function readSnapshot() {
   // through framed() below; a website image block's own framing overrides it there.
   const framed = await db('media').whereNotNull('focal_x').whereNull('deleted_at').select('id', 'focal_x', 'focal_y');
   const mediaFocal = new Map(framed.map((m) => [m.id, { focalX: m.focal_x, focalY: m.focal_y }]));
-  return { blocks, lists, mediaFocal };
+  return { blocks, lists, mediaFocal, shareKit: await readShareKit() };
 }
+
+/**
+ * The Share kit setting (R41) for the footer, the share page and the Open Graph tags,
+ * read with the content so every public page draws it without waiting: the link to
+ * share, which buttons show, and each saved flyer while its picture is still usable
+ * (a flyer deleted from Photos & files falls back to the one that ships with the site).
+ */
+async function readShareKit() {
+  const row = await db('settings').where({ key: 'share_kit' }).first('value');
+  const kit = { ...SETTING_DEFAULTS.share_kit, ...(row?.value ?? {}) };
+  const flyers = { ...SETTING_DEFAULTS.share_kit.flyers, ...(kit.flyers ?? {}) };
+  const ids = Object.values(flyers).map((f) => f?.mediaId).filter(Boolean);
+  const usable = ids.length
+    ? new Map(
+        (await db('media as m').join('v_media_public_usable as u', 'u.media_id', 'm.id').whereIn('m.id', ids).select('m.id', 'm.width', 'm.height')).map((m) => [m.id, m]),
+      )
+    : new Map();
+  for (const size of Object.keys(flyers)) {
+    const m = flyers[size]?.mediaId ? usable.get(flyers[size].mediaId) : null;
+    flyers[size] = m ? { ...flyers[size], width: m.width, height: m.height } : null;
+  }
+  return { link: kit.link, buttons: { ...SETTING_DEFAULTS.share_kit.buttons, ...(kit.buttons ?? {}) }, flyers };
+}
+
+/** The three flyer sizes (R41): square for posts, tall for Stories, link for previews. */
+export const FLYER_SIZES = Object.freeze({
+  square: Object.freeze({ width: 1080, height: 1080, file: '/brand/v1/share-square.png' }),
+  tall: Object.freeze({ width: 1080, height: 1920, file: '/brand/v1/share-tall.png' }),
+  link: Object.freeze({ width: 1200, height: 630, file: '/brand/v1/share-link.png' }),
+});
+// Which flyer each app's share sheet sends.
+const FLYER_FOR = Object.freeze({ instagram: 'square', tiktok: 'tall' });
 
 /**
  * The content snapshot for a request. Public requests share the cached copy (30 s TTL,
@@ -485,7 +563,7 @@ export const ACCENT_KEY = 'global.brand.accent';
 
 /**
  * The accent to use for a content snapshot: the published value (or the pending draft
- * when `drafts`), if it passes the §6.4 check; otherwise the default coral.
+ * when `drafts`), if it passes the §6.4 check; otherwise the default (Forest Green, D12).
  * @param {Snapshot|null|undefined} snapshot
  * @param {{drafts?: boolean}} [opts]
  * @returns {ReturnType<typeof checkAccent> & {fellBack: boolean}}
@@ -702,12 +780,15 @@ export function helpersFor(req) {
     // No photo chosen (or the chosen one fell back): the registry's illustration, with
     // the description saved alongside it when there is one.
     const keepOwnText = img && !img.fellBack;
+    // A list item has no declared illustration; one made from defaultItems may name the
+    // committed picture it started with (R57).
+    const pic = dflt.src ? dflt : (img?.committed ?? dflt);
     return {
       mediaId: null,
-      src: dflt.src ?? null,
-      alt: (keepOwnText ? img.alt : null) ?? dflt.alt ?? '',
-      width: dflt.width,
-      height: dflt.height,
+      src: pic.src ?? null,
+      alt: (keepOwnText ? img.alt : null) ?? pic.alt ?? '',
+      width: pic.width,
+      height: pic.height,
       decorative: keepOwnText ? Boolean(img.decorative) : Boolean(dflt.decorative),
       ...focal,
     };
@@ -926,6 +1007,42 @@ export function helpersFor(req) {
     },
 
     /**
+     * Everything the share section, the share page and the Open Graph tags need (R41):
+     * the buttons that show (in order, each with its address), the caption, the link
+     * and the share page's address, and the three flyers (a saved one, else the one
+     * that ships with the site).
+     */
+    share() {
+      const kit = snap.shareKit ?? { link: SETTING_DEFAULTS.share_kit.link, buttons: SETTING_DEFAULTS.share_kit.buttons, flyers: SETTING_DEFAULTS.share_kit.flyers };
+      const caption = captionOf(value('global.share.text'), value('global.share.hashtags'));
+      const links = shareLinks({ origin: config.publicOrigin, link: kit.link, caption });
+      const flyers = Object.fromEntries(
+        Object.entries(FLYER_SIZES).map(([size, f]) => {
+          const saved = kit.flyers?.[size];
+          const src = saved?.mediaId ? `/media/${saved.mediaId}?size=full` : f.file;
+          return [size, { size, src, absolute: `${config.publicOrigin}${src}`, width: saved?.width ?? f.width, height: saved?.height ?? f.height, saved: Boolean(saved?.mediaId) }];
+        }),
+      );
+      const buttons = SHARE_BUTTONS.filter((p) => kit.buttons?.[p] !== false && isDeclared(`global.share.${p}`)).map((p) => ({
+        platform: p,
+        href: links[p] ?? null,
+        appHome: APP_HOMES[p] ?? null,
+        flyer: FLYER_PLATFORMS.includes(p) ? flyers[FLYER_FOR[p]] : null,
+      }));
+      return { ...links, origin: config.publicOrigin, caption, buttons, copy: kit.buttons?.copy !== false, flyers };
+    },
+
+    /** Whether a CMS key is declared (words a later release adds, such as LinkedIn's). */
+    isDeclared(key) {
+      return isDeclared(key);
+    },
+
+    /** The footer's staff link for the signed-in person, if any (R37, accountLink). */
+    accountLink() {
+      return accountLink(req?.user ?? null);
+    },
+
+    /**
      * The address of the accent stylesheet for this page's <link> (§6.4, §16):
      * /brand.css?v=<hash of the published stylesheet>, which the route caches for a
      * year. Previews show the draft colour, which is never cached: /brand.css?preview=1.
@@ -960,8 +1077,13 @@ export function helpersFor(req) {
 // ---------------------------------------------------------------------------------
 // Registry sync (§8.1)
 
-/** content_versions columns for a declared default (or a list item's starting value). */
-function versionColumnsFor(type, value) {
+/**
+ * content_versions columns for a declared default (or a list item's starting value).
+ * `listItem`: a list item's field (createItem), the only place a committed picture's
+ * path is stored (R57); a fixed block's default keeps href null, as its stored
+ * version 1 has, so refreshUntouched never sees it as changed.
+ */
+function versionColumnsFor(type, value, { listItem = false } = {}) {
   switch (type) {
     case 'text':
       return { text_value: String(value ?? ''), media_id: null, alt_text: null, decorative: false, href: null };
@@ -969,9 +1091,20 @@ function versionColumnsFor(type, value) {
       return { text_value: sanitizeRich(value), media_id: null, alt_text: null, decorative: false, href: null };
     case 'link':
       return { text_value: value?.label ?? '', media_id: null, alt_text: null, decorative: false, href: value?.href ?? '' };
-    default:
+    default: {
       // media_id null = "the registry's illustration" (schema comment on content_versions).
-      return { text_value: null, media_id: null, alt_text: value?.alt || null, decorative: Boolean(value?.decorative), href: null };
+      // A list item's starting picture (R57) may be a library photo (mediaId, copied from
+      // the fixed block it replaces) or a committed picture (its path in href).
+      const cols = {
+        text_value: null,
+        media_id: value?.mediaId ?? null,
+        alt_text: value?.alt || null,
+        decorative: Boolean(value?.decorative),
+        href: listItem && !value?.mediaId && committedPicture(value?.src) ? value.src : null,
+      };
+      if (value?.focalX != null && value?.focalY != null) Object.assign(cols, { focal_x: value.focalX, focal_y: value.focalY });
+      return cols;
+    }
   }
 }
 
@@ -1005,7 +1138,7 @@ async function insertBlocks(trx, specs, { publish, userId = null, changeNote }) 
     .insert(
       blocks.map((b) => {
         const s = byKey.get(b.key);
-        return { block_id: b.id, version_no: 1, ...versionColumnsFor(s.type, s.value), created_by: userId, change_note: changeNote };
+        return { block_id: b.id, version_no: 1, ...versionColumnsFor(s.type, s.value, { listItem: Boolean(s.listItem) }), created_by: userId, change_note: changeNote };
       }),
     )
     .returning(['id', 'block_id']);
@@ -1038,6 +1171,7 @@ async function createItem(trx, list, listId, values, { status, userId, changeNot
       maxLength: f.maxLength,
       required: f.required,
       value: values[f.name] ?? EMPTY_BY_TYPE[f.type],
+      listItem: true,
     })),
     { publish: status === 'published', userId, changeNote },
   );
@@ -1271,9 +1405,13 @@ export async function syncRegistry() {
       if (!created) continue;
       listsInserted += 1;
       // Default items only when the list itself is new, so items the owner removed are
-      // never brought back by a later boot.
-      for (const values of l.defaultItems) {
-        await createItem(trx, l, created.id, values, { status: 'published', userId: null, changeNote: STARTING_NOTE });
+      // never brought back by a later boot. A list that replaces fixed blocks (R57: the
+      // founder cards) takes their currently published words and photos instead of the
+      // code's defaults, once, so an edit made on the live site is not lost.
+      const fixed = LIST_FROM_FIXED_BLOCKS[l.key] ?? [];
+      for (const [i, values] of l.defaultItems.entries()) {
+        const fromBlocks = fixed[i] ? await publishedFixedValues(trx, l, fixed[i], values) : {};
+        await createItem(trx, l, created.id, { ...values, ...fromBlocks }, { status: 'published', userId: null, changeNote: STARTING_NOTE });
         itemsInserted += 1;
       }
       // First-sync import: a list that replaces another source (About's partners, from
@@ -1309,6 +1447,45 @@ export async function syncRegistry() {
   });
   if (result.inserted || result.updated || result.refreshed || result.listsInserted || result.imported) clearCache();
   return result;
+}
+
+// Lists that replace fixed blocks (final polish R57, DECISIONS §48's follow-up): the
+// i-th default item takes the published values of the i-th prefix's blocks
+// (<prefix>.<field>) when the list is first created.
+const LIST_FROM_FIXED_BLOCKS = Object.freeze({
+  'about.founders.items': ['about.founders.corey', 'about.founders.janis'],
+});
+
+/**
+ * The published values of the fixed blocks <prefix>.<field> for a list's fields, as
+ * createItem's starting values. A field whose block is missing or unpublished keeps the
+ * list's default. Images keep a library photo (with its description and framing), or
+ * the committed picture when the block still shows its illustration.
+ */
+async function publishedFixedValues(trx, list, prefix, defaults = {}) {
+  const rows = await trx('content_blocks as b')
+    .join('content_versions as v', 'v.id', 'b.published_version_id')
+    .whereIn(
+      'b.key',
+      list.fields.map((f) => `${prefix}.${f.name}`),
+    )
+    .select('b.key', 'b.block_type', 'v.text_value', 'v.media_id', 'v.alt_text', 'v.decorative', 'v.focal_x', 'v.focal_y');
+  const out = {};
+  for (const f of list.fields) {
+    const row = rows.find((r) => r.key === `${prefix}.${f.name}`);
+    if (!row || row.block_type !== f.type) continue;
+    if (f.type === 'image') {
+      const decl = REGISTRY_BY_KEY.get(row.key);
+      out[f.name] = row.media_id
+        ? { mediaId: row.media_id, alt: row.alt_text, decorative: row.decorative, focalX: row.focal_x, focalY: row.focal_y }
+        : // The block still shows its committed picture: the same file the list's default
+          // item names (kept even once about.js stops declaring the fixed blocks).
+          { src: decl?.default?.src ?? defaults[f.name]?.src ?? null, alt: row.alt_text ?? decl?.default?.alt ?? defaults[f.name]?.alt ?? '', decorative: row.decorative };
+    } else {
+      out[f.name] = row.text_value ?? '';
+    }
+  }
+  return out;
 }
 
 /**

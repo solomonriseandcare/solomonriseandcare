@@ -1,7 +1,7 @@
 // Shared building blocks of the Inquiries area (brief 2.5): the words for statuses and
 // kinds, small form helpers, the record lock and timeline note, the overdue clock and the
 // rule for which columns the activity history may keep. Imported by services/crm.js
-// (intake and Messages) and services/crm-contacts.js (Contacts, merge, privacy delete),
+// (intake and Messages) and services/crm-contacts.js (Contacts, archive, privacy delete),
 // so neither imports the other's internals.
 //
 // A "contact" on screen is a crm_records row. Its email addresses and phone numbers live
@@ -61,7 +61,7 @@ export const recordKindFor = (kind, hasOrganization = true) => (!PERSONAL_TYPES.
  */
 export const isBoardNote = (kind, body) => kind === 'system' && (String(body).startsWith('University board:') || /\((application|submission) #[0-9]+\)\.$/.test(String(body)));
 
-export const NOT_FOUND = 'That contact was not found. It may have been merged into another contact or deleted.';
+export const NOT_FOUND = 'That contact was not found. It may have been deleted.';
 export const MESSAGE_MAX = 4000;
 export const NOTES_MAX = 4000;
 
@@ -189,8 +189,34 @@ export async function staffFormatter() {
  * name only, so a later privacy deletion leaves none of it behind.
  */
 export const AUDIT_VALUE_COLUMNS = Object.freeze({
-  crm_records: Object.freeze(['id', 'record_kind', 'relationship_type', 'status', 'owner_id', 'show_as_partner', 'public_logo_media_id', 'last_activity_at', 'is_example', 'created_at', 'updated_at']),
-  crm_contacts: Object.freeze(['id', 'record_id', 'is_primary', 'newsletter_opt_in', 'newsletter_opt_in_at', 'created_at', 'updated_at']),
+  crm_records: Object.freeze([
+    'id',
+    'record_kind',
+    'relationship_type',
+    'status',
+    'owner_id',
+    'show_as_partner',
+    'public_logo_media_id',
+    'last_activity_at',
+    'is_example',
+    // Final polish (D2, D9): Archive and Unarchive.
+    'archived_at',
+    'archived_by',
+    'created_at',
+    'updated_at',
+  ]),
+  crm_contacts: Object.freeze([
+    'id',
+    'record_id',
+    'is_primary',
+    'newsletter_opt_in',
+    'newsletter_opt_in_at',
+    // Final polish (R15): how the yes to news was given, and who recorded a spoken yes.
+    'newsletter_opt_in_source',
+    'newsletter_opt_in_by',
+    'created_at',
+    'updated_at',
+  ]),
   crm_contact_emails: Object.freeze(['id', 'record_id', 'is_primary', 'created_at', 'updated_at']),
   crm_contact_phones: Object.freeze(['id', 'record_id', 'is_primary', 'created_at', 'updated_at']),
   inquiries: Object.freeze([
@@ -210,10 +236,18 @@ export const AUDIT_VALUE_COLUMNS = Object.freeze({
     'possible_duplicate_of',
     'possible_duplicate_record_id',
     'is_example',
+    // Final polish (R6, R10): Archive, and the "Email me updates on [project]" box.
+    'archived_at',
+    'archived_by',
+    'project_updates_opt_in',
     'created_at',
     'updated_at',
   ]),
-  crm_notes: Object.freeze(['id', 'record_id', 'inquiry_id', 'author_id', 'kind', 'created_at', 'updated_at']),
+  crm_notes: Object.freeze(['id', 'record_id', 'inquiry_id', 'author_id', 'kind', 'board_only', 'created_at', 'updated_at']),
+  // Final polish (D9): follows and unsubscribes are recorded with ids, times and kinds
+  // only. Never an email address or its fingerprint (email_suppressions.email_hash).
+  project_followers: Object.freeze(['id', 'project_id', 'contact_id', 'inquiry_id', 'stopped_at', 'stop_reason', 'last_sent_through', 'created_at', 'updated_at']),
+  email_suppressions: Object.freeze(['id', 'category', 'project_id', 'source', 'created_at']),
 });
 
 /**

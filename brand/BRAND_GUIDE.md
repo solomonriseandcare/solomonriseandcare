@@ -13,12 +13,12 @@ The team's guide and the build specification agree on most things. Where they di
 
 | Topic | Logo artwork | Website (the spec wins) | Print and documents |
 |---|---|---|---|
-| Colours | The logo's own three colours: Sunrise Gold, Forest Green, Deep Ocean ([§3.1](#31-logo-colours)) | The site palette in [§3.2](#32-website-palette) (deep, lagoon, coral, sand, paper…) | The logo colours; the black logo for one-colour jobs |
-| Fonts | The wordmark is drawn as shapes (outlined from Figtree), never typed | Figtree for text, Instrument Serif for display headings, both self-hosted | The team's guide suggests Noto Sans; Figtree also works. The team decides |
-| Header logo | The team's guide puts the full logo in the header | The site shows the white icon on its dark top bar, with the name beside it as live text (`src/content/pages/global.js`). At the bar's 32 px height the full logo would be about 107 px wide, far under its minimum ([§2.5](#25-minimum-sizes)) | |
+| Colours | The logo's own three colours: Sunrise Gold, Forest Green, Deep Ocean ([§3.1](#31-logo-colours)) | The team guide's palette as tokens ([§3.2](#32-website-palette); final polish D12): Deep Ocean, Forest Green, Sunrise Gold, Mist, White, Ink | The logo colours; the black logo for one-colour jobs |
+| Fonts | The wordmark is drawn as shapes (outlined from Noto Sans), never typed | Noto Sans 400, 600 and 700, self-hosted (D12) | Noto Sans (team guide) |
+| Header logo | The team's guide puts the full logo in the header | The white full logo on the dark top bar, about 189 px wide, its name the link's text (`src/content/pages/global.js`, `topbar.ejs`; D12) | |
 
-In short: **the logo files keep the logo's colours; the website keeps the spec's palette
-and fonts; on dark backgrounds the website uses the white logo.**
+In short: **the logo files keep the logo's colours; the website uses the team guide's
+palette and Noto Sans; on dark backgrounds it uses the white logo.**
 
 ---
 
@@ -37,19 +37,20 @@ don't copy the national flag's diagonal band or stars.
 Only what §6.5 requires. Shapes, positions, sizes, colours and letter spacing are the
 team's.
 
-1. **Thicker sun rays.** The rays were 4 units wide; they are now 7, the same weight as
-   the baseline. At 4, a ray was about 1 px wide when the icon is shown 32 px wide,
+1. **Thicker sun rays (open question for Julian and the team).** D12 asks for the team's
+   icons as they are; the rays were 4 units wide and are still 7 here, the same weight as
+   the baseline, because `tests/api/brand-files.test.js` holds §6.5's 1.5 px floor at
+   32 px. At 4, a ray was about 1 px wide when the icon is shown 32 px wide,
    under §6.5's 1.5 px floor; at 7 it is 1.9 px. We thickened the rays rather than
    dropping them from a small favicon variant, so there is one mark at every size. At
    16 px the rays and the sun read as one gold sunrise shape.
 2. **The wordmark is drawn as shapes, not typed text.** The team's file asked for Noto
    Sans as live text, which looks different on every computer that lacks the font (and an
-   image on a web page can't load fonts at all). Noto Sans wasn't available to the build
-   without adding a package, so the letters were outlined from **Figtree** (Bold for the
-   name, SemiBold for "ASSOCIATION"), the website's own font, at the team's sizes,
-   positions and letter spacing. To use Noto Sans instead, the team can re-outline the
-   name in Figma or Illustrator and save over the SVGs in `brand/`.
-3. **Tidier canvases.** The full logo's canvas is 568 units wide instead of 900, so it
+   image on a web page can't load fonts at all). The letters are **outlined from Noto
+   Sans** (Bold for the name, SemiBold for "ASSOCIATION"; `scripts/brand-export.mjs
+   --outline`), the website's own font since D12, at the team's sizes, positions and
+   letter spacing.
+3. **Tidier canvases.** The full logo's canvas is 596 units wide instead of 900, so it
    ends a margin after the word "Care" (the extra width pushed the menu aside in the top
    bar). The icon's canvas is square (120 × 120) and centred on the mark, so square
    favicons and app icons come out balanced.
@@ -64,7 +65,7 @@ but not after it, so the gaps around it differ slightly.
 | `logo-full.svg` (colour) | White, `--paper` and `--sand` backgrounds |
 | `logo-full-white.svg` | Dark backgrounds (`--deep` and similar): large dark areas such as page tops and the footer, and calm, dark areas of photos |
 | `logo-full-black.svg` | One-colour printing, photocopies, stamps, engraving |
-| `logo-icon.svg`, `-white`, `-black` | The same backgrounds, wherever the full logo would be under its minimum size ([§2.5](#25-minimum-sizes)): the site's top bar, app icons, social avatars, small badges and stamps |
+| `logo-icon.svg`, `-white`, `-black` | The same backgrounds, wherever the full logo would be under its minimum size ([§2.5](#25-minimum-sizes)): app icons, social avatars, small badges and stamps |
 
 Never put the colour logo on `--deep`: its Deep Ocean wordmark is only 1.44:1 there and
 disappears.
@@ -92,8 +93,8 @@ The thinnest parts, measured on the outlines:
 
 | Part | Width (logo units) | At the minimum size |
 |---|---|---|
-| "ASSOCIATION" (Figtree SemiBold): the curves of the S, the bars of the A and T, the tops of O and C | 1.8 to 1.9 of the full logo's 568 (upright stems 2.1) | 1.02 px at 320 px; 0.18 mm at 56 mm |
-| The name (Figtree Bold): the bar of each "e" | 4.2 | 2.4 px; 0.42 mm |
+| "ASSOCIATION" (Noto Sans SemiBold): its thinnest curves and bars | about 1.9 of the full logo's 596 | 1.01 px at 320 px; 0.18 mm at 56 mm |
+| The name (Noto Sans Bold): the bar of each "e" | 4.2 | 2.4 px; 0.42 mm |
 | The mark in the full logo: sun rays and baseline | 8.3 | 4.7 px; 0.81 mm |
 | The icon: sun rays and baseline | 7 of 120 | 1.4 px at 24 px, 1.9 px at 32 px; 0.47 mm at 8 mm |
 
@@ -101,9 +102,10 @@ The thinnest parts, measured on the outlines:
 lockup shown at that size: there its rays and baseline are 1.9 px. Lettering can't meet
 the rule at that size. In a full logo 32 px tall the "ASSOCIATION" strokes would be
 0.34 px and even the name's 0.79 px, which is why the full logo has the larger minimum
-and the icon stands in below it. (The first draft of this guide gave 180 px and 38 mm,
-measured on the mark alone; at those sizes the "ASSOCIATION" strokes are 0.58 px and
-0.12 mm.)
+and the icon stands in below it. (The team's guide gives 180 px and 38 mm, measured on
+the mark alone; at 180 px the Noto Sans "ASSOCIATION" strokes are 0.57 px. The top bar
+draws the white full logo at about 189 px, so it is under this measured minimum: an open
+question for Julian and the team, see `NOTES/lanes/web-decisions.md`.)
 
 `tests/api/brand-files.test.js` measures every shape in every logo file, the outlined
 letters included, and fails if anything is under these floors at the minimum sizes, or
@@ -157,41 +159,24 @@ the conclusion, "passes AA", stands.) The team's guide also lists Mist `#EAF2F3`
 
 ### 3.2 Website palette
 
-The site uses exactly these CSS variables (§6.4), whatever colours the logo has.
+Since final polish D12 the site uses the team guide's palette, and only it, as CSS custom
+properties in `public/css/tokens.css` (one file for the public site, the sign-in pages and
+the admin; every other stylesheet takes its colours from these tokens,
+`tests/api/brand-tokens.test.js`):
 
 ```
---deep #041e26   --lagoon #5fd3c6   --coral #ff6b57   --sand #efe6d3   --paper #fbfcfa
---ink #0b2f38    --muted #557079    --text #e8f2f0    --text2 #a7c3c1  --line #d3e0dd
---r 18px         --accent: var(--coral)
+--brand-ocean #123a52   --brand-forest #287a57   --brand-gold #f2c14e
+--brand-mist  #eaf2f3   --brand-white  #ffffff   --brand-ink  #153746
 ```
 
-Light content sections use `--paper` with `--ink` text; the map and page tops use
-`--deep`.
+Sunrise Gold is for shapes, highlights and the map's dots, pins and rail, never for text
+and never as a button fill. The old site palette (deep, lagoon, coral, sand, paper) is
+gone.
 
-| Foreground on background | Ratio | Use |
-|---|---|---|
-| `--ink` on `--paper` | 13.81:1 | Body text |
-| `--ink` on `--sand` | 11.45:1 | Text on sand sections |
-| `--muted` on `--paper` | 5.13:1 | Secondary text (AA) |
-| `--muted` on `--sand` | 4.25:1 | **Large text only**: use `--ink` for small text on sand |
-| `--text` on `--deep` | 15.09:1 | Text on dark areas |
-| `--text2` on `--deep` | 9.20:1 | Secondary text on dark areas |
-| `--lagoon` on `--deep` | 9.53:1 | Links, focus ring on dark areas |
-| `--coral` on `--deep` | 6.15:1 | Accents on dark areas |
-| `--coral` on `--paper` | 2.72:1 | **Fills, icons, lines and large display text only**, never small text (§6.4) |
-| `#2b0d07` on `--coral` | 6.44:1 | Primary button text |
-| Pill `#a8392a` on `#ffe8e2` | 5.45:1 | Pills |
-| Error `#b3261e` on `--paper` | 6.35:1 | Error messages |
-| `--ink` on note `#eef6f4` | 12.94:1 | Notes and hover backgrounds |
-| White on `--deep` | 17.23:1 | The white icon on the top bar; the white logo on other dark areas |
-
-Focus ring: 2 px solid `--lagoon` with a 3 px offset on dark backgrounds; a 2 px `--ink`
-ring on light ones.
-
-**Accent colour (Website → Brand).** The admin accepts a new accent only if it reaches
-3:1 against both `--paper` and `--deep`, and switches button text between `#2b0d07` and
-white to keep 4.5:1. Of the logo colours, only Forest Green passes (5.09:1 on paper,
-3.29:1 on deep), if the team wants the site to echo the logo.
+**Accent colour (Website → Brand).** The default accent is Forest Green (white text
+5.23:1). The admin accepts a new accent only if it reaches 4.5:1 with its button text and
+3:1 against white; with Deep Ocean and Ink no colour also meets 3:1 on Deep Ocean, so on
+Deep Ocean the accent is used only as a button fill.
 
 ---
 
@@ -199,13 +184,12 @@ white to keep 4.5:1. Of the logo colours, only Forest Green passes (5.09:1 on pa
 
 | Where | Font | Licence | Notes |
 |---|---|---|---|
-| Website text and interface headings | **Figtree** 400–700 | SIL Open Font License 1.1 | Body 16 px / 1.55; UI headings 700 |
-| Website display headings | **Instrument Serif** 400, regular and italic | SIL Open Font License 1.1 | Inner-page titles `clamp(44px, 7vw, 96px)` |
-| Logo wordmark | Figtree Bold and SemiBold, **outlined into shapes** | as above | Never retyped |
-| Documents (team guide) | Noto Sans | SIL Open Font License 1.1 | The team decides between Noto Sans and Figtree |
+| Website text and headings | **Noto Sans** 400, 600 and 700 | SIL Open Font License 1.1 | Body 16 px / 1.55; headings 700 |
+| Logo wordmark | Noto Sans Bold and SemiBold, **outlined into shapes** | as above | Never retyped |
+| Documents (team guide) | Noto Sans | SIL Open Font License 1.1 | |
 
-Both website fonts are free and **self-hosted** from `public/fonts/` (latin subset, with
-their licence files); no page loads fonts from Google or any other outside server.
+Noto Sans is free and **self-hosted** (`public/fonts/fonts.css`, latin and latin-ext);
+no page loads fonts from Google or any other outside server.
 
 For Pijin or local-language materials, have fluent local speakers review the wording, and
 don't assume one translation fits every community (team guide).
@@ -216,8 +200,8 @@ don't assume one translation fits every community (team guide).
 
 - Use `logo-full-black.pdf` or `logo-icon-black.pdf`: vector, so they scale to any size
   above the minimum, in one solid colour with no gradients or tints. Every shape is a
-  solid fill or a stroke. The thinnest are the letters of "ASSOCIATION" (1.8 units of
-  568, [§2.5](#25-minimum-sizes)), and they set the full logo's print minimum.
+  solid fill or a stroke. The thinnest are the letters of "ASSOCIATION" (about 1.9 units of
+  596, [§2.5](#25-minimum-sizes)), and they set the full logo's print minimum.
 - For a single spot colour (for example only green ink), print the black file in that
   ink.
 - For white ink, or a logo knocked out of a dark printed area, use the white files. The

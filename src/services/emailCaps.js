@@ -33,6 +33,28 @@
 // above SRCA's real traffic (a few inquiries a day): someone who writes in twice in a
 // day still gets both replies, and only a flood is cut off.
 //
+// Final polish (R11, R12, R14, R27):
+//   - the security alerts (lockout and wrong-code alerts, to the person and to admins)
+//     at most 3 an hour per account they are about (`perRelated`: the email_log
+//     related row, which the sender sets to the account), and 3 an hour to one address
+//     when no account is named. Category `account`: never suppressed, but capped, so a
+//     stranger guessing passwords cannot flood an inbox;
+//   - project updates 3 a day to one address (one email per project per evening, so a
+//     person following three projects gets all three) and 200 an hour in all. "A day"
+//     is a 20-hour window (PROJECT_UPDATE_WINDOW_HOURS), shorter than the 24 hours
+//     between two evening runs: with 24 hours, yesterday's sends (a few hundred
+//     milliseconds into that run) would still count at the same moment of today's run.
+//     The job (services/project-follow.js) sends the most-behind follows first, so a
+//     follower of four projects gets the capped one first the next evening;
+//   - the quarterly report: per hour, the report's own throttle (1 a second by
+//     default, 3,600 an hour), and a daily ceiling (QUARTERLY_DAILY_MAX) that leaves at
+//     least half of SES's 24-hour quota for account mail even at the quota SRCA will be
+//     given out of the sandbox (Julian's checklist reads the real Max24HourSend). A
+//     capped report recipient is retried later by the report's job (only sent/logged
+//     count as done).
+// Only counted sends ('sent', and 'logged' in log mode) use up a cap: a suppressed or
+// held email delivered nothing.
+//
 // Off in the test environment unless a test turns them on (setEmailCapsForTests): test
 // files send hundreds of inquiries within the hour and assert on each auto-reply.
 
@@ -43,6 +65,21 @@ import logger from '../logger.js';
 /** The staff alert templates that share one per-person budget (see above). */
 export const STAFF_ALERT_TEMPLATES = Object.freeze(['inquiry_notification', 'field_help_notification', 'entries_to_review', 'application_notification']);
 const STAFF_ALERTS = Object.freeze({ perAddress: Object.freeze({ max: 30, hours: 1 }), sharedWith: STAFF_ALERT_TEMPLATES });
+
+/** R27's security alerts: at most 3 an hour about one account (and to one address). */
+export const SECURITY_ALERT_TEMPLATES = Object.freeze(['lockout_alert', 'lockout_alert_admin', 'wrong_code_alert', 'wrong_code_alert_admin']);
+/**
+ * The quarterly report's daily ceiling: half of 50,000, the 24-hour quota SES gives a
+ * production account by default, so account mail always keeps the other half.
+ */
+export const QUARTERLY_DAILY_MAX = 25_000;
+/** Per hour: the report's default throttle of one email a second (R14). */
+export const QUARTERLY_HOURLY_MAX = 3_600;
+/**
+ * The project updates' per-address window: shorter than the 24 hours between two runs
+ * of the evening job (18:00 staff time), so one run's sends never count in the next.
+ */
+export const PROJECT_UPDATE_WINDOW_HOURS = 20;
 
 /**
  * template key → { perAddress?: {max, hours}, overall?: {max, hours}, sharedWith?: keys }.
@@ -60,6 +97,14 @@ export const EMAIL_CAPS = Object.freeze({
   // per account per day already, services/users.js): bursts are capped per admin.
   sign_in_alert: { perAddress: { max: 10, hours: 1 } },
   ...Object.fromEntries(STAFF_ALERT_TEMPLATES.map((key) => [key, STAFF_ALERTS])),
+  // The person's and the admins' copies count separately (each is about one account),
+  // and the lockout and wrong-code alerts of one copy count together.
+  lockout_alert: { perRelated: { max: 3, hours: 1 }, perAddress: { max: 3, hours: 1 }, sharedWith: ['lockout_alert', 'wrong_code_alert'] },
+  wrong_code_alert: { perRelated: { max: 3, hours: 1 }, perAddress: { max: 3, hours: 1 }, sharedWith: ['lockout_alert', 'wrong_code_alert'] },
+  lockout_alert_admin: { perRelated: { max: 3, hours: 1 }, sharedWith: ['lockout_alert_admin', 'wrong_code_alert_admin'] },
+  wrong_code_alert_admin: { perRelated: { max: 3, hours: 1 }, sharedWith: ['lockout_alert_admin', 'wrong_code_alert_admin'] },
+  project_update: { perAddress: { max: 3, hours: PROJECT_UPDATE_WINDOW_HOURS }, overall: { max: 200, hours: 1 } },
+  quarterly_report: { perAddress: { max: 2, hours: 24 }, overall: { max: QUARTERLY_HOURLY_MAX, hours: 1 }, daily: { max: QUARTERLY_DAILY_MAX, hours: 24 } },
 });
 
 let enabled = !config.isTest;
@@ -73,27 +118,48 @@ export function setEmailCapsForTests(on) {
  * Would sending this template to this address go over a cap?
  * @param {string} templateKey
  * @param {string} to
- * @param {import('knex').Knex} [conn]
- * @returns {Promise<null|'per_address'|'overall'>} null when it may be sent
+ * @param {{related?: {type: string, id: string|number}, conn?: import('knex').Knex}|import('knex').Knex} [opts]
+ *   related: what the email is about (the per-account caps of the security alerts)
+ * @returns {Promise<null|'per_address'|'per_related'|'overall'|'daily'>} null when it may be sent
  */
-export async function emailCapReached(templateKey, to, conn = db) {
+export async function emailCapReached(templateKey, to, opts = {}) {
+  // An older call shape passed the connection itself as the third argument.
+  const { related = null, conn = db } = typeof opts === 'function' ? { conn: opts } : (opts ?? {});
   const cap = enabled ? EMAIL_CAPS[templateKey] : null;
   if (!cap) return null;
-  const hours = Math.max(cap.perAddress?.hours ?? 0, cap.overall?.hours ?? 0);
+  const perRelated = cap.perRelated && related ? cap.perRelated : null;
+  // Without an account named, the per-account cap counts per address instead.
+  const perAddress = cap.perAddress ?? (cap.perRelated && !related ? cap.perRelated : null);
+  const hours = Math.max(perAddress?.hours ?? 0, perRelated?.hours ?? 0, cap.overall?.hours ?? 0, cap.daily?.hours ?? 0);
   const templates = cap.sharedWith ?? [templateKey];
   try {
     // ix_email_log_created_at limits the scan to the window; to_email is citext, so
     // the address matches whatever its capitals.
     const { rows } = await conn.raw(
       `select count(*) filter (where to_email = ? and created_at > now() - make_interval(hours => ?))::int as to_address,
-              count(*) filter (where created_at > now() - make_interval(hours => ?))::int as overall
+              count(*) filter (where related_type is not distinct from ? and related_id is not distinct from ?
+                                 and created_at > now() - make_interval(hours => ?))::int as related,
+              count(*) filter (where created_at > now() - make_interval(hours => ?))::int as overall,
+              count(*) filter (where created_at > now() - make_interval(hours => ?))::int as daily
          from email_log
-        where template_key in (${templates.map(() => '?').join(', ')}) and status <> 'failed' and created_at > now() - make_interval(hours => ?)`,
-      [to, cap.perAddress?.hours ?? 0, cap.overall?.hours ?? 0, ...templates, hours],
+        where template_key in (${templates.map(() => '?').join(', ')}) and status in ('sent', 'logged') and created_at > now() - make_interval(hours => ?)`,
+      [
+        to,
+        perAddress?.hours ?? 0,
+        related?.type ?? null,
+        related ? String(related.id) : null,
+        perRelated?.hours ?? 0,
+        cap.overall?.hours ?? 0,
+        cap.daily?.hours ?? 0,
+        ...templates,
+        hours,
+      ],
     );
-    const { to_address: toAddress, overall } = rows[0];
-    if (cap.perAddress && toAddress >= cap.perAddress.max) return 'per_address';
-    if (cap.overall && overall >= cap.overall.max) return 'overall';
+    const r = rows[0];
+    if (perAddress && r.to_address >= perAddress.max) return 'per_address';
+    if (perRelated && r.related >= perRelated.max) return 'per_related';
+    if (cap.overall && r.overall >= cap.overall.max) return 'overall';
+    if (cap.daily && r.daily >= cap.daily.max) return 'daily';
     return null;
   } catch (err) {
     // The count is a guard, not the email's purpose: if it can't be read, send.

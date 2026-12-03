@@ -38,7 +38,7 @@ import {
 import { getProject } from '../../services/projects.js';
 import { consentChoiceLabel, staffTimeZoneSetting } from '../../services/consent.js';
 import { staffToday } from '../../services/checkins.js';
-import { staffDateFormatter, formErrors, parseIdParam } from './businesses.js';
+import { openProjectOnly, staffDateFormatter, formErrors, parseIdParam } from './businesses.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -52,8 +52,12 @@ const canPublish = requireCan('website.publish');
 /** The project head the story pages share: name and the way back to its page. */
 async function projectLocals(req, projectId) {
   const project = await getProject(projectId);
-  return { project, canEdit: can(req.user, 'projects.edit'), backHref: `/admin/projects/${project.id}#stories` };
+  // R18: a project in Recently deleted reaches here for admins only, read-only.
+  const deleted = Boolean(project.deletedAt);
+  return { project, projectDeleted: deleted, canEdit: can(req.user, 'projects.edit') && !deleted, backHref: `/admin/projects/${project.id}#stories` };
 }
+
+router.use('/projects/:id/stories', openProjectOnly);
 
 const GUIDE = 'stories-and-business-profiles';
 
@@ -153,7 +157,7 @@ router.post('/projects/:id/stories', canEdit, canConsent, async (req, res) => {
 async function renderStory(req, res, projectId, storyId, { values, errors = {} } = {}) {
   if (Object.keys(errors).length) res.status(422);
   const [locals, story, fmt] = await Promise.all([projectLocals(req, projectId), getStory(storyId, { projectId }), staffDateFormatter()]);
-  const userCanPublish = can(req.user, 'website.publish');
+  const userCanPublish = can(req.user, 'website.publish') && !locals.projectDeleted;
   return render(res, 'edit', {
     ...locals,
     title: `${locals.project.name}: ${story.title || 'story'}`,
@@ -215,7 +219,8 @@ router.post('/projects/:id/stories/:storyId', canEdit, async (req, res) => {
   }
 });
 
-router.post('/projects/:id/stories/:storyId/unpublish', canPublish, async (req, res) => {
+// D4: the area's own capability in front of website.publish.
+router.post('/projects/:id/stories/:storyId/unpublish', canEdit, canPublish, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const storyId = parseStoryParam(req.params.storyId);
   const out = await unpublishStory(storyId, { req, projectId });

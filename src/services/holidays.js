@@ -1,11 +1,14 @@
-// US public holidays and business days (§9.4, §9.13, §12, §14).
+// Solomon Islands public holidays and business days (§9.4, §9.13, §12, §14).
 //
 // SRCA promises inquirers a reply within a number of *business* days (Settings →
-// Inquiry response limit, 5 by default), and the staff who keep that promise work in
-// the US. Business days are the Settings "Business days" weekdays, read in the staff
-// time zone, minus US public holidays. The holidays come from an external API once a
-// day (refreshHolidays, job holidays.refresh) and are read from the `holidays` table,
-// never from the API during a request.
+// Inquiry response limit, 5 by default). Business days are the Settings "Business
+// days" weekdays, read in the staff time zone (Solomon Islands time), minus the
+// Solomon Islands' public holidays (final polish R35, call 25: SRCA works in the
+// Solomon Islands; before, US holidays were skipped). The holidays come from an
+// external API once a day (refreshHolidays, job holidays.refresh) and are read from the
+// `holidays` table, never from the API during a request. The table's key includes the
+// country, and every read filters on HOLIDAY_COUNTRY, so US rows stored before the
+// switch are kept and simply no longer read (no schema change).
 //
 // Failure handling (§14): a refresh that fails keeps whatever is stored, and a
 // calendar that cannot read the table counts weekends only. Business-day answers
@@ -23,8 +26,8 @@ import { getSetting } from './settings.js';
 
 const log = logger.child({ component: 'holidays' });
 
-/** The country whose public holidays are skipped: SRCA's staff office is in the US (§1.1). */
-export const HOLIDAY_COUNTRY = 'US';
+/** The country whose public holidays are skipped: the Solomon Islands (final polish R35). */
+export const HOLIDAY_COUNTRY = 'SB';
 export const HOLIDAYS_API = 'https://nagerholidays.com/api/v4/Holidays';
 export const HOLIDAYS_LEGACY_API = 'https://date.nager.at/api/v3/PublicHolidays';
 /** §14: one slow answer must not hold the job (and a pooled connection) for long. */
@@ -239,7 +242,7 @@ async function storedHolidayDates() {
 
 /**
  * The live calendar: Settings → Staff time zone and Business days (§9.13), and the
- * stored US public holidays. Settings are re-read on every call (settings.js caches
+ * stored Solomon Islands public holidays. Settings are re-read on every call (settings.js caches
  * them for seconds), so a changed setting applies at once.
  * @returns {Promise<BusinessCalendar>}
  */
@@ -322,9 +325,9 @@ export async function responseOverdueCutoff({ now = new Date(), calendar, days }
  * The holidays in one API answer, read defensively: the body must be a list; each
  * entry needs a real calendar day in the requested year; the name is `name`, else
  * `localName`, else a neutral word. Only nationwide public holidays are kept (v4
- * `nationalHoliday` and `holidayTypes`, v3 `global` and `types`): a day off in some
- * states only (Good Friday, Lincoln's Birthday) or a bank-only one is a normal working
- * day for most US staff. An entry missing those flags is kept, so a slimmer answer
+ * `nationalHoliday` and `holidayTypes`, v3 `global` and `types`): a day off in one
+ * province only (a Province Day) or a bank-only one is a normal working day for most
+ * of the team. An entry missing those flags is kept, so a slimmer answer
  * still counts its holidays. Two entries on one day keep the first name.
  * @param {unknown} body parsed JSON
  * @param {number} year
@@ -369,11 +372,13 @@ async function fetchYear(year, timeoutMs) {
     try {
       // External API call (§14, the course's external API requirement): Nager.Date's
       // public holidays, free and keyless. It exists so the inquiry response limit and
-      // the overdue flag count business days the way US staff actually work, skipping
-      // federal holidays, without anyone typing a holiday list in each year. It runs
-      // only in the daily job, never in a request, with a 5 s timeout per call.
+      // the overdue flag count business days the way SRCA's team in the Solomon
+      // Islands actually works, skipping its public holidays, without anyone typing a
+      // holiday list in each year. It runs only in the daily job (gated by
+      // HOLIDAYS_FETCH: production only by default), never in a request, with a 5 s
+      // timeout per call.
       const holidays = parseHolidays(await fetchJson(url, timeoutMs), year);
-      // Every US year has public holidays; an empty list is a broken answer, and
+      // Every year has public holidays; an empty list is a broken answer, and
       // storing it would look like a successful refresh.
       if (!holidays.length) throw new Error('the answer listed no public holidays');
       return { source, holidays };
@@ -437,7 +442,7 @@ export async function refreshHolidays({ now = new Date(), years, timeoutMs = FET
   return { ok, years: results };
 }
 
-/** True when no US holiday is stored at all: the boot-time check for a first refresh (§12). */
+/** True when no holiday of HOLIDAY_COUNTRY is stored: the boot-time check for a first refresh (§12). */
 export async function holidaysMissing() {
   const row = await db('holidays').where({ country_code: HOLIDAY_COUNTRY }).first(db.raw('1 as one'));
   return !row;

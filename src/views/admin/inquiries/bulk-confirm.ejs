@@ -1,0 +1,9 @@
+<%#
+  Inquiries → Select more: the confirmation page for an action that needs a fresh
+  sign-in code (Delete on Messages or Contacts; FINAL_POLISH_PROMPT D1). Reached by GET
+  behind requireRecentMfa(15); posts the same choice with confirmed=1, and the POST
+  checks the code again. The words and the form are the shared partial.
+  Locals: tabs, currentTab, choice, post, names.
+%>
+<%- include('../../partials/admin/page-header', { title: choice.words.title, tabs, currentTab: locals.currentTab, help: locals.guideAnchor ?? 'answering-an-inquiry', back: { href: choice.back, label: 'Back to the list' } }) %>
+<%- include('../../partials/admin/bulk-confirm', { choice, post, names }) %>

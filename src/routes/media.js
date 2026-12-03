@@ -142,6 +142,44 @@ function matchesEtag(header, etag) {
   });
 }
 
+/**
+ * A field photo that is not approved yet (or was rejected) is review material: only
+ * entries.view sees it, so a Website editor cannot fetch one by its id (final polish D4,
+ * R23). Someone who is also field staff still sees their own through the field rule.
+ * Approved ones are in the Website's photo library already.
+ */
+function reviewOnlyFor(user, meta) {
+  return meta.kind === 'field_photo' && meta.review_status !== 'approved' && !can(user, 'entries.view');
+}
+
+/**
+ * An ASCII-only slug of a document's title and year: lower case letters, digits and
+ * hyphens, at most 80 characters, so the quoted filename needs no escaping.
+ * @param {string} title
+ * @param {number|null} year
+ */
+export function documentFileSlug(title, year) {
+  const ascii = (t) => String(t ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  let slug = ascii(title).slice(0, 80).replace(/-+$/, '');
+  if (year != null && !new RegExp(`(^|-)${year}(-|$)`).test(slug)) slug = slug ? `${slug}-${year}` : String(year);
+  return slug;
+}
+
+/**
+ * The download name of a PDF: from its Reports and documents row when it has one (a
+ * public answer only ever names a published row; staff may get an unpublished one's),
+ * otherwise srca-<id>.pdf.
+ * @param {string} mediaId
+ * @param {'public'|'private'} visibility
+ */
+async function pdfFileName(mediaId, visibility) {
+  const q = db('public_documents').where({ media_id: mediaId });
+  if (visibility === 'public') q.where({ is_published: true });
+  const doc = await q.orderBy([{ column: 'is_published', order: 'desc' }, { column: 'id', order: 'asc' }]).first('title', 'period_year');
+  const slug = doc ? documentFileSlug(doc.title, doc.period_year ?? null) : '';
+  return slug ? `srca-${slug}.pdf` : `srca-${mediaId}.pdf`;
+}
+
 router.get('/media/:id', mediaLimit, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) throw notFound();
@@ -158,6 +196,7 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       'm.mime_type',
       'm.sha256',
       'm.kind',
+      'm.review_status',
       'm.uploaded_by',
       'm.deleted_at',
       db.raw('(u.media_id is not null) as is_public'),
@@ -175,10 +214,12 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
     // Never public (media_help_pictures_private); Team → Field app help, or its sender
     // while it is not deleted.
     if (req.user && (can(req.user, 'team.manage') || (meta.uploaded_by != null && meta.uploaded_by === req.user.id && meta.deleted_at == null))) visibility = 'private';
-  } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
+  } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES) && !reviewOnlyFor(req.user, meta)) {
     if (can(req.user, 'board.view') || !(await isBoardFile(db, meta.id))) visibility = 'private';
   }
   else if (req.user && req.user.roles.length && (await fieldUserMaySee(req.user.id, meta.id))) visibility = 'private';
+  // Staff refused only by the review rule are told so (403), like any admin guard.
+  if (!visibility && req.user && hasRole(req.user, ...ADMIN_SITE_ROLES) && reviewOnlyFor(req.user, meta)) throw new HttpError(403, 'forbidden');
   if (!visibility) throw notFound();
 
   // PDFs and seeded SVGs have no thumbnail; their thumb request gets the file itself.
@@ -238,8 +279,10 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
   }
   res.set('Content-Type', type);
   res.set('Content-Length', String(blob.bytes.length));
-  // A PDF is always downloaded, never rendered inline on this origin (§11.4).
-  if (meta.mime_type === 'application/pdf') res.set('Content-Disposition', `attachment; filename="srca-${meta.id}.pdf"`);
+  // A PDF is always downloaded, never rendered inline on this origin (§11.4). One that a
+  // Reports and documents row uses is named after its title and year (final review:
+  // "srca-annual-report-2025.pdf", not a UUID); any other keeps srca-<id>.pdf.
+  if (meta.mime_type === 'application/pdf') res.set('Content-Disposition', `attachment; filename="${await pdfFileName(meta.id, visibility)}"`);
   return res.status(200).end(blob.bytes);
 });
 

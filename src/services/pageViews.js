@@ -20,6 +20,7 @@ import logger from '../logger.js';
 import { dayIn } from './holidays.js';
 import * as publicRoutes from '../routes/public.js';
 import { dayLabel } from '../admin/charts.js';
+import { liveProjectSql } from './project-state.js';
 
 /** SRCA's office day (brief 2.11): page views are dated in Solomon Islands time. */
 export const PAGE_VIEW_TIME_ZONE = 'Pacific/Guadalcanal';
@@ -265,7 +266,8 @@ export async function topProjects({ from, to, limit = 5 }) {
   const { rows } = await db.raw(
     `select p.id, p.name, p.slug, sum(v.views)::int as views
        from page_view_counts v join projects p on v.path = '/projects/' || p.slug
-      where v.day between ? and ?
+      where v.day between ? and ? and ${liveProjectSql('p')}
+        and (srca_show_example_data() or not p.is_example)
       group by p.id order by views desc, p.name limit ?`,
     [from, to, limit],
   );

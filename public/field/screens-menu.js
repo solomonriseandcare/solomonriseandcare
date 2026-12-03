@@ -8,19 +8,22 @@ import { t, isDraft, LANGUAGES } from './strings.js';
 import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, requiredMark, formatTime, todayISO } from './ui.js';
 import { icon } from './icons.js';
 import { state, hooks, projectById, me, load } from './state.js';
-import { mineEntries, mineCounts, MINE_FILTERS } from './entries.js';
+import { mineGroups, fixCount as fixCountOf } from './entries.js';
 import { needsYou, checkinHref } from './todo.js';
 import { prefs, setPref, TEXT_SIZES } from './prefs.js';
 import { helpProblems, HELP_MAX } from './form-rules.js';
 import { entryCard, projectPicture, FORM_ICON, whatWords, whenWords, kindWords } from './screens-projects.js';
-import { setPhotoTarget } from './screens-forms.js';
+import { setPhotoTarget, photoTiles } from './screens-forms.js';
 import { APP_VERSION } from './version.js';
 
 // ---------------------------------------------------------------------------------
 // Counts the top bar and the menu show
 
 export const todoCount = () => state.todo.length;
-export const fixCount = () => mineCounts(state.entries).fix;
+/** The Menu's count on Your entries: the Fix group's entries that need the worker (not "Not used"). */
+/** The projects on this phone, for Your entries' groups (a sent-back entry of another can't be fixed). */
+const onPhone = () => ({ projectIds: state.projects.map((p) => p.id) });
+export const fixCount = () => fixCountOf(state.entries, onPhone());
 /** The Menu's dot (brief §1.1): something needs the worker. */
 export const menuNeedsYou = () => needsYou(state.todo, todayISO()) || state.summary.errors > 0 || state.authState === 'signed_out';
 
@@ -118,41 +121,145 @@ export function renderTodo(el) {
 // ---------------------------------------------------------------------------------
 // Your entries
 
-const FILTER_ICON = { fix: ['bad', 'bad'], waiting: ['wait', 'wait'], approved: ['ok', 'ok'] };
+// The three groups' colour, icon and words (call 23, FE §3.2, DS 7.8).
+const GROUP_LOOK = { fix: ['bad', 'bad'], waiting: ['wait', 'wait'], approved: ['ok', 'ok'] };
 
+/** Remember which groups are open (IndexedDB meta mineOpen), for this phone. */
+function saveOpen() {
+  meta.set('mineOpen', { ...state.mineOpen }).catch(() => {});
+}
+
+/**
+ * Your entries: exactly three collapsible groups, Fix (red), Waiting (brown) and
+ * Approved (green), each a solid bar in its colour with white words, its icon and its
+ * count. The bar is a button (aria-expanded, aria-controls) that opens and closes its
+ * box in place: nothing is redrawn and the focus stays on it. An empty group is only
+ * its bar, with no button ("None" for screen readers). Which groups are open is kept
+ * on the phone; all three are open the first time. Rejected and withdrawn entries sit
+ * at the foot of Fix under "Not used", read-only and outside its count. A sync redraw
+ * keeps the open groups and the focus (data-group).
+ */
 export function renderMine(el) {
-  const counts = mineCounts(state.entries);
-  const filter = MINE_FILTERS.includes(state.mineFilter) ? state.mineFilter : 'all';
-  const list = mineEntries(state.entries, filter);
+  const focused = document.activeElement?.closest?.('[data-testid="mine-group-toggle"]')?.dataset.group ?? null;
+  const groups = mineGroups(state.entries, onPhone());
   fill(
     el,
-    h(
-      'div',
-      { class: 'chips', role: 'group', 'aria-label': t('mine.filters') },
-      MINE_FILTERS.map((f) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: ['chip', f === filter ? 'is-on' : null],
-            'aria-pressed': f === filter ? 'true' : 'false',
-            data: { testid: 'mine-filter', filter: f },
-            on: {
-              click: () => {
-                state.mineFilter = f;
-                renderMine(el);
-                el.querySelector(`[data-filter="${f}"]`)?.focus();
+    groups.map((g) => {
+      const [ic, cls] = GROUP_LOOK[g.key];
+      const listId = `mine-list-${g.key}`;
+      const empty = !g.entries.length && !g.notUsed.length;
+      const open = state.mineOpen[g.key] !== false;
+      const words = [
+        h('span', { class: 'mgroup__icon', 'aria-hidden': 'true' }, icon(ic)),
+        h('span', { class: 'mgroup__word', text: t(`mine.${g.key}`) }),
+        h('span', { class: 'mgroup__count', 'aria-hidden': empty ? 'true' : null, data: { testid: 'mine-count' }, text: String(g.count) }),
+        empty ? h('span', { class: 'sr-only', text: t('mine.none') }) : null,
+      ];
+      const box = empty
+        ? null
+        : h(
+            'div',
+            { id: listId, class: 'mgroup__box', data: { testid: 'mine-group-list' }, hidden: !open },
+            g.entries.length ? h('ul', { class: 'entries entries--mine', role: 'list' }, g.entries.map((e) => entryCard(e, { showProject: true, extra: e.status === 'error' ? failedActions(e) : null }))) : null,
+            g.notUsed.length
+              ? [
+                  h('h3', { class: 'mgroup__sub', id: 'mine-not-used', data: { testid: 'mine-not-used' }, text: t('mine.notUsed') }),
+                  h(
+                    'ul',
+                    { class: 'entries entries--mine entries--notused', role: 'list', 'aria-labelledby': 'mine-not-used' },
+                    g.notUsed.map((e) => entryCard(e, { showProject: true, extra: e.gone ? h('p', { class: 'why__text', data: { testid: 'entry-gone' }, text: t('mine.notAssigned') }) : null })),
+                  ),
+                ]
+              : null,
+          );
+      const bar = empty
+        ? h('span', { class: 'mgroup__bar' }, words)
+        : h(
+            'button',
+            {
+              type: 'button',
+              class: 'mgroup__bar mgroup__toggle',
+              'aria-expanded': open ? 'true' : 'false',
+              'aria-controls': listId,
+              data: { testid: 'mine-group-toggle', group: g.key },
+              on: {
+                click: (e) => {
+                  const btn = e.currentTarget;
+                  const now = btn.getAttribute('aria-expanded') !== 'true';
+                  btn.setAttribute('aria-expanded', now ? 'true' : 'false');
+                  document.getElementById(listId).hidden = !now;
+                  state.mineOpen = { ...state.mineOpen, [g.key]: now };
+                  saveOpen();
+                },
               },
             },
-          },
-          FILTER_ICON[f] ? h('span', { class: `st st--small st--${FILTER_ICON[f][1]}`, 'aria-hidden': 'true' }, icon(FILTER_ICON[f][0])) : null,
-          h('span', { text: t(`mine.${f}`) }),
-          h('span', { class: 'chip__count', data: { testid: 'mine-count' }, text: String(counts[f]) }),
-        ),
-      ),
-    ),
-    list.length ? h('ul', { class: 'entries entries--mine', role: 'list', data: { testid: 'mine-list' } }, list.map((e) => entryCard(e, { showProject: true }))) : h('p', { class: 'empty', data: { testid: 'mine-empty' }, text: t('mine.empty') }),
+            words,
+            h('span', { class: 'mgroup__chev', 'aria-hidden': 'true' }, icon('chevron')),
+          );
+      return h(
+        'section',
+        { class: ['mgroup', `mgroup--${cls}`, empty ? 'mgroup--empty' : null, open ? 'is-open' : null], data: { testid: 'mine-group', group: g.key, count: g.count } },
+        h('h2', { class: 'mgroup__h' }, bar),
+        box,
+      );
+    }),
   );
+  if (focused) el.querySelector(`[data-testid="mine-group-toggle"][data-group="${focused}"]`)?.focus();
+}
+
+/**
+ * Send again and Delete on an entry SRCA refused ("Couldn't send"; LE C.1 #2), as
+ * Contact us offers for a message: Send again puts a fresh copy in the outbox with a
+ * new id (so a clash on the id cannot repeat), Delete asks first.
+ */
+function failedActions(e) {
+  // D8: a project made a draft or deleted (or the worker taken off it) refuses the post
+  // with not_assigned; say so, so Delete is an informed choice.
+  const why = h('p', { class: 'why__text', data: { testid: 'entry-refused' }, text: t(e.lastError === 'not_assigned' ? 'mine.notAssigned' : 'mine.refused') });
+  return h(
+    'div',
+    { class: 'failed-help__actions' },
+    why,
+    h('button', { type: 'button', class: 'linkbtn', data: { testid: 'entry-retry' }, on: { click: () => retryPost(e.outboxId) } }, t('contact.sendAgain')),
+    h('button', { type: 'button', class: 'linkbtn linkbtn--danger', data: { testid: 'entry-delete' }, on: { click: () => deletePost(e.outboxId) } }, t('form.delete')),
+  );
+}
+
+async function retryPost(outboxId) {
+  const r = state.outbox.reports.find((x) => x.id === outboxId);
+  if (!r) return;
+  const id = crypto.randomUUID();
+  const payload = r.payload.revisionOf ? { ...r.payload, revisionId: id } : r.payload;
+  const copy = { ...r, id, payload, state: 'saved', attempts: 0, lastError: null, sentAt: null };
+  const photos = state.outbox.photos.filter((p) => p.reportId === r.id);
+  try {
+    await tx([S.reports, S.photos], 'readwrite', (s) => {
+      s[S.reports].delete(r.id);
+      s[S.reports].put(copy);
+      for (const p of photos) s[S.photos].put({ ...p, reportId: id, state: p.state === 'error' ? 'waiting' : p.state });
+    });
+  } catch {
+    toast(t('form.failed'));
+    return;
+  }
+  await load();
+  await hooks.render();
+  $(`[data-testid="mine-group-toggle"][data-group="waiting"]`)?.focus();
+  registerBackgroundSync();
+  runSync({ trigger: 'post', ignoreBackoff: true }).catch(() => {});
+}
+
+async function deletePost(outboxId) {
+  const ok = await ask({ title: t('mine.deleteTitle'), message: t('mine.deleteText'), yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'entry-delete-confirm', danger: true });
+  if (!ok) return;
+  const photos = state.outbox.photos.filter((p) => p.reportId === outboxId).map((p) => p.id);
+  await tx([S.reports, S.photos], 'readwrite', (s) => {
+    s[S.reports].delete(outboxId);
+    for (const id of photos) s[S.photos].delete(id);
+  });
+  await load();
+  await hooks.render();
+  $('[data-testid="mine-group-toggle"][data-group="fix"]')?.focus();
 }
 
 // ---------------------------------------------------------------------------------
@@ -271,7 +378,7 @@ function contactDraft() {
 export function renderContact(el) {
   const who = me();
   const c = contactDraft();
-  const grid = h('div', { class: 'add-photos', id: 'photos' });
+  const grid = h('div', { class: 'add-photos', id: 'photos', role: 'group', 'aria-labelledby': 'contact-picture-label' });
   const drawGrid = () =>
     fill(
       grid,
@@ -300,9 +407,8 @@ export function renderContact(el) {
           ),
         ),
       ),
-      c.photos.length
-        ? null
-        : h('button', { type: 'button', class: 'add-photos__slot', id: 'add-photo', 'aria-label': t('contact.addPicture'), data: { testid: 'contact-add-picture' }, on: { click: () => (state.storage === 'full' ? toast(t('form.phoneFull')) : $('#photo-input-one').click()) } }, icon('camera')),
+      // Take photo and Choose photo (R44), as on the forms.
+      c.photos.length ? null : photoTiles({ one: true, testids: ['contact-take-picture', 'contact-add-picture'] }),
       h('p', { class: 'add-photos__busy', id: 'photo-busy', role: 'status', hidden: true }),
     );
   drawGrid();
@@ -328,7 +434,7 @@ export function renderContact(el) {
       requiredMark(),
     ),
     h('p', { class: 'field__error', id: 'message-err', hidden: true }),
-    h('p', { class: 'f', text: t('contact.picture') }),
+    h('p', { class: 'f', id: 'contact-picture-label', text: t('contact.picture') }),
     grid,
     h('button', { type: 'button', class: 'btn btn--send', data: { testid: 'contact-send' }, on: { click: () => saveHelp() } }, icon('send'), h('span', { text: t('form.send') })),
   );

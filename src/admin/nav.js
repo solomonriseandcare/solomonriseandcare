@@ -38,7 +38,9 @@ import * as guide from './nav/guide.js';
  * @property {string[]} [aliases]    other live prefixes that belong to this area
  * @property {BadgeKey[]} [badges]   summed into the sidebar badge
  * @property {string|null} guide     heading id in docs/ADMIN_GUIDE.md
- * @property {NavTab[]} [tabs]
+ * @property {NavTab[]} [tabs]       a tab with `pending: true` is declared but not shown yet
+ *   (final polish: its screen is built by a lane; the lane, or integration at its merge,
+ *   removes the flag when the route answers)
  */
 
 const MODULES = [dashboard, inquiries, projects, website, board, team, activity, data, spending, settings, guide];
@@ -52,6 +54,11 @@ const freezeItem = (i) =>
     tabs: Object.freeze((i.tabs ?? []).map((t) => Object.freeze({ ...t, capabilities: Object.freeze([...t.capabilities]) }))),
     guide: i.guide ?? null,
   });
+
+/** Whether an area's tab is declared but its screen is not built yet (`pending: true`). */
+export function tabPending(item, key) {
+  return Boolean(item?.tabs?.find((t) => t.key === key)?.pending);
+}
 
 /** The sidebar, in the brief's order. @type {ReadonlyArray<Readonly<NavItem>>} */
 export const ADMIN_NAV = Object.freeze(MODULES.map((m) => freezeItem(m.item)));
@@ -119,7 +126,7 @@ export function areaForPath(urlPath) {
  * @returns {Array<{key: string, label: string, href: string, current: boolean, badge: BadgeKey|null}>}
  */
 export function tabsFor(user, item, urlPath) {
-  const visible = item.tabs.filter((t) => t.capabilities.some((c) => can(user, c)));
+  const visible = item.tabs.filter((t) => !t.pending && t.capabilities.some((c) => can(user, c)));
   if (visible.length < 2) return [];
   const p = trimPath(urlPath);
   let current = null;
@@ -133,6 +140,33 @@ export function tabsFor(user, item, urlPath) {
   }
   if (!current) current = visible.find((t) => trimPath(t.href) === trimPath(item.href))?.key ?? null;
   return visible.map((t) => ({ key: t.key, label: t.label, href: t.href, current: t.key === current, badge: t.badge ?? null }));
+}
+
+/**
+ * Where this person's admin starts: the Dashboard for those who may see it, otherwise
+ * the first area of the sidebar they can open (a Website editor: the Website), and
+ * Settings when nothing else is open. Null for someone who cannot use the admin.
+ * @returns {string|null}
+ */
+export function adminHomeFor(user) {
+  if (!can(user, 'admin.home')) return null;
+  const first = ADMIN_NAV.find((i) => canOpen(user, i));
+  return first ? first.href : navItem('settings').href;
+}
+
+/**
+ * The roles that may open an area (or a capability), in words, for the 403 page:
+ * "Admins", "Admins and View only accounts". Admin-site roles only (field staff never
+ * open the admin).
+ * @param {string[]} capabilities any one is enough
+ * @returns {string|null}
+ */
+export function whoCanOpen(capabilities) {
+  const roles = ROLE_ORDER.filter((r) => r !== 'field' && capabilities.some((c) => can({ roles: [r] }, c)));
+  if (!roles.length) return null;
+  const words = roles.map((r) => (r === 'admin' ? 'admins' : `${ROLE_LABELS[r]} accounts`));
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+  return `${list[0].toUpperCase()}${list.slice(1)}`;
 }
 
 /** How the admin names this person's role: the most powerful one they hold. */
@@ -158,7 +192,9 @@ export function initials(text) {
 
 /**
  * @typedef {object} AdminShell
- * @property {Array<{key, label, href, icon, group, current: boolean, badges: string[], badge: null|{count: number, display: string, text: string}}>} items
+ * @property {Array<{key, label, href, icon, group, locked: boolean, current: boolean, badges: string[], badge: null|{count: number, display: string, text: string}}>} items
+ *   every area for someone who may use the admin, `locked` when they cannot open it
+ * @property {string|null} home  where their admin starts (adminHomeFor)
  * @property {null|{key, label, guide, tabs: Array<{key, label, href, current, count: number|null, countText: string|null, badge: BadgeKey|null}>}} area
  * @property {null|{name, initials, roleLabel, accountHref}} me
  * @property {boolean} canUseAdmin
@@ -174,18 +210,28 @@ export function initials(text) {
 export function adminShellFor(user, urlPath) {
   const current = areaForPath(urlPath);
   const mayOpenCurrent = Boolean(current && canOpen(user, current));
-  const items = ADMIN_NAV.filter((i) => canOpen(user, i)).map((i) => ({
-    key: i.key,
-    label: i.label,
-    href: i.href,
-    icon: i.icon,
-    group: i.group,
-    current: mayOpenCurrent && current.key === i.key,
-    badges: i.badges,
-    badge: null,
-  }));
+  // Every area, the ones this person cannot open drawn locked (final polish D4, R23:
+  // "All the other tabs should just be blocked out so they can't click those"). Someone
+  // who cannot use the admin at all (a field-only account) gets no list.
+  const items = can(user, 'admin.home')
+    ? ADMIN_NAV.map((i) => {
+        const locked = !canOpen(user, i);
+        return {
+          key: i.key,
+          label: i.label,
+          href: i.href,
+          icon: i.icon,
+          group: i.group,
+          locked,
+          current: !locked && mayOpenCurrent && current.key === i.key,
+          badges: locked ? [] : i.badges,
+          badge: null,
+        };
+      })
+    : [];
   return {
     items,
+    home: adminHomeFor(user),
     area: mayOpenCurrent
       ? {
           key: current.key,

@@ -25,6 +25,25 @@ const p = (text) => `<p>${text}</p>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 const item = (name, text) => `<strong>${name}</strong> ${text}`;
 
+// SRCA's founders: the fixed cards' defaults and the founders list's first items.
+const FOUNDERS = [
+  {
+    id: 'corey',
+    name: 'Corey Lindley',
+    photo: { src: '/img/about/corey-lindley.jpg', alt: 'Corey Lindley', width: 400, height: 500 },
+    role: 'Co-founder',
+    // SRCA's Founders Bio (CLIENT_CONTENT §3), in full sentences.
+    bio: p('Corey built his career scaling billion-dollar businesses in the wellness industry. He was chief financial officer of Nu Skin Enterprises, and he served as both chief financial officer and chief executive officer of doTERRA International.'),
+  },
+  {
+    id: 'janis',
+    name: 'Janis Lindley',
+    photo: { src: '/img/about/janis-lindley.jpg', alt: 'Janis Lindley', width: 400, height: 500 },
+    role: 'Co-founder',
+    bio: p('Janis founded and supports several charities, including Bridle Up Hope in Mapleton, an equine therapy nonprofit. It blends the healing power of connecting with horses with the principles of The 7 Habits® to create life-changing experiences for girls and women.'),
+  },
+];
+
 export const blocks = [
   ...pageBasics({
     prefix: 'about',
@@ -111,24 +130,14 @@ export const blocks = [
   }),
 
   heading({ key: 'about.founders.heading', page: PAGE, section: 'Our founders', text: 'Our founders' }),
-  ...[
-    {
-      id: 'corey',
-      name: 'Corey Lindley',
-      photo: { src: '/img/about/corey-lindley.jpg', alt: 'Corey Lindley', width: 400, height: 500 },
-      // SRCA's Founders Bio (CLIENT_CONTENT §3), in full sentences.
-      bio: p('Corey built his career scaling billion-dollar businesses in the wellness industry. He was chief financial officer of Nu Skin Enterprises, and he served as both chief financial officer and chief executive officer of doTERRA International.'),
-    },
-    {
-      id: 'janis',
-      name: 'Janis Lindley',
-      photo: { src: '/img/about/janis-lindley.jpg', alt: 'Janis Lindley', width: 400, height: 500 },
-      bio: p('Janis founded and supports several charities, including Bridle Up Hope in Mapleton, an equine therapy nonprofit. It blends the healing power of connecting with horses with the principles of The 7 Habits® to create life-changing experiences for girls and women.'),
-    },
-  ].flatMap((f) => [
+  // The fixed card of each founder. Replaced by the list about.founders.items (below,
+  // final polish R57) once src/views/public/about.ejs draws the cards from the list; the
+  // list's first items copy these blocks' published words and photos, and then these
+  // declarations go (integration), their rows and history kept as for any retired key.
+  ...FOUNDERS.flatMap((f) => [
     { key: `about.founders.${f.id}.photo`, page: PAGE, section: 'Our founders', label: `${f.name}: photo`, type: 'image', default: f.photo, help: 'A portrait the person has agreed to share.' },
     { key: `about.founders.${f.id}.name`, page: PAGE, section: 'Our founders', label: `${f.name}: name`, type: 'text', default: f.name, maxLength: 120, required: true },
-    { key: `about.founders.${f.id}.role`, page: PAGE, section: 'Our founders', label: `${f.name}: role`, type: 'text', default: 'Co-founder', maxLength: 120, required: true },
+    { key: `about.founders.${f.id}.role`, page: PAGE, section: 'Our founders', label: `${f.name}: role`, type: 'text', default: f.role, maxLength: 120, required: true },
     { key: `about.founders.${f.id}.bio`, page: PAGE, section: 'Our founders', label: `${f.name}: short bio`, type: 'rich_text', default: f.bio, maxLength: 1500, required: true, help: 'Two or three sentences.' },
   ]),
 
@@ -219,5 +228,25 @@ export const lists = [
       { name: 'logo', label: 'Logo', type: 'image', help: 'Optional. Their name is shown beside it, so screen readers skip the logo.' },
       { name: 'website', label: 'Website', type: 'text', maxLength: 300, format: 'url', help: 'Optional. Their website, starting with https://' },
     ],
+  },
+  // Final polish R57 (DECISIONS §48's follow-up, call 24): the founder cards as a list,
+  // so SRCA can add or remove a founder in Website → About. Its first two items are the
+  // founders below; when the list is first created they take the published words and
+  // photos of the fixed blocks above (src/services/cms.js syncRegistry), so an edit
+  // made on the live site is kept. Named .items like the partners list, so the item
+  // keys (about.founders.items.<id>.<field>) never collide with the fixed blocks or the
+  // section heading (about.founders.heading).
+  {
+    key: 'about.founders.items',
+    page: PAGE,
+    label: 'Founders',
+    maxItems: 12,
+    fields: [
+      { name: 'name', label: 'Name', type: 'text', maxLength: 120, required: true },
+      { name: 'role', label: 'Role', type: 'text', maxLength: 120, required: true, help: 'For example, "Co-founder".' },
+      { name: 'photo', label: 'Photo', type: 'image', help: 'A portrait the person has agreed to share.' },
+      { name: 'bio', label: 'Short bio', type: 'rich_text', maxLength: 1500, required: true, help: 'Two or three sentences.' },
+    ],
+    defaultItems: FOUNDERS.map(({ name, role, photo, bio }) => ({ name, role, photo, bio })),
   },
 ];

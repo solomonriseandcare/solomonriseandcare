@@ -34,6 +34,15 @@
 //   - a JSON or multipart body (an HTML form can't send JSON at all); and
 //   - the Origin check above whenever the browser sends Origin (it does for these).
 // Without the header, an /api/field request is treated like any other and needs the token.
+//
+// The one-click unsubscribe (final polish D5, RFC 8058) is the single other exemption,
+// and it is narrow: only POST /unsubscribe/<token> whose body is exactly
+// `List-Unsubscribe=One-Click` (form-encoded, or one multipart field) skips the Origin
+// and token checks. Mail programs send it from their own servers, with no cookie and no
+// form, when someone presses their built-in "Unsubscribe" button; the opaque link token
+// (services/email-links.js) is the authorisation, and it can only stop the emails it
+// was made for. The unsubscribe page's own buttons post with the visitor token and the
+// usual Origin check like every other form.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import config from '../config.js';
@@ -185,6 +194,79 @@ function fail(req, reason) {
   return new HttpError(403, 'csrf_failed', 'This form has expired or came from another site. Reload the page and try again.');
 }
 
+// ---------------------------------------------------------------------------------
+// The one-click unsubscribe exemption (D5)
+
+const ONE_CLICK_PATH = /^\/unsubscribe\/[^/]+$/;
+const ONE_CLICK_KEY = 'List-Unsubscribe';
+const ONE_CLICK_VALUE = 'One-Click';
+const MULTIPART_MAX_BYTES = 2048;
+
+/** A parsed form body that is exactly List-Unsubscribe=One-Click. */
+export function isOneClickBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const keys = Object.keys(body);
+  return keys.length === 1 && keys[0] === ONE_CLICK_KEY && body[ONE_CLICK_KEY] === ONE_CLICK_VALUE;
+}
+
+/**
+ * Read a small multipart body (RFC 8058's own example is multipart/form-data) and say
+ * whether it is exactly one field List-Unsubscribe = One-Click. Nothing else in the app
+ * reads this request's body, so consuming the stream here is safe.
+ */
+function readOneClickMultipart(req) {
+  const boundary = /boundary=(?:"([^"]{1,70})"|([^;\s]{1,70}))/i.exec(req.get('Content-Type') ?? '');
+  if (!boundary) return Promise.resolve(false);
+  const b = boundary[1] ?? boundary[2];
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      resolve(ok);
+    };
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MULTIPART_MAX_BYTES) {
+        req.pause();
+        finish(false);
+      } else chunks.push(chunk);
+    });
+    req.on('error', () => finish(false));
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('latin1');
+      const parts = text.split(`--${b}`).slice(1);
+      // One field, then the closing "--".
+      if (parts.length !== 2 || !parts[1].startsWith('--')) return finish(false);
+      const [head, ...rest] = parts[0].replace(/^\r?\n/, '').split(/\r?\n\r?\n/);
+      const value = rest.join('\n\n').replace(/\r?\n$/, '');
+      // Exactly one header line in the part, and it names the field (decision 7): a
+      // second Content-Disposition, or any other header, is not the one-click body.
+      const lines = head.split(/\r?\n/).filter(Boolean);
+      const named = lines.length === 1 && /^content-disposition:\s*form-data;\s*name="List-Unsubscribe"\s*$/i.test(lines[0]);
+      finish(named && value === ONE_CLICK_VALUE);
+    });
+  });
+}
+
+/**
+ * Is this request a mail program's one-click unsubscribe? Sets req.oneClickUnsubscribe
+ * (read by src/routes/site/unsubscribe.js) when it is.
+ */
+async function oneClickUnsubscribe(req) {
+  if (req.method !== 'POST' || !ONE_CLICK_PATH.test(req.path)) return false;
+  let ok = false;
+  if (req.is('application/x-www-form-urlencoded')) ok = isOneClickBody(req.body);
+  else if (req.is('multipart/form-data')) {
+    ok = await readOneClickMultipart(req);
+    if (ok) req.body = { [ONE_CLICK_KEY]: ONE_CLICK_VALUE };
+  }
+  if (ok) req.oneClickUnsubscribe = true;
+  return ok;
+}
+
 /**
  * Sets res.locals.csrfToken for forms and validates every non-GET request.
  * Failure → 403 `csrf_failed` (JSON for /api, the shared 403 page otherwise).
@@ -193,6 +275,17 @@ function fail(req, reason) {
 export function csrf(req, res, next) {
   res.locals.csrfToken = new LazyToken(req, res);
   if (SAFE_METHODS.has(req.method)) return next();
+  if (req.method === 'POST' && ONE_CLICK_PATH.test(req.path)) {
+    return oneClickUnsubscribe(req).then(
+      (ok) => (ok ? next() : checkForm(req, res, next)),
+      (err) => next(err),
+    );
+  }
+  return checkForm(req, res, next);
+}
+
+/** The Origin and token checks of every other non-GET request. */
+function checkForm(req, res, next) {
 
   const problem = originProblem(req);
   if (problem) return next(fail(req, problem));

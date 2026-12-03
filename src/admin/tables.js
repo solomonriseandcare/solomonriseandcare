@@ -48,6 +48,10 @@
 //   mainScreen where people normally change these rows: { label, href, rowHref? };
 //             rowHref is one row's own page there, with ':key' standing for the
 //             row's key (encode it first)
+//   hidden    the table is never listed (its list action carries the reason)
+//   hiddenRows { column, values, reason }: rows of an otherwise listed table that the
+//             screen never lists, opens or changes (settings: retired keys, final polish
+//             LE C.1 #20); services/data.js filters them and answers with the reason
 
 // ---------------------------------------------------------------------------------
 // Column builders (src/admin/tables/helpers.js; CRM tables in src/admin/tables/crm.js).
@@ -516,7 +520,13 @@ T.push({
     ref('goal_metric_id', 'Goal indicator', 'metric_definitions', { help: 'One of the project’s indicators.' }),
     dec('goal_target', 'Goal target', { help: 'More than 0.' }),
     date('goal_date', 'Goal date', { help: 'Optional: when the goal should be reached.' }),
-    bool('is_published', 'Shown on the website'),
+    bool('is_published', 'Shown on the website', { help: 'Never for a draft or a project in Recently deleted.' }),
+    // Added (final polish R18-R19): drafts and Recently deleted, kept by Projects.
+    bool('is_draft', 'Draft (not added yet)', { readOnly: true, help: 'Finish a draft with Add project on its page under Projects → Drafts. A draft is never on the website, the map or the field app.' }),
+    when('deleted_at', 'In Recently deleted since', { readOnly: true, help: 'Restore it, or delete it for good, under Projects → Recently deleted.' }),
+    ref('deleted_by', 'Deleted by', 'users', { readOnly: true }),
+    bool('deleted_was_published', 'Was on the website when deleted', { readOnly: true, help: 'Restore puts it back on the website when it still passes the checks.' }),
+    ref('deleted_pin_id', 'Map pin Restore puts back', 'map_pins', { readOnly: true }),
     example(),
     ...publishState('project_versions'),
     ...stamps(),
@@ -1131,6 +1141,33 @@ T.push({
     when('received_at', 'Received', { readOnly: true }),
     text('client_app_version', 'Field app version', 40, { required: true, fixed: true }),
     example(),
+    // Added (final polish R24): shared by the team, set on Team → Field app help.
+    when('read_at', 'Read', { readOnly: true, help: 'Mark as unread on Team → Field app help clears it.' }),
+    ref('read_by', 'Read by', 'users', { readOnly: true }),
+    when('pinned_at', 'Pinned', { readOnly: true, help: 'Pin and unpin on Team → Field app help.' }),
+    ref('pinned_by', 'Pinned by', 'users', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+// Added (final polish R24): a reply typed and not sent yet. Private to the person who
+// wrote it, so the Data screen never lists or opens it.
+const REPLY_DRAFTS = 'Unsent replies are private to the person writing them, so they are hidden here. Each person sees their own on Team → Field app help.';
+T.push({
+  name: 'field_help_reply_drafts',
+  label: 'Unsent field app help replies',
+  one: 'unsent field app help reply',
+  group: 'field',
+  hidden: true,
+  about: 'Replies typed on Team → Field app help and not sent yet, kept for the person who wrote them.',
+  key: ['message_id', 'author_id'],
+  title: ['message_id', 'author_id'],
+  mainScreen: { label: 'Team', href: '/admin/team' },
+  actions: { list: REPLY_DRAFTS, view: REPLY_DRAFTS, create: REPLY_DRAFTS, update: REPLY_DRAFTS, delete: REPLY_DRAFTS },
+  columns: [
+    ref('message_id', 'Message', 'field_help_messages', { readOnly: true }),
+    ref('author_id', 'Written by', 'users', { readOnly: true }),
+    longtext('body', 'Unsent reply (private)', 5000, { readOnly: true, auditValue: false }),
     ...stamps(),
   ],
 });
@@ -1162,22 +1199,40 @@ T.push({
 
 T.push({
   name: 'public_documents',
-  label: 'Accountability documents',
-  one: 'accountability document',
+  // R-DOCS (final polish, call 34): the Reports and documents page and its admin screen.
+  label: 'Reports & documents',
+  one: 'report or document',
   group: 'media',
-  about: 'The PDFs listed on the Accountability page.',
+  about: 'The PDFs on the Reports and documents page (and the Accountability page’s short list).',
   key: ['id'],
   title: ['title'],
-  mainScreen: { label: 'Website → Accountability', href: '/admin/website?page=accountability' },
+  mainScreen: { label: 'Website → Reports & documents', href: '/admin/website/documents' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The document comes off the Accountability page and its list. Its PDF file is kept for the record.',
+  deleteHow: 'The document comes off the Reports and documents page and its list. Its PDF file is kept for the record.',
   columns: [
     idKey(),
     text('title', 'Title', 200, { required: true }),
-    choice('category', 'Kind', [['where_the_money_goes', 'Where the money goes'], ['annual_report', 'Annual report'], ['governance', 'Governance'], ['legal', 'Legal'], ['policy', 'Policy']], { required: true }),
+    choice(
+      'category',
+      'Kind',
+      [
+        ['where_the_money_goes', 'Where the money goes'],
+        ['annual_report', 'Annual report'],
+        ['financial_statement', 'Financial statements and audits'],
+        ['donor_report', 'Donor and quarterly reports'],
+        ['governance', 'Governance'],
+        ['legal', 'Legal'],
+        ['policy', 'Policy'],
+      ],
+      { required: true },
+    ),
     ref('media_id', 'PDF', 'media', { required: true }),
-    text('period_label', 'Period', 60, { help: 'For example “2026”.' }),
-    bool('is_published', 'On the Accountability page'),
+    text('period_label', 'Period', 60, { help: 'For example “2026” or “Q4 2026”.' }),
+    longtext('description', 'Description', 300, { help: 'One plain line under the title. Leave empty for none.' }),
+    date('document_date', 'Date on the document', { help: 'Empty: the page shows the day it was published.' }),
+    int('period_year', 'Year it belongs to', 1900, 2100, { help: 'Its year group on the public page.' }),
+    int('sort_order', 'Place in its group', -2147483648, 2147483647, { readOnly: true, help: 'Set with Move up and Move down on the main screen.' }),
+    bool('is_published', 'On the website'),
     when('published_at', 'Last published', { readOnly: true }),
     ref('published_by', 'Published by', 'users', { readOnly: true }),
     ...stamps(),
@@ -1293,6 +1348,14 @@ T.push({
   key: ['key'],
   title: ['key'],
   mainScreen: { label: 'Settings', href: '/admin/settings' },
+  // Rows this screen never lists, opens or changes (LE C.1 #20): require_publish_approval
+  // is read by nothing since the 2026-12 redesign (there is no approval step), and the
+  // row stays because migrations only add. services/data.js applies this.
+  hiddenRows: {
+    column: 'key',
+    values: ['require_publish_approval'],
+    reason: 'This setting is no longer used: anyone who may publish on the Website publishes straight away, so there is nothing to change.',
+  },
   actions: {
     create: 'The settings are a fixed list. Most settings are fixed; Settings shows only the team inbox. Change one here only when the admin guide says so.',
     update: true,
@@ -1364,7 +1427,33 @@ T.push({
 
 // --- CRM (§5.2, §9.4): src/admin/tables/crm.js
 
-T.push(...CRM_TABLES);
+// Columns the 2026-12-04 migration adds to the CRM tables (final polish R6, R7, R10, R15,
+// R55). Described here, where the foundation adds every new column; the inbox lane owns
+// tables/crm.js, and integration may move them there. Each goes before the time stamps.
+const CRM_ADDED = {
+  crm_records: [
+    when('archived_at', 'Archived', { readOnly: true, help: 'Archive and Unarchive on Inquiries → Contacts. Archived contacts leave the list, kept whole.' }),
+    ref('archived_by', 'Archived by', 'users', { readOnly: true }),
+  ],
+  crm_contacts: [
+    choice('newsletter_opt_in_source', 'How they said yes to news', [['form', 'Ticked the box on a form'], ['staff', 'Said yes to staff (recorded)']], { readOnly: true }),
+    ref('newsletter_opt_in_by', 'Spoken yes recorded by', 'users', { readOnly: true }),
+  ],
+  inquiries: [
+    when('archived_at', 'Archived', { readOnly: true, help: 'Archive and Unarchive on Inquiries → Messages.' }),
+    ref('archived_by', 'Archived by', 'users', { readOnly: true }),
+    bool('project_updates_opt_in', 'Asked for updates on the project', { readOnly: true }),
+  ],
+  crm_notes: [bool('board_only', 'About a University board decision (only for people who may open the board)', { readOnly: true })],
+};
+const STAMP_COLUMNS = new Set(['created_at', 'updated_at']);
+T.push(
+  ...CRM_TABLES.map((t) =>
+    CRM_ADDED[t.name] && !t.columns.some((c) => c.name === CRM_ADDED[t.name][0].name)
+      ? { ...t, columns: [...t.columns.filter((c) => !STAMP_COLUMNS.has(c.name)), ...CRM_ADDED[t.name], ...t.columns.filter((c) => STAMP_COLUMNS.has(c.name))] }
+      : t,
+  ),
+);
 
 // --- University board (§5.2, §9.10). The board's own screens arrive in phase 7.
 
@@ -1629,7 +1718,18 @@ T.push({
     col('to_email', 'To', 'email', { readOnly: true }),
     text('template_key', 'Kind of email', 120, { readOnly: true }),
     text('subject', 'Subject', 500, { readOnly: true }),
-    choice('status', 'Status', [['logged', 'Written to the log (not sent)'], ['sent', 'Sent'], ['failed', 'Could not be sent']], { readOnly: true }),
+    choice(
+      'status',
+      'Status',
+      [
+        ['logged', 'Written to the log (not sent)'],
+        ['sent', 'Sent'],
+        ['failed', 'Could not be sent'],
+        ['suppressed', 'Not sent: the person unsubscribed'],
+        ['held', 'Held: email not ready yet, tried again later'],
+      ],
+      { readOnly: true },
+    ),
     text('provider_message_id', 'Email service reference', 200, { readOnly: true }),
     longtext('error', 'Problem', 2000, { readOnly: true }),
     text('related_type', 'About', 60, { readOnly: true }),
@@ -1713,6 +1813,145 @@ T.push({
 });
 
 // ---------------------------------------------------------------------------------
+// Added (final polish D10): email out, the quarterly report and sharing. Read-only here:
+// each records a person's choice or what the system did, so changing a row here would
+// undo someone's choice or falsify a record. Each reason names where to go instead.
+
+const FOLLOWS_ELSEWHERE = 'Follows are started by the person ticking “Email me updates” on a project form, and stopped by them or on their contact’s page (Inquiries → Contacts). Changing one here would undo their choice.';
+T.push({
+  name: 'project_followers',
+  label: 'Project followers',
+  one: 'project follower',
+  group: 'crm',
+  about: 'People who asked for update emails about a project, and until when they were sent.',
+  key: ['id'],
+  title: ['project_id', 'contact_id'],
+  mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts' },
+  actions: { create: FOLLOWS_ELSEWHERE, update: FOLLOWS_ELSEWHERE, delete: FOLLOWS_ELSEWHERE },
+  columns: [
+    idKey(),
+    ref('project_id', 'Project', 'projects', { readOnly: true }),
+    ref('contact_id', 'Person', 'crm_contacts', { readOnly: true }),
+    ref('inquiry_id', 'From the message', 'inquiries', { readOnly: true }),
+    when('stopped_at', 'Stopped', { readOnly: true }),
+    text('stop_reason', 'Why it stopped', 200, { readOnly: true }),
+    when('last_sent_through', 'Updates sent up to', { readOnly: true, help: 'Entries approved after this go in the next update email.' }),
+    ...stamps(),
+  ],
+});
+
+const SUPPRESSIONS_ELSEWHERE = 'These record a person asking to stop emails. Staff record a request with Stop news or Record an unsubscribe request on the contact’s page (Inquiries → Contacts); removing one here would undo the person’s choice.';
+T.push({
+  name: 'email_suppressions',
+  label: 'Unsubscribes',
+  one: 'unsubscribe',
+  group: 'crm',
+  about: 'Addresses that asked to stop a kind of email, kept as a fingerprint of the address only.',
+  key: ['id'],
+  title: ['category', 'created_at'],
+  mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts' },
+  actions: { create: SUPPRESSIONS_ELSEWHERE, update: SUPPRESSIONS_ELSEWHERE, delete: SUPPRESSIONS_ELSEWHERE },
+  columns: [
+    idKey(),
+    secret('email_hash', 'Address fingerprint'),
+    choice('category', 'Stopped', [['all', 'All news and automatic emails'], ['news', 'News (quarterly reports)'], ['project_updates', 'Project updates'], ['automatic', 'Automatic replies']], { readOnly: true }),
+    ref('project_id', 'Project (project updates only)', 'projects', { readOnly: true }),
+    choice('source', 'How', [['link', 'The link in an email'], ['one_click', 'One click in their email program'], ['staff', 'Recorded by staff'], ['mailto', 'An “unsubscribe” reply, recorded by staff']], { readOnly: true }),
+    createdAt(),
+  ],
+});
+
+const REPORTS_ELSEWHERE = 'Quarterly reports are written, tested and sent on Inquiries → Quarterly reports, which keeps their sending record straight.';
+T.push({
+  name: 'quarterly_reports',
+  label: 'Quarterly reports',
+  one: 'quarterly report',
+  group: 'crm',
+  about: 'The quarterly reports emailed to people who asked for news, and how each send went.',
+  key: ['id'],
+  title: ['title'],
+  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries/reports' },
+  actions: { create: REPORTS_ELSEWHERE, update: REPORTS_ELSEWHERE, delete: REPORTS_ELSEWHERE },
+  columns: [
+    idKey(),
+    date('period_start', 'Period from', { readOnly: true }),
+    date('period_end', 'Period to', { readOnly: true }),
+    text('title', 'Title', 200, { readOnly: true }),
+    text('subject', 'Email subject', 300, { readOnly: true }),
+    text('preview', 'Preview line', 300, { readOnly: true }),
+    json('body', 'Text (introduction, sections, closing)', { readOnly: true }),
+    choice('status', 'Status', [['draft', 'Draft'], ['drafting', 'Drafting with AI'], ['sending', 'Sending'], ['sent', 'Sent'], ['cancelled', 'Cancelled']], { readOnly: true }),
+    choice('source', 'First draft from', [['template', 'The template'], ['ai', 'AI drafting'], ['written', 'Written by staff']], { readOnly: true }),
+    text('model', 'AI model', 100, { readOnly: true }),
+    text('prompt_version', 'AI instructions version', 40, { readOnly: true }),
+    json('facts_snapshot', 'Public facts it was drafted from', { readOnly: true }),
+    when('test_sent_at', 'Test sent', { readOnly: true }),
+    ref('test_sent_to_user', 'Test sent to', 'users', { readOnly: true }),
+    bool('edited_after_test', 'Changed since the test', { readOnly: true }),
+    int('recipient_count', 'Recipients', 0, 2147483647, { readOnly: true }),
+    int('sent_count', 'Sent', 0, 2147483647, { readOnly: true }),
+    int('failed_count', 'Could not be sent', 0, 2147483647, { readOnly: true }),
+    ref('created_by', 'Started by', 'users', { readOnly: true }),
+    ref('updated_by', 'Last changed by', 'users', { readOnly: true }),
+    ref('sent_by', 'Sent by', 'users', { readOnly: true }),
+    when('started_at', 'Sending started', { readOnly: true }),
+    when('finished_at', 'Sending finished', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+const AI_ELSEWHERE = 'This is a record of each AI drafting request, which the daily and monthly limits count, so it can’t be changed here.';
+T.push({
+  name: 'ai_requests',
+  label: 'AI drafting requests',
+  one: 'AI drafting request',
+  group: 'system',
+  about: 'Every request to draft a quarterly report with AI: when, by whom, the result and the tokens used. Never the text.',
+  key: ['id'],
+  title: ['purpose', 'created_at'],
+  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries/reports' },
+  actions: { create: AI_ELSEWHERE, update: AI_ELSEWHERE, delete: AI_ELSEWHERE },
+  columns: [
+    idKey(),
+    text('purpose', 'For', 60, { readOnly: true }),
+    ref('report_id', 'Quarterly report', 'quarterly_reports', { readOnly: true }),
+    text('model', 'AI model', 100, { readOnly: true }),
+    choice('status', 'Result', [['queued', 'Waiting'], ['ok', 'Drafted'], ['refused', 'Declined by the AI'], ['failed', 'Failed'], ['fallback_used', 'Drafted (by a fallback model)']], { readOnly: true }),
+    text('stop_reason', 'Why it stopped', 60, { readOnly: true }),
+    text('refusal_category', 'Why it declined', 100, { readOnly: true }),
+    int('input_tokens', 'Tokens sent', 0, 2147483647, { readOnly: true }),
+    int('output_tokens', 'Tokens received', 0, 2147483647, { readOnly: true }),
+    text('error_class', 'Problem', 100, { readOnly: true }),
+    ref('created_by', 'Asked by', 'users', { readOnly: true }),
+    createdAt('Asked'),
+    when('finished_at', 'Finished', { readOnly: true }),
+  ],
+});
+
+T.push({
+  name: 'share_click_counts',
+  label: 'Share button clicks',
+  one: 'share button count',
+  group: 'system',
+  about: 'How many times each share button in the website’s footer was pressed each day. No personal details.',
+  key: ['day', 'platform'],
+  title: ['day', 'platform'],
+  mainScreen: { label: 'Spending & traffic', href: '/admin/spending' },
+  actions: {
+    view: 'The counts are read in this list and on Spending & traffic; a single day’s count has no page of its own.',
+    create: 'The website counts its own share button clicks.',
+    update: 'The website counts its own share button clicks, so the counts can’t be changed.',
+    delete: 'The counts hold no personal details, so there is nothing to delete for privacy; old days are simply not shown.',
+  },
+  columns: [
+    date('day', 'Day', { readOnly: true }),
+    choice('platform', 'Button', [['facebook', 'Facebook'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['x', 'X'], ['linkedin', 'LinkedIn'], ['copy_link', 'Copy link']], { readOnly: true }),
+    int('clicks', 'Clicks', 0, 2147483647, { readOnly: true }),
+    createdAt(),
+  ],
+});
+
+// ---------------------------------------------------------------------------------
 // Checks and indexes, done once at import so a typo fails at boot, not on a click
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
@@ -1731,6 +1970,12 @@ for (const t of T) {
     names.add(c.name);
   }
   for (const k of [...t.key, ...t.title]) if (!names.has(k)) throw new Error(`tables.js: ${t.name} names unknown column ${k}`);
+  if (t.hiddenRows) {
+    if (!names.has(t.hiddenRows.column) || !t.hiddenRows.values?.length || !(t.hiddenRows.reason?.length > 20)) {
+      throw new Error(`tables.js: ${t.name}.hiddenRows needs a known column, values and a reason`);
+    }
+    t.hiddenRows = Object.freeze({ ...t.hiddenRows, values: Object.freeze([...t.hiddenRows.values]) });
+  }
   // Anything not marked otherwise is offered: list and view always are, except on the
   // two hidden tables.
   t.actions = Object.freeze(Object.fromEntries(ACTIONS.map((a) => [a, t.actions?.[a] ?? true])));

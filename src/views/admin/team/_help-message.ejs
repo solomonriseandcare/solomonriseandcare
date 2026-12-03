@@ -1,13 +1,17 @@
 <%#
-  One field app help message in Team → Field app help's panel (brief §2.6): who, the
-  message, phone, picture, when, status, with Send new invite, Mark as answered / new
-  and Reply by email (signed with your name). Earlier replies below. Rendered inside the
-  Help tab and alone by GET /admin/team/help/:id/panel (split-panel.js).
+  One field app help message (brief §2.6; final polish R24): who, the message, phone,
+  picture, when, status, with Mark as answered / new, Mark as unread, Pin / Unpin and a
+  link to the person in People (Send new invite lives there now), then Reply by email
+  (signed with your name). The reply box starts from your own unsent draft, which
+  public/js/admin/team.js keeps on the server as you type (and on close and when the page
+  goes away); without JavaScript "Save draft" keeps it. Earlier replies below. Rendered
+  inside the Help tab and alone by GET /admin/team/help/:id/panel (the full-screen
+  detail dialog).
   Locals: panel (routes/admin/team.js helpPanel), replyValue, replyError.
 %><%
   const m = panel;
 %>
-<h2 id="message-title" class="team-help__title">Message from <%= m.name %> <span class="badge <%= m.status === 'new' ? 'badge--new' : 'badge--ok' %>"><%= m.status === 'new' ? 'New' : 'Answered' %></span></h2>
+<h2 id="message-title" class="team-help__title">Message from <%= m.name %> <span class="badge <%= m.status === 'new' ? 'badge--new' : 'badge--ok' %>"><%= m.status === 'new' ? 'New' : 'Answered' %></span><% if (m.pinned) { %> <span class="badge team-help-badge--pinned"><svg class="badge__icon" aria-hidden="true" focusable="false"><use href="#i-pin"></use></svg>Pinned</span><% } %></h2>
 <% if (m.isExample) { %><p><span class="badge badge--example">Example</span></p><% } %>
 <p class="team-help__text"><%= m.message %></p>
 <% if (m.picture) { %>
@@ -17,27 +21,38 @@
   <dt>Email</dt><dd><a href="mailto:<%= m.email %>"><%= m.email %></a></dd>
   <dt>Phone</dt><dd><% if (m.phone) { %><a href="tel:<%= m.phone.replace(/[^0-9+]/g, '') %>"><%= m.phone %></a><% } else { %><span class="muted">Not given</span><% } %></dd>
   <dt>Sent</dt><dd><%= m.sentText %><% if (m.receivedText) { %><br><span class="muted">Arrived <%= m.receivedText %> (the phone was offline)</span><% } %></dd>
-  <dt>Status</dt><dd><%= m.statusText %></dd>
+  <dt>Status</dt><dd><%= m.statusText %><% if (m.pinnedText) { %><br><span class="muted"><%= m.pinnedText %></span><% } %></dd>
 </dl>
 <div class="button-row team-help__actions">
-  <% if (m.invite) { %><a class="button button--primary" href="<%= m.invite.href %>">Send new invite</a><% } %>
   <form method="post" action="/admin/team/help/<%= m.id %>/status" class="team-help__status">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="status" value="<%= m.status === 'new' ? 'answered' : 'new' %>">
     <button type="submit" class="button"><%= m.status === 'new' ? 'Mark as answered' : 'Mark as new' %></button>
   </form>
+  <form method="post" action="/admin/team/help/<%= m.id %>/read" class="team-help__status">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="read" value="0">
+    <button type="submit" class="button">Mark as unread</button>
+  </form>
+  <form method="post" action="/admin/team/help/<%= m.id %>/pin" class="team-help__status">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="pin" value="<%= m.pinned ? '0' : '1' %>">
+    <button type="submit" class="button"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-pin"></use></svg><%= m.pinned ? 'Unpin' : 'Pin' %></button>
+  </form>
 </div>
-<% if (m.deactivated) { %><p class="muted">Their account is deactivated. Reactivate it in People first to send a new invite.</p><% } %>
+<p class="team-help__person"><a href="<%= m.personHref %>">See <%= m.name %> in People</a><% if (m.deactivated) { %> <span class="muted">(their account is deactivated)</span><% } %></p>
 
-<form method="post" action="/admin/team/help/<%= m.id %>/reply" class="team-help__reply" novalidate>
+<form method="post" action="/admin/team/help/<%= m.id %>/reply" class="team-help__reply" novalidate data-help-reply data-draft-url="/admin/team/help/<%= m.id %>/draft">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%# The newest reply when this box was drawn: a draft save that arrives after this author has replied since is not kept (a late autosave never brings a sent reply back as a draft). %>
+  <input type="hidden" name="after_reply" value="<%= Math.max(0, ...m.replies.map((r) => Number(r.id) || 0)) %>">
   <div class="field">
     <label class="field__label" for="help-reply">Reply by email to <%= m.email %></label>
-    <textarea class="control" id="help-reply" name="body" rows="6" maxlength="5000" required aria-describedby="help-reply-help<%= replyError ? ' help-reply-error' : '' %>"<% if (replyError) { %> aria-invalid="true"<% } %>><%= replyValue %></textarea>
-    <p class="field__help" id="help-reply-help">Sent from the team’s address, signed with your name. They can answer by email.</p>
+    <textarea class="control" id="help-reply" name="body" rows="6" maxlength="5000" required aria-describedby="help-reply-help<%= replyError ? ' help-reply-error' : '' %>"<% if (replyError) { %> aria-invalid="true"<% } %> data-help-draft><%= replyValue %></textarea>
+    <p class="field__help" id="help-reply-help">Sent from the team’s address, signed with your name. They can answer by email. A reply you haven’t sent is kept as your draft, which only you can see.</p>
     <% if (replyError) { %><p class="field__error" id="help-reply-error"><%= replyError %></p><% } %>
   </div>
-  <p class="button-row"><button type="submit" class="button button--primary">Send reply</button></p>
+  <p class="button-row"><button type="submit" class="button button--primary">Send reply</button> <button type="submit" class="button" formaction="/admin/team/help/<%= m.id %>/draft" formnovalidate>Save draft</button> <span class="muted team-help__draft-status" role="status" aria-live="polite" data-draft-status><%= m.draft ? 'Draft saved.' : '' %></span></p>
 </form>
 
 <% if (m.replies.length) { %>
@@ -45,7 +60,7 @@
 <ol class="team-help__replies">
   <% for (const r of m.replies) { %>
   <li>
-    <p class="muted"><%= r.authorName %> · <%= r.whenText %><% if (r.emailStatus === 'logged') { %> · Not delivered: email is switched off here<% } %></p>
+    <p class="muted"><%= r.authorName %> · <%= r.whenText %><% if (r.emailStatus === 'logged') { %> · Not delivered: email is switched off here<% } else if (r.emailStatus === 'held') { %> · Not delivered: email isn’t set up yet<% } %></p>
     <p class="team-help__text"><%= r.body %></p>
   </li>
   <% } %>

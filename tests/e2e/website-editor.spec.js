@@ -251,6 +251,9 @@ test('Accountability: from the documents heading, one button opens the documents
     await panel.getByRole('button', { name: 'Add or change the documents' }).click();
     await expect(panel.locator('h2.web-panel__title')).toHaveText('Reports and documents');
     await expect(panel.locator('[data-doc-add]')).toBeVisible();
+    // R-DOCS: a summary and a link to the screen that manages the documents.
+    await expect(panel.locator('[data-doc-summary]')).toHaveText(/on the website|No documents yet/);
+    await expect(panel.getByRole('link', { name: 'Open Reports & documents' })).toHaveAttribute('href', '/admin/website/documents');
   } finally {
     await admin.close();
   }

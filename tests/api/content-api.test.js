@@ -244,9 +244,9 @@ describe('guardrails (§8.7)', () => {
     const res = await send(people.admin, 'post', '/api/admin/content/publish', { keys: [key] }).expect(422);
     assert.equal(res.body.error.details.problems[0].code, 'bad_colour');
     assert.match(res.body.error.details.problems[0].message, /light page background/);
-    await send(people.admin, 'put', block(key), { textValue: '#ff6b57' }).expect(200);
+    await send(people.admin, 'put', block(key), { textValue: '#287a57' }).expect(200);
     const ok = await send(people.admin, 'post', '/api/admin/content/publish', { keys: [key], dryRun: true }).expect(200);
-    assert.equal(ok.body.problems.length, 0, 'the default coral is always allowed');
+    assert.equal(ok.body.problems.length, 0, 'the default Forest Green is always allowed');
     await send(people.admin, 'post', `${block(key)}/discard`, {}).expect(200);
   });
 
@@ -433,9 +433,11 @@ describe('dynamic content (§8.1 data-cms-source)', () => {
     const [docFile] = await db('media').insert({ kind: 'document', mime_type: 'application/pdf', byte_size: 10, sha256: randomBytes(32).toString('hex'), review_status: 'approved' }).returning('id');
     const [doc] = await db('public_documents').insert({ title: 'Example annual report', category: 'annual_report', media_id: docFile.id }).returning('id');
 
-    assert.deepEqual(await source('document', doc.id), { type: 'document', id: String(doc.id), area: 'Website → Accountability', name: 'Example annual report', href: '/admin/website?page=accountability', from: 'website' });
+    assert.deepEqual(await source('document', doc.id), { type: 'document', id: String(doc.id), area: 'Website → Reports & documents', name: 'Example annual report', href: `/admin/website/documents#doc-${doc.id}`, from: 'website' });
     assert.equal((await source('media', media)).href, null, 'a website photo has no screen of its own (Photos & files is gone)');
     assert.equal((await source('map_tour', 'all')).href, '/admin/website?page=projects');
+    // web-late-requests 2: a flyer on the Share page opens Website → Share kit.
+    assert.deepEqual(await source('share_kit', 'square'), { type: 'share_kit', id: 'square', area: 'Website', name: 'Share kit', href: '/admin/website?page=share-kit', from: 'projects' });
     for (const [type, table, area] of [
       ['giving_range', 'giving_ranges', 'Data → Giving ranges'],
       ['support_type', 'support_types', 'Data → Support types'],

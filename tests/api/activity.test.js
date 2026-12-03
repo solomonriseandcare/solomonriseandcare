@@ -85,13 +85,21 @@ function expressionAt(src, i) {
  * arms of a ternary (`action: spam ? 'crm.inquiry_spam' : 'crm.inquiry_not_spam'`),
  * and every template literal there.
  */
+/** Block comments and whole-line // comments, blanked (string contents such as URLs stay). */
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/^[ \t]*\/\/.*$/gm, '');
+}
+
 function scan(key) {
   const literals = new Map();
   const templates = [];
   const pattern = new RegExp(`\\b${key}\\s*(?::|=(?![=>]))\\s*`, 'g');
   for (const dir of ['src', 'scripts']) {
     for (const file of sourceFiles(path.join(ROOT_DIR, dir))) {
-      const src = readFileSync(file, 'utf8');
+      // Comments are not code: a JSDoc example such as `?action=crm.*` would otherwise
+      // open a "template literal" that swallows the rest of the file (found at the
+      // final-polish foundation merge, where it hid activity-labels.js's PLANNED_ACTIONS).
+      const src = stripComments(readFileSync(file, 'utf8'));
       const rel = path.relative(ROOT_DIR, file);
       for (const m of src.matchAll(pattern)) {
         const expr = expressionAt(src, m.index + m[0].length);
@@ -156,7 +164,7 @@ describe('(a) every audit action and item kind has a plain label', () => {
     const { actions } = writtenActions();
     for (const a of Object.keys(labels.ACTION_LABELS)) {
       assert.ok(labels.areaOfAction(a), `${a} has no area`);
-      assert.ok(actions.has(a) || labels.HISTORIC_ACTIONS.has(a) || BEFORE_REDESIGN.includes(a), `${a} is labelled but never written: write it, or list it in HISTORIC_ACTIONS`);
+      assert.ok(actions.has(a) || labels.HISTORIC_ACTIONS.has(a) || labels.PLANNED_ACTIONS.has(a) || BEFORE_REDESIGN.includes(a), `${a} is labelled but never written: write it, or list it in HISTORIC_ACTIONS (or PLANNED_ACTIONS until its lane lands)`);
     }
   });
 
@@ -293,7 +301,7 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
     await people.adminField.get('/admin/activity').expect(200);
   });
 
-  test('a viewer is refused; an editor sees website changes only', async () => {
+  test('a viewer and a Website editor are refused (final polish D4: activity.website is the admins’)', async () => {
     for (const url of ['/admin/activity', `/admin/activity/${ids.status}`, '/admin/activity?what=area:crm']) {
       const res = await people.viewer.get(url).expect(403);
       assert.doesNotMatch(res.text, /data-activity-id=/, url);
@@ -307,18 +315,10 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
 
     await audit(reqAs(people.admin.id), { action: 'content.publish', entityType: 'content_block', entityId: 999999, before: { versionId: 1, textValue: 'Old words' }, after: { versionId: 2, textValue: 'New words' } });
     const website = await lastId();
-    for (const url of ['/admin/activity', '/admin/activity?what=area:crm', '/admin/activity?group=team']) {
-      const res = await people.editor.get(url).expect(200);
-      const shown = shownIds(res.text);
-      assert.ok(shown.includes(website), `${url} shows the website change`);
-      for (const id of ids.mine) assert.ok(!shown.includes(id), `${url} hides entry ${id}`);
-      assert.doesNotMatch(res.text, /Gone Person|Fixing a typo|More filters/);
-      assert.match(res.text, /Website changes/);
+    for (const url of ['/admin/activity', '/admin/activity?what=area:crm', '/admin/activity?group=team', `/admin/activity/${website}`, `/admin/activity/${website}/panel`, `/admin/activity/${ids.status}`]) {
+      const res = await people.editor.get(url).expect(403);
+      assert.doesNotMatch(res.text, /data-activity-id=|Old words|New words|Gone Person|Fixing a typo/, url);
     }
-    await people.editor.get(`/admin/activity/${website}`).expect(200);
-    await people.editor.get(`/admin/activity/${website}/panel`).expect(200);
-    await people.editor.get(`/admin/activity/${ids.status}`).expect(404);
-    await people.editor.get(`/admin/activity/${ids.status}/panel`).expect(404);
   });
 
   test('a field-only account is stopped at the /admin gate', async () => {
@@ -825,7 +825,7 @@ describe('(h) carried over from the first Activity history (DECISIONS §59, §61
     assert.equal(activity.directItemHref('setting', 'business_days'), null);
     assert.equal(activity.directItemHref('setting', 'notification_email'), '/admin/settings/organization');
     assert.equal(activity.directItemHref('user', '12'), '/admin/team?person=12#person');
-    assert.equal(activity.directItemHref('application', '7'), '/admin/board?app=7#application');
+    assert.equal(activity.directItemHref('application', '7'), '/admin/board/applications/7');
     assert.equal(activity.directItemHref('project', '<x>'), null);
     assert.equal(activity.directItemHref('legacy_thing', 'abc'), null);
     assert.deepEqual(await mineOn('?entityType=legacy_thing&entityId=abc'), [ids.unknown]);

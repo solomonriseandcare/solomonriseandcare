@@ -169,20 +169,20 @@ describe('an account without the field app that signs in from it (final sweep R-
     const editor = await createUser({ roles: ['editor'] });
     const a = agent();
     const { location } = await signIn(a, editor, { next: '/field/' });
-    assert.equal(location, '/admin');
+    assert.equal(location, '/admin/website', 'a Website editor’s admin starts on the Website (R23)');
     const home = await a.get('/admin').redirects(3).expect(200);
     assert.match(home.text, /data-flash/);
     assert.match(home.text, /This account can(?:'|&#39;)t use the field app/);
     // Shown once.
     assert.doesNotMatch((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
     // Already signed in: /login?next=/field/ says it too.
-    await a.get('/login?next=%2Ffield%2F').expect(303).expect('Location', '/admin');
+    await a.get('/login?next=%2Ffield%2F').expect(303).expect('Location', '/admin/website');
     assert.match((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
 
     const both = await createUser({ roles: ['editor', 'field'] });
     assert.equal((await signIn(agent(), both, { next: '/field/' })).location, '/field/');
     const plain = agent();
-    assert.equal((await signIn(plain, editor)).location, '/admin');
+    assert.equal((await signIn(plain, editor)).location, '/admin/website');
     assert.doesNotMatch((await plain.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
   });
 });
@@ -534,7 +534,7 @@ describe('MFA', () => {
     // Typed in lower case with spaces instead of dashes still works.
     const first = await useCode(code.toLowerCase().replace(/-/g, ' '));
     assert.equal(first.res.status, 303);
-    assert.equal(first.res.headers.location, '/admin');
+    assert.equal(first.res.headers.location, '/admin/website', 'a Website editor’s start (R23)');
     assert.equal((await first.a.get('/api/auth/session')).body.user.id, editor.id);
     const used = await auditRows('mfa.recovery_used', editor.id);
     assert.equal(used.length, 1);

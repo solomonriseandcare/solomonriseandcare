@@ -7,6 +7,7 @@
 // non-GET needs X-CSRF-Token, app.js). §4: viewers may look (website.view); editors and
 // admins save drafts (website.edit) and publish (website.publish). There is no approval
 // queue any more (brief §2.4, DECISIONS "Website editor"): approve and send-back are gone.
+// The words of emails need more (guardEmailWords below; final polish D4).
 //
 //   GET    /content                          the editor's page list (views), with counts
 //   GET    /content?page=Home                a registry page's blocks and lists
@@ -30,7 +31,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireCan } from '../../../middleware/auth.js';
+import { HttpError } from '../../../middleware/errors.js';
 import { can } from '../../../middleware/roles.js';
+import { REGISTRY_BY_KEY } from '../../../content/registry.js';
+import { TEMPLATES_BY_KEY, UNSUBSCRIBE_LINES } from '../../../content/pages/emails.js';
 import { TOKENS } from '../../../services/cms.js';
 import { websiteViews } from '../../../services/website-editor.js';
 import {
@@ -81,6 +85,43 @@ const publishBody = z
   .strict();
 const sectionQuery = z.object({ page: z.string().trim().min(1).max(120), section: z.string().trim().min(1).max(120) });
 
+// ---------------------------------------------------------------------------------
+// The words of emails (final polish D4, R23). Every block on the Emails page (`emails.*`:
+// the templates, the footer, the unsubscribe lines and pages) is changed only by someone
+// who may read Inquiries and publish (crm.view + website.publish), and the account
+// emails (invites and security alerts, and the line that says why they can't be
+// stopped) only with settings.manage as well. So a Website editor cannot reword
+// staff_invite or sign_in_alert or the unsubscribe words through this API. (Inquiries →
+// Automatic emails saves through its own routes.)
+
+const EMAILS_PAGE = 'Emails';
+
+/** Is this key on the Emails page? (Its registry page, or the emails. prefix.) */
+const isEmailKey = (key) => String(key).startsWith('emails.') || REGISTRY_BY_KEY.get(key)?.page === EMAILS_PAGE;
+
+/** Is it the words of an account email (category 'account') or the line about them? */
+function isAccountEmailKey(key) {
+  const k = String(key);
+  if (k === UNSUBSCRIBE_LINES.account) return true;
+  return k.startsWith('emails.') && TEMPLATES_BY_KEY.get(k.split('.')[1])?.category === 'account';
+}
+
+/**
+ * Refuse (403) when `keys` or `pages` touch the Emails page and the person may not.
+ * A whole-page publish of Emails counts as touching the account emails.
+ */
+function guardEmailWords(user, { keys = [], pages = [] } = {}) {
+  const emailKeys = keys.filter(isEmailKey);
+  const wholePage = pages.includes(EMAILS_PAGE);
+  if (!emailKeys.length && !wholePage) return;
+  if (!can(user, 'crm.view') || !can(user, 'website.publish')) {
+    throw new HttpError(403, 'forbidden', 'Only admins can change the words of emails. Ask an admin to change them in Inquiries → Automatic emails.');
+  }
+  if ((wholePage || emailKeys.some(isAccountEmailKey)) && !can(user, 'settings.manage')) {
+    throw new HttpError(403, 'forbidden', 'Only admins can change the words of invites and security alerts.');
+  }
+}
+
 /** What the signed-in person may do here, so the editor shows only the right buttons. */
 function permissions(user) {
   return { canEdit: can(user, 'website.edit'), canPublish: can(user, 'website.publish') };
@@ -110,13 +151,17 @@ router.get('/content/blocks/:key', canView, async (req, res) => {
 });
 
 router.put('/content/blocks/:key', canEdit, async (req, res) => {
-  const block = await saveBlock(blockKey.parse(req.params.key), req.body, { req });
+  const key = blockKey.parse(req.params.key);
+  guardEmailWords(req.user, { keys: [key] });
+  const block = await saveBlock(key, req.body, { req });
   res.json({ block });
 });
 
 router.post('/content/blocks/:key/discard', canEdit, async (req, res) => {
+  const key = blockKey.parse(req.params.key);
+  guardEmailWords(req.user, { keys: [key] });
   const { expectedUpdatedAt } = expected.parse(req.body ?? {});
-  res.json({ block: await discardBlock(blockKey.parse(req.params.key), { expectedUpdatedAt }) });
+  res.json({ block: await discardBlock(key, { expectedUpdatedAt }) });
 });
 
 router.get('/content/blocks/:key/versions', canView, async (req, res) => {
@@ -124,7 +169,9 @@ router.get('/content/blocks/:key/versions', canView, async (req, res) => {
 });
 
 router.post('/content/blocks/:key/restore/:versionId', canEdit, async (req, res) => {
-  res.json({ block: await restoreBlock(blockKey.parse(req.params.key), req.params.versionId, { req }) });
+  const key = blockKey.parse(req.params.key);
+  guardEmailWords(req.user, { keys: [key] });
+  res.json({ block: await restoreBlock(key, req.params.versionId, { req }) });
 });
 
 // One address for both steps of §8.3 "Publish changes shows a summary first": dryRun
@@ -132,6 +179,9 @@ router.post('/content/blocks/:key/restore/:versionId', canEdit, async (req, res)
 router.post('/content/publish', canPublish, async (req, res) => {
   const body = publishBody.parse(req.body ?? {});
   const target = targetSchema.parse({ page: body.page, pages: body.pages, keys: body.keys, lists: body.lists });
+  // A page is chosen by its registry name, so a target that names neither the Emails page
+  // nor an emails.* key publishes no email words (collectTargets follows the registry).
+  guardEmailWords(req.user, { keys: target.keys ?? [], pages: [...(target.pages ?? []), ...(target.page ? [target.page] : [])] });
   if (body.dryRun) return res.json(await publishSummary(target, { user: req.user }));
   const out = await publishChanges(target, { req });
   return res.json(out);

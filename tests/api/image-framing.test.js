@@ -283,12 +283,14 @@ describe('framing per place in the new Website editor: draft, Preview, Publish, 
     const change = await db('audit_log').where({ action: 'content.publish', entity_type: 'content_block', entity_id: String(row.id) }).orderBy('id', 'desc').first('id', 'before', 'after');
     assert.deepEqual([change.before.focalX, change.before.focalY, change.after.focalX, change.after.focalY], [70, 20, 25, 75], 'the publish records the framing before and after');
     // Its Activity entry says the framing on each side: the picture itself is the same.
-    const entry = (await send(people.editor, 'get', `/admin/activity/${change.id}`).expect(200)).text;
+    // Activity history (and its Undo) is admins' since R23.
+    await send(people.editor, 'get', `/admin/activity/${change.id}`).expect(403);
+    const entry = (await send(people.admin, 'get', `/admin/activity/${change.id}`).expect(200)).text;
     const said = entry.slice(entry.indexOf('data-detail="website"'));
     assert.match(said, /Before[\s\S]*Framing: towards the right, towards the top: 70% across, 20% down[\s\S]*After[\s\S]*Framing: towards the left, towards the bottom: 25% across, 75% down/);
 
     // The Activity screen's Undo button (POST /admin/activity/:id/undo).
-    const res = await request.post(`/admin/activity/${change.id}/undo`).set('Cookie', people.editor.cookie).type('form').send({ _csrf: people.editor.csrf }).expect(303);
+    const res = await request.post(`/admin/activity/${change.id}/undo`).set('Cookie', people.admin.cookie).type('form').send({ _csrf: people.admin.csrf }).expect(303);
     assert.match(res.headers.location, new RegExp(`/admin/activity\\?entry=${change.id}#entry`));
     assert.ok(await db('audit_log').where({ action: 'content.undo' }).whereRaw("after->>'undoneAuditId' = ?", [String(change.id)]).first('id'), 'the undo is recorded');
     cms.clearCache();
@@ -348,7 +350,11 @@ describe('Projects on the website: the picture each project’s cards show', () 
     assert.equal(p.thumbFocal, null);
     const screen = (await send(people.editor, 'get', '/admin/website?page=projects').expect(200)).text;
     assert.match(screen, new RegExp(`name="rows\\[${p.id}\\]\\[framingFor\\]" value="${picture}"`));
-    assert.match(screen, new RegExp(`<a class="web-projects__frame" href="/admin/projects/${p.id}#website" data-frame-picture`), 'without JavaScript, the project’s Website section');
+    // D4: the no-JS link into the project's Website section is for people who may open
+    // Projects; a Website editor frames the picture here with the script.
+    assert.doesNotMatch(screen, new RegExp(`<a class="web-projects__frame" href="/admin/projects/`), 'no link into Projects for a Website editor');
+    const adminScreen = (await send(people.admin, 'get', '/admin/website?page=projects').expect(200)).text;
+    assert.match(adminScreen, new RegExp(`<a class="web-projects__frame" href="/admin/projects/${p.id}#website" data-frame-picture`), 'without JavaScript, the project’s Website section');
 
     await post(people.editor, row(p, { framingFor: picture, focalX: '15', focalY: '85' })).expect(303);
     const m = await db('media').where({ id: picture }).first('focal_x', 'focal_y');
@@ -469,4 +475,13 @@ describe('Projects on the website: the picture each project’s cards show', () 
     assert.match(after, /Saved. The website shows it now./);
     assert.doesNotMatch(after, /Someone changed/);
   });
+});
+
+// Final polish R57 (web-requests 5): the founders are a CMS list now, so the list's photo
+// keys (about.founders.items.<id>.photo) frame as portraits, like the fixed blocks did.
+test('a founder list item’s photo frames as a portrait, like the fixed founder blocks', async () => {
+  const { shapesForKey, SHAPES } = await import('../../public/js/admin/framing.js');
+  assert.equal(shapesForKey('about.founders.items.7.photo'), SHAPES.portrait);
+  assert.equal(shapesForKey('about.founders.corey.photo'), SHAPES.portrait);
+  assert.equal(shapesForKey('board.members.items.7.photo'), SHAPES.circle, 'other people lists keep the small circle');
 });

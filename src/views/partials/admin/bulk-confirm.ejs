@@ -1,0 +1,41 @@
+<%#
+  The confirmation page for a Select more action that needs a fresh sign-in code
+  (FINAL_POLISH_PROMPT D1): reached by GET (the route carries requireRecentMfa(15), so an
+  old code goes through /mfa and comes back here with the choice in the address), it
+  names what will happen and posts the same choice with confirmed=1 to the list's
+  POST /bulk, which checks the code again. The action comes first and Cancel second,
+  Cancel focused (DECISIONS §96). The screen draws its own page header around this,
+  titled choice.words.title ("Delete 3 messages for good?").
+
+  Locals: choice  src/admin/bulk.js bulkConfirmChoice(req, '<list>') (carries .words)
+          post    the list's POST /bulk address
+          names   optional: the chosen items' names, in order (at most 100)
+          message optional: what will happen (default choice.words.message)
+          button  optional: the button's words (default choice.words.button)
+%><%
+  const c = choice;
+  const n = c.ids.length;
+  const nounWords = `${n} ${n === 1 ? c.list.noun[0] : c.list.noun[1]}`;
+  const buttonWords = locals.button ?? c.words?.button ?? `${c.policy.label} ${nounWords}`;
+  const message = locals.message ?? c.words?.message ?? '';
+  const names = Array.isArray(locals.names) ? locals.names : [];
+%>
+<form class="card bulk-confirm" method="post" action="<%= post %>">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="action" value="<%= c.action %>">
+  <% for (const [k, v] of Object.entries(c.params)) { %><input type="hidden" name="<%= k %>" value="<%= v %>"><% } %>
+  <% for (const id of c.ids) { %><input type="hidden" name="ids" value="<%= id %>"><% } %>
+  <input type="hidden" name="back" value="<%= c.back %>">
+  <input type="hidden" name="confirmed" value="1">
+  <% if (message) { %><p class="bulk-confirm__message"><%= message %></p><% } %>
+  <% if (names.length) { %>
+  <h2 class="bulk-confirm__heading">The <%= nounWords %></h2>
+  <ul class="bulk-confirm__list">
+    <% for (const name of names) { %><li><%= name %></li><% } %>
+  </ul>
+  <% } %>
+  <p class="button-row bulk-confirm__buttons">
+    <button type="submit" class="button<%= c.policy.kind === 'danger' ? ' button--danger' : ' button--primary' %>"><% if (c.policy.icon) { %><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#<%= c.policy.icon %>"></use></svg><% } %><%= buttonWords %></button>
+    <a class="button" href="<%= c.back %>" autofocus>Cancel</a>
+  </p>
+</form>

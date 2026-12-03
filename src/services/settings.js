@@ -9,8 +9,9 @@
 // directly, so they never lag. Every change is audited as settings.update (§15).
 //
 // Since the 2026-12 redesign most keys are fixed: the Settings screen shows only the
-// team inbox (notification_email), and Inquiries → Automatic emails shows the
-// automatic-reply switch, the reply limit and the email signature. show_example_data,
+// team inbox (notification_email); Settings → Organization shows the automatic-reply
+// switch, the reply limit and the news, project-update and AI switches; Inquiries →
+// Automatic emails shows the email signature. show_example_data,
 // require_publish_approval, business_days, staff_time_zone, require_mfa_for_field,
 // field_* and online_giving_link are changed, when the admin guide says so, in
 // Data → Tables (admins only). They stay here, typed and validated, because the app
@@ -48,7 +49,75 @@ export const SETTING_DEFAULTS = Object.freeze({
     '{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org',
   // The SRCA logo under the signature.
   email_signature_logo: true,
+  // The three impact numbers (R32, call 17): exactly three slots, each an indicator
+  // admins choose from the tracked public indicators. The default is the three the site
+  // showed before the polish (src/routes/public.js KEY_FIGURES): education is
+  // people_served by education projects (its pillar's share); water and jobs are
+  // organisation-wide totals from v_public_results (pillar null).
+  key_figures: Object.freeze([
+    Object.freeze({ id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' }),
+    Object.freeze({ id: 'water', key: 'impact.figures.water', metric: 'wash_stations_built', pillar: null }),
+    Object.freeze({ id: 'jobs', key: 'impact.figures.jobs', metric: 'employees', pillar: null }),
+  ]),
+  // Example projects on the public site (D7, call 20; Website → "Show example projects
+  // on the website"). The migration writes the row false; the SQL function
+  // srca_show_example_projects() reads it.
+  show_example_projects: false,
+  // Website → Share kit (R41): the share text, hashtags, the link to share (a path on
+  // the site's own origin), which buttons show, and the saved flyers.
+  share_kit: Object.freeze({
+    text: null, // null: the CMS default wording
+    hashtags: Object.freeze([]),
+    link: '/',
+    buttons: Object.freeze({ facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, linkedin: true, copy: true }),
+    flyers: Object.freeze({ square: null, tall: null, link: null }),
+  }),
+  // Going live (D5, call 32, section 13): news and project-update emails stay off until
+  // an admin turns them on after the mail checks pass; AI drafting stays off until the
+  // privacy page names Anthropic (R14). All three are audited settings.update.
+  news_sending_enabled: false,
+  project_updates_enabled: false,
+  ai_features_enabled: false,
 });
+
+/**
+ * A link to share must stay on this site (R41): a path such as /our-work, or a full
+ * address on config.publicOrigin (stored as its path). Any other host is refused, so a
+ * compromised editor account cannot point every share button at an outside page.
+ */
+function sameSitePath(value) {
+  if (typeof value !== 'string') return null;
+  const v = value.trim();
+  if (!v || v.length > 500 || /[\\\s]/.test(v)) return null;
+  if (v.startsWith('/')) {
+    if (v.startsWith('//')) return null;
+    try {
+      const u = new URL(v, config.publicOrigin);
+      return u.origin === config.publicOrigin ? `${u.pathname}${u.search}${u.hash}` : null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const u = new URL(v);
+    return u.origin === config.publicOrigin ? `${u.pathname}${u.search}${u.hash}` : null;
+  } catch {
+    return null;
+  }
+}
+
+const flyerSchema = z
+  .object({
+    mediaId: z.uuid(),
+    // The key figure drawn on the flyer and its as-of date, so the Share kit can mark
+    // the flyer out of date when keyFigures changes (R41). Null: no figure.
+    figureId: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).nullable().default(null),
+    figureValue: z.string().max(40).nullable().default(null),
+    asOf: z.iso.date().nullable().default(null),
+    savedAt: z.iso.datetime({ offset: true }).nullable().default(null),
+  })
+  .strict()
+  .nullable();
 
 const isTimeZone = (tz) => {
   try {
@@ -119,6 +188,46 @@ export const SETTING_SCHEMAS = Object.freeze({
         .refine((v) => v.split('\n').length <= 10, 'Keep the signature to 10 lines or fewer.'),
     ),
   email_signature_logo: z.boolean(),
+  key_figures: z
+    .array(
+      z
+        .object({
+          id: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+          key: z.string().regex(/^impact\.figures\.[a-z][a-z0-9_]{0,39}$/),
+          // metric_definitions.key (check '^[a-z][a-z0-9_]*$'); whether it is a tracked
+          // public indicator is checked where the figures are chosen and read.
+          metric: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
+          // A pillar key: the figure is that pillar's share; null: organisation-wide.
+          pillar: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).nullable(),
+        })
+        .strict(),
+    )
+    .length(3, 'Choose exactly three figures.')
+    .refine((list) => new Set(list.map((f) => f.id)).size === 3, 'Each figure needs its own slot.'),
+  show_example_projects: z.boolean(),
+  share_kit: z
+    .object({
+      text: z.string().trim().max(500, 'Keep the share text under 500 characters.').nullable(),
+      hashtags: z
+        .array(z.string().trim().regex(/^#?[\p{L}\p{N}_]{1,50}$/u, 'A hashtag is letters, digits and _ only.'))
+        .max(10, 'Use at most 10 hashtags.'),
+      link: z.string().transform((v, ctx) => {
+        const path = sameSitePath(v);
+        if (path === null) {
+          ctx.addIssue({ code: 'custom', message: 'The link to share must be a page on this website.' });
+          return z.NEVER;
+        }
+        return path;
+      }),
+      buttons: z
+        .object({ facebook: z.boolean(), whatsapp: z.boolean(), instagram: z.boolean(), tiktok: z.boolean(), x: z.boolean(), linkedin: z.boolean().default(true), copy: z.boolean() })
+        .strict(),
+      flyers: z.object({ square: flyerSchema, tall: flyerSchema, link: flyerSchema }).strict(),
+    })
+    .strict(),
+  news_sending_enabled: z.boolean(),
+  project_updates_enabled: z.boolean(),
+  ai_features_enabled: z.boolean(),
 });
 
 const CACHE_MS = 10_000;

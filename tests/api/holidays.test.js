@@ -1,6 +1,6 @@
 // Business days and the external holidays API (§9.4, §9.13, §14, §21.1 #9): the
-// response limit counts weekdays in the staff time zone and skips stored US public
-// holidays; the overdue flag starts the day after the n-th business day; the daily
+// response limit counts weekdays in the staff time zone and skips stored Solomon
+// Islands public holidays (final polish R35; the US before); the overdue flag starts the day after the n-th business day; the daily
 // refresh reads the current API, falls back to the legacy one, and when both fail
 // (fetch is mocked, never the real network) keeps what is stored, or counts weekends
 // only, without throwing.
@@ -9,7 +9,9 @@ import { test, describe, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 
-const { db } = await createTestApp();
+// The job is gated by HOLIDAYS_FETCH (off in tests by default, F8); every fetch in this
+// file is mocked, so it opts in.
+const { db } = await createTestApp({ env: { HOLIDAYS_FETCH: 'on' } });
 const holidays = await import('../../src/services/holidays.js');
 const settings = await import('../../src/services/settings.js');
 const { loadJobs, runJobNow } = await import('../../src/jobs.js');
@@ -20,22 +22,22 @@ afterEach(() => mock.restoreAll());
 const DENVER = 'America/Denver';
 const cal = (extra = {}) => holidays.makeCalendar({ tz: DENVER, ...extra });
 
-// A trimmed copy of the real v4 answer for the US (2026), with the entries the parser
-// must leave out: state-only and observance days, and the bank-only Columbus Day.
+// An answer shaped like Nager.Date's v4 answer for the Solomon Islands (2026; written
+// for the test, never fetched), with the entries the parser must leave out: a
+// province-only day and a bank-only day.
 const V4_2026 = [
-  { date: '2026-01-01', name: "New Year's Day", countryCode: 'US', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public', 'Bank'] },
-  { date: '2026-02-12', name: "Lincoln's Birthday", countryCode: 'US', nationalHoliday: false, subdivisionCodes: ['US-CA'], holidayTypes: ['Observance'] },
-  { date: '2026-04-03', name: 'Good Friday', countryCode: 'US', nationalHoliday: false, subdivisionCodes: ['US-CT'], holidayTypes: ['Public'] },
-  { date: '2026-07-04', name: 'Independence Day', countryCode: 'US', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public', 'Bank'] },
-  { date: '2026-10-12', name: 'Columbus Day', countryCode: 'US', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Bank'] },
-  { date: '2026-11-26', name: 'Thanksgiving Day', countryCode: 'US', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public', 'Bank'] },
-  { date: '2026-12-25', name: 'Christmas Day', countryCode: 'US', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public', 'Bank'] },
+  { date: '2026-01-01', name: "New Year's Day", countryCode: 'SB', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public', 'Bank'] },
+  { date: '2026-02-25', name: 'Choiseul Province Day', countryCode: 'SB', nationalHoliday: false, subdivisionCodes: ['SB-CH'], holidayTypes: ['Public'] },
+  { date: '2026-04-03', name: 'Good Friday', countryCode: 'SB', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public'] },
+  { date: '2026-07-07', name: 'Independence Day', countryCode: 'SB', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public', 'Bank'] },
+  { date: '2026-08-03', name: 'Bank Day', countryCode: 'SB', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Bank'] },
+  { date: '2026-12-25', name: 'Christmas Day', countryCode: 'SB', nationalHoliday: true, subdivisionCodes: null, holidayTypes: ['Public', 'Bank'] },
 ];
 // The legacy v3 shape: global/types/localName instead of nationalHoliday/holidayTypes/name.
 const V3_2026 = [
-  { date: '2026-01-01', localName: "New Year's Day", name: "New Year's Day", countryCode: 'US', fixed: false, global: true, counties: null, types: ['Public'] },
-  { date: '2026-04-03', localName: 'Good Friday', name: 'Good Friday', countryCode: 'US', fixed: false, global: false, counties: ['US-CT'], types: ['Public'] },
-  { date: '2026-11-26', localName: 'Thanksgiving Day', name: 'Thanksgiving Day', countryCode: 'US', fixed: false, global: true, counties: null, types: ['Public'] },
+  { date: '2026-01-01', localName: "New Year's Day", name: "New Year's Day", countryCode: 'SB', fixed: false, global: true, counties: null, types: ['Public'] },
+  { date: '2026-02-25', localName: 'Choiseul Province Day', name: 'Choiseul Province Day', countryCode: 'SB', fixed: false, global: false, counties: ['SB-CH'], types: ['Public'] },
+  { date: '2026-07-07', localName: 'Independence Day', name: 'Independence Day', countryCode: 'SB', fixed: false, global: true, counties: null, types: ['Public'] },
 ];
 
 /** The fixture moved to another year (the parser keeps only the requested year). */
@@ -47,7 +49,7 @@ const isV3 = (url) => String(url).startsWith(holidays.HOLIDAYS_LEGACY_API);
 
 async function storedIn(year) {
   return db('holidays')
-    .where({ country_code: 'US' })
+    .where({ country_code: holidays.HOLIDAY_COUNTRY })
     .whereBetween('date', [`${year}-01-01`, `${year}-12-31`])
     .orderBy('date')
     .select(db.raw('date::text as date'), 'name');
@@ -84,9 +86,9 @@ test('with no holidays stored and the API down, business days count weekends onl
 
   const live = await holidays.getBusinessCalendar();
   assert.equal(live.basis, 'weekends_only');
-  assert.equal(live.isBusinessDay('2026-11-26'), true, 'Thanksgiving is a working day when no holiday is known');
+  assert.equal(live.isBusinessDay('2026-07-07'), true, 'Independence Day is a working day when no holiday is known');
   assert.equal(live.isBusinessDay('2026-11-28'), false, 'Saturdays never are');
-  assert.equal(await holidays.addBusinessDays('2026-11-25', 1), '2026-11-26');
+  assert.equal(await holidays.addBusinessDays('2026-07-06', 1), '2026-07-07');
 });
 
 // ---------------------------------------------------------------------------------
@@ -136,7 +138,7 @@ describe('business-day maths', () => {
     assert.equal(cal().businessDaysBetween(new Date('2026-12-04T23:00:00Z'), new Date('2026-12-08T01:00:00Z')), 1, 'Fri 4 pm → Mon 6 pm Denver');
   });
 
-  test('overdue after 5 business days, counting weekends and a US holiday', () => {
+  test('overdue after 5 business days, counting weekends and a public holiday', () => {
     const c = cal({ holidays: ['2026-12-25'] });
     const friday = new Date('2026-12-18T17:00:00Z'); // 10:00 Friday in Denver
     // Mon 21, Tue 22, Wed 23, Thu 24, (Christmas, weekend) Mon 28.
@@ -177,12 +179,12 @@ describe('business-day maths', () => {
 });
 
 describe('the live calendar', () => {
-  test('a stored US holiday and the settings apply to the async helpers', async (t) => {
+  test('a stored holiday and the settings apply to the async helpers', async (t) => {
     // The instants below are written for a Denver office (the seed's zone is the Solomon
     // Islands since the admin and field app redesign).
     await setSetting('staff_time_zone', 'America/Denver');
     t.after(() => setSetting('staff_time_zone', 'Pacific/Guadalcanal'));
-    await db('holidays').insert({ date: '2026-12-25', country_code: 'US', name: 'Christmas Day' }).onConflict(['date', 'country_code']).ignore();
+    await db('holidays').insert({ date: '2026-12-25', country_code: holidays.HOLIDAY_COUNTRY, name: 'Christmas Day' }).onConflict(['date', 'country_code']).ignore();
     holidays.clearHolidayCache();
 
     assert.equal(await holidays.isBusinessDay('2026-12-25'), false);
@@ -223,15 +225,15 @@ describe('refreshHolidays (fetch mocked)', () => {
     assert.equal(out.ok, true);
     assert.deepEqual(
       calls.map((c) => c.url),
-      ['https://nagerholidays.com/api/v4/Holidays/US/2031', 'https://nagerholidays.com/api/v4/Holidays/US/2032'],
+      ['https://nagerholidays.com/api/v4/Holidays/SB/2031', 'https://nagerholidays.com/api/v4/Holidays/SB/2032'],
     );
     for (const c of calls) assert.ok(c.init.signal instanceof AbortSignal, 'every call can time out');
     assert.equal(holidays.FETCH_TIMEOUT_MS, 5000);
 
     assert.deepEqual(await storedIn(2031), [
       { date: '2031-01-01', name: "New Year's Day" },
-      { date: '2031-07-04', name: 'Independence Day' },
-      { date: '2031-11-26', name: 'Thanksgiving Day' },
+      { date: '2031-04-03', name: 'Good Friday' },
+      { date: '2031-07-07', name: 'Independence Day' },
       { date: '2031-12-25', name: 'Christmas Day' },
     ]);
     assert.equal((await storedIn(2032)).length, 4);
@@ -265,22 +267,22 @@ describe('refreshHolidays (fetch mocked)', () => {
     assert.equal(out.years[0].source, 'date.nager.at v3');
     assert.deepEqual(await storedIn(2033), [
       { date: '2033-01-01', name: "New Year's Day" },
-      { date: '2033-11-26', name: 'Thanksgiving Day' },
+      { date: '2033-07-07', name: 'Independence Day' },
     ]);
   });
 
   test('when both APIs fail, the stored holidays stay and are still used', async () => {
-    await db('holidays').insert({ date: '2034-07-04', country_code: 'US', name: 'Independence Day' });
+    await db('holidays').insert({ date: '2034-07-07', country_code: holidays.HOLIDAY_COUNTRY, name: 'Independence Day' });
     mock.method(globalThis, 'fetch', async (url) => (isV4(url) ? json([], 200) : new Response('<html>oops</html>', { status: 200 })));
     const out = await holidays.refreshHolidays({ years: [2034] });
     assert.equal(out.ok, false);
     assert.equal(out.years[0].kept, 1);
     assert.match(out.years[0].error, /listed no public holidays/);
     assert.match(out.years[0].error, /date\.nager\.at v3: .*JSON/);
-    assert.deepEqual(await storedIn(2034), [{ date: '2034-07-04', name: 'Independence Day' }]);
+    assert.deepEqual(await storedIn(2034), [{ date: '2034-07-07', name: 'Independence Day' }]);
     const live = await holidays.getBusinessCalendar();
     assert.equal(live.basis, 'holidays');
-    assert.equal(live.isBusinessDay('2034-07-04'), false);
+    assert.equal(live.isBusinessDay('2034-07-07'), false);
   });
 
   test('a slow API is abandoned after the timeout, not waited on', async () => {

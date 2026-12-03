@@ -163,6 +163,10 @@ async function lockProfile(trx, id, projectId) {
   if (!row || (projectId != null && row.project_id !== parseId(projectId, 'That project was not found.'))) {
     throw new HttpError(404, 'not_found', 'That business profile was not found.');
   }
+  // R18 / D8 at the service, not only the routes (projects-requests 16): Data → Tables
+  // writes through here too. Every service below locks the profile through this.
+  const project = await trx('projects').where({ id: row.project_id }).first('deleted_at');
+  if (project?.deleted_at) throw new HttpError(409, 'project_deleted', 'This project is in Recently deleted, so it can’t be changed. Restore it first.');
   return row;
 }
 

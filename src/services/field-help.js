@@ -4,10 +4,20 @@
 // (src/services/field-help-intake.js).
 //
 // A message is New until someone replies (by email, with the sender's name as the
-// signature's signer), sends the person a new invite from it, or marks it answered.
-// Replies and status changes are audited (field_help.reply, field_help.status);
-// arriving messages are not (like arriving field entries). The message text, the phone
-// and the picture never go into the audit log or a staff alert email.
+// signature's signer) or marks it answered. Replies and status changes are audited
+// (field_help.reply, field_help.status); arriving messages are not (like arriving field
+// entries). The message text, the phone and the picture never go into the audit log or
+// a staff alert email.
+//
+// Final polish R24 (Clint and Jaemin: "Replace the send new invite button with 'Mark as
+// unread' and add a third button next to those that allows you to pin the message";
+// "If typed a reply and not sent, save the draft"):
+//   - read / unread (read_at, read_by), shared by the team: opening a message marks it
+//     read; Mark as unread clears it;
+//   - Pin / Unpin (pinned_at, pinned_by), shared: pinned first, then New, then newest;
+//   - reply drafts per author on the server (field_help_reply_drafts): only their author
+//     ever reads one; a sent reply deletes its author's draft in the same transaction.
+// Pin, unread and drafts are state, not records, so they are not audited (D9).
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -36,6 +46,9 @@ export async function countNewHelpMessages() {
 function toListRow(r) {
   return {
     id: r.id,
+    read: Boolean(r.read_at),
+    pinned: Boolean(r.pinned_at),
+    hasDraft: Boolean(r.has_draft),
     userId: Number(r.user_id),
     name: nameOf(r),
     initials: initialsOf(r.display_name, r.email),
@@ -50,33 +63,58 @@ function toListRow(r) {
   };
 }
 
+/** Does `userId` have a reply draft for the message (a select column)? */
+const draftFlag = (userId) =>
+  userId
+    ? db.raw('exists (select 1 from field_help_reply_drafts d where d.message_id = h.id and d.author_id = ?) as has_draft', [userId])
+    : db.raw('false as has_draft');
+
 /**
- * Messages, New first, then newest first.
+ * Messages: pinned first (most recently pinned on top), then New, then newest (R24).
+ * `userId` marks the rows where that person has a reply draft (nobody else's).
  * @returns {Promise<{rows: object[], total: number, page: number, pageCount: number}>}
  */
-export async function listHelpMessages({ page = 1 } = {}) {
+export async function listHelpMessages({ page = 1, userId = null } = {}) {
   const base = db('field_help_messages as h').whereRaw(EXAMPLES);
   const { n: total } = await base.clone().first(db.raw('count(*)::int as n'));
   const pageCount = Math.max(1, Math.ceil(total / HELP_PAGE_SIZE));
   const current = Math.min(Math.max(1, Number(page) || 1), pageCount);
   const rows = await base
     .join('users as u', 'u.id', 'h.user_id')
-    .orderByRaw("(h.status = 'new') desc, h.received_at desc, h.id")
+    .orderByRaw("h.pinned_at desc nulls last, (h.status = 'new') desc, h.received_at desc, h.id")
     .limit(HELP_PAGE_SIZE)
     .offset((current - 1) * HELP_PAGE_SIZE)
-    .select('h.id', 'h.user_id', 'h.message', 'h.phone', 'h.media_id', 'h.status', 'h.device_created_at', 'h.received_at', 'h.is_example', 'u.display_name', 'u.email', 'u.phone as user_phone');
+    .select(
+      'h.id',
+      'h.user_id',
+      'h.message',
+      'h.phone',
+      'h.media_id',
+      'h.status',
+      'h.device_created_at',
+      'h.received_at',
+      'h.is_example',
+      'h.read_at',
+      'h.pinned_at',
+      'u.display_name',
+      'u.email',
+      'u.phone as user_phone',
+      draftFlag(userId),
+    );
   return { rows: rows.map(toListRow), total, page: current, pageCount };
 }
 
 /**
- * One message for its panel: who, the message, phone, picture, when, status, replies.
- * Null when there is no such message (or it is an example while examples are hidden).
+ * One message for its panel: who, the message, phone, picture, when, status, replies,
+ * pinned by whom, and `userId`'s own reply draft (never anyone else's). Null when there
+ * is no such message (or it is an example while examples are hidden).
  */
-export async function getHelpMessage(id) {
+export async function getHelpMessage(id, { userId = null } = {}) {
   if (!UUID.test(String(id ?? ''))) return null;
   const r = await db('field_help_messages as h')
     .join('users as u', 'u.id', 'h.user_id')
     .leftJoin('users as a', 'a.id', 'h.answered_by')
+    .leftJoin('users as p', 'p.id', 'h.pinned_by')
     .leftJoin('media as m', 'm.id', 'h.media_id')
     .where('h.id', String(id).toLowerCase())
     .whereRaw(EXAMPLES)
@@ -88,11 +126,17 @@ export async function getHelpMessage(id) {
       'u.status as user_status',
       'a.display_name as answered_name',
       'a.email as answered_email',
+      'p.display_name as pinned_name',
+      'p.email as pinned_email',
       'm.width as media_width',
       'm.height as media_height',
       db.raw('(select array_agg(r.key) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id) as roles'),
+      userId
+        ? db.raw('(select d.body from field_help_reply_drafts d where d.message_id = h.id and d.author_id = ?) as draft_body', [userId])
+        : db.raw('null::text as draft_body'),
     );
   if (!r) return null;
+  r.has_draft = r.draft_body != null;
   const replies = await db('field_help_replies as fr')
     .leftJoin('users as a', 'a.id', 'fr.author_id')
     .leftJoin('email_log as e', 'e.id', 'fr.email_log_id')
@@ -107,6 +151,9 @@ export async function getHelpMessage(id) {
     picture: r.media_id ? { id: r.media_id, width: r.media_width ?? null, height: r.media_height ?? null } : null,
     answeredBy: r.answered_by ? (r.answered_name?.trim() || r.answered_email) : null,
     answeredAt: r.answered_at,
+    pinnedBy: r.pinned_by ? (r.pinned_name?.trim() || r.pinned_email) : null,
+    pinnedAt: r.pinned_at,
+    draft: r.draft_body ?? null,
     appVersion: r.client_app_version,
     replies: replies.map((x) => ({ id: Number(x.id), body: x.body, createdAt: x.created_at, authorName: nameOf(x), emailStatus: x.email_status ?? null })),
   };
@@ -150,6 +197,9 @@ export async function replyToHelpMessage(id, body, { user, req } = {}) {
           ? { answered_by: trx.raw('coalesce(answered_by, ?)', [user.id]), answered_at: trx.raw('coalesce(answered_at, now())'), updated_at: trx.fn.now() }
           : { status: 'answered', answered_by: user.id, answered_at: trx.fn.now(), updated_at: trx.fn.now() },
       );
+    // The reply is out, so its author's draft has done its job (R24).
+    await trx('field_help_reply_drafts').where({ message_id: messageId, author_id: user.id }).del();
+    await trx('field_help_messages').where({ id: messageId }).whereNull('read_at').update({ read_at: trx.fn.now(), read_by: user.id });
     await audit(
       req ?? null,
       { action: 'field_help.reply', entityType: 'field_help_message', entityId: messageId, before: { status: before.status }, after: { status: 'answered', replyId: Number(reply.id), emailLogId: sent.id ?? null }, actorUserId: user.id },
@@ -177,4 +227,86 @@ export async function setHelpStatus(id, status, { user, req, reason = null, trx 
     return { changed: true };
   };
   return trx ? run(trx) : db.transaction(run);
+}
+
+// ---------------------------------------------------------------------------------
+// Read, pin and reply drafts (final polish R24). Not audited: state, not records (D9).
+
+async function lockMessage(t, messageId) {
+  const row = await t('field_help_messages as h').where('h.id', messageId).whereRaw(EXAMPLES).forUpdate().first('h.id', 'h.read_at', 'h.pinned_at');
+  if (!row) throw new HttpError(404, 'not_found', 'That message was not found.');
+  return row;
+}
+
+/**
+ * Opening a message marks it read for the whole team (when nobody had). Idempotent.
+ * @returns {Promise<boolean>} whether it was unread
+ */
+export async function markHelpOpened(id, { user }) {
+  const messageId = idOf(id);
+  const n = await db('field_help_messages as h').where('h.id', messageId).whereNull('h.read_at').whereRaw(EXAMPLES).update({ read_at: db.fn.now(), read_by: user.id });
+  return n > 0;
+}
+
+/**
+ * Mark as read (true) or unread (false).
+ * @returns {Promise<{changed: boolean}>}
+ */
+export async function setHelpRead(id, read, { user }) {
+  const messageId = idOf(id);
+  return db.transaction(async (t) => {
+    const row = await lockMessage(t, messageId);
+    if (Boolean(row.read_at) === Boolean(read)) return { changed: false };
+    await t('field_help_messages').where({ id: messageId }).update(read ? { read_at: t.fn.now(), read_by: user.id } : { read_at: null, read_by: null });
+    return { changed: true };
+  });
+}
+
+/**
+ * Pin (true) or unpin (false), for the whole team.
+ * @returns {Promise<{changed: boolean}>}
+ */
+export async function setHelpPin(id, pin, { user }) {
+  const messageId = idOf(id);
+  return db.transaction(async (t) => {
+    const row = await lockMessage(t, messageId);
+    if (Boolean(row.pinned_at) === Boolean(pin)) return { changed: false };
+    await t('field_help_messages').where({ id: messageId }).update(pin ? { pinned_at: t.fn.now(), pinned_by: user.id } : { pinned_at: null, pinned_by: null });
+    return { changed: true };
+  });
+}
+
+export const DRAFT_MAX = 5000;
+const draftSchema = z.string().max(DRAFT_MAX, 'A reply is at most 5,000 characters.');
+
+/**
+ * Keep `user`'s unsent reply to a message (R24: "If typed a reply and not sent, save
+ * the draft"). Only its author ever reads it. An empty (or blank) body deletes it.
+ * `afterReplyId` is the newest reply the author's page showed: if they have replied
+ * since, this save arrived late (an autosave in flight when Send reply was pressed) and
+ * is not kept, so a sent reply never comes back as a draft (`replied: true`).
+ * @param {{user: object, afterReplyId?: string|number|null}} opts
+ * @returns {Promise<{saved: boolean, deleted: boolean, replied?: boolean}>}
+ */
+export async function saveHelpDraft(id, body, { user, afterReplyId = null }) {
+  const messageId = idOf(id);
+  const text = draftSchema.parse(typeof body === 'string' ? body : '');
+  const after = /^\d{1,18}$/.test(String(afterReplyId ?? '')) ? String(afterReplyId) : null;
+  return db.transaction(async (t) => {
+    // The same row lock as replyToHelpMessage's transaction, so a reply and a save
+    // never interleave: the save sees the reply, or the reply deletes the draft.
+    await lockMessage(t, messageId);
+    if (!text.trim()) {
+      const n = await t('field_help_reply_drafts').where({ message_id: messageId, author_id: user.id }).del();
+      return { saved: false, deleted: n > 0 };
+    }
+    if (after && (await t('field_help_replies').where({ message_id: messageId, author_id: user.id }).where('id', '>', after).first('id'))) {
+      return { saved: false, deleted: false, replied: true };
+    }
+    await t('field_help_reply_drafts')
+      .insert({ message_id: messageId, author_id: user.id, body: text })
+      .onConflict(['message_id', 'author_id'])
+      .merge({ body: text, updated_at: t.fn.now() });
+    return { saved: true, deleted: false };
+  });
 }

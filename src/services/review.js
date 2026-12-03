@@ -18,19 +18,25 @@ import { z } from 'zod';
 import db from '../db.js';
 import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
-import { PHOTOS_TO_REVIEW_SQL, STATUS_LABELS, approveEntry, baseSelect, decorateAll, reviewPendingPhotos } from './reports.js';
-import { REPORT_EXAMPLE_RULE_SQL, STORIES_TO_CONFIRM_SQL, shortenForStory, storyConsentOptions } from './stories.js';
+import { ENTRIES_WAITING_WHERE, STORIES_WAITING_WHERE } from './badges.js';
+import { STATUS_LABELS, approveEntry, baseSelect, decorateAll, mayApproveOwn, reviewPendingPhotos } from './reports.js';
+import { REPORT_EXAMPLE_RULE_SQL, shortenForStory, storyConsentOptions } from './stories.js';
 import { consentChoiceLabel, staffTimeZoneSetting } from './consent.js';
+import { liveProjectSql } from './project-state.js';
+
+/** D8: entries of drafts and of projects in Recently deleted leave To review. On `field_reports as fr`. */
+const LIVE_ENTRY_SQL = `exists (select 1 from projects lp where lp.id = fr.project_id and ${liveProjectSql('lp')})`;
 
 export const REVIEW_STATUSES = Object.freeze({ waiting: 'Waiting', sent_back: 'Sent back', approved: 'Approved' });
 export const EXAMPLE_RULE_SQL = REPORT_EXAMPLE_RULE_SQL;
 
-/** Entries waiting on a reviewer (the Projects badge's "entries" half). On `field_reports as fr`. */
-export const ENTRIES_TO_REVIEW_SQL = `((fr.status = 'pending_review' and fr.entry_type <> 'story') or ${PHOTOS_TO_REVIEW_SQL}) and ${EXAMPLE_RULE_SQL}`;
+/** Entries waiting on a reviewer: the Projects badge's "entries" rule itself (badges.js, LE C.1 #10). On `field_reports as fr`. */
+export const ENTRIES_TO_REVIEW_SQL = ENTRIES_WAITING_WHERE;
 const SENT_BACK_SQL = `fr.status = 'needs_changes' and fr.entry_type <> 'story' and ${EXAMPLE_RULE_SQL}`;
 const APPROVED_SQL = `fr.status = 'approved' and fr.entry_type <> 'story' and ${EXAMPLE_RULE_SQL}`;
 const WHERE = { waiting: ENTRIES_TO_REVIEW_SQL, sent_back: SENT_BACK_SQL, approved: APPROVED_SQL };
-export { STORIES_TO_CONFIRM_SQL };
+/** Field stories waiting for consent: the Projects badge's "stories" rule (badges.js). */
+export const STORIES_TO_CONFIRM_SQL = STORIES_WAITING_WHERE;
 
 export const REVIEW_PAGE_SIZE = 20;
 
@@ -118,6 +124,8 @@ function toCard(e, { user, mode, choices = [], timeZone }) {
   const waiting = ['pending_review', 'needs_changes'].includes(e.status);
   const photosOnly = e.status === 'approved' && e.photosToReview;
   const own = e.submittedBy === user?.id;
+  // R20: an admin may approve their own entry (flagged in Activity history).
+  const ownAllowed = own && mayApproveOwn(user);
   const isStory = e.entryType === 'story';
   const canDecide = mode !== 'readonly' && reviewer && (waiting || photosOnly) && !(isStory && waiting);
   return {
@@ -142,12 +150,13 @@ function toCard(e, { user, mode, choices = [], timeZone }) {
     photos: e.photos.map((ph, i) => cardPhoto(ph, i + 1, { names, timeZone })),
     photosOnly,
     own,
+    ownAllowed,
     hasConflict: e.hasOpenConflict,
     isStory,
     mode,
     reviewer,
     // What the card offers this person.
-    canApprove: canDecide && !own && !e.hasOpenConflict,
+    canApprove: canDecide && (!own || ownAllowed) && !e.hasOpenConflict,
     canSendBack: mode !== 'readonly' && reviewer && waiting,
     canConsent: names && canDecide,
     consentChoices: names ? choices : [],
@@ -175,6 +184,7 @@ async function cardsFor(rows, { user, mode }) {
 function filtered(status, projectId) {
   return db('field_reports as fr').modify((q) => {
     q.whereRaw(WHERE[status]);
+    q.whereRaw(LIVE_ENTRY_SQL);
     if (projectId) q.where('fr.project_id', projectId);
   });
 }
@@ -197,6 +207,7 @@ export async function listReviewCards(query = {}, { user } = {}) {
   const [cards, projectChoices, counts] = await Promise.all([
     cardsFor(rows, { user, mode: f.status === 'waiting' ? 'waiting' : 'readonly' }),
     db('projects as p')
+      .whereRaw(liveProjectSql('p'))
       .whereExists(db('field_reports as fr').whereRaw('fr.project_id = p.id').select(db.raw('1')))
       .orderByRaw('lower(p.name), p.id')
       .select('p.id', 'p.name'),
@@ -211,10 +222,10 @@ export async function listReviewCards(query = {}, { user } = {}) {
  * @param {number} projectId
  * @param {{user: object, limit?: number}} opts
  */
-export async function reviewCardsForProject(projectId, { user, limit = 10 } = {}) {
+export async function reviewCardsForProject(projectId, { user, limit = 10, readonly = false } = {}) {
   const pid = Number(projectId);
   const rows = await baseSelect(filtered('waiting', pid)).orderByRaw('fr.received_at desc, fr.id').limit(limit);
-  const [cards, counts] = await Promise.all([cardsFor(rows, { user, mode: 'waiting' }), countsByProject([pid])]);
+  const [cards, counts] = await Promise.all([cardsFor(rows, { user, mode: readonly ? 'readonly' : 'waiting' }), countsByProject([pid])]);
   return { cards, counts: counts.get(pid) ?? { entries: 0, stories: 0, approved: 0, sentBack: 0 } };
 }
 
@@ -227,7 +238,8 @@ export async function cardForEntry(entry, { user }) {
   const names = can(user, 'consent.manage');
   const include = entry.photos.flatMap((ph) => ph.consents.map((c) => c.id));
   const choices = names ? await photoConsentChoices(entry.projectId, { include }) : [];
-  return toCard(entry, { user, mode: 'detail', choices });
+  // R18: an entry of a project in Recently deleted is read-only until it is restored.
+  return toCard(entry, { user, mode: entry.projectDeleted ? 'readonly' : 'detail', choices });
 }
 
 /**
@@ -255,8 +267,8 @@ export async function countsByProject(projectIds) {
 /** The To review and Stories tab counts (the same predicates as the sidebar badge). */
 export async function countsForTabs() {
   const { rows } = await db.raw(
-    `select (select count(*)::int from field_reports fr where ${ENTRIES_TO_REVIEW_SQL}) as entries,
-            (select count(*)::int from field_reports fr where ${STORIES_TO_CONFIRM_SQL}) as stories`,
+    `select (select count(*)::int from field_reports fr where ${ENTRIES_TO_REVIEW_SQL} and ${LIVE_ENTRY_SQL}) as entries,
+            (select count(*)::int from field_reports fr where ${STORIES_TO_CONFIRM_SQL} and ${LIVE_ENTRY_SQL}) as stories`,
   );
   return { entries: rows[0].entries, stories: rows[0].stories };
 }
@@ -354,6 +366,8 @@ export async function fieldStoryToConfirm(reportId, { user } = {}) {
   if (!row || row.entry_type !== 'story' || !['pending_review', 'needs_changes'].includes(row.status)) {
     throw new HttpError(404, 'not_found', 'That story is not waiting for consent.');
   }
+  // R18: a story entry of a project in Recently deleted waits until the project is restored.
+  if (row.project_deleted_at) throw new HttpError(404, 'not_found', 'That story is not waiting for consent: its project is in Recently deleted.');
   if (await db('stories').where({ report_id: row.id }).first('id')) throw new HttpError(404, 'not_found', 'That story was already confirmed.');
   const [card] = await cardsFor([row], { user, mode: 'detail' });
   // The confirm page decides the photo itself (the card refuses story entries).
@@ -370,6 +384,7 @@ export async function fieldStoryToConfirm(reportId, { user } = {}) {
       projectName: row.project_name,
       sentBy: row.submitted_by_name ?? 'Unknown',
       own: row.submitted_by === user?.id,
+      ownAllowed: row.submitted_by === user?.id && mayApproveOwn(user),
       visitDateText: card.dateText,
       receivedText: card.receivedText,
       aboutName: names ? (row.about_name ?? null) : null,

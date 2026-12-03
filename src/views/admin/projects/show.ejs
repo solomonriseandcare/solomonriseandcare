@@ -7,7 +7,11 @@
   one transaction (services/projects.js saveProjectPage). Also + New project (new.ejs
   includes this view with page.isNew: sections 1-7, "Add project").
   Viewers see every control disabled and no Save.
-  Locals: page (getProjectPage / newProjectDefaults), values, errors, stale,
+  Final polish: a draft (R19) has "Save draft" and "Add project" and no Entries or
+  Stories; the new page has "Add project" and "Save as draft"; a project in Recently
+  deleted (R18) opens read-only for admins with Restore; the header says how many
+  people follow the project (R17, countFollowers).
+  Locals (also canRestore): page (getProjectPage / newProjectDefaults), values, errors, stale,
   checkinChoices, expectedUpdatedAt, readOnly, projectEntries, projectStories (projects-review.js loadProjectSections).
 %><%
   const p = page.project;
@@ -24,19 +28,41 @@
     checkins: 'proj-checkins',
     isPublished: 'proj-published', featured: 'proj-featured', cardText: 'proj-card-text', coverMediaId: 'proj-cover', coverFocalX: 'proj-focal-x', coverFocalY: 'proj-focal-y',
   };
+  const isDraft = Boolean(page.isDraft);
+  const deleted = page.deleted ?? null;
+  const noEntries = isNew || isDraft;
   const sections = [
     ['basics', 'Basics'], ['location', 'Location'], ['team', 'Field team'], ['indicators', 'What workers report'],
     ['progress', 'Progress'], ['checkins', 'Check-ins'], ['website', 'Website'],
-    ...(isNew ? [] : [['entries', 'Entries'], ['stories', 'Stories']]),
+    ...(noEntries ? [] : [['entries', 'Entries'], ['stories', 'Stories']]),
   ];
   const badges = isNew ? [] : [
-    p.isPublished ? { text: 'Showing', kind: 'ok' } : { text: 'Archived', kind: 'off' },
+    ...(deleted ? [{ text: 'Recently deleted', kind: 'needs' }] : isDraft ? [{ text: 'Draft', kind: 'waiting' }] : []),
+    ...(isDraft || deleted ? [] : [p.isPublished ? { text: 'Showing', kind: 'ok' } : { text: 'Hidden from the website', kind: 'off' }]),
     ...(page.website.featured ? [{ text: '★ Featured', kind: 'dark' }] : []),
     ...(p.isExample ? [{ text: 'Example', kind: 'example' }] : []),
   ];
-  const sec = { page, values, errors, ro, isNew };
-%><%- include('_head', { head: { title: isNew ? 'New project' : p.name, back: { href: '/admin/projects', label: 'All projects' }, tabs: false, badges } }) %>
-<% if (ro) { %><p class="notice proj-readonly">You can look at this project but not change it.</p><% } %>
+  const sec = { page, values, errors, ro, isNew, isDraft };
+  const back = deleted ? { href: '/admin/projects/deleted', label: 'Recently deleted' } : isDraft ? { href: '/admin/projects/drafts', label: 'Drafts' } : { href: '/admin/projects', label: 'All projects' };
+  const followers = Number(page.followers ?? 0);
+  const dateWords = (d) => new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
+%><%- include('_head', { head: { title: isNew ? 'New project' : p.name, back, tabs: false, badges } }) %>
+<% if (!isNew && !isDraft && !deleted) { %><p class="proj-followers muted" data-followers><%= followers === 1 ? '1 person follows this project' : `${followers} people follow this project` %>.</p><% } %>
+<% if (deleted) { %>
+<div class="notice notice--warning proj-deleted" data-project-deleted>
+  <p>This project is in Recently deleted. <%= deleted.byName %> deleted it on <%= dateWords(deleted.at) %>.<%= deleted.wasPublished ? ' It was on the website; restoring it puts it back.' : '' %></p>
+  <% if (locals.canRestore) { %>
+  <form method="post" action="/admin/projects/deleted/bulk" class="proj-deleted__form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="action" value="restore">
+    <input type="hidden" name="ids" value="<%= p.id %>">
+    <input type="hidden" name="back" value="/admin/projects/deleted">
+    <button type="submit" class="button button--primary"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-restore"></use></svg>Restore it</button>
+  </form>
+  <% } %>
+</div>
+<% } else if (ro) { %><p class="notice proj-readonly">You can look at this project but not change it.</p><% } %>
+<% if (isDraft && !ro) { %><p class="notice proj-draft-note">This is a draft. Workers, the website and the map see nothing of it until you choose Add project.</p><% } %>
 
 <div class="proj-page" data-project-page>
   <nav class="proj-toc" aria-label="Sections of this project">
@@ -68,6 +94,7 @@
       <input type="hidden" name="teamSent" value="1">
       <input type="hidden" name="indicatorsSent" value="1">
       <input type="hidden" name="websiteSent" value="1">
+      <% if (isDraft && !ro) { %><%# Enter in a field saves the draft; only the Add project button adds it (R19). %><button type="submit" name="saveAs" value="draft" hidden tabindex="-1">Save draft</button><% } %>
       <fieldset class="proj-form__all"<%= ro ? ' disabled' : '' %>>
         <legend class="visually-hidden"><%= isNew ? 'The new project' : p.name %></legend>
         <%- include('_sec-basics', sec) %>
@@ -80,15 +107,23 @@
       </fieldset>
     </form>
 
-    <% if (!isNew) { %>
+    <% if (!noEntries) { %>
       <%- include('_sec-entries') %>
       <%- include('_sec-stories') %>
     <% } %>
 
     <% if (!ro) { %>
     <div class="proj-savebar" data-savebar>
-      <button form="project-form" type="submit" class="button button--primary"><%= isNew ? 'Add project' : 'Save' %></button>
-      <a class="button" href="/admin/projects">Cancel</a>
+      <% if (isNew) { %>
+      <button form="project-form" type="submit" class="button button--primary" name="saveAs" value="live">Add project</button>
+      <button form="project-form" type="submit" class="button" name="saveAs" value="draft" data-save-draft>Save as draft</button>
+      <% } else if (isDraft) { %>
+      <button form="project-form" type="submit" class="button button--primary" name="saveAs" value="add">Add project</button>
+      <button form="project-form" type="submit" class="button" name="saveAs" value="draft" data-save-draft>Save draft</button>
+      <% } else { %>
+      <button form="project-form" type="submit" class="button button--primary">Save</button>
+      <% } %>
+      <a class="button" href="<%= back.href %>">Cancel</a>
       <p class="proj-savebar__note muted" data-dirty-note hidden aria-live="polite">You have changes that are not saved yet.</p>
     </div>
     <% } %>

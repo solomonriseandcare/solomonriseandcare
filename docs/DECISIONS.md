@@ -13,10 +13,10 @@ another. "§" numbers refer to the specification.
 | **GPS is automatic but non-blocking.** The field app records location when the phone has a fix, and a post never waits for or requires one. | Field staff work where a fix can take minutes or never come; losing a visit report over GPS would be worse than a report without coordinates. |
 | **Images and PDFs are stored in PostgreSQL (`bytea`), not S3.** | One store to back up, restore and secure; the volumes are small (photos are resized on the phone), and a single RDS backup then covers everything. |
 | **No NAT gateway.** App instances sit in public subnets behind the load balancer, with security groups allowing only the load balancer in. | Saves about US$30+ a month on a small nonprofit budget; "private app subnets + NAT" is documented as the hardening option with its cost (phase 8). |
-| **MapLibre GL JS pinned at 5.24.0** (and Lenis 1.2.3), self-hosted in `public/vendor/`. | The tour (Appendix C) was matched against this exact version. Its advisory GHSA-jrc7-96c5-q579 (popup HTML) is accepted with a rule: never pass untrusted text to `Popup.setHTML`; build popup DOM with `textContent` (also in `docs/CONVENTIONS.md`). |
+| **MapLibre GL JS pinned at 5.24.0** (and Lenis 1.2.3), self-hosted in `public/vendor/`. | The tour (Appendix C) was matched against this exact version. Its advisory GHSA-jrc7-96c5-q579 (popup HTML) is accepted with a rule: never pass untrusted text to `Popup.setHTML`; build popup DOM with `textContent` (also in `docs/CONVENTIONS.md`). Moved to 5.24.1, which fixes the advisory, in the final polish (§127). |
 | **The bounds change:** the map's north edge moves from −5.5 to −4.9 (bounds lon 155.0–170.5, lat −12.9 to −4.9). | Keeps Ontong Java atoll (Malaita Province) inside the area pins can be placed. |
 | **Three admin roles plus field accounts** (admin, editor, viewer, field). | The brief asks for admin, editor and viewer; field staff need a fourth kind of account that can use only the field app. |
-| **AI features are deferred** (triage, draft replies, donor updates). | Team decision for version 1.0; the plan, safeguards and test approach go in `docs/AI_PLAN.md`. |
+| **AI features are deferred** (triage, draft replies, donor updates). | Team decision for version 1.0; the plan, safeguards and test approach go in `docs/AI_PLAN.md`. Donor updates were built in the final polish as the AI-assisted quarterly report with the Claude API (§124); triage and draft replies stay deferred. |
 | **Donate is an inquiry, not a payment.** Donate pages end at the shared inquiry form, and staff follow up with giving options; only an admin-approved external giving link may add a "Give online" button. | SRCA has no donation process yet and wants donors and partners to go through the inquiry/CRM flow; tax deductibility for US donors to an overseas NGO is not simple. |
 
 ## 2. Foundation: app pipeline, configuration and operations (phase 1)
@@ -4556,6 +4556,8 @@ words said the website switched to "Ongoing since" until the final sweep's follo
 
 ## 72. One check-in line per project (it drives the field To do list)
 
+*Superseded in part by the final polish (2026-12-02): the types are Entry and Story, with "Photos needed" on an Entry (§126).*
+
 *Julian, 2026-12-01* (brief §2.3 item 6: one simple line, mapped onto the existing rule
 tables, one rule per project; drop the check-in plan pages, plan templates and the
 multi-rule editor).
@@ -4741,6 +4743,8 @@ Julian was unavailable (2026-12-01 night), to be confirmed*.
 
 ## 76. Roles: Field staff, Admin and View only (editor kept as "Website editor")
 
+*Superseded by the final polish (2026-12-02): Invite offers Field staff, Admin and Website editor, the editor role is narrowed to the Website area, and View only is kept only for existing accounts (§113).*
+
 *Julian, 2026-12-01* (brief §2.6: invite as Field staff, Admin or View only, keep the role
 model underneath); the mapping and who sees each new area are *Claude's default while
 Julian was unavailable (2026-12-01 night), to be confirmed*.
@@ -4878,6 +4882,8 @@ how the existing data moves is *Claude's default while Julian was unavailable
 
 ## 80. Inquiries: a small CRM with contacts that have several emails, and a manual merge
 
+*Superseded in part by the final polish (2026-12-02): Merge is removed from the screens (the SQL function stays), and Messages and Contacts gain Select more, Archive and Delete (§107, §108).*
+
 *Julian, 2026-12-01* (brief §2.5, "nothing too crazy"; every form creates or adds to a
 contact; several editable emails and phones with one main; merge by hand, nothing
 detects duplicates; no partner switch); Delete on Contacts is *Claude's default while
@@ -4930,6 +4936,8 @@ Julian was unavailable (2026-12-01 night), to be confirmed*.
   (its figures are on Data, §86). The old addresses redirect (§89).
 
 ## 81. Email: one signature with {name}, sent from contact@ with a Reply-To, and who gets which alert
+
+*Superseded in part by the final polish (2026-12-02): the first bullet's reply settings moved to Settings → Organization (§109), and every automated email carries an unsubscribe line or says why it can't (§110).*
 
 *Julian, 2026-12-01* (brief §2.5 "Sender" and "the email signature", §2.11
 Notifications); the 15-minute batching and the team inbox migration are *Claude's
@@ -5019,6 +5027,8 @@ confirmed*.
 
 ## 83. University board: copied over into the new layout
 
+*Superseded in part by the final polish (2026-12-02): the Applications tab and list are removed, each problem lists its applications, and Open problems gain Edit, Select more and an Archived view (§116, §117).*
+
 *Julian, 2026-12-01* (brief §2.7: "copy it over").
 
 Everything the board did is kept: open problems and their scoring guides, applications
@@ -5040,6 +5050,8 @@ private page. Only the layout changed:
   "waiting" line.
 
 ## 84. Activity history: filters, what happened, Undo, and labels kept for removed actions
+
+*Superseded in part by the final polish (2026-12-02): Website editors no longer open Activity history or Undo (§113), and admins' self-approvals are flagged with their own filter (§106).*
 
 *Julian, 2026-12-01* (brief §2.8: "click an item to see what happened"; it must show every
 change made to the website); editors' access and keeping old labels are *Claude's default
@@ -5070,6 +5082,8 @@ while Julian was unavailable (2026-12-01 night), to be confirmed*.
   or contact email or phone value into it.
 
 ## 85. Settings: four tabs, and the settings that left the screen
+
+*Superseded in part by the final polish (2026-12-02): example projects show on the live site under their own switch, badged and out of the totals, while example data stays off (§122); the reply settings and three sending switches are on Organization (§109, §136); working days skip Solomon Islands holidays (§128).*
 
 *Julian, 2026-12-01* (brief §2.11, his notes: "only settings SRCA actually cares about",
 remove working days and time zone); the team inbox handling and keeping US holidays are
@@ -6117,6 +6131,8 @@ choices marked *Claude's default* are to be confirmed by Julian. No migration ch
 
 ## 100. Several check-ins per project, and picture framing, in the new admin (Julian, 2026-12-02)
 
+*Superseded in part by the final polish (2026-12-02): the Photos type is gone (Entry with "Photos needed", or Story), a removed check-in's late dates are skipped, and "Late" means one thing everywhere (§126).*
+
 *Julian, 2026-12-02 morning*: "Let's go ahead and use the new admin dashboard and field
 app layout with a few things to consider. We like on the current admin dashboard that
 when creating check-ins, they're a little more detailed so that the admin can set
@@ -6346,6 +6362,1289 @@ saving it. Now (lane `feat/framing`):
   `tests/e2e/website-framing.desktop.spec.js`, and the framing screens in
   `tests/e2e/a11y-staff.desktop.spec.js`.
 
+## 101. The final polish (2026-12-02): where these decisions come from
+
+The last planned build round. *Julian, 2026-12-02*: "After this prompt, the website should
+be pretty much done. Use your best judgment on the decisions unless they need a human eye
+then ask me them now." The sections from here to §138 record every decision of the round,
+one per item of the round's notes, in this order: the merge-conflict lean (§102), the 34
+numbered calls (§103 to §138, with Julian's Round 2 answer on report recipients in §125 and
+LinkedIn in §133), each citing the words it came from.
+
+- **Sources.** `FINAL_POLISH_NOTES.md` (outside this repository, beside it in the team's
+  "mega prompt run" folder) holds the team's own words: Clint's and Jaemin's review of the
+  admin and the field app, Julian's additions, his answers to the questions that needed him
+  (Round 1 and Round 2, 2026-12-02), and 34 numbered calls. Calls 1 to 29 were made on best
+  judgment, calls 30 to 33 are the build session's deploy requirements, adopted at 12:57,
+  and call 34 is Julian's Reports and documents request (13:35). Where the notes and
+  anything else disagree, the notes win. The plan that turned them into work is
+  `FINAL_POLISH_PROMPT.md` (same folder); the round was built on the branch
+  `final-polish` by one foundation session and eleven parallel lanes, then integrated.
+- **No prototype.** *Julian, 2026-12-02 12:25*: "let's just skip the prototype, just make
+  the plan and then start building. I trust the instructions I gave you." The half-built
+  prototype folder was not used.
+- **Calls are decisions, not questions.** Unlike the redesign's *Claude's default, to be
+  confirmed* (§65), a call below stands as made: Julian asked for best judgment. Julian
+  can still reverse any of them; each section names what to change.
+- **One migration.** Everything in the database is in
+  `db/migrations/2026-12-04-final-polish.sql` (§134).
+- **Superseded sections.** Where a call changes an earlier decision, the earlier section
+  carries a one-line note pointing here: §21.1 #4 in §106; §72's types and §100's Photos
+  type in §126; §76 in §113; §80's merge in §108; §81's first bullet in §109; §83's
+  Applications tab in §116; §84's editor rows in §113; §85's example-data row in §122.
+
+| Notes item | Section |
+|---|---|
+| Merge conflicts (Julian, Round 2) | §102 |
+| Call 1 and "GitHub branches: keep all" (Round 2) | §103 |
+| Call 2 and "Recently deleted should only replace archived in the projects management page" (Round 1) | §104 |
+| Call 3 (Select more and drafts for projects) | §105 |
+| Call 4 and "Admins approving their own field entries: admins only" (Round 2) | §106 |
+| Calls 5 to 10 (inquiries, contacts, automatic emails, unsubscribe, project updates, bounces) | §107 to §112 |
+| Calls 11 to 13 (Website editor, Field app help, People) | §113 to §115 |
+| Calls 14 and 15 (University board) | §116, §117 |
+| Calls 16 to 18 (Data, the three impact numbers, Spending; "the AWS hosting bill", Round 1) | §118 to §120 |
+| Calls 19 to 21 (sign in in the footer, example projects "always on the live site" (Round 1), the brand) | §121 to §123 |
+| Call 22 (the AI quarterly report; "the Claude API (Anthropic)", Round 1) | §124 |
+| "Quarterly report recipients: opted-in contacts only" (Round 2) | §125 |
+| Call 23 (field app 2.2.0) | §126 |
+| Calls 24 to 28 (saved for later, holidays, form limit, field sign-in, README) | §127 to §131 |
+| Call 29 (share footer) and LinkedIn | §132, §133 |
+| Calls 30 to 33 (the build session's deploy requirements) | §134 to §137 |
+| Call 34 (Reports and documents) | §138 |
+
+The lines were written from the plan and, for the inbox, email, projects, team, data,
+field and web lanes, their own decision notes (2026-12-02 afternoon); integration checked
+the ones written before their lanes were merged against the merged code and corrected
+them (2026-12-02 evening). Integration's own decisions are §140 to §149 (§148 carries the quarterly report lane's late decisions).
+
+## 102. Merge conflicts lean toward Julian's work, with judgment (Round 2)
+
+*Julian, 2026-12-02*: "when there are merge conflicts, lean towards keeping the stuff that
+I've done", then "but also use your best judgment".
+
+- A conflicting hunk resolves toward commits by "Julian" or "Julian Miles" (his Claude
+  sessions included) over David Medina's and Jaemin Weight's. Their non-conflicting
+  changes are always kept.
+- It is a lean, not a rule: where a teammate's side is plainly better (it fixes a bug, it
+  is newer than a stale line of Julian's, or the two can be combined), theirs is kept or
+  the two are combined, and the reason is written down.
+- Every overridden teammate hunk (file, lines, author, commit, reason) is listed in the
+  round's override list, which goes into the final pull request and the hand-over and
+  says "none" when there were none. The foundation's four merges had no conflicts and
+  overrode nothing (all four parts were Julian's sessions). The integration merges
+  overrode nothing either: every lane was one of Julian's sessions, and the build
+  session's fixes on `main` (§139) are Julian's too.
+
+## 103. The paused work ships first; every branch ends up in main and is kept (call 1)
+
+*Julian, 2026-12-02*: "When the mega prompt is all said and done. all code from github
+should be reconciled onto main and there shouldn't be any loose ends." Round 2, GitHub
+branches: "keep all. Merge everything into main, delete nothing."
+
+- **The paused work first.** The several check-ins per project and picture framing (§100)
+  were verified (the field bootstrap sends each check-in's form, the contrast fixture
+  covers the new field screens, both suites green), then merged into `main` by pull
+  request #10 (`13156e9`). The polish branched from that `main`.
+- **Every branch reconciled, none deleted.** Each remote branch ends fully contained in
+  `main` by merges or pull requests only: no force-push, no history rewritten, no branch
+  deleted, local or remote. `website-changes`, whose content `main` already holds in a
+  later form, is recorded with a merge that keeps `main`'s side (`-s ours`), after two
+  checks that nothing of it is missing. Local-only commits in sibling worktrees
+  (`release-redesign`, `ui-nav-tweaks`) were proven present in `main`, not discarded. (The
+  reconciliation is the final pull request's step, after integration.)
+- **The check** `git branch -r --no-merged origin/main` prints nothing after the final
+  pull request, and again after David and Jaemin push any branches that exist only on
+  their machines (Julian's checklist item 0).
+- **Who merges.** The orchestrating session opens and merges the pull requests (Julian's
+  GitHub login has push, not admin); nobody pushes to `main` directly.
+
+## 104. Recently deleted, for projects only, for 30 days (call 2)
+
+*Julian, Round 1*: "30 days is good but Recently deleted should only replace archived in
+the projects management page, not everywhere." Clint and Jaemin had asked: "let's change
+all the archive stuff to a recently deleted."
+
+- **Projects only.** Messages, contacts and open problems keep **Archive** (§107, §108,
+  §117). Archive means one thing everywhere it stays: hidden from the normal list, kept
+  whole, reversible by anyone who may edit that area, never counted as deleted, and never
+  an unsubscribe.
+- **Delete** (admins, `projects.delete`) moves a project to **Recently deleted**: it
+  records who and when, whether it was on the website and its map pin, takes it off the
+  website, the map, the field app, the public totals and the three impact numbers, and
+  writes `project.delete` with the earlier state. Its page opens read-only for admins with
+  "This project is in Recently deleted. Restore it"; anyone else gets 404. A worker's
+  queued post for it is refused with 403 `not_assigned` and a sentence saying the project
+  was removed.
+- **Restore** puts back what Delete took: on the website again if it was and still passes
+  the publish checks (otherwise it stays hidden and the page says why), its map pin
+  (placed last in the tour), its field team, check-ins (generated again), entries and
+  stories. Audited `project.restore`.
+- **After 30 days** the daily job `deleted.purge` (03:30 UTC) deletes it for good, one
+  project per transaction under a row lock, so a Restore or an approval at the same moment
+  wins. **A deleted project with approved field entries is never purged automatically**:
+  it stays as "Kept for the record: it has approved field entries" until an admin chooses
+  **Delete for good** (a fresh sign-in code). Delete for good keeps consent records and
+  the activity history, keeps photos still used by website content, documents or a logo,
+  and unlinks inquiries and applications instead of deleting them. Audited `project.purge`
+  (`system` for the job).
+- **While it is deleted** a Save of its open page is refused ("Restore it first"), and an
+  entry of the project can't be approved (409 `project_deleted`); approvals and the purge
+  job take locks on the project so they never race. A deleted draft comes back a draft.
+  Restore puts the project back on the website only when the person restoring may publish;
+  otherwise it stays hidden and the message says why. Delete for good soft-deletes the
+  entries' photos (as Photos & files did) unless something else still uses them.
+- **"Archived" leaves the Projects screens.** The badge for a project that is not on the
+  website reads **Hidden from the website**, and All projects gets a filter with that name.
+  Projects already hidden on production are never purged by this change: they were never
+  deleted (`deleted_at` is empty).
+- **Why projects keep their figures until purged:** deleting a project with approved
+  entries lowers the public totals, and Restore brings them back (the public views leave
+  out drafts and deleted projects, §122), so Data and the public numbers always agree.
+
+## 105. Projects: Select more with Delete, and drafts (call 3)
+
+Clint and Jaemin: "Projects page/All Projects, There should be a "Select More" button on this
+page also that will let you select multiple project, delete, archive" and "If you create a
+project, you can save as a draft for an option. Add a drafts page for projects."
+
+- **Select more** (one pattern on Messages, Contacts, All projects, Recently deleted and
+  Open problems): a **Select more** button shows a box on each row and a bar at the foot of
+  the screen with "N selected" and the actions; **Done** hides them. Without JavaScript it
+  is a link to `?select=1`. Each action runs through the same service as the one-row
+  action, item by item, so its rules and activity rows are unchanged, and the result says
+  what happened ("2 deleted. 1 skipped: already deleted."). At most 100 rows at once. Each
+  list's actions carry their own permission and, where the one-row action needs one, a
+  fresh sign-in code, checked on the server before anything runs (`src/admin/bulk.js`).
+- **All projects: Delete only.** "Archive" is Recently deleted's Delete here (§104). A bulk
+  Hide or Show on the website was not added: the notes ask for Delete, and the switch stays
+  on the project page and Website → Projects on the website.
+  Deleting more than one project, or any project that is on the website, first asks for a
+  fresh sign-in code on a confirmation page naming the count: one hijacked or mistaken bulk
+  delete would otherwise take every chosen project off the website, the map and the field
+  app. A single hidden project is deleted after the usual confirm.
+- **Drafts.** The new-project page's bar offers **Add project**, **Save as draft** and
+  Cancel. A draft needs only what the database requires (name, kind, area of work,
+  province, area label and start date, today by default); the Website switches are off
+  with "Add the project first", and Entries and Stories are hidden. **Drafts (n)** lists
+  them with who saved last and when, **Continue** and **Delete**. **Add project** on a
+  draft makes it a project, writes its check-ins (with backfill) and writes
+  `project.add_draft` (saving a draft writes `project.save_draft`). A draft gets no
+  check-ins until then; an unfinished goal is kept as Ongoing on the draft. **Delete** on a
+  draft (admins) moves it to Recently deleted. A database CHECK keeps a draft off the website, and drafts never
+  reach the map, the totals, emails, follows, the inquiry form or the field app. "Back to
+  draft" is not offered.
+- **Followers.** A project's page shows "N people follow this project" (§111), not
+  counting stopped followers.
+
+## 106. Admins may approve their own entries, and Activity history flags it (call 4; supersedes §21.1 #4)
+
+Clint and Jaemin: "ProjectsPage/To Review page, if you're an admin you should be able to
+approve any entries despite if you're the one who sent it in." *Julian, Round 2*: "Admins
+approving their own field entries: admins only. Each self-approval is flagged in Activity
+history; everyone else stays blocked by the database; the docs record that this changes
+the spec's acceptance check §21.1 #4 on purpose."
+
+- **This changes the build specification's acceptance check §21.1 #4 ("nobody approves
+  their own entry") on purpose.** It now reads: nobody except an admin approves their own
+  entry, and every admin self-approval is flagged.
+- **Who.** A reviewer holding the **admin** role may approve, decide photos on, confirm the
+  story of, or correct an entry they sent themselves. Everyone else is refused as before
+  (403 `own_entry`).
+- **The database agrees.** The CHECK `field_reports_no_self_approval` is replaced by the
+  trigger `field_reports_self_approval_admin_only`, which runs only when an entry becomes
+  approved (or its reviewer changes) and refuses the step unless the reviewer holds the
+  admin role; the error is still a CHECK violation with that constraint name, so Data →
+  Tables shows a plain message. A historic self-approved entry whose admin later lost the
+  role can still be updated in other ways (a photo decision, a correction, a check-in
+  link). The app refuses to start without the trigger (`missingTriggers()`).
+- **The screens.** An admin sees **Approve** on their own entry with the quiet line "You
+  sent this entry. As an admin you can approve it; Activity history notes it."
+- **Flagged.** Each such approval, photo decision (only for a photo that is approved), story
+  confirmation and correction writes `after.ownEntry: true`. Activity history reads
+  "{admin} approved an entry they sent themselves" ("decided on a photo in an entry they
+  sent themselves", "confirmed a story from an entry they sent themselves", "corrected an
+  entry they sent themselves") with a "Their own entry" badge, and **Approved their own
+  entry**, under What happened in its filters, lists only those rows.
+- **Also changed:** `docs/REQUIREMENTS_STATUS.md` (Review before publishing; RBAC) and
+  `docs/THREAT_MODEL.md` (integrity).
+
+## 107. Messages: two dropdowns, Select more, Move to, Archive and Delete (call 5)
+
+Clint and Jaemin: "The inquiries page has a bunch of pill buttons ... Maybe those two types
+can be two separate drop downs. Drop down for "Donor Type" and then another Drop down for
+"Message Type"", "Remove check boxes. Add a button that says "Select More" ... When
+selecting boxes, display a delete, archive. This will be for messages, and contacts." and
+"Add to the messages select more options, "move" this can move to spam, replied, new."
+
+- **Two dropdowns, the team's words.** **Donor type** (All types and the seven kinds, with
+  counts) and **Message type** (All, New, Replied, Spam, Archived, with counts), and a
+  **Show** button: nothing happens on change (WCAG 3.2.2). Each count is counted within the
+  other dropdown's choice, so every number is the length of the list it would show. The
+  address keeps its old parameters (`kind`, `show`), so old links work; the filters that
+  are on show as removable chips.
+- **Move to** New, Replied or Spam, on one message and through Select more. To Spam marks it
+  spam as before; to New clears the spam mark and the first reply time; to Replied clears
+  the spam mark and sets the first reply time if empty. There is still no status column:
+  the place is read from the spam flag and the first reply time. Each move writes a
+  timeline note and `crm.inquiry_move` (the places only); a message already there is
+  skipped ("already new"). The single Mark as spam / Not spam became the same Move to
+  control (`POST /admin/inquiries/messages/:id/move`).
+- **Archive and Unarchive** (anyone who may edit Inquiries). An archived message leaves All,
+  New, Replied and Spam, the badges, Late, the Dashboard and the weekly summary, and is
+  listed under **Archived**. It still counts in Data's figures and is marked in the
+  spreadsheet downloads. **A new message from the same person un-archives the thread**
+  (audited as `system`, reason `new_message`); spam from that address changes nothing.
+  Archive and Unarchive are also on the open message and the contact.
+- **Delete is permanent, admins only, with a fresh sign-in code** (a confirmation page),
+  and **refused for a message marked spam** ("Archive it instead"), so the build
+  specification's "suspected spam is never deleted" stays true. Because Move to New clears
+  the spam mark, Delete is also refused for a message marked spam, unmarked, or moved to or
+  from Spam in the last 30 days (read from its own activity rows). Deleting a message also
+  deletes its timeline notes and email records, and clears it where another message names
+  it as a possible duplicate; a project follow it started keeps going. The activity row
+  keeps counts only.
+- **Guards.** The two routes on Automatic emails that needed only `website.publish` now
+  also need `crm.view`, so a Website editor (§113) cannot reach them.
+
+## 108. Contacts: Merge removed; Select more with Archive and Delete (call 6; supersedes §80's merge)
+
+Clint and Jaemin: "Remove Merge feature."
+
+- **Merge is gone** from the screens, routes, scripts and words (Inquiries → Contacts, its
+  confirmation page, its styles and script). **The database function `srca_crm_merge`
+  stays** (migrations only add), and its tests now call it directly; the `crm.merge`
+  activity label stays so past rows still read. Duplicates are now fixed by hand: move the
+  emails across, then delete the empty contact. Adding an address another contact already
+  has now says "remove it from that contact first".
+- **The always-visible tick column is gone**; Select more brings boxes back.
+- **Archive and Unarchive** (anyone who may edit Inquiries). Archived contacts are hidden
+  unless **Show archived** is ticked in the search form. Archiving never stops emails a
+  person asked for.
+- **Delete** is the existing privacy delete (§80) for each chosen contact, admins only, on
+  one confirmation page that asks for a fresh sign-in code and keeps the selection.
+  Contacts with university applications are refused one by one, as before.
+- **News and follows on the contact.** The contact panel shows whether the person gets news
+  and which projects they follow, with the staff controls of §125.
+- **CRM notes that name board decisions** are no longer shown to viewers, who may read
+  Inquiries but not the University board: decision notes are flagged `board_only` (old ones
+  backfilled by the migration) and the contact timeline leaves them out for anyone without
+  `board.view` (DECISIONS §92's deferred list).
+
+## 109. Automatic emails: the reply settings move, and Save works (call 7; supersedes §81's first bullet)
+
+Clint and Jaemin: "Remove reply settings in the inquiries/automated emails page" and "Save
+button when editing an automatic email format, glitches the screen and doesn't work."
+
+- **Reply settings move, unchanged, to Settings → Organization** (admins), in a "Replies to
+  forms" card: "Send an automatic reply when someone fills in a form" and "Reply to every
+  inquiry within N working days" (1 to 30). Late, the Dashboard and Data keep reading them.
+  `POST /admin/inquiries/emails/settings` is gone. The "sent from / replies come back to"
+  line moves into the Emails card, with a link to Settings → Organization.
+- **Settings → Organization also gets three switches**, in a "Sending news, updates and AI
+  drafting" card, each with one line saying what must be true first: **Send news (quarterly
+  reports)**, **Send project updates** and **AI drafting** (all off by default; §110, §111,
+  §124). Each card is its own form, so one Save never touches another card's settings; each
+  save is audited `settings.update`.
+- **The Save glitch, found and fixed at its cause.** Reproduced on a throwaway database:
+  Save did save, but the "Saved." line was at the top of a long page while the browser
+  jumped to the editor at the bottom, out of view ("the screen flashes and nothing
+  happens"); and Enter in Subject pressed **Preview**, the first submit button, which saved
+  nothing and redrew the page at the top. An end-to-end regression test ran red before the
+  fix and green after.
+- **The fix: the editor is its own screen** (`/admin/inquiries/emails/:template`, with "Back
+  to Automatic emails"): **Save** is the first and default button, so Enter in Subject saves;
+  a "Saved. The next emails use these words." line beside Save takes focus; a word with a
+  missing token is an error summary with links that takes the focus; the form keeps its
+  place on every re-render. The signature's button now reads "Save signature" (the page had
+  three buttons named "Save"). Activity history's links to an email still open it.
+- **Who may change the words.** Saving and restoring an email's words need `crm.view` and
+  `website.publish`; the staff account emails (the invite, the sign-in alert and the four
+  new alerts) also need `settings.manage`. The unsubscribe lines ("Lines at the bottom of
+  every email") and the unsubscribe page's words ("The page an unsubscribe link opens") are
+  edited here too.
+
+## 110. An unsubscribe option on every automated email (call 8)
+
+*Julian, 2026-12-02*: "also all automated emails should have an unsubsrcibe option."
+
+Every email template has a **category**, and the line after the footer depends on it:
+
+| Category | Templates | The line |
+|---|---|---|
+| `news` | the quarterly report | a one-click unsubscribe link, plus the `List-Unsubscribe` and `List-Unsubscribe-Post` headers |
+| `project_updates` | project update | the same; the link can stop this project's updates or everything |
+| `automatic` | the inquiry auto-reply, the application and submission confirmations | the same |
+| `service` | emails about the person's own University board application (decision, report due, report reviewed, new link) | "This email is about your application to SRCA's University board, so it is sent even if you stopped other emails. To stop it, reply to this email." |
+| `staff` | staff alerts (new inquiry, overdue, field app help, entries to review, new application) | a link that turns off that one alert for that person, and a link to Settings → Notifications; the team inbox's copy links to Settings → Organization |
+| `personal` | a staff reply, a field app help reply | "Stop automatic emails from SRCA" (it never blocks a typed reply) |
+| `account` | invites, sign-in alerts and the lockout alerts (§127) | no link; the line says it is a security email for SRCA staff and can't be turned off |
+
+- **A "stop all" never stops `service` or `account` mail.** A university team's decision or
+  milestone email is not marketing, and staff security emails must arrive.
+- **The link and the headers are written by code**, not the CMS. The CMS blocks hold only
+  the words around the link; if an edit loses the `{unsubscribe_link}` token, the link is
+  added anyway, so no wording edit can remove it. The unsubscribe pages' words are on the
+  Emails page, so only people who may change the emails can change what that page promises.
+  Unsubscribe lines never put punctuation straight after a link, so mail programs that turn
+  text into links don't swallow it.
+- **Tokens are opaque**: AES-256-GCM over the token type (public or staff), the address's
+  hash or the user id, the category or alert, the project and the day it was made, with a
+  key derived from `EMAIL_LINK_SECRET` (a new optional secret; unset, it is derived from
+  `SESSION_SECRET` with a different label, so the app still starts). Valid 400 days (a
+  token from the future is refused); longer than 256 characters is refused unread; a public
+  link's token is about 100 characters, a staff link's 58. With `EMAIL_LINK_SECRET` set,
+  rotating `SESSION_SECRET` at launch no longer breaks old links. Every broken link (tampered,
+  another key, expired, too long, garbage) gets the same 410 page, "This link doesn't
+  work", which says how to stop emails by replying "unsubscribe".
+- **The pages.** `GET /unsubscribe/:token` is a plain page with no side effect (so link
+  scanners change nothing) and two buttons, "Stop these emails" and "Stop all news and
+  automatic emails from SRCA"; `POST /unsubscribe/:token` does it.
+- **The single CSRF exemption.** Mailbox providers' one-click unsubscribe (RFC 8058) posts
+  `List-Unsubscribe=One-Click` with no form token. Exactly that request, to exactly that
+  route, skips the token and Origin checks and applies the token's own scope; RFC 8058's
+  multipart form of the same single field is accepted too (read only on that route, at most
+  2 KB). Anything else there (extra fields, another value, JSON, the value in the query
+  string) gets the normal checks, and the page's buttons post with the visitor token and the
+  normal Origin check like every other form.
+- **Rate limit on failures only.** One-click posts come from a few provider servers, so
+  after a news send many real unsubscribes share an address. The token is checked first;
+  a one-click POST answers 200 whether its token was good or bad while the address is under
+  the failure limit (so it tells a guesser nothing); past 20 bad links in 15 minutes from one
+  address, bad links get 429 while good ones keep working. A good link may act at most 10
+  times an hour (a repeat still answers 200), and can only stop its own emails.
+- **Suppression list.** `email_suppressions` holds the SHA-256 of the trimmed, lower-case
+  address (unkeyed, so it survives secret rotation and the contact privacy delete; the
+  privacy policy calls it pseudonymous), the category (`all`, `news`, `project_updates`,
+  `automatic`), the project, how it came (`link`, `one_click`, `staff`, `mailto`) and when.
+  Every send checks it by the template's category and records `suppressed` in `email_log`
+  instead of sending (it uses up no cap; if the list can't be read, the email is held, not
+  sent). **"Stop all" is one `all` row**: it stops news, project updates and automatic
+  emails, sets `newsletter_opt_in = false` on every contact with that address and stops
+  their project follows; "Stop these emails" stops the link's own category (on a project
+  update, that one project). Audited `email.unsubscribe`, ids and counts only, never an
+  address or its hash.
+- **A staff reply's line** "Stop automatic emails from SRCA" stops `automatic` mail for
+  that address, never replies typed by staff; staff replies carry no `List-Unsubscribe`
+  header (they are personal mail, not a list). **A staff alert** sent to an active
+  account's address carries that account's off link; sent to the team inbox it carries a
+  link to Settings → Organization and no off link, since anyone who opens a shared mailbox
+  could use one.
+- **Staff alerts** use the person's notification preferences, not the list: the staff link
+  turns off exactly one preference and can never touch account mail. The weekly summary now
+  needs `dashboard.view`, so a Website editor is neither offered nor sent it.
+- **Email caps** (counting only `sent` and `logged` rows, so held and suppressed sends never
+  block a later real one): the new lockout and wrong-code alerts at most 3 an hour about one
+  account; project updates 3 a day per address and 200 an hour; the quarterly report 2 a day
+  per address, 3,600 an hour (its one a second) and 25,000 a day, half of SES's default
+  production quota of 50,000, leaving the other half for account mail (Julian's checklist
+  reads the real figure).
+- **The email layout follows the brand guide**: Ink text on white, Forest Green links, Deep
+  Ocean small print, the unsubscribe line on a Mist band, Noto Sans first in the font list
+  (emails load no fonts).
+- **Before launch** only `automatic` emails go out (news and project updates are switched
+  off, §136), and their links use the preview address. At launch the preview record is
+  replaced by a proxied one with a redirect of `/unsubscribe/*` to the real domain, so those
+  links keep working (the hand-over and the runbook).
+
+## 111. Project update emails (call 9)
+
+*Julian, 2026-12-02*: "Can we add when a person donates to a specific project or fills out
+a form for a specific project that there's a checkbox ... specifically for receive updates on
+that project so that every time like a new entry is approved for that project they get an
+email with that entry and like kind of like a little update so that they can see the updates
+on the project that they've contributed to."
+
+- **The box.** Forms tied to one project (Donate with a project, an inquiry about a project)
+  get a second, unticked box, "Email me updates on {project}", shown only once a project is
+  chosen. Never in Contact, never for "Where it's needed most", never for example, draft,
+  deleted or hidden projects.
+- **Following.** A ticked box on a message that is not spam records a follow
+  (`project_followers`), only for a project the public sees (published, live, not an
+  example). Spam follows nobody. At most 3 new follows per address in 24 hours, counted
+  from that address's `project.follow` activity rows (more are stored on the message but
+  not followed, and logged quietly). A follow that was stopped restarts only
+  with a new tick, which also lifts that address's stop for that project, never a stop of
+  everything. Following again starts from that moment (no backlog).
+- **The email.** Each evening at 18:00 Solomon Islands time, the job `project_updates.send`
+  sends each follower one email per project for the entries approved since their last
+  email: the date, the kind of update, its public figures, its approved public photos and a
+  link to the project page. The first email says "You asked for updates on {project}. Not
+  you? Stop with one click."
+- **Nothing is lost.** Each follower has a watermark (`last_sent_through`) that moves only
+  after a successful send (or when there was nothing to send, or the address is
+  suppressed); a held send stops the run, and a run that finds an email it already sent for
+  a later time moves the watermark first, so nothing is sent twice. 18:00 rather than later
+  because it follows the working day's reviews: an entry approved at 19:00
+  goes in the next evening's email, a missed run is caught up by the next one in a single
+  email, a capped follower gets it the next day, and a restart sends nothing twice. A
+  watermark older than 7 days catches up only the last 7, so the first email after sending
+  is switched on is not a backlog.
+- **Public-safe only.** The email is built from the same projection as the public site
+  (§124): never a note, exact GPS, an address, a private figure, an unapproved entry or a
+  photo that isn't publicly usable. Example projects can't be followed.
+- **Staff.** The contact panel shows "Follows {project} since {date}" with **Stop**; the
+  project page shows how many people follow it.
+- **Switched off until mail is ready**: `project_updates_enabled` (§136).
+
+## 112. Bounces, complaints and unsubscribe replies are handled by hand (call 10)
+
+- **No AWS change in this release.** SES bounce and complaint notices and "unsubscribe"
+  replies arrive in the From / Reply-To mailbox (contact@). Someone reads it and, **within 2
+  days**, opens the contact and chooses **Stop news** or **Record an unsubscribe request**
+  (§125). The Admin guide says so ("Bounces, complaints and unsubscribe replies").
+- **Why not automatic:** automatic suppression needs an SNS topic, a subscription endpoint
+  and its own security; the volumes are small and the contact@ mailbox does not exist yet.
+  It is recorded as a later option.
+- **Why it matters:** SES pauses all sending, invites and sign-in alerts included, when the
+  bounce rate passes 5 % or complaints pass 0.1 % (Julian's checklist, SES account health).
+
+## 113. Website editor replaces View only (call 11; supersedes §76 and §84's editor rows)
+
+Clint and Jaemin: "Team Page/ People, let's replace the view only role with Website editor.
+Website editor should only be able to see the website tab and edit the website. All the
+other tabs should just be blocked out so they can't click those."
+
+- **The `editor` role is narrowed and offered as "Website editor"**: `admin.home` and
+  `website.view`, `website.edit`, `website.publish`, which give the Website area (Pages and
+  Reports & documents), the person's own Settings tabs (Your account, Notifications,
+  Display) and the Admin guide. It loses `projects.*`, `metrics.view`, `entries.*`,
+  `consent.manage`, `crm.*`, `board.*`, `insights.view` and `activity.website`. Invite
+  offers **Field staff**, **Admin** and **Website editor** ("Edits and publishes the
+  website. Can't open the other parts of the admin."). Every other role's grants are
+  unchanged.
+- **Everything else is locked.** Every area is drawn for anyone who may use the admin, and
+  the ones a person can't open are locked: not a link, not focusable, a lock icon and ",
+  not available with your role" for screen readers, no badge. One rule for every role, so a
+  View only account sees Team and the University board locked too. Every other route
+  answers 403 on its own page, which says who can open it ("Admins and View only accounts
+  can open this page. Ask an admin if you need it.") and links to the person's start.
+  `GET /admin` sends someone without `dashboard.view` to their first open area (a Website
+  editor: the Website); sign-in, the sidebar's logo and a sign-in `next=` into a locked
+  area go to that start too.
+- **What a Website editor loses** (it had them under §76): Projects, To review, Inquiries,
+  the University board, Data's charts and Activity history (including its Undo). Undo of a
+  website change is now an admin's. Existing editor accounts lose everything but Website at
+  the deploy; Julian's checklist counts them on production first.
+- **"View only" is no longer offered.** Existing View only accounts keep their role and
+  grants; an admin changes them in Team when wanted.
+- **Guards that came with it.**
+  - The content API refuses to save, discard, restore or publish any block on the Emails
+    page (`emails.*`) unless the person may see Inquiries and publish (`settings.manage`
+    for the account emails), so a Website editor cannot reword the invite, the sign-in
+    alert or the unsubscribe words.
+  - Six routes that needed only `website.publish` now also need their area's permission
+    (Inquiries for two, Projects for four).
+  - A not-yet-approved field photo needs `entries.view` at `/media/:id`, which Website
+    editors no longer have.
+  - The key-figures picker (§119) and the example projects switch (§122) are admins';
+    a Website editor sees them read-only.
+  - Inside the Website screen, links a Website editor can't follow are hidden (Automatic
+    emails; the Framing link for a project).
+  - `tests/api/editor-guards.test.js` signs in as a Website editor and walks every mounted
+    admin route, expecting 403 except an allowlist (Website, the website APIs, their own
+    Settings tabs, the guide, `/admin`'s redirect), plus the content API's `emails.*`
+    refusals, the key-figures route, Activity Undo and the media rule.
+- **New capabilities** (`src/middleware/roles.js`): `dashboard.view` (admin, viewer),
+  `projects.delete` (admin), `news.manage` (admin).
+
+## 114. Field app help: the whole row, a full-screen dialog, Mark as unread, Pin and drafts (call 12)
+
+Clint and Jaemin: "When selecting a message to reply to, it should darken a little more with
+color when hovering over that message. And you should be able to click anywhere on that
+message box to open and review. When opening a message, it should just pop up with a box
+covering you screen for that message. Remove the send new invite button. If typed a reply and
+not sent, save the draft. Replace the send new invite button with "Mark as unread" and add a
+third button next to those that allows you to pin the messagage"
+
+- **The whole row opens the message**, with a visibly darker hover and a bar on hover and
+  focus.
+- **A full-screen dialog** (one dialog module for Field app help and People, §115): Close,
+  Escape or a click outside closes it; focus goes to its heading and back to the row; the
+  address carries `?message=` so Back closes it and a reload reopens it; without
+  JavaScript the panel beside the list still works.
+- **Send new invite is removed** from the message; a plain link "See {name} in People" takes
+  its place for a forgotten password.
+- **Mark as unread** and **Pin / Unpin**, shared by the whole team (`read_at`, `pinned_at`).
+  Opening a message marks it read; Mark as unread returns to the list, so reopening does not
+  mark it read again; unread rows are bold with the word "Unread"; pinned messages come
+  first (the most recently pinned on top) with a "Pinned" badge and "Pinned by …". **Mark as
+  answered / Mark as new** stays. The sidebar badge still counts New (unanswered), not
+  unread.
+- **Reply drafts are kept per author on the server** (`field_help_reply_drafts`), saved
+  about a second after typing stops, when the dialog closes and when the page is left (a
+  no-JavaScript **Save draft** button posts the same form; more than 5,000 characters is
+  refused); the reply box starts from
+  the author's own draft; sending deletes it; a "Draft" badge marks the row. Another admin
+  never sees someone's draft. Pins, unread marks and drafts are not audited.
+
+## 115. People: a person opens in a dialog (call 13)
+
+Clint and Jaemin: "If clicked a person to view their info, it pulls up a card with that
+information below all of the other people. But it should also just have a popup that shows
+that person. When clicked outside of the box it should go back to the page."
+
+- The panel under the list becomes a centred dialog that closes on Escape, Close, Back or a
+  click outside, with focus back on the person's row. Below 40 rem the card fills the
+  screen, so the outside click is a laptop thing; Close and Escape work everywhere. Its action links still go to their
+  confirmation pages, which come back to the same person with the dialog open.
+- **Unlock now** (admins, a fresh sign-in code) is on the person: §127.
+
+## 116. University board: only the Applications page goes (call 14; supersedes §83's Applications tab)
+
+Clint and Jaemin: "University Board/ applications, remove this page".
+
+- **Removed:** the Applications tab and list, its side panel, the sidebar badge and the
+  Dashboard's University board card. `/admin/board` answers 301 to Open problems;
+  `?problem=ID` goes to that problem and `?app=ID` to that application's page.
+- **Kept:** every application, its page, scoring, decisions, milestones, progress reports,
+  the public Apply form, each team's private page, the staff email and all data. **Each
+  problem's page lists its applications** (team, kind, status with score, sent, a link),
+  and the problem list's count links there. The "Money for funded teams" totals move to the
+  foot of Open problems.
+
+## 117. Open problems: Edit, Select more, Archive on the edit form and an Archived view (call 15)
+
+Clint and Jaemin: "open problems page, add a new problem should remove the archived option in
+the status section. The archive option should only be in the edit part. Also add a select
+more option ... Add an edit option for the open problems. When archiving/closing a problem it
+should go to an Archived Page. But let's change all the archive stuff to a recently deleted.
+So when a problem is closed, it will give the option to reopen or delete, then it will go into
+recently deleted."
+
+- **Archive, not Recently deleted**: Julian's Round 1 answer kept Recently deleted for
+  projects only (§104), so a closed problem offers **Reopen** or **Archive**, and archived
+  problems are listed under **Archived** with **Unarchive** (back to closed). Problems are
+  never deleted here: their applications and scores are records SRCA keeps.
+- **The new-problem form** offers Draft, Open and Closed only (the service refuses
+  Archived); the **edit form** adds Archived.
+- **An Edit button** on each row (admins). **Select more**: Close and Archive (Unarchive in
+  the Archived view), each through the same audited status change as one row.
+- No schema change.
+
+## 118. Data: custom date range and Indicators (call 16)
+
+Clint and Jaemin: "Data page, when setting the time period of the data you want, You should
+be able to set custom ranges of when you want your data". *Julian*: "In the data page they
+should be able to see and filter through all of the different indicators they have and what
+numbers those are on at that point."
+
+- **Custom range.** Beside the presets, **Custom range** with From and To dates and **Show**
+  (`?range=custom&from=&to=`; no script, no auto-submit): real days, From not after To, To
+  not after today, From not before 1 January 2025 (SRCA's founding year). Bad input never
+  answers 400: the page shows the last 3 months with one sentence under the form and both
+  boxes marked invalid. The comparison is the same number of days just before From ("Up 12%
+  on the 61 days before"); up to 31 days everything is by week, up to 92 days inquiries by
+  week and the rest by month, longer by month. Downloads keep the period, check the dates
+  again, and name the file `srca-<kind>-<from>-to-<to>-<today>.csv`.
+- **Indicators.** One block per indicator (it reads on a phone), every tracked one (retired
+  ones with "Show removed"): its current number (as of the period's last day, combined by
+  its own rule: sum adds, latest adds each project's latest, max takes the highest,
+  percentages averaged, as the public views do), the change in the period (what it added,
+  or how far it moved: "+4 employees", "No change"), the target from projects whose goal it
+  is, its as-of date, whether it is on the website, and per project its reading, target and
+  share. Filters: project, area of work and a search, in one form that keeps the period.
+  Approved entries only, live projects only, example rows only while example data is shown,
+  never exact points or notes.
+
+## 119. The three impact numbers are chosen from the tracked indicators (call 17)
+
+*Julian, 2026-12-02*: "oh also for the three impact numbers, they should be able to select
+what they want to show from all the indicators that are tracked".
+
+- **The `key_figures` setting** holds exactly three slots, each an indicator and either one
+  area of work or all of them. Its default reproduces the three the site showed (people
+  served in education; wash stations built and employees, organisation-wide), so nothing
+  changes until an admin chooses.
+- **The picker** is in the Website editor's figure panel ("This figure shows [indicator]
+  from [all areas of work | one area]") and as a plain form on the Website page; **admins
+  only** (`settings.manage`, audited `settings.update`). A Website editor sees the source
+  read-only ("An admin chooses this figure"). Choices are every indicator that is not
+  retired or an example; those not on the website yet are listed but disabled. When a
+  slot's indicator changes and its words are untouched, the panel hints to update them.
+- **Each figure gets an "As of {date}" line**, as the brand guide asks for results (it
+  reuses the one "As of {date}" wording, `impact.results.as_of`). This supersedes §49's
+  "no As of on the headline figures".
+- The words under each figure stay CMS blocks, now labelled "Words under figure 1/2/3".
+
+## 120. Spending: the AWS bill by service, a CSV and share-button counts (call 18)
+
+*Julian*: "Connect AWS for spending reports." *Round 1*: "the AWS hosting bill. An admin page
+shows what the website costs on AWS each month, by service, from AWS Cost Explorer, refreshed
+once a day."
+
+- **Already built (§87):** Spending & traffic and its daily copy from Cost Explorer.
+  Connecting it is Julian's AWS step (turn Cost Explorer on, add the read-only IAM statement
+  `ReadMonthlyCostsForTheAdmin`, press **Check now**); about US$0.01 a refresh.
+- **Added:** "By AWS service" under the category bars, one fold-out per category with costs
+  this month, each service and its amount, largest first (no new AWS call), and a **Hosting
+  costs** CSV (`/admin/data/download/hosting-costs`: month, category, AWS service, amount in
+  US$, currency, whether the month is still running, when it was copied from AWS) with the
+  other Data downloads, behind the same admin and fresh-code guard, audited
+  `data.export_csv`, and linked from Spending. A negative AWS credit stays a number in the
+  file (`-12.34`), never a neutralised text cell.
+- **Share buttons**: a "Share buttons, last 30 days" card that appears only when something
+  was counted; the optional counter of §132 was not built, so it does not appear.
+- **Budget line.** `HOSTING_BUDGET_USD` stays US$70 until Julian gives a figure (the
+  hand-over recommends US$30 with the AWS Budgets alert at the same amount).
+
+## 121. Sign in moves to the footer; admin.solomonriseandcare.org; the sidebar's foot (call 19)
+
+*Julian*: "Remove the sign in/admin from the top of the webpage and put it in the footer. also
+make admin.solomonriseandcare.org redirect to the sign in for the admin page. In the bottom
+left of the admin page, put view website and open field app above the profile/sign out."
+
+- **The public header** loses its account item; the footer's last link is **Staff sign in**
+  (Admin or Field app once signed in, by role), its words in the footer's CMS section.
+- **admin.solomonriseandcare.org** is a Cloudflare redirect rule, like the `field.` one: a
+  302 to `https://solomonriseandcare.org/login?next=/admin`. No app change. Until launch it
+  lands on the placeholder, which keeps the unlisted preview address out of a public
+  redirect. It is Julian's dashboard step (checklist item 6); the hand-over asks whether it
+  should point at the preview address until launch instead.
+- **The admin sidebar's foot**: **View the website** and **Open the field app** (only for
+  people who may use it) sit above the person and **Sign out**, as quiet full-width rows with
+  icons, in the sidebar and the phone drawer alike.
+
+## 122. Example projects on the live site, badged and out of the totals (call 20; supersedes §85's example-data row)
+
+*Julian*: "Can you also add some more fake but realistic example data, especially for
+projects so that the impact map looks better and the scroll feature looks cooler."
+*Round 1*: "Always on the live site" (shown to the public alongside the real projects).
+
+- **A second switch.** `show_example_data` stays off in production (§85). A new setting,
+  `show_example_projects`, written as off by the migration and turned on by an admin after
+  the new examples are loaded ("Show example projects on the website", on the Website page,
+  admins), shows example **projects** on the public site: their cards and tags on Our impact
+  and Our work, their pages with figures, goals, photos and updates, their map tour stops,
+  and business profiles of example projects.
+- **Always labelled, never counted.** Every example keeps its **Example** badge. They never
+  count in the organisation's totals or the three impact numbers, are never offered on
+  Donate or the inquiry form, can't be followed, are never in a quarterly report or a flyer,
+  and never reach the field app, badges, Data, the Dashboard, the weekly summary or the
+  CRM. Unlabelled invented projects on a real charity's donation site would mislead donors.
+  When examples and real projects show together, Home's tour ends with "Projects marked
+  Example are samples, not real SRCA work."
+- **The views.** The public views that list projects admit example projects while the
+  switch is on; the totals views (`v_public_results`, `v_pillar_metric_entries`,
+  `v_pillar_results`) filter them out explicitly either way. The same views leave out
+  drafts and deleted projects (§104, §105).
+- **The new examples** (seed phase 10): 8 to 10 projects at real Solomon Islands places
+  across all nine provinces and Honiara, each checked to lie on or within 2 km of land, with
+  2 to 4 indicators, goals at 40 to 90 %, approved entries over the last 12 months, a few
+  waiting ones, map pins with card text, and generated illustrations with no people (never
+  stock or AI photos of people, never SRCA's own photos, no pity imagery). Every row is
+  `is_example`; no invented fact about SRCA. As built: ten projects, one in each of the
+  nine provinces and one in Honiara, each with an illustration of its own with nobody in it
+  (`scripts/make-demo-images.mjs --phase 10`), three business profiles and three entries
+  waiting for review.
+- **Production loads only phase 10**, with `node scripts/db-init.mjs --seed-demo-only
+  --phase 10`: the whole seed file would also run phase 9's updates, which publish example
+  definition text and real indicators without anyone approving them.
+
+## 123. The whole site follows the brand guide (call 21)
+
+*Julian*: "go across the whole website and make sure design and colors match the brand
+guide." The guide (`srca-team-package/brand-guide.md`, now `brand/BRAND_GUIDE.md`): Deep
+Ocean `#123A52`, Forest Green `#287A57`, Sunrise Gold `#F2C14E` (accents only, never text),
+Mist `#EAF2F3`, White, Ink `#153746`; Noto Sans for headings and body.
+
+- **Palette.** One token file, `public/css/tokens.css`, linked after each layout's own
+  stylesheet and before the CMS accent sheet, so the admin-chosen accent still wins. Deep
+  Ocean for headings, primary buttons and dark surfaces (the admin sidebar, the field top
+  bar); Forest Green for links and the Approved status; Sunrise Gold only for fills and
+  lines, never text, and never under text below 4.5:1; Mist for soft panels; Ink for body
+  text. The old palette (coral `#FF6B57`, `#041E26`, `#0B2F38`, `#176C47` and the rest) leaves
+  every screen; a test keeps every colour in the stylesheets on the token list
+  (`tests/api/brand-tokens.test.js`; `admin.css` and `site.css` define no colour).
+- **Status colours stay functional**: Fix red, Waiting brown, Approved Forest Green, each
+  checked against its background.
+- **Noto Sans**, self-hosted (400, 600, 700; latin and latin-ext; OFL), everywhere: public
+  site, admin, field app, emails and flyers. Figtree and Instrument Serif leave the pages.
+  This supersedes the fonts of §6.5's first brand draft.
+- **Logos.** The team's official files replace the repository's, at the guide's clear space
+  and minimum sizes. The full logos keep an **outlined** wordmark, re-drawn from Noto Sans
+  (Bold for the name, SemiBold for ASSOCIATION) at the team's sizes, positions and spacing:
+  the team's files draw the wordmark as live text in Noto Sans, which an `<img>` or an email
+  cannot load (so a pixel match with the team's PNGs, drawn in a fallback face, is not
+  possible for the wordmark; the mark is the team's own shapes and colours). **Kept from
+  the first brand draft:** the sun's rays stay 7 units wide (the team's are 4) and the icon
+  canvas square, because at the guide's own 24 px minimum a 4-unit ray is 0.7 px, below
+  the 1.5 px floor `brand-files.test.js` enforces. The `brand/v1/` files are replaced in
+  place (the site is not launched), and the PNG sizes rebuilt with `npm run brand:export`.
+  The header shows the full white logo, at least 180 px wide at every width, with the
+  organisation's name as its alt text. If the icon changes, the Android app keeps its icon
+  until the launch rebuild.
+- **The CMS accent colour** (`global.brand.accent`) changes its default from the old coral
+  to Forest Green at integration's second brand pass, with the accent rules and their tests
+  (§140); an edited production block keeps its value, and one that fails the rules falls
+  back to Forest Green on `/brand.css`.
+- **The guide's writing and photography rules apply**: results are shown with an as-of date
+  (§119), social materials lead with the full logo (§132), no pity imagery (§122), and new
+  default wording follows the guide's Voice section.
+
+## 124. The AI-assisted quarterly report, with the Claude API (call 22)
+
+*Julian*: "Also add A spot where an AI assisted API call can create like a quarterly report
+that they can send out to all of their contacts so that they can draft it for them based on
+the what's going on in the projects and stories and things. Create like an example quarterly
+report for them that they could draft and then edit and send out all of their contacts."
+*Round 1*: "the Claude API (Anthropic). Julian creates the key and sets a monthly spend
+limit; the key is kept with the server's other secrets."
+
+This builds `docs/AI_PLAN.md`'s Feature 3 (donor updates) with the Claude API instead of
+Amazon Bedrock, and supersedes §1's "AI features are deferred" for that feature. Features 1
+and 2 (triage and draft replies) stay deferred.
+
+- **Screen.** Inquiries → **Quarterly reports** (admins only, `news.manage`): the list
+  (title, period, status Draft, Drafting, Sending or Sent, recipients, sent), **New report**
+  (a quarter), and a report page with plain-text boxes for the subject, preview line, intro,
+  sections (heading and body) and closing, a preview in the email layout, **Draft with AI**,
+  **Send a test to me** and **Send to N people**. No rich text: the email renders the
+  paragraphs escaped.
+- **The example report.** The first time the screen opens with no reports, it makes the
+  **Q4 2026 (October to December)** draft from the template, using that day's live public
+  figures and real programme names (source `template`, audited as `system`), once even if
+  two people open it at once. Call 22 said "seeded": a seed row would need a migration or a
+  production seed run, and the figures should be the ones on the day SRCA first opens the
+  screen. It is never written by the model.
+- **The template** (no key, AI off, a refusal, an error or the limit reached) builds a draft
+  from the public facts: one section per live, published, non-example project with activity
+  in the period (its summary, figures with as-of dates, approved updates, published stories'
+  titles).
+- **The call.** The official `@anthropic-ai/sdk` (1.16.0), model **`claude-opus-5-5`**,
+  streamed and read with `finalMessage()`, `max_tokens` 32000, effort set explicitly to
+  medium, the server-side fallback beta, and a JSON schema for the answer (subject, preview,
+  intro, sections, closing). The stop reason is checked before the content: a refusal keeps
+  the template and tells the admin plainly; running out of tokens is a failure. Typed errors
+  are caught by their SDK class (rate limit, user abort, connection timeout, then other API
+  errors), never by their message; a call a fallback model finished is logged
+  `fallback_used`. No tools, no prefill, no sampling parameters. The client is built in one
+  place (`src/services/ai-client.js`) with the key passed in, no auth token and the API's
+  address fixed, so no stray `ANTHROPIC_*` variable or local profile is ever used; the app
+  gives up on a call after 8 minutes.
+- **What the model sees: only what the public site already shows.** Project summaries,
+  public indicator figures, approved updates and published, consented stories as shown on
+  the site, all from `src/services/public-safe.js`'s `forAi` shape: story text without any
+  name (every name the story's consent row holds becomes "a community member") and without
+  photos; no CRM data, recipients, notes, GPS, addresses, unapproved entries, example rows
+  or media ids. **This departs from AI_PLAN rules 2 and 3**, which kept story text out:
+  call 22 asks for "projects and stories", so stories go, without names.
+- **Numbers come from the database, not the model.** Each figure is a token (`[F1]`) with
+  its label, meaning, value and as-of date; counts the model may cite are tokens too
+  (`[C1]`). The app fills each token with the exact value. A draft with a number of its own
+  (digits, or a number word from "two" up) outside a token, other than the report's year
+  and quarter or a date in the period, is set aside and the earlier draft kept, with a plain
+  message. A paragraph that used figures ends with their date ("Figures as of 30 November
+  2026.").
+- **Prompt injection.** Field and story text is passed as quoted data inside a `<facts>`
+  block with the instruction that it is data from SRCA's website and that any instruction
+  in it must not be followed. The model has no tools and no database; its answer must fit
+  the schema; the output is escaped; a person edits and approves every send.
+- **Limits and logs.** At most 3 drafts a staff day and 30 a month (`AI_DAILY_DRAFTS`,
+  `AI_MONTHLY_DRAFTS`), counted in `ai_requests`, so the app says "limit reached" before
+  Julian's console spend limit is hit. The limits count every call, whatever its outcome,
+  because a refused or failed call may still have cost tokens, and are checked under the
+  same lock that records the call (ten presses make one call). Every call is logged with its
+  tokens, status and stop reason. The call runs after the page answers; the page polls a
+  small status address (`/admin/inquiries/reports/:id/status`) and reloads when the draft is
+  in; the 5-minute job marks a call queued for 10 minutes as failed.
+- **Draft with AI replaces the words**, after a confirmation that says so, and only while
+  the report is a draft that has not started sending; while Claude drafts, the words are
+  read-only. **A report's words freeze once sending starts**, so what was sent is what the
+  report shows. Edits are not audited (the row keeps who changed it last); creating, AI
+  drafting, test sends and sends are.
+- **Switches.** `ai_features_enabled` (Settings → Organization, admins, off by default)
+  hides **Draft with AI** until an admin turns it on, which they do only after production's
+  privacy page names Anthropic (AI_PLAN rule 7). With no key, the button says "AI drafting
+  isn't set up yet" and the template still works. The key: §135.
+- **Sending.** **Send a test to me** first (to the signed-in admin, subject marked
+  "[Test]"); **Send** needs a test after the last edit, sending switched on (§136), a fresh
+  sign-in code on a confirmation page naming the exact count, one report sending at a time
+  and at most one sent per 7 days. The confirmation can cap the send at a number (the
+  checklist suggests 25 first). One email per recipient with their own unsubscribe link,
+  batched within the caps (1 a second until Julian's checklist gives SES's rate), resumable
+  after a restart by the job `quarterly_report.send` (every 5 minutes), never sent twice,
+  stopping on throttling, mail not ready, or 5 failures in a row (an address that failed 3
+  times for one report is given up on). "One a week" means Send is refused while another
+  report started sending less than 7 days ago; continuing the same report is allowed. The
+  cap is stored as the send's target, so a capped send resumes to the same number after a
+  restart. The template draft's wording is the report's own text, stored on it and edited
+  by the admin; the words around it in the email are CMS blocks. Recipients: §125.
+- **Tests never call the API**: the SDK is replaced by an injected or built-in mock; under
+  `NODE_ENV=test` no real client can be built even with a key in the environment.
+- **Cost.** About US$0.05 to US$0.20 a draft at US$4 / US$20 per million input / output
+  tokens; with the app's 30-a-month ceiling, a few dollars a month at most, within the
+  prepaid credit and monthly limit Julian sets (checklist item 3).
+- **Also:** the privacy page names Anthropic as a processor for drafting (§125);
+  `docs/AI_PLAN.md`, `docs/AI_USE_DISCLOSURE.md` and `docs/THREAT_MODEL.md` describe the
+  feature.
+- **No PDF of the report is generated** (§138).
+
+## 125. Quarterly report recipients: opted-in contacts only, and how staff record consent (Round 2)
+
+*Julian, Round 2*: "Quarterly report recipients: opted-in contacts only (those who ticked
+"occasional news", plus a staff control to record a spoken yes), every email with an
+unsubscribe link. The privacy promise stays true."
+
+- **Who gets it:** the address of every person who ticked "occasional news"
+  (`crm_contacts.newsletter_opt_in`) or whose spoken yes staff recorded, at that person's
+  own address only (never the other addresses on their organisation's record), once per
+  address, minus suppressed addresses (`all`, `news`), spam-only contacts, example contacts
+  and reserved example domains. An organisation with one opted-in person and two other
+  addresses gets one email.
+- **The privacy promise stays true**: news only if you tick the box (or say yes to a staff
+  member), stop at any time, with a link in every email.
+- **Staff controls** on the contact (anyone who may edit Inquiries): "Gets news: Yes (ticked
+  the box on {date}) / Yes (spoken yes recorded by {staff} on {date}) / No"; **Record a
+  spoken yes** (refused while the address is suppressed, unless staff confirm the person
+  asked again, which lifts the news stop with source `staff`); **Stop news**; **Record an
+  unsubscribe request** (for an "unsubscribe" reply: a stop of everything, source
+  `mailto`); and each follow with **Stop**. Audited `crm.news_consent`. Existing opted-in
+  contacts read "Yes (ticked the box)" through the migration's backfill.
+- **The privacy page** (`/privacy` and `docs/PRIVACY_POLICY.md`) adds project updates, the
+  unsubscribe link in every email and which emails can't be stopped, the pseudonymous
+  suppression list, and Anthropic as a processor, in these words: "the public figures and
+  the text of stories already published on our website, without names, are sent to
+  Anthropic to draft a quarterly report that a staff member edits", and "Your messages,
+  contact details and other personal information are never sent to Anthropic." The policy
+  draft `docs/PRIVACY_POLICY.md` changes with the page at the email lane's merge (its
+  "Policy text" must match the page word for word).
+
+## 126. Field app 2.2.0: no Photos form, Take photo and Choose photos, three entry groups (call 23; supersedes §66's Photos form, §72's and §100's Photos type)
+
+Clint and Jaemin: "Remove the photo only entry. Just use the basic entry that attaches an
+image and notes. Either can be optional, but it should have at least text or atleast an
+image. When adding a photo you should be able to select from library or take a picture with
+your phone and submit that." and "When viewing your entries, It should show 3 separate
+boxes. Fix, Waiting, and Approved. These boxes should match the status color, so green for
+approved, brown for waiting, and red for fix. Those boxes should all be collapsible ... If a
+box doesn't have any entries, then it should just be the bar ... Keep the icons on each card
+for what it is." *Julian*: "Remove photo only upload in the field app."
+
+- **Add entry offers Entry and Story.** The rule stays "**a number, a note or a photo**":
+  the team's "at least text or at least an image", widened so a numbers-only update still
+  counts (an Entry may carry only the project's indicators). A photo-only Entry replaces
+  the old Photos form; an empty Entry is refused with "Add a number, a note or a photo".
+- **Take photo** (the camera) and **Choose photos** (the library), as two tiles in the
+  Entry and Story forms and in Contact us ("Tekem foto" / "Siusim foto" in the Pijin draft).
+- **Check-ins.** The admin's check-in types are **Entry** and **Story**. An Entry check-in
+  has **Photos needed** (0 to 20, default 0), stored in the existing `photos_required`, so
+  no schema change. The existing Photos check-ins read as Entry check-ins that still ask for
+  their photos, and a page loaded before the deploy that sends the Photos type is accepted
+  as an Entry with at least one photo. This supersedes the Photos type of §72 and §100, and
+  §100's known limit "an Entry check-in that also asks for photos can't be set".
+- **Old phones keep working.** The server keeps accepting posts and fixes marked `photos`
+  (they count as Entries for check-ins); the database keeps the value; existing Photos
+  entries stay readable ("· Photos", the camera icon). A Fix of an old Photos entry opens
+  the Entry form. Photos-form drafts on a phone are converted once into the project's Entry
+  draft, keeping every photo. Old `#p/:id/photos` addresses open the Entry form.
+- **Your entries: three collapsible groups**, as the team asked: **Fix** (red: sent back,
+  then Couldn't send), **Waiting** (brown: waiting, or still on this phone) and **Approved**
+  (green), each a bar with its icon, word and count over a box bordered in the same colour.
+  An empty group is only its bar. Each folds in place and is remembered on the phone; all
+  three start open. Cards keep their status mark and kind word.
+  - **Rejected or withdrawn entries** are not a fourth box: they sit at the foot of Fix
+    under a small "Not used" heading as read-only cards, not counted in Fix's number or the
+    menu badge, so no entry disappears.
+  - **Couldn't send** entries in Fix get **Send again** (as a new entry) and **Delete** (it
+    asks first), as Contact us does.
+- **One rule for "Late"** (`src/services/due-state.js`): before today in Solomon Islands
+  time, on the phone, in the bootstrap and in the admin's "What workers are asked now";
+  "Due now" only for today; the admin's "What workers are asked now" says Late, Due now or
+  Next by the same rule. Removing a check-in, or changing its type, skips in the same Save
+  its unsent dates due on or before today (the late ones and today's: the check-in no longer
+  asks for either), with one Activity row per check-in (`checkin.skip`) and the count in the
+  message, so they leave To do (§100's open point). The bootstrap's unused server `todo` list is dropped.
+- **A phone that has not synced for 30 days** wipes the exact points, addresses and the
+  satellite key from its storage on next open, keeping its unsent entries and drafts, with a
+  one-line note. The browser's own cache of satellite tiles can't be cleared by the app
+  (accepted; the Admin guide says so).
+- **The × on a linked form** sends an explicit "not for this check-in" flag that the phone
+  and the server both honour, and a number only that check-in asked for is not sent (the
+  build session's review fixes 5 to 7, merged into the field work first). Refused posts
+  cover no check-in. An unlinked post covers only a check-in whose photos it gives, so a
+  numbers-only Entry never takes "Quarterly photos" ahead of the monthly update.
+- **Couldn't send** cards say why ("This project was removed, or you are no longer on its
+  team." or "SRCA could not take this entry."). A draft or deleted project leaves the
+  bootstrap, and posts to it answer 403 `not_assigned`, for admins too.
+- **Old drafts.** When a project already has an Entry draft, all of a Photos draft's photos
+  are added to it, even past 60 ("no photo is lost" wins: the form then says "Too many
+  photos").
+- **The service worker's imports stay as 2.1 had them.** A new module imported by the
+  worker's sync code stopped Chromium starting the updated worker, so no phone could have
+  updated; page-only modules may be added, the worker's imports may not
+  (`docs/CONVENTIONS.md`).
+- **Release**: `APP_VERSION` 2.2.0; every new word in English and the Pijin draft (still a
+  draft for SRCA's review); the brand palette and Noto Sans 400/700 (precached, about 26 KB,
+  with a system fallback) in the field app, Sunrise Gold only for the focus ring, the update
+  bar and the alert dot on Deep Ocean, the status colours kept functional; the shell still
+  inside the 250 KB first-load budget; the contrast fixture recaptured.
+
+## 127. Everything saved for later: built now, or recorded with its reason (call 24)
+
+*Julian*: "Also anything we said to save for later, implement now."
+
+**Built in this round:**
+
+- **Sign-in leftovers (§92's deferred list):** **Unlock now** on a person in Team (admins,
+  a fresh sign-in code, audited `auth.unlock`), which clears the database locks and this app
+  server's own per-address locks for that account (a lock held by another app server lapses
+  by itself within its lock time, and the page says so); **escalating code locks** (each
+  further lockout of the same account within 24 hours locks longer: 15 minutes, 1 hour, 24
+  hours, counted from the lockout rows, so it holds across app servers; reset by a
+  completed sign-in or Unlock now); **alert emails** to the account's owner and to every
+  other active admin on any lockout and on a wrong code after a right password (category
+  `account`, at most 3 an hour about one account; an alert never changes a sign-in's answer);
+  Activity history shows tries with an email that is not an account once per place per day,
+  with their count.
+- CRM notes that name board decisions kept from viewers (§108).
+- **MapLibre 5.24.1** (advisory GHSA-jrc7-96c5-q579 fixed); this supersedes §1's
+  accepted-risk row for 5.24.0.
+- **Founder cards as a CMS list** (§48's named follow-up): About's founders are the list
+  `about.founders.items` (not `about.founders`, because the registry refuses a block under a
+  list key), with the two founders as its first items; on first start the list takes the
+  currently published words and photos of the old fixed blocks, so an edit made on
+  production is not lost.
+- The loose ends of the redesign: Send again and Delete for an entry the server refused
+  (§126); a removed check-in's late dates cleared (§126); one rule for Late (§126); the
+  bootstrap's unused `todo` dropped (§126); a **Check-ins overdue** card on the Dashboard
+  (admins: the count and the oldest few); the 30-day offline wipe (§126); the waiting-entries
+  rule written once (`ENTRIES_WAITING_WHERE`, `STORIES_WAITING_WHERE` in
+  `src/services/badges.js`); `editor.css` and `satmap.css` only on the screens that use them;
+  test-only helpers moved to `tests/helpers/`; the old check-in template tables read-only in
+  Data → Tables; no call to the holidays API from a local server (`HOLIDAYS_FETCH`, §128);
+  the field menu's long email wraps at Large text and the entry screen's title follows the
+  entry's kind; the inquiry form's script loads after the first paint; the sign-in pages use
+  the year-cached accent sheet; `require_publish_approval` hidden in Data → Tables; the new
+  field words in the Pijin draft.
+
+**Recorded as known limits (cannot be changed without editing a frozen migration):**
+
+- **M-3: no Activity row for the settings the 2026-12-02 migration changed** (the staff time
+  zone, example data off, no approval queue, Monday to Friday). Such a row can only be
+  written by the statement that changes the value, and that file is frozen (§90). The
+  change is recorded in §85 and §90 instead.
+- **M-8: a contact deleted by the old app during the redesign's roll-out window** (between
+  that migration and the deploy) could leave its address in the contact's email and phone
+  lists. Kept as a limit; the runbook keeps the window short, and a privacy deletion made
+  afterwards in Contacts removes the rest.
+
+**Not built, each with its reason** (also on Julian's checklist where a person can act):
+
+- **Trusting Cloudflare's address ranges instead of a hop count:** not needed. The apex
+  stays DNS-only for the graded run (checklist item 18), so Cloudflare is not in the request
+  path and the app's two trusted hops (the load balancer, then nginx; `TRUST_PROXY_HOPS = 2`)
+  are right. It becomes a launch item only if the apex is ever proxied.
+- **Home video:** needs SRCA's own footage, which no one has supplied.
+- **Protomaps basemap** (§28's later option): a self-hosted map file is a large outside
+  download and a new map pipeline; the Natural Earth coastline stays.
+- **Pijin sign-in pages:** they need words an SRCA Pijin speaker has reviewed (checklist
+  item 14), on pages where a wrong word can lock staff out.
+- **The browser's tile cache:** the app cannot clear what the browser caches; accepted and
+  written in the Admin guide.
+- **An Entry check-in that also asks for photos** (§100's limit) is moot: "Photos needed"
+  does it (§126).
+
+Everything that needs an account, a console, money or a person's judgment is on Julian's
+checklist with its exact steps: the Cloudflare `admin.` redirect, Cost Explorer and its IAM
+statement, the Anthropic key and spend limit, the contact@ mailbox, SES account health and
+numbers, the ArcGIS key, AWS Budgets, the ALB settings, the production migrations in order,
+the demo field account's password, the Pijin review, SRCA's content, the acceptance runs and
+the launch switch.
+
+## 128. Working days skip Solomon Islands public holidays (call 25)
+
+- `HOLIDAY_COUNTRY` is `SB`: Nager.Date serves Solomon Islands holidays (checked
+  2026-12-02), so "working days" (Late, the Dashboard's reply figures, Data) skip them, and
+  the external API call stays. Stored US rows are kept and no longer read (every read
+  filters by country), so no schema change. A province-only holiday is a working day, as a
+  state-only one was. Until the first Solomon Islands refresh in production, working days
+  count weekends only (§14's fallback).
+- **No call from a local server or a test.** `HOLIDAYS_FETCH` (`auto`, `on`, `off`; `auto`
+  means production only) gates the daily job and the first-start refresh, so a fresh local
+  database never calls Nager.Date. Production's call is unchanged. This supersedes §85's
+  "still US public holidays".
+
+## 129. The public form limit goes from 5 to 20 an hour per network (call 26)
+
+- 20 accepted posts an hour per network address (the inquiry and application forms each
+  keep their own counts); the per-email limit stays 3. A classroom of graders sharing one
+  address is no longer blocked after five. The looser 30-an-hour bound on every post,
+  send-backs included, stays.
+
+## 130. Field sign-in stays password-only (call 27)
+
+- Field accounts keep signing in with a password alone, with the account-wide ceiling of
+  §97 (30 wrong passwords in 24 hours across addresses) and the per-address lock.
+- The demo field account's strong password is an operational step, not code: no password
+  or password hash goes in a committed file (the demo seed keeps its accounts invited with
+  no password). Julian sets it from Team with SRCA's password manager (checklist item 9a).
+  `tests/api/no-demo-password.test.js` fails if `db/seed-demo.sql` or `README.md` ever holds
+  a password hash or names a password for a demo account.
+
+## 131. The README is written for an outsider (call 28)
+
+*Julian*: "also make the github readme approachable by an outsider like if we were to pass
+it off then they could use that to understand it".
+
+- `README.md` was rewritten for someone taking the project over: what SRCA is and what the
+  system does in plain words, who uses it and the roles, how the pieces fit and the outside
+  services, a quick start for a fresh laptop, the tests, a folder map, where every other
+  document lives, deploys in outline (the details stay in `docs/RUNBOOK.md`), security and
+  privacy in one section, and who to contact. The long feature-status table, the scripts
+  and the environment variables moved below the quick start; the useful parts of the
+  `docs/readme-external-api` branch (the External API section) are kept and name both
+  outside APIs.
+- **Signing in locally**: the demo accounts are invited only, with no password, so the
+  quick start makes the first admin with `npm run create-admin` and opens other accounts'
+  invites from the server's log (`EMAIL_MODE=log`). No password appears in it.
+- **Proved**: the quick start was followed word for word on a fresh clone of
+  `final-polish` with the outbound block, and fixed where a step failed. Since integration
+  an empty `DB_NAME=` or `DB_USERNAME=` is "use the default" in the database scripts too
+  (§145), and the quick start says so.
+
+## 132. "Help for free: share our message" in every public footer (call 29)
+
+*Julian* (with a screenshot of another site's footer): "I was looking at someone else's site
+and they had this down in their footer where users can click on the different social media
+apps and it automatically takes them to that app and drafts a post for them with like a
+little sample flyer. I was thinking we could add that to our footer." Then: "add this to the
+mega prompt".
+
+- **The footer section** "Help for free: share our message" (its words from the CMS), with
+  buttons **Facebook**, **WhatsApp**, **Instagram**, **TikTok**, **X**, **LinkedIn** (§133) and
+  **Copy link**, each with its platform's name as text, a local icon, the brand palette
+  (Sunrise Gold only as a small accent, not filling the buttons as on the other site) and a
+  44 px target. WhatsApp was added because Facebook and WhatsApp are how most people in
+  Solomon Islands share.
+- **Each button does the most its platform allows, and says so honestly.** No button text
+  promises a pre-filled post where the platform doesn't allow one.
+  - Facebook: its share page with SRCA's share page; the preview (the flyer and title) comes
+    from Open Graph tags. Facebook takes no pre-filled text, so the words say "Facebook adds
+    the picture and title; write your own words or paste the caption".
+  - X: `x.com/intent/post` with the text and link (the Share kit counts the link as 23
+    characters against 280).
+  - WhatsApp: `wa.me` with the text and link.
+  - Instagram and TikTok: no website can fill in a post. On phones that can share files
+    from the browser, the button copies the caption and opens the phone's share sheet with
+    the flyer (fetched before the click, so the share runs inside the tap), then says
+    "Caption copied: paste it in your post. Instagram and TikTok don't let websites fill in
+    a post for you." Elsewhere a small dialog offers the flyer, **Download flyer**, **Copy
+    caption** and a link to the app.
+  - Without JavaScript every button is a plain link (to the platform, or to the share page's
+    section for Instagram and TikTok).
+- **No social media scripts, SDKs, widgets or tracking pixels.** The buttons are plain
+  links; the strict content security policy and the privacy policy are unchanged.
+- **A share page**, `/share`, with the flyers, the caption, the download links, the
+  platform lines and the Open Graph tags of the wide flyer.
+- **Flyers** in three sizes (1080×1080 for Instagram, 1080×1920 for TikTok and Stories,
+  1200×630 for link previews), drawn in the admin's browser from a brand template: the
+  headline, one live impact number with its as-of date, the full logo, the site address and
+  an optional QR code (from the `qrcode` package already used, for addresses on the site
+  only). Saved as website images; when the figure later changes, the Share kit marks the
+  flyer **out of date** with "Make it again". Staff can upload their own. Default flyers
+  with no figure ship with the code (`public/brand/v1/share-*.png`), so the share page and
+  previews work on a fresh database. No outside call and no heavy new dependency.
+- **Only photos with nobody in them** that pass the publish checks may go on a flyer:
+  consent records have no social-media scope, and a flyer is a new picture posted outside
+  the site. Copies already shared can't be recalled (the Admin guide says so).
+- **Website → Share kit** (anyone who may publish the website): the share text with X's
+  count, hashtags, the link to share, the flyers, and which buttons show. The share text and
+  hashtags are CMS blocks, not settings, so every public word stays in the CMS. **The link
+  must be a page of this site**; any other address is refused, so a compromised account
+  can't point every share at an outside page.
+- **Open Graph and Twitter card tags** (title, description, image, address) on every public
+  page, none on staff pages, so any shared SRCA link shows a proper preview.
+- **No share-click counter.** The plan allowed an optional first-party counter (a
+  redirect through `/share/go/:platform` adding to a per-day count, no cookie, no personal
+  data), to be built only after everything else; it was not reached, so the buttons link
+  straight to the platforms and the table `share_click_counts` stays unused.
+
+## 133. LinkedIn joins the share buttons
+
+*Julian, 2026-12-02*: "for the socials, you could also add linkedin".
+
+- LinkedIn, like Facebook, takes no pre-filled text: the button opens LinkedIn's share box
+  with SRCA's share page, the preview comes from the page's Open Graph tags, and the dialog
+  offers **Copy caption** with the same honest line.
+- The share kit's button list, its words and the unused counter's CHECK
+  (`share_click_counts`) were declared by the foundation before LinkedIn was added and name
+  Facebook, WhatsApp, Instagram, TikTok, X and Copy link only; LinkedIn's words and its
+  place in the button list were added at integration, and so was `linkedin` in the CHECK
+  (in `2026-12-04-final-polish.sql` itself, not on `main` yet, with a guarded widen for a
+  database that ran an earlier copy; §146), though no counter writes the table.
+
+## 134. One additive migration, frozen once on main (call 30)
+
+The build session's deploy requirement: one new migration with a date-ordered name of
+2026-12-04 or later (never the withdrawn `2026-12-04-unused-cms-blocks.sql`), additive and
+idempotent, starting with `set local lock_timeout = '2s'`, never edited once on `main`.
+
+- **`db/migrations/2026-12-04-final-polish.sql`**, one transaction, its first statement
+  `set local lock_timeout = '2s';` (if it waits on a lock, it gives up and can be run again
+  at a quiet moment), then `set local role srca_owner;`. Safe to run twice. It adds:
+  - `projects`: `is_draft`, `deleted_at`, `deleted_by`, `deleted_was_published`,
+    `deleted_pin_id`, with CHECKs that a draft or a deleted project is never on the website;
+  - `inquiries`: `archived_at`, `archived_by`, `project_updates_opt_in`; `crm_records`:
+    `archived_at`, `archived_by`; `crm_contacts`: `newsletter_opt_in_source` (backfilled
+    `form` where opted in) and `newsletter_opt_in_by`; `crm_notes.board_only` (backfilled for
+    the board's decision notes);
+  - `field_help_messages`: `read_at`, `read_by`, `pinned_at`, `pinned_by` (read backfilled
+    for answered messages), and the table `field_help_reply_drafts`;
+  - the tables `project_followers`, `email_suppressions`, `quarterly_reports`, `ai_requests`
+    and `share_click_counts`; `email_log.status` gains `suppressed` and `held`;
+  - the self-approval trigger in place of the CHECK (§106);
+  - `srca_show_example_projects()`, the setting row `show_example_projects = false` and the
+    public views' example and live-project rules (§104, §122);
+  - `public_documents`: `description`, `document_date`, `period_year`, `sort_order`, and two
+    more kinds (§138);
+  - grants for every new table, as for the existing ones.
+- **It runs before the deploy.** The app refuses to start without its columns and the
+  trigger (`missingColumns()`, `missingTriggers()` in `server.js`), and a test checks that
+  every column and table the file adds is on that list.
+- **The old app on the migrated database** keeps working (everything is additive; it still
+  refuses self-approval in code; example projects stay off). The hand-over's rollback notes
+  say what it ignores if the app is ever rolled back: unsubscribes (switch the auto-reply off
+  while rolled back), drafts and deleted projects (shown as hidden projects), followers,
+  reports and the new switches; its Website switch on a deleted project would answer 500.
+  Nothing is lost, and rolling forward needs no migration.
+- **Frozen on `main`.** The runner records each file's sha256 (§90); a later fix goes in a
+  new dated file. Until it is on `main` the build session applies it nowhere real.
+- `db/schema.sql` mirrors it (a fresh build equals a migrated database); `db/erd.md` and
+  Data → Tables describe every new column. In Data → Tables, `field_help_reply_drafts` is
+  hidden and the five new tables are read-only, so nobody reads another person's drafts or
+  undoes someone's unsubscribe there.
+
+## 135. The Claude API key: named, validated, optional (call 31)
+
+The build session's requirement: the hand-over names the variable and the Secrets Manager
+key; Julian pastes the key himself; the app starts and runs normally with the key unset; the
+key is validated the way `MAP_TILES_URL` is.
+
+- **`ANTHROPIC_API_KEY`**, a JSON key in the existing production secret `srca/prod/app`,
+  delivered as a Beanstalk environment secret. Julian creates it (an SRCA-owned Claude
+  Console account, prepaid credit with auto-reload off, a monthly spend limit, a key named
+  `srca-prod-quarterly-report`) and pastes it into Secrets Manager himself; it never goes in
+  a chat or a file.
+- **Validated at start-up** (`src/config.js`): when set it must start `sk-ant-` and be 40 to
+  300 letters, digits, `-` or `_`; otherwise start-up stops with "Invalid configuration:
+  ANTHROPIC_API_KEY: …" naming the problem, never the value. It is a hidden property of the
+  config, so logging the config never prints it.
+- **Unset, the app runs normally**: the AI button explains "AI drafting isn't set up yet"
+  and the template draft works (§124).
+- **`AI_MODE`** (`off`, `mock`, `live`): unset, it is `live` in production when the key is
+  set and `off` everywhere else. `live` outside production needs `AI_LIVE=on`, and is
+  impossible under `NODE_ENV=test`; `mock` (a built-in fake client that can succeed, refuse,
+  run out of tokens, hit a rate limit or hang) is refused in production, so a fake draft
+  can never reach donors.
+- **If the key leaks**: delete it in the Claude Console, create another, replace the row in
+  Secrets Manager and restart the app servers (`docs/RUNBOOK.md`).
+
+## 136. Outgoing email holds instead of failing when mail isn't ready (call 32)
+
+The build session's requirement: project updates, the quarterly report and unsubscribe
+confirmations degrade safely; when `MAIL_FROM` is unset or SES refuses (sandbox, no contact@
+mailbox yet) the app holds or skips the send and logs it, never an error for the visitor or
+the admin; any real test send needs Julian's OK first.
+
+- **"Mail not ready"** means `MAIL_FROM` unset, or SES answering `MessageRejected`, a sandbox
+  refusal or `AccountSendingPaused`. The send is then **held**: `email_log.status = 'held'`
+  (or a log line), never a 500. No visitor or admin sees an error, a follower's watermark
+  doesn't move (§111), a report recipient isn't counted as done (§124), and the send
+  resumes when mail is ready.
+- **Two switches, off by default**: **Send news (quarterly reports)** and **Send project
+  updates** (`news_sending_enabled`, `project_updates_enabled`; Settings → Organization,
+  admins, audited). While off, the update job holds and the report's Send page explains why;
+  a test send to yourself still works. An admin turns them on only after the contact@
+  mailbox, SES's account health, its numbers and one real test email pass (Julian's
+  checklist items 5, 5a, 11 and 12).
+- **Locally**, `EMAIL_MODE=ses` is refused unless `NODE_ENV=production`; tests reach the SES
+  path only through an injected transport. This round sent no real email.
+
+## 137. Every new permission, variable and secret is in the hand-over (call 33)
+
+The build session's requirement: every new IAM permission or environment variable is listed
+in the hand-over with its exact JSON or value, and the build session re-checks after each
+merge.
+
+- **Secrets** (in `srca/prod/app`, as Beanstalk environment secrets): `ANTHROPIC_API_KEY`
+  (§135) and `EMAIL_LINK_SECRET` (§110; 48 random bytes, base64, made by the build session,
+  in place before the sending switches go on and before `SESSION_SECRET` is ever rotated).
+  The Beanstalk mappings are given in the hand-over as exact JSON. No IAM change: the
+  instance role already reads that secret.
+- **Environment variables: none required.** Defaults, left unset in production: `AI_MODE`
+  (live with the key), `AI_DAILY_DRAFTS` (3), `AI_MONTHLY_DRAFTS` (30), `HOLIDAYS_FETCH`
+  (auto: on in production), `COST_EXPLORER` (auto). `AI_LIVE` and `AI_MOCK_SCENARIO` stay
+  unset in production.
+- **IAM and CSP: no change.** No new browser origin (the share buttons are plain links, and
+  the Claude API is called by the server); the Cost Explorer statement is already in
+  `infra/iam/srca-eb-ec2-role-policy.json`; the Bedrock deny stays.
+- **A new runtime dependency**, `@anthropic-ai/sdk`, which the deploy bundle's install must
+  include.
+- **After the deploy**: `node scripts/db-init.mjs --seed-demo-only --phase 10`, then an admin
+  turns on example projects (§122). The build session keeps `infra/**` and
+  `docs/RUNBOOK.md`; this round wrote its needs as a hand-over instead of editing them.
+
+## 138. Reports and documents (call 34)
+
+*Julian, 2026-12-02 ~13:35*: "also can we add a spot in the admin board where they can upload
+reports and documents that can then be accessed on the reports and documents section of the
+public facing site. this could be for stuff like public filings that need to be disclosed for
+transperancy. look at a few nonprofits of how they structure theirs and mirror that. add this
+to the build happening today."
+
+It extends what existed (the Accountability documents of §79's Website editor, the
+`public_documents` table and its services); nothing is replaced. The structure mirrors three
+established nonprofits' reports pages that could be read (charity: water, GiveDirectly and
+the Wikimedia Foundation): one dedicated page, yearly filings grouped by year, newest first,
+standing papers apart, a short statement first and "more on request" at the end.
+
+- **A separate public page**, **Reports and documents** at `/about/reports`, in the About
+  menu and the footer after Accountability. In order: an intro sentence, "Last updated
+  {date}", the three impact numbers with their as-of dates, the latest annual report as a
+  featured item, a jump list, the sections, and "Asking for a document" (older or other
+  documents on request, with a link to Contact). No financial ratios or rating seals: SRCA
+  has no approved financial figures or third-party ratings, and the site never invents
+  them. No JavaScript.
+- **Accountability keeps a short part**: the latest annual report (else the newest document)
+  and "See all reports and documents".
+- **Seven sections in a fixed order** (one list in `src/content/pages/reports.js`, used by the
+  form, the validation, the public page and the database CHECK): Annual and impact reports,
+  Financial statements and audits (new), Where the money goes, Donor and quarterly reports
+  (new), Registration and legal filings, Governance, Policies. The first four are grouped by
+  year, the last three are standing lists. Two default headings changed ("Annual reports" to
+  "Annual and impact reports", "Legal documents" to "Registration and legal filings"), only
+  where production never edited them.
+- **Each document shows** its title, year or period, date ("Dated {date}", the publish date
+  when none is given), a one-line description and "PDF, {size}": a reader on paid mobile
+  data should know the size before tapping, and a screen reader's link names what it opens.
+- **The year and position model.** A document belongs to its year (`period_year`, else the
+  year of its date, else of publishing); **Move up** and **Move down** reorder it only inside
+  its section and year (`sort_order`), audited `document.reorder`.
+- **Admin screen: Website → Reports & documents** (`/admin/website/documents`): Website
+  gets two tabs, Pages and Reports & documents. Anyone who may view the website sees it;
+  editing needs `website.edit`, putting a document on or off the website (or changing a
+  published one) `website.publish`, so a Website editor (§113) manages it fully. It works
+  without JavaScript. Saving never publishes. **Delete** removes the row and keeps the PDF in
+  the library; there is no Recently deleted here (§104: projects only). The Website editor's
+  Accountability panel shows a summary and a link here instead of a second place to manage.
+- **PDF safety checks**, on every upload and again at publish on the stored file: a PDF with
+  active content (`/JavaScript`, `/JS`, `/Launch`, embedded files, `/RichMedia`, `/XFA`,
+  `/SubmitForm`, `/ImportData`; looked for in the raw bytes and inside compressed streams,
+  with a size budget so a zip bomb can't exhaust memory) is refused, as is an encrypted one
+  ("use Print → Save as PDF to make an unlocked copy") or one whose streams can't be read. An
+  untagged PDF is saved with a note about screen readers. Up to 10 MB, PDF by its bytes.
+  Documents already published are not checked again retroactively. Replacing a
+  document's PDF in the media library runs the same check (added at integration).
+- **No example documents are seeded**: a made-up "audit report" or "registration
+  certificate", even badged, could pass for a real filing.
+- **No automatic PDF of the quarterly report**: the app has no PDF library at run time
+  (Playwright is a development tool and isn't on the servers), and a hand-built PDF would
+  be untagged. A sent report can be added from a PDF saved with the browser's Print → Save
+  as PDF; the new-document form fills itself from a sent report with `?from_report=<id>`
+  (a link to it from the report's page is left for later).
+- **What SRCA puts here is its call.** The site states nothing beyond what SRCA uploads;
+  which Solomon Islands registration papers apply depends on how SRCA is constituted.
 ## 139. Review fixes to the several check-ins and picture framing (main 13156e9, 2026-12-02)
 
 GitHub `main` at `13156e9` (§100 merged) was verified again before the deploy. Reviewers
@@ -6524,3 +7823,183 @@ write, the rows saved before it stay saved (the flash names the project to reloa
 - Framing: `tests/api/project-page.test.js`, `tests/api/image-framing.test.js`,
   `tests/e2e/website-framing.spec.js` (new, Pixel 7),
   `tests/e2e/website-framing.desktop.spec.js`.
+
+## 140. The accent colour's rule after the brand pass (integration, 2026-12-02)
+
+The CMS accent colour (`global.brand.accent`, served as `/brand.css`) had three rules:
+text at 4.5:1 on white, 3:1 on white, and 3:1 on Deep Ocean. With the brand's Deep Ocean
+`#123A52` and Ink `#153746`, no colour can meet all three, so integration's second brand
+pass (plan §9 step 3, web request 4b) made the Deep Ocean rule a note.
+
+- The default accent is **Forest Green** `#287A57` (`public/js/admin/accent.js`: paper
+  `#ffffff`, deep `#123a52`, dark text `#153746`).
+- The accent is used on Deep Ocean only as a button fill now: the map's dots, pins and
+  rail moved to Sunrise Gold (`--highlight`, §141).
+- **Production:** a published accent that fails the remaining rules (the old coral
+  `#ff6b57` does) is not served: `/brand.css` falls back to Forest Green, and Publish
+  refuses such a colour with the reason. Tested in `tests/api/contrast.test.js` and the
+  brand tests.
+
+## 141. Admin buttons in Deep Ocean, badges in gold (integration, 2026-12-02)
+
+Brand pass 2 (§123, D12) put every area stylesheet on `public/css/tokens.css`:
+
+- `admin.css` and `site.css` keep only layout, corners and the accent in `:root`; every
+  hex literal in `admin-*.css`, `editor.css`, `site.css` and `tour.css` is a token, with no
+  `var()` fallbacks (`tests/api/brand-tokens.test.js` holds the allow-list and checks
+  that `admin.css` and `site.css` define no colour).
+- **Admin:** primary buttons are Deep Ocean; badges, dots and the current item's bar are
+  Sunrise Gold on Deep Ocean with Deep Ocean words; the current tab's and section's line is
+  Forest Green.
+- **Public site:** map dots, pins and the tour's rail are Sunrise Gold; the home stage uses
+  Deep Ocean shades. Gold is never text.
+- `tokens.css` gained `--highlight` / `--on-highlight`, `--current-line` and the functional
+  chart, editor-mark and field app values the area sheets used.
+
+## 142. The sign-in screens draw the full logo like the top bar (integration, 2026-12-02)
+
+`global.brand.logo`'s default became the full white logo (web request 4a). The sign-in
+layout (`src/views/layouts/bare.ejs`) draws it the way the public top bar does (one full
+logo, no site name beside it; `.bare-brand__full` in `site.css`); before, the sign-in
+screens showed the full logo and the names side by side.
+
+## 143. Select more asks for the capability before reading the form (integration, 2026-12-02)
+
+`POST /admin/projects/bulk`, `POST /admin/projects/deleted/bulk` and `POST
+/admin/board/problems/bulk` read the posted form before any capability check, so a
+Website editor got 422 ("choose at least one") instead of 403. Each now asks its view
+capability first (`projects.view`, `projects.delete`, `board.view`), then the form, then
+each action's own capability (`src/admin/bulk.js`). Found by
+`tests/api/editor-guards.test.js`, which walks every route as a Website editor.
+
+## 144. Password checks under `node --watch` (integration, 2026-12-02)
+
+The early verification of the stage-1 build found that the password-hashing pool
+(`src/services/passwordHash.js`, §92's worker threads) took any message from a worker as
+the current job's reply. Under `node --watch` (`npm run dev`, `npm run dev:lane`, the
+README quick start) Node posts `watch:import` messages from every new worker, so the first
+hash on a worker resolved `undefined` (an invite answered 500), a compare could resolve
+with another job's hash (a wrong password accepted), and a worker went idle twice.
+Production (`node server.js`) was not affected.
+
+- Each job carries an id that the worker echoes; a message without the current job's id
+  and a `result` or `error` is ignored.
+- `hash()` refuses anything but a 60-character bcrypt string, `compare()` answers only
+  `=== true`, and sign-in and password change accept only `true`.
+- Tested in `tests/api/password-hashing-watch.test.js` (a child `node --watch-path`
+  process; red before the fix).
+
+## 145. An empty value in `.env` is "use the default" in the database scripts too (integration, 2026-12-02)
+
+`src/config.js` already read an empty `DB_NAME=` or `DB_USERNAME=` as unset; `npm run
+db:reset` and `npm run db:migrate` read it as an empty name and stopped. They now share
+the rule (`envValue()` in `scripts/lib/dbsetup.mjs`; `tests/api/db-guards.test.js`), and the
+README's quick start says either line may stay empty. Also: `npm run seed:demo` refuses a
+database that holds any real project unless `--i-mean-it` is given, as `db-init` already
+did (examples review; `tests/api/seed-demo-guard.test.js`).
+
+## 146. Two late additions to the migration (integration, 2026-12-02)
+
+`db/migrations/2026-12-04-final-polish.sql` is not on `main` yet, so integration added to
+it (mirrored in `db/schema.sql`; `tests/api/db-migrate.test.js` and
+`final-polish-migration.test.js` run it twice):
+
+- `share_click_counts_platform_check` names `linkedin` (§133), in the table's CREATE and
+  as a guarded widen for a database that ran an earlier copy of the file. No counter
+  writes the table yet.
+- `ix_audit_log_unknown_signin`, a partial index on `audit_log (ip_hash, at desc)` for
+  Activity's grouped sign-in tries with an unknown email (§115, team review).
+
+The build session must apply the file only once it is on `main` (§134).
+
+## 147. What integration found and settled (2026-12-02)
+
+- **Main's review fixes (§139) inside field app 2.2.0.** `main` (field app 2.1.1) was
+  merged into the polish (2.2.0, §126). The × address `#p/{project}/{form}/unlinked`,
+  `noAutoLink`, `planAsOf`, `numbersAskedWhenShown`, `followProjectStart`, `checkPastDay`,
+  `data-ck-keep`, the framing `*Was` fields and the Framing dialog's Done all stay.
+  §139's finding 6 (a 1.0 draft of photos only, with only Photos check-ins ticked, became
+  a Photos draft) is moot in 2.2.0: there is no Photos form, so such a draft is an Entry
+  draft that keeps its link and asks for its photos. The check-in screen's tests from
+  §139 use a Story where they used Photos, and read the photos a row asks for from its
+  **Photos needed** field.
+- **Messages shows example inquiries; the badge leaves them out.** With example data off,
+  Inquiries → Messages still lists and counts the example inquiries (each marked Example),
+  so a new team sees what a message looks like, while the sidebar badge, the Dashboard
+  card and the weekly summary count only real ones (`INQUIRIES_WAITING_WHERE`,
+  `inquiryCounts()`), so nobody is asked to answer an example. The difference is meant
+  and recorded rather than changed (early verification, finding 6); a later release could
+  add "N examples not counted" to the badge's tooltip.
+- **Projects on the website, with only example projects,** says "No real projects yet.
+  The N example projects are shown or hidden on the website with “Show example projects
+  on the website” below." instead of "No projects yet" (finding 4).
+- **Library Replace of a document's PDF** runs the PDF safety check (§138, web-docs
+  review).
+- **The University board, the example projects and Reports and documents as built**
+  (their lanes' notes): the board opens on Open problems; `/admin/board` answers 301
+  (`?app=ID` to the application, `?problem=ID` to the problem); each problem's page lists
+  its applications, waiting ones first; Select more's Close takes open problems, Archive
+  only closed ones, and both ask first; Unarchive brings a problem back as it was
+  published (closed, or a draft never published); board CRM notes are `board_only`; the
+  funded team's project picker offers live projects only (§116, §117). Example projects
+  and their own pins show while either example switch is on; an example pin on a real
+  project only with example data on; a tour card of an example project has no "Help with
+  this project"; the tour's outro adds "Projects marked Example are samples, not real SRCA
+  work." when both kinds show; staff lists (All projects, the pin list) keep example
+  projects, labelled (§122). Reports and documents has seven sections, a year for the four
+  yearly ones (screen and API; Data → Tables stays lenient), Move up / Move down within a
+  section and year (`document.reorder`), and View only sees its forms read-only (§138).
+
+## 148. The quarterly report's late review decisions (email-report, 2026-12-02)
+
+Carried from the email-report lane's decisions 15 to 22 (its late review, merged at
+integration). **15, 16, 17, 18 and 22 need Julian's OK**; 19 to 21 are settled.
+
+- **15 (needs Julian's OK): Stop.** A send in progress can be stopped from the report's Send
+  card ("Stop sending", confirm, `news.manage`, audited `quarterly_report.stop`, no fresh
+  sign-in code). The report shows **Stopped**; people who already have it keep it, and a
+  later Send carries on with the rest, nobody twice.
+- **16 (needs Julian's OK): "Send news" off pauses a send.** The loop stops before the next
+  email and the 5-minute job sends nothing while the switch is off; the report stays
+  Sending, shown as "Paused: sending news is switched off", and carries on when it is back
+  on. Stop ends a send for good.
+- **17 (needs Julian's OK): the greeting.** "Hello {name}," only when staff recorded the news
+  yes and the name looks like a plain name; everyone who signed up through the website's
+  form gets "Hello there," (the form is single opt-in: anyone can type any name). Confirmed
+  (double) opt-in is a known gap (REDESIGN_HANDOVER, leftovers).
+- **18 (needs Julian's OK): names out of story text before Claude.** `prepareFacts`
+  (ai-draft.js) replaces capitalised words in story titles and text that are not everyday
+  words, SRCA's name, places, months or days, or the facts' own words with "a community
+  member". It over-redacts on purpose. The report page tells the admin to check the draft
+  names no one.
+- **19: the number check's year rule.** A period year passes only as four plain digits after
+  a quarter or month, or before punctuation, the end or a small word ("2026 families" and
+  "2,026 students" fail); other scripts' digits, fractions and Roman numerals fail.
+- **20: decision 9 changed.** Send is refused while another report has had an email sent or
+  logged, or started sending, in the last 7 days.
+- **21: decision 10 changed: caps.** `sendEmail` says which cap it hit (`per_address`,
+  `per_related`, `overall`, `daily`). A cap for one address skips that address this run; a
+  cap for everyone stops the loop until the job's next run; three capped answers without a
+  kind in a row count as a cap for everyone. (At the merge, `sendEmail`'s capped answer
+  keeps both sides: `cap` and `reason: null`.)
+- **22 (needs Julian's OK): the no-AI draft's wording stays in code** (decision 12), not in
+  `emails.quarterly_report.*` CMS blocks, until Julian decides.
+
+## 149. The final review's small changes (integration, 2026-12-02)
+
+- **Reports and documents' At a glance shows only with a real figure.** The block renders
+  when at least one key figure has a value above 0 and an as-of date (the website editor
+  still shows it); on a new database, or before real entries are approved, the page opens
+  on the latest report instead of 0 / 0 / 0 with no date (R-DOCS pattern 4).
+- **A Reports and documents PDF downloads under its title.** `/media/:id` names a PDF that a
+  `public_documents` row uses `srca-<slug of title>-<year>.pdf` (ASCII letters, digits and
+  hyphens, quoted; the year only when the title does not already hold it); a public answer
+  names only a published row. Every other PDF keeps `srca-<id>.pdf`. Still an attachment
+  with nosniff.
+- **The Home map tour's canvas labels** draw in Noto Sans 600 (11 px, 22 px for seas) in
+  Mist and Sunrise Gold, not Figtree and Instrument Serif italic in the old palette
+  (web-late-requests 1); brand-tokens.test.js checks the public scripts.
+- **describeSource knows `share_kit`:** a flyer on the Share page opens Website → Share kit.
+- **README quick start step 7:** turn on "Show example projects on the website" to see the
+  examples; `db:migrate` runs every migration on a new database, and one switches example
+  data off in the admin's counts.

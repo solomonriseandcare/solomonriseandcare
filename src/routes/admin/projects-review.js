@@ -186,12 +186,15 @@ router.post('/projects/consents', canConsent, async (req, res) => {
  *   person can't see projects or the sections failed (they are extra: a failure here
  *   must not take the project page down)
  */
-export async function loadProjectSections(req, projectId) {
+export async function loadProjectSections(req, projectId, { readonly = false } = {}) {
   const id = Number(projectId);
   if (!Number.isSafeInteger(id) || id <= 0 || !can(req.user, 'projects.view')) return {};
+  // R18: a project in Recently deleted shows its entries and stories without any
+  // action (its entries are not reviewed until it is restored).
+  const may = (capability) => !readonly && can(req.user, capability);
   try {
     const [entries, stories, today] = await Promise.all([
-      can(req.user, 'entries.view') ? reviewCardsForProject(id, { user: req.user, limit: 10 }) : { cards: [], counts: { entries: 0, stories: 0, approved: 0, sentBack: 0 } },
+      can(req.user, 'entries.view') ? reviewCardsForProject(id, { user: req.user, limit: 10, readonly }) : { cards: [], counts: { entries: 0, stories: 0, approved: 0, sentBack: 0 } },
       listAllStories({ projectId: id }, { user: req.user }),
       staffToday(),
     ]);
@@ -200,8 +203,9 @@ export async function loadProjectSections(req, projectId) {
         projectId: id,
         cards: entries.cards,
         counts: entries.counts,
-        canReview: can(req.user, 'entries.review'),
-        canConsent: can(req.user, 'consent.manage'),
+        canReview: may('entries.review'),
+        canConsent: may('consent.manage'),
+        readonlyNote: readonly ? 'Restore the project to review its entries.' : null,
         reviewHref: `${REVIEW_HREF}?project=${id}`,
         approvedHref: `${REVIEW_HREF}?status=approved&project=${id}`,
         sentBackHref: `${REVIEW_HREF}?status=sent_back&project=${id}`,
@@ -211,10 +215,10 @@ export async function loadProjectSections(req, projectId) {
       projectStories: {
         projectId: id,
         rows: stories,
-        canAdd: can(req.user, 'projects.edit') && can(req.user, 'consent.manage'),
+        canAdd: may('projects.edit') && may('consent.manage'),
         addHref: `/admin/projects/${id}/stories/new`,
-        canPublish: can(req.user, 'website.publish'),
-        canConfirm: can(req.user, 'entries.review') && can(req.user, 'consent.manage'),
+        canPublish: may('website.publish'),
+        canConfirm: may('entries.review') && may('consent.manage'),
         back: `/admin/projects/${id}#stories`,
       },
     };

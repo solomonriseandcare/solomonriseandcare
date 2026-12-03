@@ -99,7 +99,7 @@ router.get('/media', canView, async (req, res) => {
 });
 
 router.get('/media/:id', canView, async (req, res) => {
-  res.json({ item: await getLibraryItem(parseId(req.params.id), { consentDetails: can(req.user, 'consent.manage') }) });
+  res.json({ item: await getLibraryItem(parseId(req.params.id), { consentDetails: can(req.user, 'consent.manage'), user: req.user }) });
 });
 
 router.post('/media', canEdit, oneFile, async (req, res) => {

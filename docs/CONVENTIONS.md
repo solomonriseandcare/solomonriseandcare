@@ -181,7 +181,7 @@ link to the terminal (never to the log).
 website.publish, website.approve, projects.view, projects.edit, metrics.view,
 metrics.edit, metrics.approve, entries.view, entries.review, consent.manage, crm.view,
 crm.edit, crm.export, board.view, board.manage, board.score, team.manage, data.manage,
-audit.view, settings.manage`. Data-level rules (assigned projects, no self-approval,
+audit.view, settings.manage`. Data-level rules (assigned projects, no self-approval except by an admin (DECISIONS §106),
 conflicts of interest) are checked in services, not here.
 
 ### CSRF — `src/middleware/csrf.js` exports `csrf`
@@ -526,8 +526,9 @@ phone version as discarded (audit `after.phoneVersionsNotUsed`); `setPhotoDecisi
 `approveEntry` call `fallBackFromMedia` when a public photo is kept internal. A field
 photo with any consent linked obeys it whatever `people_in_photo` says (the field API
 refuses consents with "no people", 422 `consent_without_people`). Every decision audits
-`report.<verb>`. Nobody
-approves their own entry (403 `own_entry`); approving is refused while two versions
+`report.<verb>`. Nobody but
+an admin approves their own entry (403 `own_entry`; since the final polish an admin may,
+and the audit row gets `after.ownEntry: true`, DECISIONS §106); approving is refused while two versions
 wait (409 `conflict_open`) or on a stale form (409 `stale_entry`). Approving a story
 entry calls `stories.createStoryFromEntry` in the same transaction. "Keep internal
 only" sets `media.review_status = 'rejected'`; `media.keep_internal` stays the field
@@ -787,8 +788,9 @@ description before its file.
 
 ### Business days — `src/services/holidays.js` (§9.4, §12, §14)
 The one clock for "waiting too long". Business days are Settings → Business days in
-the staff time zone, minus US public holidays stored in `holidays` (never read from the
-API during a request). `getBusinessCalendar()` → a calendar with synchronous `dayOf`,
+the staff time zone, minus the Solomon Islands public holidays stored in `holidays`
+(`HOLIDAY_COUNTRY = 'SB'` since the final polish, DECISIONS §128; never read from the API
+during a request). `getBusinessCalendar()` → a calendar with synchronous `dayOf`,
 `today(now)`, `isBusinessDay`, `addBusinessDays(day, n)`, `businessDaysBetween(from,
 to)` (counts (from, to]: same day 0, Friday → Monday 1), `responseDueDate(submittedAt,
 days)`, `isResponseOverdue(submittedAt, days, now)` and `responseOverdueCutoff(days,
@@ -822,16 +824,16 @@ what the public sees, remove or send something also audit `crm.<verb>`
 (`record_create, record_update, status_change, owner_change, partner_update,
 note_update, reply_send, contact_create, contact_update, contact_primary,
 contact_delete, contact_move, suggestion_dismiss, inquiry_spam, inquiry_not_spam`).
-- List: `crmClock(now?)` (`{now, days, submittedBefore, calendar, today}`),
-  `parseRecordFilters(query)` (keys `RECORD_FILTER_KEYS`: `q, type, status, pillar,
-  owner=<id>|me|none, awaiting, waiting, spam, from, to`; bad values dropped),
-  `recordFilterParams(f)` (the query string for links), `applyRecordFilter(qb, f,
-  clock, {user})` on `crm_records as r`, `applyInquiryFilter(qb, f, clock, alias)` (a
-  record matches when one inquiry meets every inquiry condition), `listRecords(f,
-  {page, user})` (50 a page, `CRM_PAGE_SIZE`), `listSpam`, `countSpam`,
-  `ownerFilterChoices`. No filter is remembered between visits: the old screen's
-  `srca_admin_prefs` cookie was removed with the redesign (DECISIONS §80), and the
-  privacy policy lists only the cookies the app sets (`tests/api/public-pages.test.js`).
+- List: `crmClock(now?)` (`{now, days, submittedBefore, calendar, today}`, in
+  `src/services/crm-model.js`) is what remains of the old record list. The list, its
+  filters (`parseRecordFilters`, `applyRecordFilter`, `listRecords`, the owner choices)
+  and `listSpam` / `countSpam` were removed with the old CRM screen (DECISIONS §80); the
+  Inquiries screens' lists (Messages with its Donor type and Message type dropdowns,
+  Contacts with Show archived; DECISIONS §107, §108) are built by
+  `src/admin/inquiries-screen.js` and `src/routes/admin/inquiries*.js`. No filter is
+  remembered between visits: the old screen's `srca_admin_prefs` cookie was removed with
+  the redesign (DECISIONS §80), and the privacy policy lists only the cookies the app sets
+  (`tests/api/public-pages.test.js`).
 - Record: `getRecord(id)`, `createRecord`, `updateRecordDetails`, `assignOwner` /
   `assignableOwners()` (active admins and editors), `updatePartnerListing` (About →
   Current partners), `addNote`, `editNote` (notes and call notes only),
@@ -1102,19 +1104,27 @@ entries there was sent back).
 rows (`data-entry-id`, `data-status` = `waiting` | `sentBack` | `approved` | `notUsed` |
 `onPhone` | `error`) with `entry-status`, `entry-number`, `entry-why` (the reviewer's
 reason), `fix` and `entry-open`. `add-entry` (the + button) opens the `add-sheet` dialog:
-`choose-photos`, `choose-entry`, `choose-story` (in that order), `add-close`. Full-screen map:
+`choose-entry`, `choose-story` (in that order; `choose-photos` went with the Photos form
+in field app 2.2.0, DECISIONS §126), `add-close`. Full-screen map:
 `map-screen-map`, `map-address`, `map-coords`, `map-copy`, `map-directions`, or
 `map-not-set` when the project has no exact spot.
 
-**Entry, Photos and Story forms.** `form-for` (the project it is for),
+**Entry and Story forms** (the Photos form was removed in 2.2.0; old `#p/:id/photos`
+addresses open the Entry form). **The service worker's import graph stays as 2.1 had it**
+(`sw.js` → `sync.js` → `idb.js`, `version.js`): a new module imported by `sync.js` stopped
+Chromium starting the updated worker, so no phone could update. Page-only modules may be
+added (in `SHELL` and the `modulepreload` list); `sync.js` must not import new ones
+(DECISIONS §126). `form-for` (the project it is for),
 `form-why` (while fixing: the reviewer's reason), `form-problems` (filled when Send is
 refused), `visit-date`, `indicator` rows (`data-metric-id`, `data-required` = `1` | `0`)
 with `indicator-input`, `indicator-less`, `indicator-more`; `notes`, `story-who`,
 `story-text`; photos: `add-photo`, `draft-photos` of `draft-photo` (and, while fixing,
 `existing-photo-item` with its `existing-photo` and, unless staff approved it,
 `remove-existing-photo`), `remove-photo`. `send`, and `delete-draft` (asks `delete-confirm`). Photos
-come in through the hidden file inputs `photo-input` (several) and `photo-input-one`:
-`addPhoto(page, file)` sets them.
+come in through two tiles (2.2.0, DECISIONS §126): **Take photo**, the file input
+`photo-camera` (`capture="environment"`), and **Choose photos**, the hidden file inputs
+`photo-input` (several) and `photo-input-one` (Story and Contact us):
+`addPhoto(page, file)` (`tests/e2e/helpers/field-post.js`) sets them.
 
 **One entry (`#e/{id}`).** `detail-project`, `detail-status`, `detail-why`, `detail-fix`,
 `detail-number`, `detail-photo` (opens the `photo-viewer` dialog; `viewer-close`),
@@ -1122,8 +1132,11 @@ come in through the hidden file inputs `photo-input` (several) and `photo-input-
 
 **To do, Your entries, Settings, Contact us.** `todo-list` of `todo-row` links
 (`data-kind` = `fix` | `late` | `soon`, `data-project-id`) with `todo-when`, or
-`todo-empty`. `mine-filter` (`data-filter` = `all` | `fix` | `waiting` | `approved`),
-`mine-count`, `mine-list`, `mine-empty`. Settings: `settings-profile`, radios
+`todo-empty`. Your entries (2.2.0, DECISIONS §126): three `mine-group` sections
+(`data-group` = `fix` | `waiting` | `approved`, `data-count`), each with its
+`mine-group-toggle` (`aria-expanded`; absent on an empty group, which is only its bar) and
+`mine-group-list`, and the group's count `mine-count` in its bar; the filter `mine-filter` is
+gone. Settings: `settings-profile`, radios
 `text-size-small` / `text-size-normal` / `text-size-large`, `high-contrast`, `lang-en` /
 `lang-pis` (`pijin-draft-note` while the Pijin words are a draft), `wifi-only` (checkbox,
 `role=switch`; only where the browser reports `navigator.connection.type`, otherwise the

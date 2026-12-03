@@ -10,6 +10,8 @@ import { createUser, signIn, csrfFrom } from '../helpers/auth.js';
 
 const { request, agent, db } = await createTestApp();
 const { default: config } = await import('../../src/config.js');
+const { resetUnsubscribeLimits } = await import('../../src/routes/site/unsubscribe.js');
+const { makePublicToken } = await import('../../src/services/email-links.js');
 
 const admin = await createUser({ roles: ['admin'] });
 const adminAgent = agent();
@@ -204,6 +206,57 @@ describe('field sync APIs', () => {
   test('the exemption covers /api/field only', async () => {
     await phone.post('/api/admin/anything').set('X-SRCA-Client', 'field').send({}).expect(403);
     await phone.post('/logout').set('X-SRCA-Client', 'field').send({}).expect(403);
+  });
+});
+
+describe('the one-click unsubscribe (final polish D5, RFC 8058): the single other exemption, and narrow', () => {
+  const ONE_CLICK = 'List-Unsubscribe=One-Click';
+
+  test('exactly List-Unsubscribe=One-Click on POST /unsubscribe/:token needs no token and no Origin', async () => {
+    resetUnsubscribeLimits();
+    const token = makePublicToken({ email: 'one-click@srca-mail-test.org', category: 'news' });
+    await request.post(`/unsubscribe/${token}`).type('form').send(ONE_CLICK).expect(200);
+    // A mail provider's server may send any Origin, or none: the link token is the authorisation.
+    await request.post(`/unsubscribe/${token}`).type('form').set('Origin', 'https://mail.provider.example').send(ONE_CLICK).expect(200);
+    const rows = await db('email_suppressions').where({ source: 'one_click' }).count('* as n').first();
+    assert.equal(Number(rows.n), 1);
+  });
+
+  test('anything else is checked like every other form', async () => {
+    resetUnsubscribeLimits();
+    const token = makePublicToken({ email: 'not-one-click@srca-mail-test.org', category: 'news' });
+    const refused = [
+      // the same body anywhere else
+      request.post('/inquiries').type('form').send(ONE_CLICK),
+      request.post('/logout').type('form').send(ONE_CLICK),
+      request.post('/api/admin/anything').type('form').send(ONE_CLICK),
+      request.post(`/unsubscribe/${token}/more`).type('form').send(ONE_CLICK),
+      // another body on the unsubscribe address: extra fields, another value, JSON, a
+      // query string instead of a body, the page's own buttons without the visitor token
+      request.post(`/unsubscribe/${token}`).type('form').send(`${ONE_CLICK}&scope=all`),
+      request.post(`/unsubscribe/${token}`).type('form').send('List-Unsubscribe=one-click'),
+      request.post(`/unsubscribe/${token}`).set('Content-Type', 'application/json').send(JSON.stringify({ 'List-Unsubscribe': 'One-Click' })),
+      request.post(`/unsubscribe/${token}?List-Unsubscribe=One-Click`).type('form').send(''),
+      request.post(`/unsubscribe/${token}`).type('form').send({ scope: 'all' }),
+      // a multipart part with a second Content-Disposition line, or another header
+      ...[
+        'Content-Disposition: form-data; name="List-Unsubscribe"\r\nContent-Disposition: form-data; name="scope"',
+        'Content-Disposition: form-data; name="scope"\r\nContent-Disposition: form-data; name="List-Unsubscribe"',
+        'Content-Disposition: form-data; name="List-Unsubscribe"\r\nContent-Type: text/plain',
+      ].map((head) =>
+        request
+          .post(`/unsubscribe/${token}`)
+          .set('Content-Type', 'multipart/form-data; boundary=b0undary')
+          .send(`--b0undary\r\n${head}\r\n\r\nOne-Click\r\n--b0undary--\r\n`),
+      ),
+    ];
+    for (const res of await Promise.all(refused)) assert.equal(res.status, 403, `${res.req.method} ${res.req.path}`);
+    // The page's buttons with the visitor token but from another site.
+    const a = agent();
+    const page = await a.get(`/unsubscribe/${token}`).expect(200);
+    await a.post(`/unsubscribe/${token}`).type('form').set('Origin', 'https://evil.example').send({ _csrf: csrfFrom(page.text), scope: 'all' }).expect(403);
+    // …and from this site they work.
+    await a.post(`/unsubscribe/${token}`).type('form').send({ _csrf: csrfFrom(page.text), scope: 'all' }).expect(200);
   });
 });
 

@@ -30,7 +30,8 @@ const today = async () => (await db.raw('select srca_today()::text as d')).rows[
 
 before(async () => {
   await cms.syncRegistry();
-  editor = await createUser({ roles: ['editor'] });
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  editor = await createUser({ roles: ['admin'] });
   fieldUser = await createUser({ roles: ['field'] });
   staff = agent();
   await signIn(staff, editor);

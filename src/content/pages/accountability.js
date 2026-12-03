@@ -9,17 +9,13 @@ import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 const PAGE = 'Accountability';
 
 /**
- * One heading per public_documents.category (§5.2), in the order the page lists them:
- * money first, because that is what funders check first (§1.1 "review governance").
- * Exported so the route groups documents in the same order the editor sees them.
+ * The document sections (R-DOCS: one list, in src/content/pages/reports.js, with the
+ * seven keys, their public order, the yearly flag and the default headings). Re-exported
+ * for today's importers (src/routes/public.js, the Accountability page). The headings'
+ * blocks (accountability.documents.category_<key>) keep their keys and moved to the
+ * registry page "Reports and documents" (final polish R-DOCS).
  */
-export const DOCUMENT_CATEGORIES = Object.freeze([
-  { category: 'where_the_money_goes', text: 'Where the money goes' },
-  { category: 'annual_report', text: 'Annual reports' },
-  { category: 'governance', text: 'Governance' },
-  { category: 'legal', text: 'Legal documents' },
-  { category: 'policy', text: 'Policies' },
-]);
+export { DOCUMENT_SECTIONS as DOCUMENT_CATEGORIES, DOCUMENT_SECTION_KEYS } from './reports.js';
 
 export const blocks = [
   ...pageBasics({
@@ -38,7 +34,7 @@ export const blocks = [
     section: 'Where the money goes',
     label: 'Where the money goes',
     sentence: 'Information about how SRCA uses its funds will be published here once the figures are approved.',
-    help: 'Only figures SRCA has approved. You can also upload a report under Website → Documents.',
+    help: 'Only figures SRCA has approved. You can also upload a report under Website → Reports & documents.',
   }),
 
   heading({ key: 'accountability.documents.heading', page: PAGE, section: 'Reports and documents', text: 'Reports and documents' }),
@@ -55,17 +51,21 @@ export const blocks = [
     maxLength: 400,
     required: true,
   },
-  ...DOCUMENT_CATEGORIES.map(({ category, text }) => ({
-    key: `accountability.documents.category_${category}`,
+  {
+    // Final polish R-DOCS: the full grouped list moves to /about/reports; Accountability
+    // keeps a short part that ends with a link there (drawn by the web/docs lane). Only
+    // the words are editable: the address is fixed in the page (like the menu labels),
+    // so the link cannot be pointed somewhere else by mistake.
+    key: 'accountability.documents.all_link',
     page: PAGE,
     section: 'Reports and documents',
-    label: `Heading above the "${text}" documents`,
+    label: 'Words of the link to the Reports and documents page',
     type: 'text',
-    default: text,
+    default: 'See all reports and documents',
     maxLength: 60,
     required: true,
-    help: 'Shown only when at least one document of this kind is published.',
-  })),
+    help: 'Where the link goes is fixed: the Reports and documents page.',
+  },
   {
     key: 'accountability.documents.file_type',
     page: PAGE,

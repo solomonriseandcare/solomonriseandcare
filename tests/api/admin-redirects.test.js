@@ -89,7 +89,6 @@ describe('the table', () => {
       '/admin/website/navigation',
       '/admin/website/emails',
       '/admin/website/brand',
-      '/admin/website/documents',
       '/admin/media', // Photos & files
     ]) {
       assert.ok(matchLegacy(old), `${old} has a row`);
@@ -109,6 +108,32 @@ describe('the table', () => {
     assert.equal(legacyLocation(crm, { params: {}, query: {} }), adminLinks.inquiries.contacts());
     const entries = LEGACY_REDIRECTS.find((r) => r.from === '/admin/entries');
     assert.equal(legacyLocation(entries, { params: {}, query: { show: 'needs_changes', project: '4' } }), adminLinks.projects.review({ project: '4', status: 'sent_back' }));
+  });
+
+  // Final polish R28: the University board's Applications list is gone.
+  test('/admin/board: Open problems; ?app=ID the application’s page; ?problem=ID the problem’s list of applications', async () => {
+    const board = matchLegacy('/admin/board');
+    assert.equal(board?.area, 'board');
+    const to = (query) => legacyLocation(board, { params: {}, query });
+    assert.equal(to({}), adminLinks.board.problems());
+    assert.equal(to({ stage: 'funded', waiting: '1' }), '/admin/board/problems');
+    assert.equal(to({ app: '7' }), adminLinks.board.application(7));
+    assert.equal(to({ problem: '3' }), adminLinks.board.problemApplications(3));
+    assert.equal(to({ problem: '3', app: '7' }), '/admin/board/applications/7');
+    for (const bad of [{ app: 'x' }, { app: ['1', '2'] }, { problem: '../1' }, { app: '1'.repeat(16) }]) assert.equal(to(bad), '/admin/board/problems', JSON.stringify(bad));
+    assert.equal(matchLegacy('/admin/board/problems'), null, 'Open problems itself is not redirected');
+    assert.equal(matchLegacy('/admin/board/applications/7'), null, 'an application’s page is kept');
+
+    const [app] = await db('applications').orderBy('id').limit(1).select('id', 'problem_id');
+    for (const [url, location] of [
+      ['/admin/board', '/admin/board/problems'],
+      [`/admin/board?app=${app.id}`, `/admin/board/applications/${app.id}`],
+      [`/admin/board?problem=${app.problem_id}`, `/admin/board/problems/${app.problem_id}#applications`],
+    ]) {
+      const res = await get(url).expect(301);
+      assert.equal(res.headers.location, location, url);
+      await get(location.split('#')[0]).expect(200);
+    }
   });
 });
 
@@ -191,6 +216,8 @@ describe('in the app', () => {
         if (row && active.has(row)) found.push(`${file.slice(ROOT_DIR.length + 1)}: ${m[1]} → ${row.from}`);
       }
     }
+    // Final polish R-DOCS: /admin/website/documents is a screen again (its legacy row is
+    // gone), so nothing is allowed here any more.
     assert.deepEqual(found, []);
   });
 

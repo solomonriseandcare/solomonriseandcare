@@ -1,0 +1,60 @@
+<%#
+  Inquiries → Quarterly reports (final polish R14): every report (title, period, status,
+  recipients, sent) and New report for a quarter. The first visit with no reports makes
+  the example Q4 2026 draft (src/services/quarterly-reports.js ensureExampleReport).
+  Locals: tabs, reports, quarters, errors, values, fmt.
+%><% const tone = { draft: '', drafting: ' badge--waiting', sending: ' badge--waiting', sent: ' badge--ok', cancelled: ' badge--off' }; %>
+<%- include('../_header', { tabs }) %>
+
+<div class="qr-layout qr-layout--list">
+  <section class="card inq-card qr-card" aria-labelledby="qr-list-title">
+    <h2 class="card__title" id="qr-list-title">Reports</h2>
+    <p class="muted qr-lede">A quarterly report is an email about one quarter for the people who asked for news from SRCA. Each report starts as a draft written from the public figures, approved updates and published stories of its quarter. You edit it, send a test to yourself, then send it.</p>
+    <% if (!reports.length) { %>
+    <p>No reports yet.</p>
+    <% } else { %>
+    <div class="table-wrap">
+      <table class="table table--cards qr-table">
+        <caption class="visually-hidden">Quarterly reports, newest first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Report</th>
+            <th scope="col">Period</th>
+            <th scope="col">Status</th>
+            <th scope="col">Recipients</th>
+            <th scope="col">Sent</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const r of reports) { %>
+          <tr>
+            <th scope="row" data-label="Report"><a class="qr-table__title" href="/admin/inquiries/reports/<%= r.id %>"><%= r.title %></a><% if (r.source === 'ai') { %> <span class="badge">AI draft</span><% } %></th>
+            <td data-label="Period"><%= fmt.date(`${r.periodStart}T12:00:00Z`) %> to <%= fmt.date(`${r.periodEnd}T12:00:00Z`) %></td>
+            <td data-label="Status"><span class="badge<%= tone[r.status] ?? '' %>"><%= r.statusLabel %></span></td>
+            <td data-label="Recipients"><%= r.recipientCount == null ? '—' : r.recipientCount %></td>
+            <td data-label="Sent"><%= r.sentCount %><% if (r.finishedAt) { %> <span class="muted">(<%= fmt.date(r.finishedAt) %>)</span><% } %></td>
+          </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <% } %>
+  </section>
+
+  <section class="card inq-card qr-card" aria-labelledby="qr-new-title">
+    <h2 class="card__title" id="qr-new-title">New report</h2>
+    <form method="post" action="/admin/inquiries/reports" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <%- include('../_errors', { errors, fieldIds: { quarter: 'qr-quarter' } }) %>
+      <div class="field">
+        <label class="field__label" for="qr-quarter">Quarter</label>
+        <select class="control field__input" id="qr-quarter" name="quarter" aria-describedby="qr-quarter-help<%= errors.quarter ? ' qr-quarter-error' : '' %>"<% if (errors.quarter) { %> aria-invalid="true"<% } %>>
+          <% quarters.forEach((q, i) => { %><option value="<%= q.key %>"<% if ((values.quarter ?? quarters[0]?.key) === q.key) { %> selected<% } %>><%= q.label %></option><% }) %>
+        </select>
+        <% if (errors.quarter) { %><p class="field__error" id="qr-quarter-error"><%= errors.quarter %></p><% } %>
+        <p class="field__help" id="qr-quarter-help">The draft uses only what the public website already shows. Nothing is sent until you press Send.</p>
+      </div>
+      <button class="button button--primary" type="submit">Start report</button>
+    </form>
+  </section>
+</div>

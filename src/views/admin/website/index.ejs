@@ -13,7 +13,7 @@
   Locals: groups [{id, label, views}], current (view), editorData (for the script),
   projects, errors, values (Projects on the website), canEdit, canPublish, plural.
 %>
-<%- include('../../partials/admin/page-header', { title: 'Website', tabs: false, help: 'publishing-an-update' }) %>
+<%- include('../../partials/admin/page-header', { title: 'Website', help: 'publishing-an-update' }) %>
 
 <div class="web-editor" data-site-editor data-view="<%= current.id %>" data-view-kind="<%= current.kind %>">
   <details class="web-pages" data-web-pages open>
@@ -34,14 +34,18 @@
 <% } -%>
       </ul>
 <% } -%>
+<% if (locals.canOpenEmails) { -%>
       <p class="web-pages__more"><a href="/admin/inquiries/emails">Automatic emails</a></p>
+<% } -%>
     </nav>
   </details>
 
   <section class="web-main" aria-labelledby="web-view-title">
     <h2 id="web-view-title" class="visually-hidden"><%= current.label %></h2>
     <div class="web-toolbar" data-editor-toolbar>
-<% if (current.kind === 'projects') { -%>
+<% if (current.kind === 'share-kit') { -%>
+      <p class="web-toolbar__hint">Changes here show on the website as soon as you save.</p>
+<% } else if (current.kind === 'projects') { -%>
       <p class="web-toolbar__hint">Changes here show on the website as soon as you save.</p>
 <% if (canPublish) { -%>
       <p class="web-unpub" role="status" data-projects-unsaved hidden>Unsaved changes</p>
@@ -67,8 +71,12 @@
     <div class="web-canvas web-canvas--<%= current.kind %>" data-editor-stage>
 <% if (current.kind === 'page' || current.kind === 'chrome') { -%>
       <iframe class="web-frame" data-editor-frame title="<%= current.label %>, with your unpublished changes" src="<%= editorData.frameSrc %>"></iframe>
+<% } else if (current.kind === 'share-kit') { -%>
+      <%- include('_share-kit', { shareKit: locals.shareKit, canPublish }) %>
 <% } else if (current.kind === 'projects') { -%>
-      <%- include('_projects', { projects, errors, values, canPublish, cardTextMax }) %>
+      <%- include('_projects', { projects, errors, values, canPublish, cardTextMax, canOpenProjects: locals.canOpenProjects }) %>
+      <%- include('_example-projects', { showExampleProjects: locals.showExampleProjects, canManageSettings: locals.canManageSettings }) %>
+      <%- include('_key-figures', { keyFigures: locals.keyFigures, indicators: locals.indicators, pillars: locals.pillars, canManageSettings: locals.canManageSettings }) %>
 <% } else { -%>
       <div class="web-words" data-words-canvas>
         <p>Loading…</p>
@@ -77,7 +85,14 @@
     </div>
   </section>
 
-<% if (current.kind === 'projects') { -%>
+<% if (current.kind === 'share-kit') { -%>
+  <aside class="web-panel" aria-labelledby="share-help-title">
+    <h2 id="share-help-title" class="web-panel__title">About sharing</h2>
+    <p>The footer of every page asks visitors to share SRCA’s message, with a button for each app.</p>
+    <p>Facebook and LinkedIn take no words from a website: they show the share page’s flyer and title. WhatsApp and X get the share text and the link. Instagram and TikTok can’t be filled in by any website, so visitors get the flyer and the caption to paste.</p>
+    <p>A flyer never shows a photo of a person: consent to be on the website doesn’t cover posts on social media. Copies already shared on social media can’t be recalled.</p>
+  </aside>
+<% } else if (current.kind === 'projects') { -%>
   <aside class="web-panel" aria-labelledby="map-order-title">
     <%- include('_map-order', { projects, canPublish }) %>
   </aside>
@@ -131,7 +146,9 @@
 <% } -%>
 
 <script type="application/json" id="site-editor-data"><%- jsonForScript(editorData) %></script>
-<% if (current.kind === 'projects') { -%>
+<% if (current.kind === 'share-kit') { -%>
+<script type="module" src="<%= asset('/js/admin/flyers.js') %>"></script>
+<% } else if (current.kind === 'projects') { -%>
 <script type="module" src="<%= asset('/js/admin/editor-projects.js') %>"></script>
 <% } else { -%>
 <script type="module" src="<%= asset('/js/admin/editor.js') %>"></script>

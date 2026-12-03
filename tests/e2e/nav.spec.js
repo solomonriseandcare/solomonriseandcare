@@ -16,7 +16,7 @@ import { test, expect } from '@playwright/test';
 
 // §6.1: structure and addresses are fixed in code; only labels are editable.
 const MENUS = {
-  about: { id: 'site-menu-about', href: '/about', children: ['/about', '/about/impact', '/about/accountability', '/contact'] },
+  about: { id: 'site-menu-about', href: '/about', children: ['/about', '/about/impact', '/about/accountability', '/about/reports', '/contact'] /* /about/reports: final polish R-DOCS */ },
   getInvolved: {
     id: 'site-menu-get-involved',
     href: '/get-involved',
@@ -66,7 +66,14 @@ test.describe('desktop menus (§6.1)', () => {
     // No Home item in the menu: the logo is the way home.
     await expect(page.locator('.site-nav__list--start')).toHaveCount(0);
     await expect(page.locator('.site-top__logo')).toHaveAttribute('href', '/');
-    await expect(page.locator('.site-nav__list--end > li:last-child > a')).toHaveAttribute('href', '/login');
+    // Staff sign in left the top bar for the footer's last link (final polish R37),
+    // with at least the footer links' 32 px target (2.5.8 asks 24).
+    await expect(page.locator('header.site-top a[href="/login"]')).toHaveCount(0);
+    const signIn = page.locator('footer .site-footer__links > li:last-child > a');
+    await expect(signIn).toHaveAttribute('href', '/login');
+    await expect(signIn).toHaveText('Staff sign in');
+    const box = await signIn.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(32);
     // Clicking a parent label navigates; it doesn't just open the menu.
     await parentLink(page, MENUS.about).click();
     await expect(page).toHaveURL(/\/about$/);

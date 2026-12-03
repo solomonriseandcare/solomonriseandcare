@@ -10,7 +10,10 @@
   const board = cms.list('about.board.members');
   const partners = cms.list('about.partners.items');
   const editing = cms.mode === 'edit';
-  const FOUNDERS = ['corey', 'janis'];
+  // The founder cards are a CMS list (final polish R57): SRCA adds or removes a founder
+  // in Website → About. Its first two items took the published words and photos of the
+  // old fixed cards (src/services/cms.js syncRegistry).
+  const founders = cms.list('about.founders.items');
   // As on Contact and in the footer: a mailto: link only once it is shaped like an address.
   const email = String(cms.value('global.footer.email') ?? '').trim();
   const isEmail = !cms.isPlaceholder('global.footer.email') && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email);
@@ -50,13 +53,13 @@
   <div class="wrap">
     <%- cms.text('about.founders.heading', { tag: 'h2', attrs: { id: 'about-founders-heading' } }) %>
     <ul class="founders">
-<% for (const id of FOUNDERS) { -%>
+<% for (const f of founders) { -%>
       <li class="founder">
-        <%- cms.img(`about.founders.${id}.photo`, { attrs: { class: 'founder__photo' } }) %>
+        <%- cms.img(`${f.key}.photo`, { attrs: { class: 'founder__photo' } }) %>
         <div class="founder__body">
-          <%- cms.text(`about.founders.${id}.name`, { tag: 'h3', attrs: { class: 'founder__name' } }) %>
-          <%- cms.text(`about.founders.${id}.role`, { tag: 'p', attrs: { class: 'founder__role' } }) %>
-          <%- cms.rich(`about.founders.${id}.bio`, { attrs: { class: 'prose founder__bio' } }) %>
+          <%- cms.text(`${f.key}.name`, { tag: 'h3', attrs: { class: 'founder__name' } }) %>
+          <%- cms.text(`${f.key}.role`, { tag: 'p', attrs: { class: 'founder__role' } }) %>
+          <%- cms.rich(`${f.key}.bio`, { attrs: { class: 'prose founder__bio' } }) %>
         </div>
       </li>
 <% } -%>

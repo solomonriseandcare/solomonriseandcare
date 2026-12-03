@@ -34,8 +34,10 @@ describe('Notifications', () => {
     assert.match(page.text, /role="switch"/);
     const viewer = await session(['viewer']);
     assert.deepEqual(switches((await viewer.get('/admin/settings/notifications').expect(200)).text), { inquiries: false, weekly_summary: false });
+    // D4 and R23: a Website editor acts on no inquiry, entry or application and holds no
+    // dashboard.view, so no switch is theirs.
     const editor = await session(['editor']);
-    assert.deepEqual(Object.keys(switches((await editor.get('/admin/settings/notifications').expect(200)).text)).sort(), ['applications', 'entries', 'inquiries', 'weekly_summary']);
+    assert.deepEqual(Object.keys(switches((await editor.get('/admin/settings/notifications').expect(200)).text)), [], 'no staff email for a Website editor');
   });
 
   test('the form saves every switch; JSON saves one; nothing is audited', async () => {
@@ -57,7 +59,8 @@ describe('Notifications', () => {
 
 describe('Display', () => {
   test('saved per person, applied to every admin page, without touching notifications', async () => {
-    const editor = await session(['editor']);
+    // An admin (R23: the Website editor no longer opens the board or gets inquiry alerts).
+    const editor = await session(['admin']);
     await editor.form('/admin/settings/notifications', { notify_inquiries: '1' }).expect(303);
     const page = await editor.get('/admin/settings/display').expect(200);
     assert.match(page.text, /name="textSize" value="normal" checked/);
@@ -67,7 +70,7 @@ describe('Display', () => {
     assert.equal(prefs.notify.inquiries.on, true, 'notifications kept');
     // Any admin page: the shell's layout writes the choices on <html> (MASTER_PLAN §3.3).
     // A tree without the new layout yet shows none of them, and that is all it checks.
-    for (const url of ['/admin/settings', '/admin/board']) {
+    for (const url of ['/admin/settings', '/admin/board/problems']) {
       const html = (await editor.get(url).expect(200)).text;
       const tag = /<html[^>]*>/.exec(html)[0];
       if (/data-text-size=/.test(tag)) {

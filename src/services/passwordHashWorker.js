@@ -5,11 +5,12 @@
 import { parentPort } from 'node:worker_threads';
 import bcrypt from 'bcryptjs';
 
-parentPort.on('message', ({ op, password, hash, cost }) => {
+// The reply echoes the job's id, so the pool pairs it with that job only.
+parentPort.on('message', ({ id, op, password, hash, cost }) => {
   try {
     const result = op === 'hash' ? bcrypt.hashSync(String(password), cost) : bcrypt.compareSync(String(password), String(hash));
-    parentPort.postMessage({ result });
+    parentPort.postMessage({ id, result });
   } catch (err) {
-    parentPort.postMessage({ error: String(err?.message ?? err) });
+    parentPort.postMessage({ id, error: String(err?.message ?? err) });
   }
 });

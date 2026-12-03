@@ -98,7 +98,11 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
     // withdrawn that consent (core-loop does), its page has no "Record a withdrawal".
     // The active consents are opened first, so the record the walk opens can be
     // withdrawn and the withdrawal screen is checked.
-    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/projects/stories'] });
+    // An application's full page: the board's list opens applications in its side panel
+    // (?app=, which the walk drops), and the Dashboard's University board card that linked
+    // to them is gone (R34), so the walk is given one.
+    const [app] = await query('select id from applications order by id limit 1');
+    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/projects/stories', ...(app ? [`/admin/board/applications/${app.id}`] : [])] });
     // The walk reaches the screens §16 calls the main ones, not just the top bar.
     for (const kind of ['/admin/inquiries/contacts/:id', '/admin/inquiries/messages/:id', '/admin/projects/:id', '/admin/projects/review', '/admin/projects/tags', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/board/problems', '/admin/team/help', '/admin/settings', '/admin/settings/notifications', '/admin/settings/display', '/admin/settings/organization', '/admin/settings/account/password', '/admin/settings/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
@@ -171,10 +175,12 @@ test.describe('admin states a walk by links does not reach', () => {
     await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
     await panel.locator('[data-editor-everything]').click();
     await panel.getByRole('button', { name: 'Reports and documents', exact: true }).click();
-    await expect(panel.locator('[data-doc-add]')).toBeVisible();
-    await panel.locator('[data-doc-add]').click();
-    await expect(panel.locator('[data-doc-form]')).toBeVisible();
+    // R-DOCS: the panel is a summary now; the form is Reports & documents' own screen.
+    await expect(panel.locator('[data-doc-summary]')).toBeVisible();
     problems.push(...(await checkScreen(page, log, 'Website, Accountability documents')));
+    await page.goto('/admin/website/documents/new');
+    await expect(page.locator('[data-doc-form]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, Reports & documents form')));
 
     // Projects on the website with as many projects as production lists (6 examples and
     // 8 programmes), whatever ran before: from about 10 rows the view is taller than the
@@ -406,8 +412,9 @@ test.describe('the sign-in pages', () => {
     await page.waitForURL((url) => url.pathname === '/mfa');
     await paste('#mfa-code', await freshCode(user));
     await page.locator('form[action="/mfa"] button[type="submit"]').click();
-    // /admin opens the Dashboard (brief §2.2).
-    await page.waitForURL((url) => url.pathname === '/admin');
+    // A Website editor's admin opens on the Website (R23; /admin is the Dashboard for
+    // admins and View only).
+    await page.waitForURL((url) => url.pathname === '/admin/website');
   });
 
   test('/invite, an invite link, MFA set-up and the recovery codes', async ({ page, baseURL }, testInfo) => {

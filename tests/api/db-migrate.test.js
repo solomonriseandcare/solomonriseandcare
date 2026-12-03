@@ -193,6 +193,11 @@ describe('db-init --migrate', () => {
     assert.equal(check.status, 0, check.stderr || check.stdout);
     for (const f of MIGRATIONS.filter((m) => !NEWEST_DAY.includes(m))) assert.match(check.stdout, new RegExp(`pending +${esc(f)}`));
     for (const f of NEWEST_DAY) assert.match(check.stdout, new RegExp(`applied +${esc(f)}`));
+    // An older file may replace a view that a newer one changes again (2026-12-02 replaces
+    // v_public_metrics and v_project_goal_progress, which 2026-12-04-final-polish.sql
+    // widens for example projects). Every real database applies the files in date order,
+    // so the newest day's records are removed here and db:migrate runs them last again.
+    await client.query('delete from schema_migrations where name = any($1)', [NEWEST_DAY]);
     const out = local();
     assert.equal(out.status, 0, out.stderr || out.stdout);
     assert.deepEqual(await catalog(), before, 'every migration is already in db/schema.sql');

@@ -97,6 +97,11 @@ function uploads(handler) {
           req.uploadError = err.code;
           return next();
         }
+        // A body busboy cannot read (cut off before its closing boundary, a broken part
+        // header) is the sender's fault: 400, never a 500 (team-requests 15).
+        if (err && !err.status && /Unexpected end of form|Malformed part header|Boundary not found|Multipart/i.test(String(err.message))) {
+          return next(new HttpError(400, 'bad_request', 'That form could not be read. Please go back and send it again.'));
+        }
         return next(err);
       }, next);
   };

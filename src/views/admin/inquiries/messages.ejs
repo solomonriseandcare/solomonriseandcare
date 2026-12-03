@@ -1,49 +1,59 @@
 <%#
-  Inquiries → Messages (brief 2.5, prototype #inq-list): filter chips (All, New, Replied,
-  Spam when there is any; then by kind), the list newest first with New / Late / Replied
-  marked in words, and the chosen message's detail (_message.ejs). On narrow screens the
-  list or the detail shows, not both: a message's own address opens the detail with
-  "All messages" to go back.
-  Locals: tabs, filters, qs, showChips, kindChips, list, prevHref, nextHref, selected,
-  detailOpen, starters, replyText, values, errors, statuses, perms, fmt, canReplyByEmail,
-  starterJson.
+  Inquiries → Messages (brief 2.5; final polish R5, R6): two dropdowns, Donor type and
+  Message type (All, New, Replied, Spam, Archived, each with its count), and a Show
+  button (no change on select, WCAG 3.2.2); the filters that are on as chips; Select
+  more; the list newest first with New / Late / Replied / Spam / Archived marked in
+  words; and the chosen message's detail (_message.ejs). On narrow screens the list or
+  the detail shows, not both: a message's own address opens the detail with "All
+  messages" to go back.
+  Locals: tabs, filters, qs, showOptions, kindOptions, chips, clearHref, list, bulk,
+  prevHref, nextHref, selected, detailOpen, moveTargets, starters, replyText, values,
+  errors, statuses, perms, fmt, canReplyByEmail, starterJson.
 %>
 <%- include('_header', { tabs }) %>
 
 <div class="inq-filters<%= detailOpen ? ' inq-filters--detail' : '' %>">
-<nav class="inq-chips" aria-label="Show messages">
-  <ul class="inq-chips__list">
-    <% for (const c of showChips) { %>
-    <li><a class="inq-chip" href="<%= c.href %>"<% if (c.current) { %> aria-current="true"<% } %>><%= c.label %><% if (c.key !== 'all' || c.current) { %> <span class="inq-chip__n">(<%= c.count %>)</span><% } %></a></li>
-    <% } %>
-  </ul>
-</nav>
-<% if (kindChips.length > 2) { %>
-<nav class="inq-chips inq-chips--kinds" aria-label="Kind of message">
-  <ul class="inq-chips__list">
-    <% for (const c of kindChips) { %>
-    <li><a class="inq-chip inq-chip--small" href="<%= c.href %>"<% if (c.current) { %> aria-current="true"<% } %>><%= c.label %></a></li>
-    <% } %>
-  </ul>
-</nav>
-<% } %>
+<form class="toolbar inq-toolbar" method="get" action="/admin/inquiries" role="search" aria-label="Filter the messages">
+  <div class="toolbar__row">
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-kind">Donor type</label>
+      <select class="control" id="filter-kind" name="kind">
+        <option value=""<%= filters.kind ? '' : ' selected' %>>All types (<%= list.kindTotal %>)</option>
+        <% for (const k of kindOptions) { %><option value="<%= k.key %>"<%= filters.kind === k.key ? ' selected' : '' %>><%= k.label %> (<%= k.count %>)</option><% } %>
+      </select>
+    </div>
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-show">Message type</label>
+      <select class="control" id="filter-show" name="show">
+        <% for (const o of showOptions) { %><option value="<%= o.key === 'all' ? '' : o.key %>"<%= filters.show === o.key ? ' selected' : '' %>><%= o.label %> (<%= o.count %>)</option><% } %>
+      </select>
+    </div>
+    <div class="toolbar__submit"><button type="submit" class="button">Show</button></div>
+  </div>
+  <%- include('../../partials/admin/filter-chips', { chips, clearHref, idPrefix: 'inq' }) %>
+</form>
 </div>
 
 <div class="inq-split<%= detailOpen ? ' inq-split--detail' : '' %>">
   <div class="inq-list-col">
     <% if (!list.rows.length) { %>
     <div class="empty-state inq-empty">
-      <p class="empty-state__title"><%= filters.show === 'new' ? 'No new messages.' : filters.show === 'spam' ? 'No spam.' : 'No messages here yet.' %></p>
-      <p class="empty-state__text">Every form sent on the website appears here, newest first.</p>
+      <p class="empty-state__title"><%= filters.show === 'new' ? 'No new messages.' : filters.show === 'spam' ? 'No spam.' : filters.show === 'archived' ? 'No archived messages.' : 'No messages here yet.' %></p>
+      <p class="empty-state__text"><%= filters.show === 'archived' ? 'Archived messages are kept here until you unarchive them. A new message from the same person brings the thread back.' : 'Every form sent on the website appears here, newest first.' %></p>
     </div>
     <% } else { %>
-    <h2 class="visually-hidden" id="inq-list-title">Messages, newest first</h2>
+    <div class="list-head inq-list-head">
+      <h2 class="list-count" id="inq-list-title"><%= list.total %> <%= list.total === 1 ? 'message' : 'messages' %><span class="visually-hidden">, newest first</span></h2>
+      <% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'toggle' }) %><% } %>
+    </div>
+    <% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'all' }) %><% } %>
     <ul class="inq-list" id="inq-rows" aria-labelledby="inq-list-title">
       <% for (const m of list.rows) { const isSel = selected && selected.id === m.id; %>
       <li class="inq-list__item<%= isSel ? ' is-selected' : '' %>">
+        <% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'box', id: m.id, name: `${m.contactName}, ${fmt.date(m.submittedAt)}` }) %><% } %>
         <a class="inq-list__link" href="/admin/inquiries/messages/<%= m.id %><%= qs %>"<% if (isSel) { %> aria-current="true"<% } %>>
           <span class="inq-list__top">
-            <% if (m.isLate) { %><span class="badge badge--bad inq-badge">Late</span><% } else if (m.isNew) { %><span class="inq-dot" aria-hidden="true"></span><span class="badge badge--new inq-badge">New</span><% } else if (m.isReplied) { %><span class="badge badge--ok inq-badge">Replied</span><% } else if (m.isSpam) { %><span class="badge badge--off inq-badge">Spam</span><% } %>
+            <% if (m.isLate) { %><span class="badge badge--bad inq-badge">Late</span><% } else if (m.isNew) { %><span class="inq-dot" aria-hidden="true"></span><span class="badge badge--new inq-badge">New</span><% } else if (m.isReplied) { %><span class="badge badge--ok inq-badge">Replied</span><% } else if (m.isSpam) { %><span class="badge badge--off inq-badge">Spam</span><% } %><% if (m.isArchived) { %><span class="badge badge--off inq-badge">Archived</span><% } %>
             <strong class="inq-list__name"><%= m.contactName %></strong>
             <% if (m.isExample) { %><span class="badge badge--example inq-badge">Example</span><% } %>
           </span>
@@ -63,9 +73,11 @@
     <% } %>
   </div>
   <% if (selected) { %>
-  <%- include('_message', { m: selected, qs, starters, replyText, values, errors, statuses, perms, fmt, canReplyByEmail, list }) %>
+  <%- include('_message', { m: selected, qs, starters, replyText, values, errors, statuses, perms, fmt, canReplyByEmail, list, moveTargets }) %>
   <% } %>
 </div>
+<% if (bulk) { %><%- include('../../partials/admin/select-bar', { bulk }) %><% } %>
 
 <script type="application/json" id="reply-starters"><%- jsonForScript(starterJson) %></script>
 <script type="module" src="<%= asset('/js/admin/inquiries.js') %>"></script>
+<% if (bulk && bulk.usable) { %><script type="module" src="<%= asset('/js/admin/select-more.js') %>"></script><% } %>

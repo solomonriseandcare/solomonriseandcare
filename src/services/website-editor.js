@@ -12,6 +12,7 @@
 // Emails, which Inquiries → Automatic emails edits.
 
 import db from '../db.js';
+import { LIVE_PROJECT_SQL } from './project-state.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
 import { declarationFor, isDeclared, listNeedsContent } from './cms.js';
 
@@ -23,11 +24,14 @@ export const VIEW_GROUPS = Object.freeze([
   Object.freeze({ id: 'pages', label: 'Pages' }),
   Object.freeze({ id: 'every-page', label: 'On every page' }),
   Object.freeze({ id: 'other', label: 'Other words' }),
+  // Final polish R41: the Share kit (share text, link, flyers, buttons) and the share
+  // page the footer's buttons lead to.
+  Object.freeze({ id: 'sharing', label: 'Sharing' }),
 ]);
 
 // Static part; the three Our work pages and the record pages are resolved in
 // websiteViews(). Order = the brief's list (Projects on the website, Home, About,
-// Our impact, Accountability, Get involved, Donate, Contact, University board, Privacy,
+// Our impact, Accountability, Reports and documents (R-DOCS), Get involved, Donate, Contact, University board, Privacy,
 // Accessibility, Header & footer), with the Our work pages after Our impact and the
 // words that are not on a page of their own at the end.
 export const WEBSITE_VIEWS = Object.freeze(
@@ -38,6 +42,7 @@ export const WEBSITE_VIEWS = Object.freeze(
     { id: 'impact', label: 'Our impact', group: 'pages', kind: 'page', path: '/about/impact', registryPages: ['Our impact', 'Project cards', FIGURES] },
     { pillars: true },
     { id: 'accountability', label: 'Accountability', group: 'pages', kind: 'page', path: '/about/accountability', registryPages: ['Accountability'] },
+    { id: 'reports', label: 'Reports and documents', group: 'pages', kind: 'page', path: '/about/reports', registryPages: ['Reports and documents'] },
     { id: 'get-involved', label: 'Get involved', group: 'pages', kind: 'page', path: '/get-involved', registryPages: ['Get involved', FORM] },
     { id: 'donate', label: 'Donate', group: 'pages', kind: 'page', path: '/get-involved/donate', registryPages: ['Donate', FORM] },
     { id: 'contact', label: 'Contact', group: 'pages', kind: 'page', path: '/contact', registryPages: ['Contact', FORM] },
@@ -49,6 +54,8 @@ export const WEBSITE_VIEWS = Object.freeze(
     { id: 'business-page', label: 'A business’s page', group: 'other', kind: 'page', record: 'business', registryPages: ['Business pages', 'Our businesses'] },
     { id: 'errors', label: 'Error messages', group: 'other', kind: 'words', registryPages: ['Error pages'] },
     { id: 'sign-in', label: 'Staff sign-in', group: 'other', kind: 'words', registryPages: ['Staff sign-in'] },
+    { id: 'share-kit', label: 'Share kit', group: 'sharing', kind: 'share-kit', registryPages: [] },
+    { id: 'share', label: 'Share page', group: 'sharing', kind: 'page', path: '/share', registryPages: ['Share page'] },
   ].map((v) => Object.freeze(v)),
 );
 
@@ -70,7 +77,8 @@ function registryPageOf(key, storedPage) {
 async function recordPaths() {
   const [pillars, project, business] = await Promise.all([
     db('pillars').orderBy(['sort_order', 'id']).select('name', 'page_slug'),
-    db('projects').where({ is_published: true }).orderBy('id').first('slug'),
+    // D8: a draft or a deleted project's page is not the one to preview.
+    db('projects as p').where({ 'p.is_published': true }).whereRaw(LIVE_PROJECT_SQL).orderBy('p.id').first('p.slug'),
     db('business_profiles').where({ is_published: true }).orderBy('id').first('slug'),
   ]);
   return {

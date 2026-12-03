@@ -1,11 +1,9 @@
 <%# Accountability (§6.3): "Where the money goes" (a placeholder until SRCA approves
-    figures, never invented), the published reports and documents from public_documents
-    grouped by category, governance (placeholder) and how SRCA handles data and consent.
-    Data: accountabilityData() in src/routes/public.js. Each document row is its own
-    record (data-cms-source "document:<id>"); in the Website editor it opens the
-    Accountability documents panel, and documents not on the website yet are listed
-    with a "Not on the website" badge (edit mode only). The "PDF" note and the period are separated by CSS, so the page
-    has no visible punctuation outside the CMS. -%>
+    figures, never invented), a short "Reports and documents" part (the latest annual
+    report and a link to /about/reports, final polish R-DOCS), governance (placeholder)
+    and how SRCA handles data and consent. Data: accountabilityData() in
+    src/routes/public.js (loadDocuments in src/services/public-documents.js). The
+    document is its own record (data-cms-source "document:<id>"). -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <%# Legal status: SRCA's registration (the block keeps its about.* key; it moved here
@@ -24,29 +22,19 @@
   </div>
 </section>
 
+<%# Reports and documents, short (final polish R-DOCS): the latest annual report (else
+    the newest document on the website), marked `featured` by loadDocuments() in
+    src/services/public-documents.js, and a link to the full Reports and documents page.
+    The words of the link are a CMS block; where it goes is fixed (/about/reports). -%>
+<% const featuredDoc = documentGroups.flatMap((g) => g.documents).find((d) => d.featured) ?? null; -%>
 <section class="section" aria-labelledby="accountability-documents-heading">
-  <div class="wrap">
+  <div class="wrap stack">
     <%- cms.text('accountability.documents.heading', { tag: 'h2', attrs: { id: 'accountability-documents-heading' } }) %>
-<% if (documentGroups.length) { -%>
-<% for (const group of documentGroups) { -%>
-    <div class="doc-group">
-      <%- cms.text(group.headingKey, { tag: 'h3', attrs: { id: `documents-${group.category}` } }) %>
-      <ul class="doc-list" aria-labelledby="documents-<%= group.category %>">
-<% for (const d of group.documents) { -%>
-        <li class="doc-list__item"<%- cms.source('document', d.id) %>>
-          <a class="doc-list__link" href="<%= d.href %>"><%= d.title %></a>
-          <span class="doc-list__meta"><%- cms.text('accountability.documents.file_type') %><% if (d.period) { %><span><%= d.period %></span><% } %></span>
-<% if (d.isExample) { -%>
-          <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
-<% } -%>
-<% if (editMode && d.isHidden) { -%>
-          <span class="cms-badge cms-badge--hidden">Not on the website</span>
-<% } -%>
-        </li>
-<% } -%>
-      </ul>
-    </div>
-<% } -%>
+<% if (featuredDoc) { -%>
+    <ul class="doc-list doc-items">
+      <%- include('../partials/public/document-item', { d: featuredDoc, showYear: true }) %>
+    </ul>
+    <p class="accountability-documents__all"><%- cms.text('accountability.documents.all_link', { tag: 'a', attrs: { href: '/about/reports' } }) %></p>
 <% } else { -%>
     <%- cms.rich('accountability.documents.empty_note', { attrs: { class: 'prose' } }) %>
 <% } -%>

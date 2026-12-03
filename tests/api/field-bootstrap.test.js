@@ -14,6 +14,8 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const { clearSettingsCache } = await import('../../src/services/settings.js');
+const { dueState, todayIn } = await import('../../src/services/due-state.js');
+const { checkinFormOf } = await import('../../src/services/checkins.js');
 
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -106,7 +108,9 @@ describe('shape (§11.2)', () => {
     const { body } = await get(worker.cookie).expect(200).expect('Content-Type', /json/);
     // Superset: every key shells before 2.0.0 read, plus the new app's.
     const OLD = ['entryTypeDefaults', 'metricDefinitions', 'myReports', 'projects', 'serverTime', 'settings', 'today', 'user'];
-    assert.deepEqual(Object.keys(body).sort(), [...OLD, 'entries', 'olderOwnEntries', 'todo'].sort());
+    // Field app 2.2.0 (R46): no `todo` key. No shell ever read the server's To do list.
+    assert.deepEqual(Object.keys(body).sort(), [...OLD, 'entries', 'olderOwnEntries'].sort());
+    assert.ok(!('todo' in body));
     assert.ok(!Number.isNaN(Date.parse(body.serverTime)));
     assert.equal(body.today, today);
     const { email, ...userRest } = body.user;
@@ -159,7 +163,10 @@ describe('check-ins sent (§10.2, §11.2)', () => {
     const s = body.projects.find((p) => p.id === school.id);
     const c = school.checkins;
     assert.deepEqual(s.checkins.map((x) => x.id), [c.overdue, c.due, c.wellCheck, c.soon]);
-    assert.deepEqual(s.checkins.map((x) => x.state), ['overdue', 'due', 'upcoming', 'upcoming']);
+    // R22: dueState's rule. Two days ago is late on the phone and in the admin alike,
+    // though the rule's 7-day window still calls it due in Projects → Check-ins.
+    assert.deepEqual(s.checkins.map((x) => x.state), ['overdue', 'overdue', 'upcoming', 'upcoming']);
+    for (const x of s.checkins) assert.equal(x.state, { late: 'overdue', due: 'due', upcoming: 'upcoming' }[dueState(x.dueDate, body.today)]);
     const overdue = s.checkins[0];
     const monthlyRule = (await db('checkins').where({ id: c.overdue }).first('rule_id')).rule_id;
     assert.deepEqual(overdue, {
@@ -182,6 +189,65 @@ describe('check-ins sent (§10.2, §11.2)', () => {
     // A people-served check-in asks for its entry type's default number (§5.2).
     assert.deepEqual(s.checkins.find((x) => x.id === c.wellCheck).metricIds, [await metricId('people_served')]);
     assert.deepEqual(s.nextDue, { id: c.overdue, name: 'Monthly check-in', dueDate: addDays(today, -20), state: 'overdue', form: 'entry' });
+  });
+
+  test('R22: the due states match dueState at the time-zone edge (the staff day, not the server\'s)', async () => {
+    // Kiritimati (UTC+14) and Pago Pago (UTC-11) are 25 hours apart, so their calendar
+    // days always differ: a check-in due on Kiritimati's today is due there and still
+    // upcoming in Pago Pago; one due on Pago Pago's today is due there and late in
+    // Kiritimati. The bootstrap reads the staff time zone setting, as dueState does.
+    const KIRITIMATI = 'Pacific/Kiritimati';
+    const PAGO = 'Pacific/Pago_Pago';
+    const other = await signedInCookie(['field']);
+    const ahead = todayIn(KIRITIMATI);
+    const behind = todayIn(PAGO);
+    assert.notEqual(ahead, behind);
+    const p = await project({ members: [other], rules: [{ name: 'Edge check', schedule: 'weekly', due: {} }] });
+    const ruleId = (await db('project_checkin_rules').where({ project_id: p.id }).first('id')).id;
+    const [onAhead] = await db('checkins').insert({ rule_id: ruleId, due_date: ahead }).returning('id');
+    const [onBehind] = await db('checkins').insert({ rule_id: ruleId, due_date: behind }).returning('id');
+    const before = (await db('settings').where({ key: 'staff_time_zone' }).first('value'))?.value;
+    const states = async (tz) => {
+      await db('settings').insert({ key: 'staff_time_zone', value: JSON.stringify(tz) }).onConflict('key').merge();
+      clearSettingsCache();
+      const { body } = await get(other.cookie).expect(200);
+      assert.equal(body.today, todayIn(tz), `today is the staff day in ${tz}`);
+      const list = body.projects.find((x) => x.id === p.id).checkins;
+      for (const c of list) assert.equal(c.state, { late: 'overdue', due: 'due', upcoming: 'upcoming' }[dueState(c.dueDate, todayIn(tz))], `${tz} ${c.dueDate}`);
+      return Object.fromEntries(list.map((c) => [c.id, c.state]));
+    };
+    try {
+      assert.deepEqual(await states(KIRITIMATI), { [onAhead.id]: 'due', [onBehind.id]: 'overdue' });
+      assert.deepEqual(await states(PAGO), { [onAhead.id]: 'upcoming', [onBehind.id]: 'due' });
+    } finally {
+      if (before === undefined) await db('settings').where({ key: 'staff_time_zone' }).del();
+      else await db('settings').where({ key: 'staff_time_zone' }).update({ value: JSON.stringify(before) });
+      clearSettingsCache();
+    }
+  });
+
+  test('a draft or deleted project leaves the bootstrap, and posting to it is 403 not_assigned (D8)', async () => {
+    const other = await signedInCookie(['field']);
+    const draft = await project({ members: [other], rules: [{ name: 'Draft check', due: { d: 0 } }] });
+    const gone = await project({ members: [other], rules: [{ name: 'Gone check', due: { g: 0 } }] });
+    const kept = await project({ members: [other] });
+    await db('projects').where({ id: draft.id }).update({ is_draft: true, is_published: false });
+    await db('projects').where({ id: gone.id }).update({ deleted_at: new Date(), is_published: false });
+    const { body } = await get(other.cookie).expect(200);
+    assert.deepEqual(body.projects.map((x) => x.id), [kept.id]);
+    for (const id of [draft.id, gone.id]) {
+      const res = await request
+        .post('/api/field/reports')
+        .set('Cookie', other.cookie)
+        .set('X-SRCA-Client', 'field')
+        .send({ id: randomUUID(), projectId: id, form: 'entry', entryType: 'visit', visitDate: today, deviceCreatedAt: new Date().toISOString(), note: 'x', checkinIds: [], metrics: {}, gps: { status: 'unavailable' }, consentIds: [], photoIds: [], appVersion: '2.2.0' })
+        .expect(403);
+      assert.equal(res.body.error.code, 'not_assigned');
+    }
+    // An admin sees every live project but not these.
+    const admin = await signedInCookie(['admin']);
+    const all = (await get(admin.cookie).expect(200)).body.projects.map((x) => x.id);
+    assert.ok(!all.includes(draft.id) && !all.includes(gone.id));
   });
 
   test('a project with nothing in the window sends no check-ins but still names its next one', async () => {
@@ -426,28 +492,9 @@ describe('redesign additions (bootstrap superset)', () => {
     assert.ok(!body.entries.some((e) => e.id === ids.mineBack));
   });
 
-  test('To do: sent-back entries first, then one row per check-in (oldest late, else next due within 14 days)', async () => {
-    const { body } = await get(me.cookie).expect(200);
-    const rows = body.todo.map((r) => ({ kind: r.kind, projectId: r.projectId, checkinId: r.checkinId, reportId: r.reportId }));
-    assert.deepEqual(rows, [
-      { kind: 'fix', projectId: site.id, checkinId: null, reportId: ids.mineBack },
-      // The weekly check-in: its oldest late one only, however many are late.
-      { kind: 'late', projectId: site.id, checkinId: site.checkins.lateOld, reportId: null },
-      // The same project's other check-in has its own row.
-      { kind: 'upcoming', projectId: site.id, checkinId: site.checkins.soonMonthly, reportId: null },
-      { kind: 'upcoming', projectId: other.id, checkinId: other.checkins.otherSoon, reportId: null },
-    ]);
-    assert.equal(body.todo[0].reviewComment, 'Add the attendance number.');
-    assert.equal(body.todo[1].label, 'Weekly visit', 'the check-in\'s own name');
-    assert.equal(body.todo[1].ruleName, 'Weekly visit');
-    assert.equal(body.todo[1].labelKey, 'todo.weekly');
-    assert.equal(body.todo[1].form, 'entry');
-    assert.equal(body.todo[1].when, addDays(today, -30));
-    assert.equal(body.todo[2].label, 'Monthly numbers');
-    assert.equal(body.todo[3].label, 'Monthly check-in');
-  });
-
-  test('To do: check-ins of each type on one project, each its own row with its form; due ones say so', async () => {
+  // The server's To do list (todoRows, 2f8b997) left the bootstrap in 2.2.0 (R46): the
+  // phone builds To do from projects[].checkins and its own entries (field-client tests).
+  test('no To do list: the check-ins of each type are there, each with the form it opens', async () => {
     const busy = await signedInCookie(['field']);
     const p = await project({
       members: [busy],
@@ -459,14 +506,21 @@ describe('redesign additions (bootstrap superset)', () => {
       ],
     });
     const { body } = await get(busy.cookie).expect(200);
-    const rows = body.todo.filter((r) => r.projectId === p.id).map((r) => [r.kind, r.label, r.form, r.checkinId]);
-    assert.deepEqual(rows, [
-      ['late', 'Quarterly photos', 'photos', p.checkins.photosLate],
-      ['due', 'Monthly update', 'entry', p.checkins.entryDue],
-      ['upcoming', 'Final story', 'story', p.checkins.story],
+    assert.ok(!('todo' in body));
+    const sent = body.projects.find((x) => x.id === p.id).checkins;
+    assert.deepEqual(sent.map((c) => [c.ruleName, c.id, c.state]), [
+      ['Quarterly photos', p.checkins.photosLate, 'overdue'],
+      ['Monthly update', p.checkins.entryDue, 'overdue'],
+      ['Quarterly photos', p.checkins.photosSoon, 'upcoming'],
+      ['Final story', p.checkins.story, 'upcoming'],
     ]);
-    const forms = Object.fromEntries(body.projects.find((x) => x.id === p.id).checkins.map((c) => [c.ruleName, c.form]));
-    assert.deepEqual(forms, { 'Monthly update': 'entry', 'Quarterly photos': 'photos', 'Final story': 'story' });
+    // The form is the projects service's (checkinFormOf; Photos → Entry is theirs, R43).
+    const forms = Object.fromEntries(sent.map((c) => [c.ruleName, c.form]));
+    assert.deepEqual(forms, {
+      'Monthly update': 'entry',
+      'Quarterly photos': checkinFormOf({ entryType: 'visit', photosRequired: 1, reportRequired: false, metricIds: [] }),
+      'Final story': 'story',
+    });
   });
 
   test('language and text size follow the account (PUT /api/field/prefs, then the bootstrap)', async () => {

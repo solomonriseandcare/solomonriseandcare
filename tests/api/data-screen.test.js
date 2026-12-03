@@ -40,7 +40,8 @@ async function insertMedia(row) {
   const [m] = await db('media')
     .insert({ byte_size: 1000, sha256: sha(), review_status: 'approved', uploaded_by: admin.id, ...row })
     .returning('id');
-  await db('media_blobs').insert({ media_id: m.id, data: randomBytes(20) });
+  // A document's blob is a real PDF: publishing re-checks the stored file (R-DOCS PDF safety).
+  await db('media_blobs').insert({ media_id: m.id, data: row.kind === 'document' ? Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n') : randomBytes(20) });
   return m.id;
 }
 async function insertProject(name, extra = {}) {
@@ -194,6 +195,12 @@ before(async () => {
   await db('aws_cost_cache').insert({ month: '2026-11-01', service: 'Amazon RDS', amount: '12.3400', fetched_at: new Date() });
   const [fetch] = await db('aws_cost_fetches').insert({ kind: 'scheduled', outcome: 'not_connected' }).returning('id');
   fx.costFetch = fetch.id;
+  // Final polish (D10): rows for the read-only tables the lanes fill.
+  fx.follower = (await db('project_followers').insert({ project_id: fx.projA, contact_id: fx.contact }).returning('id'))[0].id;
+  fx.suppression = (await db('email_suppressions').insert({ email_hash: 'a'.repeat(64), category: 'news', source: 'staff' }).returning('id'))[0].id;
+  fx.quarterlyReport = (await db('quarterly_reports').insert({ period_start: '2026-10-01', period_end: '2026-12-31', title: 'Q4 2026 (October to December)' }).returning('id'))[0].id;
+  fx.aiRequest = (await db('ai_requests').insert({ purpose: 'quarterly_report', report_id: fx.quarterlyReport, status: 'ok' }).returning('id'))[0].id;
+  await db('share_click_counts').insert({ day: '2026-11-30', platform: 'whatsapp', clicks: 3 });
 });
 
 // ---------------------------------------------------------------------------------
@@ -330,6 +337,13 @@ const CASES = {
   page_view_counts: () => ({ existing: '/about,2026-11-30' }),
   aws_cost_cache: () => ({ existing: '2026-11-01,Amazon RDS' }),
   aws_cost_fetches: () => ({ existing: String(fx.costFetch) }),
+  // Final polish (D10): hidden or read-only here.
+  field_help_reply_drafts: () => ({}),
+  project_followers: () => ({ existing: String(fx.follower) }),
+  email_suppressions: () => ({ existing: String(fx.suppression) }),
+  quarterly_reports: () => ({ existing: String(fx.quarterlyReport) }),
+  ai_requests: () => ({ existing: String(fx.aiRequest) }),
+  share_click_counts: () => ({}),
 };
 
 async function audited(action, table, key) {
@@ -397,6 +411,32 @@ describe('tables.js describes the whole database (§9.14)', () => {
     }
   });
 
+  test('final polish (D10): unsent help replies are hidden; the five new record tables are read-only', async () => {
+    for (const url of ['/api/admin/data/field_help_reply_drafts', `/api/admin/data/field_help_reply_drafts/${fx.helpMessage},${admin.id}`]) {
+      const res = await api(admin, 'get', url);
+      refused(res, url);
+      assert.match(res.body.error.message, /private to the person writing them/);
+    }
+    for (const t of ['project_followers', 'email_suppressions', 'quarterly_reports', 'ai_requests', 'share_click_counts']) {
+      for (const a of ['create', 'update', 'delete']) assert.notEqual(TABLES_BY_NAME.get(t).actions[a], true, `${t} ${a}`);
+    }
+    const follower = await api(admin, 'patch', `/api/admin/data/project_followers/${fx.follower}`).send({ stopped_at: new Date().toISOString() });
+    refused(follower, 'project_followers update');
+    const gone = await api(admin, 'delete', `/api/admin/data/email_suppressions/${fx.suppression}`).send({});
+    refused(gone, 'email_suppressions delete');
+    assert.ok(await db('email_suppressions').where({ id: fx.suppression }).first('id'), 'the suppression is still there');
+  });
+
+  test('LE C.1 #20: the retired require_publish_approval setting is never listed, opened or changed', async () => {
+    assert.ok(await db('settings').where({ key: 'require_publish_approval' }).first('key'), 'the row is still in the database');
+    const list = await api(admin, 'get', '/api/admin/data/settings?q=require_publish').expect(200);
+    assert.equal(JSON.stringify(list.body).includes('require_publish_approval'), false);
+    await api(admin, 'get', '/api/admin/data/settings/require_publish_approval').expect(404);
+    await api(admin, 'patch', '/api/admin/data/settings/require_publish_approval').send({ value: 'true' }).expect(404);
+    const page = await get(admin, '/admin/data/settings').expect(200);
+    assert.doesNotMatch(page.text, /require_publish_approval/);
+  });
+
   test('the §9.14 documented exceptions', () => {
     for (const a of ['create', 'update', 'delete']) assert.notEqual(TABLES_BY_NAME.get('audit_log').actions[a], true, `audit_log ${a}`);
     assert.equal(TABLES_BY_NAME.get('audit_log').actions.list, true);
@@ -427,8 +467,9 @@ describe('who may use it (§4)', () => {
       await api(who, 'patch', `/api/admin/data/pillars/${fx.pillars[0]}`).send({ name: 'Nope' }).expect(403);
       await api(who, 'delete', `/api/admin/data/provinces/${fx.province}`).send({}).expect(403);
       await get(who, '/admin/data/tables').expect(403);
-      // Data insights (brief 2.9) are for every staff member; the table editor is not.
-      await get(who, '/admin/data').expect(who === field ? 403 : 200);
+      // Data insights (brief 2.9) are for admins and View only (a Website editor opens only
+      // the Website since R23); the table editor is admins' alone.
+      await get(who, '/admin/data').expect(who === viewer ? 200 : 403);
       await get(who, '/admin/data/pillars').expect(403);
       await form(who, '/admin/data/provinces', { _csrf: who.csrf, name: 'Nope' }).expect(403);
     }

@@ -151,7 +151,7 @@ function drawOverlay(st) {
    // most pins far off the stage, and tabbing onto one made the browser scroll it into
    // view: the page, so the tour jumped to another stop, and the stage itself.
    const reach = k > .01 && x >= 22 && x <= W - 22 && y >= top + 22 && y <= H - 22 && !boxes.some(b => b && x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1);
-   if (el.tabIndex !== (reach ? 0 : -1)) el.tabIndex = reach ? 0 : -1;
+   if (!staticMode && el.tabIndex !== (reach ? 0 : -1)) el.tabIndex = reach ? 0 : -1;
    if (i === st.active || i === hl) placeTip(el, i, x);
    // Port (§7.8 rules 2–3): each open card's line, ring and notch, following the pin.
    if (boxes[i]) drawConnector(octx, {box: boxes[i], px: x, py: y, a: st.card[i], mobile, reduce, active: i === st.active, hl: i === hl, rgb});
@@ -257,7 +257,14 @@ function rebuild() {
   <div class="cf st"><span data-cms-key="home.tour.stop_count">${esc(t("home.tour.stop_count", {n: i + 1, total: N}))}</span><span class="nav">
    <button type="button" data-go="${i - 1}" aria-label="${esc(t("home.tour.previous"))}"${i ? "" : " disabled"}>${ARROW(0)}</button>
    <button type="button" data-go="${i + 1}" aria-label="${esc(t(i < N - 1 ? "home.tour.next" : "home.tour.finish"))}">${ARROW(1)}</button></span></div></div></article>`).join("");
- pinsEl.innerHTML = pins.map((p, i) => `<button class="pin" type="button" data-go="${i}" data-n="${i + 1}" aria-label="${esc(t("home.tour.pin_label", {name: p.title, area: p.area}))}"><span class="tip">${esc(p.title)}</span></button>`).join("");
+ // Port (R39 review): in the editor's static layout a pin does nothing (the editor makes
+ // the whole #pins part its one Tab stop), and with sixteen or more stops on the country
+ // overview neighbouring pins overlap, so there they are drawn markers, not buttons
+ // (WCAG 2.5.8 counts only controls). On the live tour they stay buttons: an overlapped
+ // pin's stop is also reached by the rail and the cards' buttons (2.5.8's "equivalent").
+ pinsEl.innerHTML = pins.map((p, i) => staticMode
+  ? `<span class="pin" data-n="${i + 1}" aria-hidden="true"><span class="tip">${esc(p.title)}</span></span>`
+  : `<button class="pin" type="button" data-go="${i}" data-n="${i + 1}" aria-label="${esc(t("home.tour.pin_label", {name: p.title, area: p.area}))}"><span class="tip">${esc(p.title)}</span></button>`).join("");
  $("rail").innerHTML = pins.map((p, i) => { const place = p.area.split(",")[0].replace(/ area$/, ""); return `<button type="button" data-go="${i}" aria-label="${esc(t("home.tour.rail_item", {place, name: p.title}))}"><span class="l">${esc(place)}</span><i></i></button>`; }).join("");
  cards = [...$("cards").querySelectorAll(".card")].map(el => ({el, art: el.querySelector("figure > *"), st: [...el.querySelectorAll(".st")], vis: false, img: el.querySelector("img[data-src]")}));
  pinEls = [...pinsEl.querySelectorAll(".pin")]; railBtns = [...$("rail").children];
@@ -265,7 +272,7 @@ function rebuild() {
  if (!staticMode) {
   setText($("lede"), all === null ? "home.hero.loading" : N ? (N === 1 ? "home.hero.lede_one" : "home.hero.lede") : "home.hero.lede_none", {how_many: word(N).toLowerCase()});
   setText($("outro-h"), N ? (N === 1 ? "home.outro.heading_one" : "home.outro.heading") : "home.outro.heading_none", {how_many: word(N)});
-  if (all !== null) showExamples(pins.some(p => p.isExample));
+  if (all !== null) showExamples(pins.some(p => p.isExample) ? (pins.every(p => p.isExample) ? "only" : "mixed") : "none");
  }
  buildTimeline(); setStoryHeight(); clearCache(); lastActive = -2; hl = -1;
  const j = keep ? pins.findIndex(p => p.id === keep) : -1;
@@ -276,11 +283,17 @@ function rebuild() {
 // Port (§7.12 rule 1, §7.13): the "Example data" chip in the hero and the outro's
 // example wording show exactly while example pins are visible,
 // which can change while the page is open (the setting, a newly published pin).
-function showExamples(on) {
+// kind (final polish D7, R39): "none", "only" (every stop is an example: the example
+// text) or "mixed" (example stops beside SRCA's own: the usual text and, under it, the
+// note tour-stage.ejs printed, "Projects marked Example are samples, not real SRCA work.").
+function showExamples(kind) {
+ const on = kind !== "none";
  const kick = heroEl.querySelector(".kick"), chip = kick.querySelector(".chip");
  if (on && !chip) { const c = document.createElement("span"); c.className = "chip"; setText(c, "home.hero.example_chip"); kick.append(" ", c); }
  else if (!on && chip) { if (chip.previousSibling && chip.previousSibling.nodeType === 3) chip.previousSibling.remove(); chip.remove(); }
- setText($("outro-p"), on ? "home.outro.text_example" : "home.outro.text");
+ setText($("outro-p"), kind === "only" ? "home.outro.text_example" : "home.outro.text");
+ const note = $("outro-note");
+ if (note) note.hidden = kind !== "mixed";
 }
 
 /* ---------- Sizing ---------- */
@@ -298,8 +311,38 @@ function measure() {
  // The page's scroll-padding-top (site.css: the bar's height and a little more) is the
  // line a browser scrolls a focused element below, so it is the line to stay under.
  clearTop = Math.max(topBar ? topBar.offsetHeight : 0, parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0);
+ fitRail();
  railX = rail.offsetLeft; // 0 while the rail is hidden (phones): labels then run to the stage's edge
  tipW = [];
+}
+// Port (final polish R39 review): the rail stays between the fixed top bar and the
+// "Reduce motion" controls under it, however many stops there are (WCAG 2.4.11: a
+// focused stop is never under the bar; 2.5.8: no target under 24 px, none overlapping
+// another control). tour.css's 36 px rows with 2 px gaps, centred in the stage, while
+// they fit; with more stops (R39's example projects) the rows shrink toward 24 px (their
+// place-name pill tightens its line-height to fit), then lose their gap, and the rail
+// centres in the free band; when even that doesn't fit (a short window), the rail goes,
+// as on phones (§7.7), and the cards' buttons, the pins and scrolling still reach every
+// stop. Sizes through the CSSOM (strict CSP); a shrunk row has a fixed height, so the
+// rail's height is known without reading the layout back.
+const RAIL_ROW_MIN = 24, RAIL_ROW_MAX = 36, RAIL_GAP = 2, RAIL_PAD = 8;
+function fitRail() {
+ rail.style.display = rail.style.top = rail.style.gap = "";
+ const rows = railBtns.map(b => [b, b.querySelector(".l")]);
+ for (const [b, l] of rows) { b.style.minHeight = b.style.height = ""; if (l) l.style.lineHeight = ""; }
+ const n = railBtns.length;
+ if (!n || getComputedStyle(rail).display === "none") return; // phones and edit mode: tour.css hides it
+ const ctl = stage.querySelector(".tour-ctl");
+ const top = clearTop + RAIL_PAD, bottom = (ctl ? ctl.offsetTop : H) - RAIL_PAD, room = bottom - top;
+ let gap = RAIL_GAP, row = Math.min(RAIL_ROW_MAX, Math.floor((room - gap * (n - 1)) / n));
+ if (row < RAIL_ROW_MIN) { gap = 0; row = Math.min(RAIL_ROW_MAX, Math.floor(room / n)); }
+ if (row < RAIL_ROW_MIN) { rail.style.display = "none"; return; }
+ if (row < RAIL_ROW_MAX) for (const [b, l] of rows) { b.style.minHeight = b.style.height = row + "px"; if (l) l.style.lineHeight = "1.2"; }
+ if (gap !== RAIL_GAP) rail.style.gap = "0px";
+ // Worked out rather than measured: under reduced motion site.css gives every property
+ // a 0.01 ms transition, so a size read straight after the change is still the old one.
+ const tall = n * row + gap * (n - 1);
+ if (H / 2 - tall / 2 < top || H / 2 + tall / 2 > bottom) rail.style.top = Math.round(top + room / 2) + "px";
 }
 // A rebuild can shorten the track under a visitor who isn't scrolling, so the bar's
 // float is re-checked with every new height.
@@ -477,13 +520,13 @@ async function loadMap() {
  // The button goes once used; keyboard focus moves to its neighbour rather than falling
  // back to the top of the page (WCAG 2.4.3).
  if (document.activeElement === loadBtn) motionBtn.focus({preventScroll: true});
- loadBtn.hidden = true;
+ loadBtn.hidden = true; measure(); dirty = true; // the controls' row changed: refit the rail
  try { await loadScript(MAPLIBRE_SRC); initML(); } catch (e) { console.warn("Map: the detailed map didn't load."); }
 }
 async function loadExtras() {
  if (!reduce) { try { await loadScript(LENIS_SRC); startLenis(); } catch (e) { /* native scrolling is the fallback */ } }
  if (!hasWebGL()) return;
- if (slowConnection()) { loadBtn.hidden = false; return; }
+ if (slowConnection()) { loadBtn.hidden = false; measure(); dirty = true; return; }
  loadMap();
 }
 const whenIdle = fn => (window.requestIdleCallback ? requestIdleCallback(fn, {timeout: 2000}) : setTimeout(fn, 1));
@@ -518,9 +561,9 @@ addEventListener("resize", floatBar);
 if (document.fonts) {
  // A new face changes the pin labels' widths too (placeTip measures them again).
  document.fonts.ready.then(() => { tipW = []; dirty = true; });
- // The canvas labels use faces no page text asks for (the serif italic), and a
+ // The canvas labels use Noto Sans weights and sizes page text may not ask for, and a
  // browser only fetches a font something uses; ask for them so the labels redraw.
- for (const f of ["500 11px Figtree", "600 13px Figtree", '400 italic 24px "Instrument Serif"']) document.fonts.load(f).then(() => { tipW = []; dirty = true; }, () => {});
+ for (const f of ["600 11px 'Noto Sans'", "600 13px 'Noto Sans'", "600 22px 'Noto Sans'"]) document.fonts.load(f).then(() => { tipW = []; dirty = true; }, () => {});
 }
 // Port (§7.11): the stage clips the map rather than scrolling it (tour.css overflow:
 // clip). A browser without overflow: clip keeps the prototype's overflow: hidden, which
@@ -582,6 +625,7 @@ if (staticMode) {
  document.addEventListener("keydown", onKey);
 
  motionBtn.hidden = false;
+ measure(); dirty = true; // the rail fits above the controls it now shows (fitRail)
  motionBtn.setAttribute("aria-pressed", String(reduce));
  motionBtn.addEventListener("click", () => setMotion(!reduce));
  loadBtn.addEventListener("click", loadMap);

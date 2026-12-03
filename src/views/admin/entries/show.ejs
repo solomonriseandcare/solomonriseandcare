@@ -12,7 +12,8 @@
   Locals: entry (services/reports.js getEntry; without consentDetails its consent
   lists are empty and only consentCount is set), card (services/review.js
   cardForEntry), cardBack, isOwn, consentDetails, canReview, canApprove, canDecide,
-  canWithdraw, canEdit, canDecidePhotos, mapData.
+  canWithdraw, canEdit, canDecidePhotos, mapData, projectDeleted (R18: its project is in
+  Recently deleted, so the page is read-only).
 %><%
   const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
   const contested = entry.checkins.filter((c) => c.others.length);
@@ -30,8 +31,15 @@
   ].filter(Boolean),
 } }) %>
 
-<% if (isOwn && ['pending_review', 'needs_changes'].includes(entry.status)) { %>
+<% if (locals.projectDeleted) { %>
+<p class="notice notice--warning" data-project-deleted>This entry’s project is in Recently deleted. Restore the project to review or change its entries.</p>
+<% } %>
+<% if (isOwn && !locals.projectDeleted && ['pending_review', 'needs_changes'].includes(entry.status)) { %>
+<% if (locals.ownAllowed) { %>
+<p class="rev-card__own muted" data-own-entry>You sent this entry. As an admin you can approve it; Activity history notes it.</p>
+<% } else { %>
 <p class="notice notice--warning">You sent this entry yourself, so someone else needs to approve it.</p>
+<% } %>
 <% } %>
 <% if (entry.status === 'needs_changes') { %>
 <div class="notice notice--warning"><p><strong>Sent back for changes</strong><% if (entry.reviewedByName) { %> by <%= entry.reviewedByName %>, <%= entry.reviewedText %><% } %>:</p><p><%= entry.reviewComment %></p></div>

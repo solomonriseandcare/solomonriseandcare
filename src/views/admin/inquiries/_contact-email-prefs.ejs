@@ -1,0 +1,117 @@
+<%#
+  A contact's email choices (final polish R12, R15, R16): included by _contact.ejs
+  above the history with the panel's locals (c, perms, fmt, csrfToken), and rendered
+  as its own page by src/routes/admin/inquiries-email-prefs.js (standalone: true).
+  Per person: "Gets news: Yes (ticked the box on {date}) / Yes (spoken yes recorded by
+  {staff} on {date}) / No / No (they asked to stop)", what they asked to stop, and for
+  staff with crm.edit
+  Record a spoken yes, Stop news and Record an unsubscribe request; then each
+  "Follows {project} since {date}" with Stop.
+  A `news` or `all` stop wins over newsletter_opt_in: someone who stopped news and later
+  ticked the news box on a form still gets no news (sendEmail checks the stop), so the
+  panel says "No (they asked to stop)" and offers Record a spoken yes with "They asked
+  for news again", the only way to lift the stop.
+  Locals: emailPrefs (contactEmailPrefs(), from the route; when the Contacts route does
+  not pass it yet, the panel links to the page instead), standalone.
+-%>
+<%
+  const standalone = locals.standalone === true;
+  const prefs = locals.emailPrefs ?? null;
+  const back = standalone ? 'page' : 'panel';
+  const STOP_WORDS = { all: 'all news, project updates and automatic emails', news: 'news', automatic: 'automatic emails', projectUpdates: 'updates on every project' };
+  const SOURCE_WORDS = { link: 'with the link in an email', one_click: 'with their mail program’s unsubscribe button', staff: 'recorded by staff', mailto: 'by replying “unsubscribe”' };
+-%>
+<% if (standalone) { -%>
+<%- include('_header', { tabs }) %>
+<p class="inq-back"><a class="page-header__back" href="/admin/inquiries/contacts/<%= c.id %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg><%= c.name %></a></p>
+<% } -%>
+<section class="inq-email-prefs" id="email-prefs" aria-labelledby="email-prefs-title" tabindex="-1">
+  <<%= standalone ? 'h2' : 'h3' %> class="inq-h3" id="email-prefs-title">Emails they get</<%= standalone ? 'h2' : 'h3' %>>
+<% if (!prefs) { -%>
+  <p><a href="/admin/inquiries/contacts/<%= c.id %>/email-prefs">News, project updates and unsubscribe requests</a></p>
+<% } else if (!prefs.people.length) { -%>
+  <p class="muted">No people on this contact.</p>
+<% } else { -%>
+<% for (const p of prefs.people) { const stops = Object.entries(STOP_WORDS).filter(([k]) => p.stopped[k]); const newsStopped = p.stopped.news || p.stopped.all; -%>
+  <div class="inq-email-prefs__person">
+<% if (prefs.people.length > 1) { -%>
+    <p class="inq-email-prefs__name"><strong><%= p.name %></strong><% if (p.email) { %> (<%= p.email %>)<% } %></p>
+<% } -%>
+    <dl class="details-list inq-kv">
+      <div><dt>Gets news</dt><dd>
+<% if (newsStopped) { -%>
+        No (they asked to stop)
+<% } else if (!p.news.on) { -%>
+        No
+<% } else if (p.news.source === 'staff') { -%>
+        Yes (spoken yes recorded by <%= p.news.by ?? 'a former staff member' %><% if (p.news.at) { %> on <%= fmt.date(p.news.at) %><% } %>)
+<% } else { -%>
+        Yes (ticked the box<% if (p.news.at) { %> on <%= fmt.date(p.news.at) %><% } %>)
+<% } -%>
+      </dd></div>
+<% if (stops.length) { -%>
+      <div><dt>Asked to stop</dt><dd><%= stops.map(([, words]) => words).join('; ') %><% if (p.stopped.sources.length) { %> (<%= p.stopped.sources.map((s) => SOURCE_WORDS[s] ?? s).join(', ') %>)<% } %></dd></div>
+<% } -%>
+      <div><dt>Project updates</dt><dd>
+<% if (!p.follows.length) { -%>
+        None
+<% } else { -%>
+        <ul class="plain-list">
+<% for (const f of p.follows) { -%>
+          <li>Follows <%= f.projectName %> since <%= fmt.date(f.since) %>
+<% if (perms.canEdit) { -%>
+            <form class="inline-form" method="post" action="/admin/inquiries/contacts/<%= c.id %>/follows/<%= f.id %>/stop">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="hidden" name="back" value="<%= back %>">
+              <button class="button button--small" type="submit">Stop<span class="visually-hidden"> updates on <%= f.projectName %></span></button>
+            </form>
+<% } -%>
+          </li>
+<% } -%>
+        </ul>
+<% } -%>
+      </dd></div>
+    </dl>
+<% if (perms.canEdit && p.email) { -%>
+    <details class="inq-details"<% if (standalone) { %> open<% } %>>
+      <summary>Record a choice about emails<span class="visually-hidden"> for <%= p.name %></span></summary>
+<% if (!p.news.on || newsStopped) { const needsAgain = newsStopped; -%>
+      <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/news">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="back" value="<%= back %>">
+        <input type="hidden" name="person" value="<%= p.id %>">
+        <input type="hidden" name="action" value="spoken_yes">
+        <p class="field__help" id="spoken-yes-help-<%= p.id %>">When they told you (in person, on the phone) that they want news from SRCA.</p>
+<% if (needsAgain) { -%>
+        <div class="field">
+          <label class="check"><input type="checkbox" name="askedAgain" value="1" aria-describedby="spoken-yes-help-<%= p.id %>"> They asked for news again (this lifts their earlier stop)</label>
+        </div>
+<% } -%>
+        <button class="button" type="submit" aria-describedby="spoken-yes-help-<%= p.id %>">Record a spoken yes</button>
+      </form>
+<% } -%>
+<% if (!p.stopped.news && !p.stopped.all) { -%>
+      <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/news" data-confirm="Stop news emails to <%= p.email %>?">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="back" value="<%= back %>">
+        <input type="hidden" name="person" value="<%= p.id %>">
+        <input type="hidden" name="action" value="stop_news">
+        <button class="button" type="submit">Stop news</button>
+      </form>
+<% } -%>
+<% if (!p.stopped.all) { -%>
+      <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/news" data-confirm="Record that <%= p.email %> asked to stop all emails from SRCA?">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="back" value="<%= back %>">
+        <input type="hidden" name="person" value="<%= p.id %>">
+        <input type="hidden" name="action" value="unsubscribe_request">
+        <p class="field__help" id="unsub-help-<%= p.id %>">For an “unsubscribe” reply to SRCA’s emails (act within 2 days). Stops news, project updates and automatic emails; replies from staff still reach them.</p>
+        <button class="button" type="submit" aria-describedby="unsub-help-<%= p.id %>">Record an unsubscribe request</button>
+      </form>
+<% } -%>
+    </details>
+<% } -%>
+  </div>
+<% } -%>
+<% } -%>
+</section>

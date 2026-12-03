@@ -103,7 +103,7 @@ export const PAGE_ORDER = [
     kind: 'other',
     about: 'The list of businesses at /our-businesses. That address sends visitors to Our impact for now, so these words are not shown; they are kept for when the list returns.',
   },
-  { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Reports and documents are added in the page’s “Reports and documents” part.' },
+  { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Shows the latest annual report and a link to Reports and documents. Documents are managed under Website → Reports & documents.' },
   { name: 'Contact', path: '/contact', kind: 'page' },
   {
     name: 'Message form (used on many pages)',
@@ -1358,11 +1358,11 @@ const SOURCE_TYPES = {
     if (m.board) return { area: 'University board', name, href: await boardFileHref(m.id), from: 'board' };
     return { area: 'Website photos', name, href: null, from: 'website' };
   },
-  // Accountability's documents are managed on the Accountability page of the Website
-  // editor (brief §2.4), which opens its documents panel itself.
+  // Reports and documents are managed on Website → Reports & documents (final polish
+  // R-DOCS); the link lands on the document's row.
   document: async (id) => {
     const d = await db('public_documents').where({ id }).first('id', 'title');
-    return d && { area: 'Website → Accountability', name: d.title, href: '/admin/website?page=accountability', from: 'website' };
+    return d && { area: 'Website → Reports & documents', name: d.title, href: adminLinks.website.documents(d.id), from: 'website' };
   },
   checkin_rule: async (id) => {
     const r = await db('project_checkin_rules as r').join('projects as p', 'p.id', 'r.project_id').where('r.id', id).first('r.project_id', 'p.name');
@@ -1465,6 +1465,10 @@ export async function describeSource(type, id, opts = {}) {
   // The Home page's map tour (stops and cards, drawn by tour.js): Projects on the website.
   if (type === 'map_tour') {
     return { type, id: String(id), area: 'Website', name: 'Projects on the website', href: '/admin/website?page=projects', from: 'projects' };
+  }
+  // The Share page's flyers (share.ejs marks each one share_kit): Website → Share kit.
+  if (type === 'share_kit') {
+    return { type, id: String(id), area: 'Website', name: 'Share kit', href: '/admin/website?page=share-kit', from: 'projects' };
   }
   const fn = Object.hasOwn(SOURCE_TYPES, type) ? SOURCE_TYPES[type] : null;
   const parsed = sourceIdSchema.safeParse(id);

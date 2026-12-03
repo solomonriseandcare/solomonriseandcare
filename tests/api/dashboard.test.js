@@ -2,7 +2,9 @@
 // where each links, that each card counts what its badge counts, the cost card with no
 // Cost Explorer figures ("Not connected yet") and with some, the visits card's chart
 // and week-on-week change, the latest website changes (one item per publish, people
-// only), and a card that fails on its own.
+// only), and a card that fails on its own. Final polish (R34): the University board
+// card is gone; Check-ins overdue is new (admins); archived messages and drafts or
+// deleted projects are left out (D2, D8).
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,8 +32,10 @@ before(async () => {
 describe('cards per role', () => {
   test('each role sees the cards for what it can open, in order', async () => {
     const keys = async (who) => [...(await page(who).expect(200)).text.matchAll(/data-dashboard-card="([a-z]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(await keys('admin'), ['inquiries', 'metric', 'entries', 'applications', 'cost', 'views', 'help', 'changes']);
-    assert.deepEqual(await keys('editor'), ['inquiries', 'metric', 'entries', 'applications', 'views', 'changes']);
+    assert.deepEqual(await keys('admin'), ['inquiries', 'metric', 'entries', 'checkins', 'cost', 'views', 'help', 'changes']);
+    // R23: a Website editor has no Dashboard; /admin sends them to the Website.
+    const ed = await page('editor').expect(303);
+    assert.equal(ed.headers.location, '/admin/website');
     assert.deepEqual(await keys('viewer'), ['inquiries', 'metric', 'entries', 'cost', 'views', 'changes']);
   });
 
@@ -41,7 +45,8 @@ describe('cards per role', () => {
     assert.equal(decode(more('inquiries')), adminLinks.inquiries.home());
     assert.equal(more('metric'), `${adminLinks.data.home()}?range=30d`, 'key figures open Data on the same 30 days');
     assert.equal(decode(more('entries')), adminLinks.projects.review());
-    assert.equal(more('applications'), adminLinks.board.home());
+    assert.equal(more('checkins'), adminLinks.projects.home());
+    assert.doesNotMatch(res.text, /data-dashboard-card="applications"/, 'the University board card is gone (R28)');
     assert.equal(more('cost'), adminLinks.spending.home());
     assert.equal(more('views'), adminLinks.spending.home());
     assert.equal(more('help'), adminLinks.team.help());
@@ -49,9 +54,6 @@ describe('cards per role', () => {
     assert.match(cardHtml(res.text, 'entries'), />Review entries<\/a>/);
     const viewer = await page('viewer').expect(200);
     assert.match(cardHtml(viewer.text, 'entries'), />See the entries<\/a>/, 'viewers cannot review, so the link does not say so');
-    const editor = await page('editor').expect(200);
-    // Editors open Activity history's website changes (activity.website, team lane).
-    assert.equal(decode(/<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(editor.text, 'changes'))?.[1]), adminLinks.activity.websiteChanges(), 'editors open the website changes');
     for (const { more: m } of await dashboard.loadDashboard(people.admin.user)) if (m) assert.equal((await page('admin', m.href.split('#')[0])).status, 200, m.href);
   });
 
@@ -80,7 +82,7 @@ describe('the list cards agree with the badges', () => {
     if (data.items.some((i) => i.overdue)) assert.match(card, /<span class="badge badge--bad">Late<\/span>/);
   });
 
-  test('entries, applications and help count what their badges count', async () => {
+  test('entries and help count what their badges count', async () => {
     const c = await badgeCounts(people.admin.user);
     assert.equal((await dashboard.dashboardEntries()).count, c.entries);
     const id = randomUUID();
@@ -93,6 +95,96 @@ describe('the list cards agree with the badges', () => {
     const res = await page('admin').expect(200);
     assert.match(cardHtml(res.text, 'help'), /“The app will not sync”/);
     for (const img of cardHtml(res.text, 'entries').match(/<img\b[^>]*>/g) ?? []) assert.match(img, /alt=""/);
+  });
+});
+
+describe('check-ins overdue (R34, LE C.1 #6)', () => {
+  async function aProject(name, { deleted = false, example = false, status = 'active' } = {}) {
+    const base = await db('projects').first('project_type_id', 'focus_area_id', 'province_id');
+    const [p] = await db('projects')
+      .insert({ ...base, slug: `dash-${randomUUID().slice(0, 8)}`, name, area_label: 'Honiara', status, start_date: '2026-01-01', is_published: false, is_example: example, deleted_at: deleted ? db.fn.now() : null })
+      .returning('id');
+    const [rule] = await db('project_checkin_rules')
+      .insert({ project_id: p.id, name: 'Monthly visit', entry_type: 'visit', schedule: 'once', first_due_offset_days: 0, photos_required: 0, report_required: true, counts_toward_completion: false, weight: 1, sort_order: 0, start_date: '2026-01-01', due_window_days: 3 })
+      .returning('id');
+    return { id: p.id, rule: rule.id };
+  }
+  const overdueCheckin = (rule, daysAgo) => db('checkins').insert({ rule_id: rule, due_date: db.raw(`srca_today() - ${Number(daysAgo)}`) });
+
+  test('the count and the projects with the oldest first; deleted projects left out; admins only', async () => {
+    const before = await dashboard.dashboardCheckins();
+    const old = await aProject('Aaa overdue oldest');
+    await overdueCheckin(old.rule, 40);
+    await overdueCheckin(old.rule, 20);
+    const gone = await aProject('Deleted overdue', { deleted: true });
+    await overdueCheckin(gone.rule, 60);
+    const done = await aProject('Upcoming only');
+    await db('checkins').insert({ rule_id: done.rule, due_date: db.raw('srca_today() + 5') });
+
+    const data = await dashboard.dashboardCheckins({ limit: 50 });
+    assert.equal(data.count - before.count, 2, 'two overdue check-ins on live projects');
+    assert.ok(!data.items.some((i) => i.id === gone.id), 'a project in Recently deleted is left out');
+    assert.ok(!data.items.some((i) => i.id === done.id), 'an upcoming check-in is not overdue');
+    const mine = data.items.find((i) => i.id === old.id);
+    assert.equal(mine.overdue, 2);
+    assert.equal(mine.href, adminLinks.projects.project(old.id, 'checkins'));
+    const dues = data.items.map((i) => i.oldestDue);
+    assert.deepEqual(dues, [...dues].sort(), 'oldest first');
+
+    const res = await page('admin').expect(200);
+    const card = cardHtml(res.text, 'checkins');
+    assert.match(card, /<h2 class="card__title" id="dash-checkins-title">[\s\S]*Check-ins overdue/);
+    assert.match(card, new RegExp(`<span class="badge badge--new">${data.count} overdue</span>`));
+    assert.doesNotMatch((await page('viewer').expect(200)).text, /data-dashboard-card="checkins"/, 'a viewer sees no check-ins card');
+    await page('editor').expect(303); // a Website editor has no Dashboard (R23)
+  });
+
+  // D8: both check-in figures on the Dashboard leave out drafts and projects in Recently
+  // deleted. The key figure's overallOnSchedule (src/services/progress.js) is not the
+  // data lane's file: data-requests.md item 8 asks integration for its live rule, and
+  // integration removes this `todo` when it applies it.
+  test('deleting a project, or making it a draft, lowers both cards: Check-ins overdue and Check-ins on schedule', async () => {
+    const { overallOnSchedule } = await import('../../src/services/progress.js');
+    const gone = await aProject('Overdue then deleted');
+    await overdueCheckin(gone.rule, 30);
+    const draft = await aProject('Overdue then a draft');
+    await overdueCheckin(draft.rule, 25);
+    const before = { card: (await dashboard.dashboardCheckins()).count, key: (await overallOnSchedule()).overdue };
+    await db('projects').where({ id: gone.id }).update({ deleted_at: db.fn.now(), is_published: false });
+    await db('projects').where({ id: draft.id }).update({ is_draft: true, is_published: false });
+    const after = { card: (await dashboard.dashboardCheckins()).count, key: (await overallOnSchedule()).overdue };
+    assert.equal(after.card, before.card - 2, 'Check-ins overdue leaves them out');
+    assert.equal(after.key, before.key - 2, 'Check-ins on schedule leaves them out too');
+    assert.deepEqual((await dashboard.dashboardMetric()).onSchedule, await overallOnSchedule());
+  });
+
+  test('example projects count only while example data is shown', async () => {
+    const ex = await aProject('Example overdue', { example: true });
+    await overdueCheckin(ex.rule, 30);
+    const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
+    await setSetting('show_example_data', false, null);
+    clearSettingsCache();
+    try {
+      assert.ok(!(await dashboard.dashboardCheckins({ limit: 50 })).items.some((i) => i.id === ex.id));
+    } finally {
+      await setSetting('show_example_data', true, null);
+      clearSettingsCache();
+    }
+    assert.ok((await dashboard.dashboardCheckins({ limit: 50 })).items.some((i) => i.id === ex.id));
+  });
+});
+
+describe('archived messages (D2)', () => {
+  test('an archived message is not on the inquiries card or in its count', async () => {
+    const base = await db('inquiries').first('record_id', 'contact_id', 'inquiry_type_id', 'country_code');
+    const [row] = await db('inquiries').insert({ ...base, message: 'Archived one', consent_to_contact: true, source_page: '/contact' }).returning('id');
+    const with1 = await dashboard.dashboardInquiries({ limit: 50 });
+    assert.ok(with1.items.some((i) => i.id === row.id));
+    await db('inquiries').where({ id: row.id }).update({ archived_at: db.fn.now() });
+    const without = await dashboard.dashboardInquiries({ limit: 50 });
+    assert.equal(without.count, with1.count - 1);
+    assert.ok(!without.items.some((i) => i.id === row.id));
+    assert.equal(without.count, (await badgeCounts(people.admin.user)).inquiries);
   });
 });
 
@@ -188,10 +280,11 @@ describe('latest website changes', () => {
     assert.equal(mine[0].href, adminLinks.activity.entry(mine[0].id));
     assert.ok(mine[0].id > a.id);
     assert.ok(!items.some((i) => /system/i.test(i.actorName ?? '')), 'the system is left out');
-    const editorView = await dashboard.latestWebsiteChanges({ user: people.editor.user });
-    // Editors may open Activity history's website changes (activity.website), so the item links.
-    const editorItem = editorView.items.find((i) => i.actorName === 'Dash Editor');
-    assert.equal(editorItem.href, adminLinks.activity.entry(editorItem.id), 'editors open the change in Activity history');
+    const viewerView = await dashboard.latestWebsiteChanges({ user: people.viewer.user });
+    // Activity history is admins' since R23 (the team lane closed activity.website), so
+    // for anyone else the item has no link.
+    const viewerItem = viewerView.items.find((i) => i.actorName === 'Dash Editor');
+    assert.equal(viewerItem.href, null, 'no link into Activity history for a viewer');
     const res = await page('admin').expect(200);
     assert.match(cardHtml(res.text, 'changes'), /Dash Editor published website text or an image \(2 changes\)/);
   });

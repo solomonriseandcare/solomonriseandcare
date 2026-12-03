@@ -1,0 +1,92 @@
+<%#
+  Data → Indicators (final polish R31, call 16): every indicator SRCA tracks, the number
+  it is on as of the period's last day, what the period changed, the goal targets, the
+  as-of date and each project's reading (services/indicator-readings.js). Filters in one
+  GET form that keeps the period (no script, no auto-submit); the filters that are on
+  show as removable chips inside the form, so a folded phone toolbar opens and counts
+  them. Locals: indicators { rows, filters, narrowed }, choices { projects, pillars },
+  indicatorFilters { chips, clearHref }, win, periodQuery, dayText.
+%><%
+  const f = indicators.filters;
+  const sel = (a, b) => (String(a ?? '') === String(b ?? '') ? ' selected' : '');
+  const filtered = Boolean(f.project || f.pillar || f.q || f.removed);
+%>
+<section class="card data-card ind-card" id="indicators" aria-labelledby="ind-title">
+  <h2 id="ind-title" class="card__title data-card__title">Indicators</h2>
+  <p class="muted">Every number SRCA tracks, as it stood on <%= dayText(win.to) %>, from approved field entries.</p>
+
+  <form class="toolbar ind-filters" method="get" action="/admin/data#indicators" role="search" aria-label="Filter the indicators">
+    <input type="hidden" name="range" value="<%= win.key %>">
+    <% if (win.key === 'custom') { %><input type="hidden" name="from" value="<%= win.from %>"><input type="hidden" name="to" value="<%= win.to %>"><% } %>
+    <div class="toolbar__row">
+      <div class="toolbar__field toolbar__field--grow">
+        <label class="field__label" for="ind-q">Search</label>
+        <input class="control" type="search" id="ind-q" name="q" value="<%= f.q %>" maxlength="80" autocomplete="off" aria-describedby="ind-q-help">
+      </div>
+      <div class="toolbar__field">
+        <label class="field__label" for="ind-project">Project</label>
+        <select class="control" id="ind-project" name="project">
+          <option value="">All projects</option>
+          <% for (const p of choices.projects) { %><option value="<%= p.id %>"<%- sel(f.project, p.id) %>><%= p.name %><%= p.isExample ? ' (Example)' : '' %></option><% } %>
+        </select>
+      </div>
+      <div class="toolbar__field">
+        <label class="field__label" for="ind-pillar">Area of work</label>
+        <select class="control" id="ind-pillar" name="pillar">
+          <option value="">All areas of work</option>
+          <% for (const p of choices.pillars) { %><option value="<%= p.key %>"<%- sel(f.pillar, p.key) %>><%= p.name %></option><% } %>
+        </select>
+      </div>
+      <div class="toolbar__field ind-filters__check">
+        <input type="checkbox" id="ind-removed" name="removed" value="1"<% if (f.removed) { %> checked<% } %>>
+        <label for="ind-removed">Show removed</label>
+      </div>
+      <div class="toolbar__submit"><button type="submit" class="button button--secondary">Show</button></div>
+      <p class="toolbar__help" id="ind-q-help">Search finds part of an indicator’s name.</p>
+    </div>
+    <%- include('../../partials/admin/filter-chips', { chips: indicatorFilters.chips, clearHref: indicatorFilters.clearHref, idPrefix: 'ind' }) %>
+  </form>
+
+  <% if (!indicators.rows.length) { %>
+  <p class="muted"><%= filtered ? 'No indicator matches these filters.' : 'No indicators yet. Add them in Projects → Tags & indicators.' %></p>
+  <% } else { %>
+  <ul class="ind-list" aria-label="Indicators">
+    <% for (const r of indicators.rows) { %>
+    <li class="ind">
+      <h3 class="ind__name"><%= r.label %><% if (r.isExample) { %> <span class="badge">Example</span><% } %><% if (r.removed) { %> <span class="badge">Removed</span><% } %></h3>
+      <p class="ind__meta muted"><%= r.aggregationWords %><% if (r.percent) { %> (a percentage is averaged, never added)<% } %> · counted in <%= r.unit %><% if (r.pillarName) { %> · <%= r.pillarName %><% } %></p>
+      <dl class="ind__figures">
+        <div><dt>Now</dt><dd class="ind__now"><% if (r.nowText !== null) { %><%= r.nowText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">No approved entries yet</span><% } %></dd></div>
+        <div><dt>In this period</dt><dd><% if (r.inPeriodText !== null) { %><%= r.inPeriodText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Nothing yet</span><% } %></dd></div>
+        <div><dt>Target</dt><dd><% if (r.targetText) { %><%= r.targetText %><% if (r.targetPct !== null) { %> <span class="muted">(<%= r.targetPct %>% of the goal)</span><% } %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">No project has it as its goal</span><% } %></dd></div>
+        <div><dt>As of</dt><dd><%= r.asOf ? dayText(r.asOf) : '–' %></dd></div>
+        <div><dt>On the website</dt><dd><%= r.onWebsite ? 'Yes' : 'No' %><% if (r.sourcesHref) { %> · <a href="<%= r.sourcesHref %>">Where does this number come from?</a><% } %></dd></div>
+      </dl>
+      <% if (r.projects.length) { %>
+      <details class="data-more ind__projects">
+        <summary><%= r.projects.length === 1 ? '1 project' : `${r.projects.length} projects` %><span class="visually-hidden"> for <%= r.label %></span></summary>
+        <div class="table-wrap">
+          <table class="table data-table">
+            <caption class="visually-hidden"><%= r.label %> by project, as of <%= dayText(win.to) %></caption>
+            <thead><tr><th scope="col">Project</th><th scope="col" class="num">Reading</th><th scope="col" class="num">Goal target</th><th scope="col" class="num">Of the goal</th><th scope="col">Latest entry</th></tr></thead>
+            <tbody>
+              <% for (const p of r.projects) { %>
+              <tr>
+                <th scope="row"><a href="<%= p.href %>"><%= p.name %></a><% if (p.isExample) { %> <span class="badge">Example</span><% } %></th>
+                <td class="num"><%= p.readingText ?? 'None yet' %></td>
+                <td class="num"><% if (p.targetText) { %><%= p.targetText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not its goal</span><% } %></td>
+                <td class="num"><% if (p.pct !== null) { %><%= p.pct %>%<% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not measured</span><% } %></td>
+                <td><%= p.asOf ? dayText(p.asOf) : '–' %></td>
+              </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <% } %>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <p class="field__help">Now: every approved entry up to <%= dayText(win.to) %>, added up, the latest of each project added up, or the highest, as the indicator says; a percentage is averaged. In this period: what the period added, or how far the number moved since the day before it started. Target: the goals of the projects working toward this indicator, and how far those projects are. Approved entries of live projects only (drafts and Recently deleted are left out). A number shown on the website for “this month” or “this year” counts only that period there.</p>
+</section>

@@ -1,6 +1,11 @@
 // The Dashboard (brief §2.2; admin-shell.md §7, MASTER_PLAN §2.3): eight cards, each
 // linking to its area. The brief's seven, plus "Key figures": spec §9.2's key metric
-// (IS 403's meaningful logged-in metric), kept from the old Admin Home. The loaders read the tables directly (so no area's service has
+// (IS 403's meaningful logged-in metric), kept from the old Admin Home.
+//
+// Final polish (R34): the University board card is gone with the Applications page
+// (R28); "Check-ins overdue" (spec §9.2's own card, LE C.1 #6) takes its place, for
+// admins. Archived messages are not waiting (D2); drafts and projects in Recently
+// deleted are left out of every card (D8). The loaders read the tables directly (so no area's service has
 // to change for the Dashboard), using the same predicates as the sidebar badges
 // (services/badges.js BADGE_SOURCES), so a card's count, the badge and the area's own
 // list agree. Links go through the area link builders (src/admin/nav.js adminLinks),
@@ -14,7 +19,8 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { can } from '../middleware/roles.js';
 import { adminLinks, canOpen, navItem, initials } from '../admin/nav.js';
-import { BADGE_SOURCES } from './badges.js';
+import { BADGE_SOURCES, ENTRIES_WAITING_WHERE, INQUIRIES_WAITING_WHERE } from './badges.js';
+import { liveProjectSql } from './project-state.js';
 import { responseOverdueCutoff } from './holidays.js';
 import { actionLabel } from './activity-labels.js';
 
@@ -51,7 +57,9 @@ export const DASHBOARD_CARDS = Object.freeze([
     // A viewer can open the list but not review, so the link says what they can do.
     more: (user) => ({ label: can(user, 'entries.review') ? 'Review entries' : 'See the entries', href: adminLinks.projects.review() }),
   },
-  { key: 'applications', title: 'University board', icon: 'i-board', capability: 'board.view', kind: 'list', more: () => ({ label: 'Open the board', href: adminLinks.board.home() }) },
+  // Admins only (plan R34): projects.delete is the projects capability only admins hold,
+  // whatever the Website editor narrowing (D4) does to projects.edit.
+  { key: 'checkins', title: 'Check-ins overdue', icon: 'i-calendar', capability: 'projects.delete', kind: 'list', more: () => ({ label: 'All projects', href: adminLinks.projects.home() }) },
   { key: 'cost', title: 'This month’s hosting cost', icon: 'i-spending', capability: 'spending.view', kind: 'cost', more: () => ({ label: 'See spending', href: adminLinks.spending.home() }) },
   {
     key: 'views',
@@ -90,7 +98,7 @@ const isoDay = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String
 
 /** Inquiries nobody has answered yet, newest first (the Inquiries badge's rule). */
 export async function dashboardInquiries({ limit = 4, now = new Date() } = {}) {
-  const where = `not i.is_spam and i.first_staff_response_at is null and ${SHOW('i')}`;
+  const where = INQUIRIES_WAITING_WHERE;
   const cut = await responseOverdueCutoff({ now });
   const [counts] = (
     await db.raw(
@@ -142,9 +150,7 @@ export async function dashboardEntries({ limit = 4 } = {}) {
   const rows = await db('field_reports as fr')
     .join('projects as p', 'p.id', 'fr.project_id')
     .leftJoin('users as u', 'u.id', 'fr.submitted_by')
-    .whereRaw(
-      `${SHOW('fr')} and fr.entry_type <> 'story' and ((fr.status = 'pending_review') or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending')))`,
-    )
+    .whereRaw(ENTRIES_WAITING_WHERE)
     .orderBy([{ column: 'fr.received_at', order: 'desc' }, { column: 'fr.id', order: 'desc' }])
     .limit(limit)
     .select(
@@ -170,25 +176,36 @@ export async function dashboardEntries({ limit = 4 } = {}) {
   };
 }
 
-/** New (submitted) university applications, newest first (the board badge's rule). */
-export async function dashboardApplications(user, { limit = 4 } = {}) {
-  const where = `a.status = 'submitted' and ${SHOW('a')}`;
-  const [{ count }] = (await db.raw(`select count(*)::int as count from applications a where ${where}`)).rows;
-  const rows = await db('applications as a')
-    .join('open_problems as op', 'op.id', 'a.problem_id')
-    .whereRaw(where)
-    .orderBy([{ column: 'a.submitted_at', order: 'desc' }, { column: 'a.id', order: 'desc' }])
-    .limit(limit)
-    .select('a.id', 'a.team_name', 'a.university_name', 'a.submitted_at', 'op.title as problem_title');
+/**
+ * Check-ins overdue (spec §9.2; LE C.1 #6): check-ins whose window has passed with no
+ * entry, on active live projects, tracked (the weekly summary's own rule), with the
+ * example rule. The count, and the projects with the oldest overdue check-in first.
+ * Shape: { count, projects, items: [{ id, projectName, overdue, oldestDue, href }] }.
+ */
+export async function dashboardCheckins({ limit = 4 } = {}) {
+  const base = () =>
+    db('v_checkins as c')
+      .join('projects as p', 'p.id', 'c.project_id')
+      .where({ 'c.state': 'overdue', 'c.is_tracked': true, 'c.project_status': 'active' })
+      .whereRaw(liveProjectSql('p'))
+      .whereRaw(SHOW('p'));
+  const [totals, rows] = await Promise.all([
+    base().first(db.raw('count(*)::int as count'), db.raw('count(distinct c.project_id)::int as projects')),
+    base()
+      .groupBy('c.project_id', 'c.project_name')
+      .select('c.project_id', 'c.project_name', db.raw('count(*)::int as overdue'), db.raw('min(c.due_date)::text as oldest_due'))
+      .orderByRaw('min(c.due_date), c.project_name, c.project_id')
+      .limit(limit),
+  ]);
   return {
-    count,
+    count: totals?.count ?? 0,
+    projects: totals?.projects ?? 0,
     items: rows.map((r) => ({
-      id: r.id,
-      teamName: r.team_name,
-      universityName: r.university_name,
-      problemTitle: r.problem_title,
-      submittedAt: r.submitted_at,
-      href: adminLinks.board.application(r.id),
+      id: Number(r.project_id),
+      projectName: r.project_name,
+      overdue: r.overdue,
+      oldestDue: r.oldest_due,
+      href: adminLinks.projects.project(r.project_id, 'checkins'),
     })),
   };
 }
@@ -284,7 +301,7 @@ export const DEFAULT_LOADERS = Object.freeze({
   inquiries: ({ now }) => dashboardInquiries({ now }),
   metric: ({ now }) => dashboardMetric({ now }),
   entries: () => dashboardEntries(),
-  applications: ({ user }) => dashboardApplications(user),
+  checkins: () => dashboardCheckins(),
   cost: ({ now }) => dashboardCost({ now }),
   views: ({ now }) => dashboardViews({ now }),
   help: () => dashboardHelp(),

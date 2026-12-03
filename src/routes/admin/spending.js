@@ -7,6 +7,9 @@
 //   POST /admin/spending/check  "Check now": asks AWS once, at most hourly, only while
 //                               not connected or the copy is over 20 hours old (admin)
 //
+// Final polish R33: each category lists its AWS services and amounts, and admins get
+// the Hosting costs CSV (Data's download, /admin/data/download/hosting-costs).
+//
 // Overnight decision "Roles": Spending & traffic is for admin and view-only accounts.
 
 import { Router } from 'express';
@@ -16,6 +19,7 @@ import { audit } from '../../services/audit.js';
 import { costPage, checkNow, refreshAwsCosts, COST_CATEGORIES } from '../../services/costs.js';
 import { dailyViews, topPages, pageViewDay, addDays, firstCountedDay } from '../../services/pageViews.js';
 import { crmClock } from '../../services/crm.js';
+import { shareClicks } from '../../services/insights.js';
 import { columnChart, barList, money, moneyTick, dayLabel } from '../../admin/charts.js';
 
 const router = Router();
@@ -31,7 +35,14 @@ router.get('/spending', canView, async (req, res) => {
   const now = new Date();
   const today = pageViewDay(now);
   const from = addDays(today, -29);
-  const [costs, days, pages, clock, firstDay] = await Promise.all([costPage({ now }), dailyViews({ from, to: today }), topPages({ from, to: today, limit: 10 }), crmClock(now), firstCountedDay()]);
+  const [costs, days, pages, clock, firstDay, shares] = await Promise.all([
+    costPage({ now }),
+    dailyViews({ from, to: today }),
+    topPages({ from, to: today, limit: 10 }),
+    crmClock(now),
+    firstCountedDay(),
+    shareClicks({ from, to: today }),
+  ]);
   const tz = clock.calendar.tz;
   const whenFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' });
 
@@ -62,6 +73,7 @@ router.get('/spending', canView, async (req, res) => {
     { valueFormat: money },
   );
   const pageRows = barList(pages.map((p) => ({ label: p.label, value: p.views, note: p.label === p.path ? null : p.path })));
+  const shareRows = barList(shares.map((x) => ({ label: x.label, value: x.clicks })));
 
   return res.renderPage(
     'admin/spending/index',
@@ -75,11 +87,15 @@ router.get('/spending', canView, async (req, res) => {
       trafficChart,
       totalViews,
       pageRows,
+      shareRows,
       firstDay: firstDay ? dayLabel(firstDay) : null,
       money,
       when: (d) => (d ? whenFmt.format(new Date(d)) : ''),
       canCheckNow: can(req.user, 'spending.refresh') && costs.canCheckNow,
       isAdmin: can(req.user, 'spending.refresh'),
+      // The Hosting costs CSV (R33) goes through Data's download guard (admins, a recent
+      // sign-in code); its confirmation page comes back here.
+      costsCsvHref: can(req.user, 'data.manage') ? '/admin/data/download/hosting-costs?back=spending' : null,
     },
     { layout: 'admin' },
   );

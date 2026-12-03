@@ -1,7 +1,8 @@
 <%#
-  Footer on every public page (§6.2): the call-to-action band, then the small links,
-  the contact email, the copyright line and the map credit. Every word is a CMS block
-  (src/content/pages/global.js); the year is the only value filled in here (§8.1).
+  Footer on every public page (§6.2): the call-to-action band, the share section
+  (footer-share.ejs, final polish R41), then the small links, the contact email, the
+  copyright line and the map credit. Every word is a CMS block
+  (src/content/pages/global.js, share.js); the year is the only value filled in here (§8.1).
   Contact keeps the same place on every page (WCAG 3.2.6, §16).
 -%>
 <%
@@ -24,6 +25,8 @@
       </div>
     </div>
   </section>
+  <%# "Help for free: share our message" (final polish R41): web fills footer-share.ejs. -%>
+  <%- include('footer-share') %>
   <div class="site-footer__base">
     <div class="wrap">
       <nav aria-label="<%= cms.value('global.footer.links_label') %>">
@@ -31,6 +34,10 @@
 <% for (const [key, href] of FOOTER_LINKS) { -%>
           <li><%- cms.text(`global.footer.${key}`, { tag: 'a', attrs: { href, 'aria-current': locals.currentPath === href ? 'page' : false } }) %></li>
 <% } -%>
+<%# Staff sign in, last (final polish R37): "Staff sign in" for visitors, "Admin" or
+    "Field app" once signed in (cms.accountLink, from ADMIN_SITE_ROLES). -%>
+<% const account = cms.accountLink(); -%>
+          <li class="site-footer__account"><%- cms.text(`global.nav.${account.key}`, { tag: 'a', attrs: { href: account.href, 'data-account-link': true, 'aria-current': locals.currentPath === account.href ? 'page' : false } }) %></li>
         </ul>
       </nav>
       <%# SRCA's contact details: the Contact page's own block (office, mailing address,

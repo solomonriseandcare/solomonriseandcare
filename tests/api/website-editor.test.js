@@ -32,7 +32,7 @@ describe('the page list', () => {
     assert.equal(labels[0], 'Projects on the website');
     const pages = views.filter((v) => v.group === 'pages').map((v) => v.label);
     const fixed = pages.filter((l) => !l.startsWith('Our work:'));
-    assert.deepEqual(fixed, ['Home', 'About', 'Our impact', 'Accountability', 'Get involved', 'Donate', 'Contact', 'University board', 'Privacy', 'Accessibility']);
+    assert.deepEqual(fixed, ['Home', 'About', 'Our impact', 'Accountability', 'Reports and documents', 'Get involved', 'Donate', 'Contact', 'University board', 'Privacy', 'Accessibility']);
     assert.equal(pages.filter((l) => l.startsWith('Our work:')).length, await db('pillars').count({ n: '*' }).first().then((r) => Number(r.n)));
     assert.deepEqual(views.filter((v) => v.group === 'every-page').map((v) => v.label), ['Header & footer']);
     assert.deepEqual(views.filter((v) => v.group === 'other').map((v) => v.label), ['A project’s page', 'A business’s page', 'Error messages', 'Staff sign-in']);
@@ -111,9 +111,6 @@ describe('the screen', () => {
       ['/admin/website/review', '/admin/website'],
       ['/admin/website/navigation', '/admin/website?page=header-footer'],
       ['/admin/website/brand', '/admin/website?page=header-footer'],
-      ['/admin/website/documents', '/admin/website?page=accountability'],
-      ['/admin/website/documents/new', '/admin/website?page=accountability'],
-      ['/admin/website/documents/12', '/admin/website?page=accountability'],
       ['/admin/media', '/admin/website'],
       ['/admin/media/upload', '/admin/website'],
       ['/admin/media/0b5c2a1e-0000-4000-8000-000000000000/delete', '/admin/website'],
@@ -125,6 +122,12 @@ describe('the screen', () => {
       const visitor = await request.get(from);
       assert.notEqual(visitor.status, 301, `${from}: visitors sign in first`);
     }
+    // R-DOCS: Reports & documents is a live screen again (web-docs requests 9): View only
+    // reads it and its read-only form; a document's own address goes to its row.
+    await people.viewer.get('/admin/website/documents').expect(200);
+    await people.viewer.get('/admin/website/documents/new').expect(200);
+    await people.admin.get('/admin/website/documents/new').expect(200);
+    assert.equal((await people.viewer.get('/admin/website/documents/12').expect(303)).headers.location, '/admin/website/documents#doc-12');
     assert.equal((await people.viewer.get('/admin/website?page=About').expect(301)).headers.location, '/admin/website?page=about');
     assert.equal((await people.viewer.get('/admin/website?page=Donate').expect(301)).headers.location, '/admin/website?page=donate');
     // Removed forms are gone, not redirected.

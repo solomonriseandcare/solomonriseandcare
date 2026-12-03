@@ -16,83 +16,20 @@
  */
 
 /* ---------------------------------------------------------------------------------
- * Fonts. Copied from public/fonts/fonts.css rather than linked, to save a request on
- * slow 3G (§16). swap keeps text readable while the files arrive.
+ * Fonts. Noto Sans, the brand guide's face, is declared in tokens.css (linked after this
+ * file on every page, final polish D12); the old display and body faces have left the site.
  * ------------------------------------------------------------------------------- */
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/figtree-400.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('/fonts/figtree-500.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('/fonts/figtree-600.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Figtree';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('/fonts/figtree-700.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/instrument-serif-400.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/instrument-serif-400-italic.woff2') format('woff2');
-}
 
 /* ---------------------------------------------------------------------------------
- * Tokens. The first block is §6.4's palette verbatim; the brand settings (phase 4)
- * override only --accent and --on-accent, so everything coloured "accent" reads them.
+ * Tokens. Colours and the fonts come from tokens.css (final polish D12, brand pass 2),
+ * linked after this sheet; the accent and the words on it come from the CMS accent
+ * sheet (/brand.css), linked last. What stays here is the site's own layout, and a
+ * fallback accent should /brand.css not load.
  * ------------------------------------------------------------------------------- */
 :root {
-  --deep: #041e26;
-  --lagoon: #5fd3c6;
-  --coral: #ff6b57;
-  --sand: #efe6d3;
-  --paper: #fbfcfa;
-  --ink: #0b2f38;
-  --muted: #557079;
-  --text: #e8f2f0;
-  --text2: #a7c3c1;
-  --line: #d3e0dd;
   --r: 18px;
-  --accent: var(--coral);
-
-  /* §6.4 "other colours" */
-  --pill-text: #a8392a;
-  --pill-bg: #ffe8e2;
-  --on-accent: #2b0d07; /* text on an accent fill; brand settings may flip it to #fff */
-  --error: #b3261e;
-  --note: #eef6f4; /* notes and hover backgrounds */
-  --input-line: #c6d6d2;
-  --error-bg: #fff1ef; /* the prototype's confirm background; #b3261e on it is 6:1 */
-  --media-bg: #dcecea; /* image wells before a photo loads, as in the prototype */
-  --placeholder: #557079; /* placeholder text, 5.28:1 on white (design spec 1.2) */
-
-  --font-body: Figtree, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'Instrument Serif', Georgia, serif;
+  --accent: var(--brand-forest);
+  --on-accent: var(--brand-white);
 
   --bar-h: 56px; /* phones; 64px from 761px (§6.1) */
   --max: 1240px;
@@ -191,13 +128,13 @@ p {
   opacity: 1;
 }
 
-/* Display headings use the serif; UI headings use Figtree 700 (§6.4). */
+/* Headings in Noto Sans Bold (brand guide: "bold headings and regular-weight body"). */
 h1,
 h2,
 .display {
   font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
@@ -442,7 +379,7 @@ input[type='date']:focus-within {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(rgba(4, 30, 38, 0.85), rgba(4, 30, 38, 0.55));
+  background: linear-gradient(rgba(18, 58, 82, 0.85), rgba(18, 58, 82, 0.55));
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
@@ -477,6 +414,21 @@ input[type='date']:focus-within {
   height: 32px;
 }
 
+/* The full white logo (brand guide: the full logo in the header), at least 180 px
+   wide at every width: 54 px tall is 180 px wide. */
+.site-top__full {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 54px;
+}
+
+@media (min-width: 761px) {
+  .site-top__full {
+    height: 56px;
+  }
+}
+
 .site-top__names {
   display: inline-flex;
   align-items: baseline;
@@ -506,7 +458,7 @@ input[type='date']:focus-within {
   align-self: center;
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid rgba(232, 242, 240, 0.35);
+  border: 1px solid rgba(234, 242, 243, 0.35);
   border-radius: 99px;
   background: none;
   color: var(--text);
@@ -572,7 +524,7 @@ html:not(.js) .site-nav:target {
   position: relative;
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid rgba(232, 242, 240, 0.14);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.14);
 }
 
 .site-nav__menu .site-nav__item {
@@ -729,7 +681,7 @@ html:not(.js) .site-nav__toggle {
     border-radius: 14px;
     background: var(--paper);
     color: var(--ink);
-    box-shadow: 0 18px 40px -12px rgba(2, 18, 24, 0.5);
+    box-shadow: 0 18px 40px -12px rgba(14, 46, 66, 0.5);
   }
 
   /* A light card under the dark bar, so its controls take the light-surface ring.
@@ -786,7 +738,7 @@ html:not(.js) .site-nav__toggle {
 
 .site-footer__cta {
   padding-block: clamp(48px, 7vw, 96px);
-  border-bottom: 1px solid rgba(232, 242, 240, 0.12);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.12);
 }
 
 .site-footer__heading {
@@ -805,6 +757,148 @@ html:not(.js) .site-nav__toggle {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+/* "Help for free: share our message" (final polish R41): plain buttons with the
+   platform's name as text, 44 px tall; gold only as the small accent under the
+   heading, never filling a button (the brand guide). */
+.site-footer__share {
+  padding-block: clamp(32px, 5vw, 56px);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.12);
+}
+
+.share__heading {
+  margin: 0 0 8px;
+  font-size: clamp(22px, 2.4vw, 30px);
+}
+
+.share__heading::after {
+  content: '';
+  display: block;
+  width: 48px;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: var(--sunrise-gold);
+}
+
+.share__intro {
+  margin: 0 0 18px;
+  max-width: 60ch;
+  color: var(--text2);
+}
+
+.share__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid rgba(234, 242, 243, 0.45);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.share__button:hover {
+  border-color: var(--text);
+  background: rgba(234, 242, 243, 0.08);
+}
+
+.share__icon {
+  flex: none;
+}
+
+.share__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: var(--text2);
+}
+
+.share__link-input {
+  min-height: 44px;
+  min-width: min(100%, 22rem);
+  padding: 8px 12px;
+  border: 1px solid rgba(234, 242, 243, 0.45);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.share__status:empty {
+  display: none;
+}
+
+.share__status {
+  margin: 12px 0 0;
+  color: var(--text);
+}
+
+.share-dialog {
+  width: min(92vw, 30rem);
+  max-height: 90vh;
+  padding: 24px;
+  border: 0;
+  border-radius: var(--r);
+  background: #fff;
+  color: var(--ink);
+}
+
+.share-dialog :focus-visible {
+  outline-color: var(--ink);
+}
+
+.share-dialog::backdrop {
+  background: rgba(18, 58, 82, 0.6);
+}
+
+.share-dialog__title {
+  margin: 0 0 12px;
+  font-size: 22px;
+}
+
+.share-dialog__flyer {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 40vh;
+  margin: 0 auto 12px;
+  border-radius: 8px;
+}
+
+.share-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0 8px;
+}
+
+.share-dialog__status:empty {
+  display: none;
+}
+
+.share-dialog__close {
+  margin-top: 8px;
 }
 
 .site-footer__base {
@@ -853,7 +947,7 @@ html:not(.js) .site-nav__toggle {
   gap: 18px 44px;
   margin: 0 0 22px;
   padding-bottom: 22px;
-  border-bottom: 1px solid rgba(232, 242, 240, 0.14);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.14);
 }
 
 .site-footer__contact ul,
@@ -933,14 +1027,14 @@ html:not(.js) .site-nav__toggle {
 
 /* Secondary on dark areas (the prototype's .btn). */
 .button--on-dark {
-  border-color: rgba(232, 242, 240, 0.35);
-  background: rgba(4, 30, 38, 0.4);
+  border-color: rgba(234, 242, 243, 0.35);
+  background: rgba(18, 58, 82, 0.4);
   color: var(--text);
 }
 
 .button--on-dark:hover {
   border-color: var(--lagoon);
-  background: rgba(4, 30, 38, 0.4);
+  background: rgba(18, 58, 82, 0.4);
 }
 
 .button--large {
@@ -1127,7 +1221,7 @@ textarea.control {
   resize: vertical;
 }
 
-/* The file picker's button looks like the public secondary pill, in Figtree, rather
+/* The file picker's button looks like the public secondary pill, in Noto Sans, rather
    than the browser's grey square in Arial (final sweep DP-8). */
 .control[type='file'] {
   padding: 5px 8px;
@@ -1488,7 +1582,7 @@ progress::-moz-progress-bar {
 
 .surface-dark progress,
 .surface-dark progress::-webkit-progress-bar {
-  background: rgba(232, 242, 240, 0.2);
+  background: rgba(234, 242, 243, 0.2);
 }
 
 .surface-dark progress::-webkit-progress-value {
@@ -1575,7 +1669,7 @@ progress::-moz-progress-bar {
 }
 
 .surface-dark .badge--example {
-  border: 1px solid rgba(95, 211, 198, 0.45);
+  border: 1px solid rgba(234, 242, 243, 0.45);
   background: transparent;
   color: var(--lagoon);
 }
@@ -1681,8 +1775,8 @@ progress::-moz-progress-bar {
 body.bare:has(.auth) {
   min-height: 100vh;
   background:
-    radial-gradient(ellipse at 20% 0%, rgba(95, 211, 198, 0.18), transparent 55%),
-    radial-gradient(ellipse at 100% 100%, rgba(255, 107, 87, 0.12), transparent 50%),
+    radial-gradient(ellipse at 20% 0%, rgba(234, 242, 243, 0.18), transparent 55%),
+    radial-gradient(ellipse at 100% 100%, rgba(242, 193, 78, 0.12), transparent 50%),
     var(--deep);
 }
 
@@ -1735,6 +1829,14 @@ body.bare:has(.auth) .bare-brand {
   flex: none;
   width: auto;
   height: 40px;
+}
+
+/* The full white logo above the sign-in card (as in the top bar, at least 180 px wide). */
+.bare-brand__full {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 54px;
 }
 
 .bare-brand__names {
@@ -2224,7 +2326,7 @@ body.bare:has(.auth) .auth {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.72) 50%, rgba(4, 30, 38, 0.9) 100%);
+    linear-gradient(180deg, rgba(18, 58, 82, 0.6) 0%, rgba(18, 58, 82, 0.72) 50%, rgba(18, 58, 82, 0.9) 100%);
   /* Clicks pass through to the photo, so the site editor can still choose it. */
   pointer-events: none;
 }
@@ -2266,7 +2368,7 @@ body.bare:has(.auth) .auth {
 
 .page-hero--photo .page-hero__title {
   color: #fff;
-  text-shadow: 0 2px 24px rgba(4, 30, 38, 0.5);
+  text-shadow: 0 2px 24px rgba(18, 58, 82, 0.5);
 }
 
 .impact-filter {
@@ -2315,7 +2417,7 @@ a.pill.impact-chip {
 .impact-card:hover,
 .impact-card:focus-within {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(11, 47, 56, 0.12);
+  box-shadow: 0 12px 28px rgba(21, 55, 70, 0.12);
 }
 
 .impact-card__link::after {
@@ -2377,7 +2479,7 @@ a.pill.impact-chip {
 }
 
 .page-hero--joined .page-hero__bg::after {
-  background: linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.74) 55%, var(--deep) 96%);
+  background: linear-gradient(180deg, rgba(18, 58, 82, 0.6) 0%, rgba(18, 58, 82, 0.74) 55%, var(--deep) 96%);
 }
 
 .impact-figures__list {
@@ -2411,6 +2513,22 @@ a.pill.impact-chip {
   font-size: clamp(16px, 1.5vw, 20px);
   font-weight: 600;
   color: var(--text);
+}
+
+/* "As of {date}" under each headline figure (final polish R32). */
+.impact-figure__asof {
+  font-size: 14px;
+  color: var(--text2);
+}
+
+@media (max-width: 640px) {
+  .impact-figure__asof {
+    flex-basis: 100%;
+  }
+}
+
+.impact-figures--light .impact-figure__asof {
+  color: var(--muted);
 }
 
 @media (max-width: 640px) {
@@ -2454,7 +2572,7 @@ a.pill.impact-chip {
 
 /* ---------------------------------------------------------------------------------
  * About: one rhythm for the whole page. Section headings are the serif h2; every
- * subheading is the same Figtree h3; lists of "Name. Sentence." items share one style.
+ * subheading is the same Noto Sans h3; lists of "Name. Sentence." items share one style.
  * ------------------------------------------------------------------------------- */
 .about-mission > .lede {
   margin-bottom: clamp(28px, 4vw, 44px);
@@ -2533,7 +2651,7 @@ a.pill.impact-chip {
   aspect-ratio: 1;
   border-radius: 50%;
   object-fit: cover;
-  box-shadow: 0 10px 30px rgba(11, 47, 56, 0.15);
+  box-shadow: 0 10px 30px rgba(21, 55, 70, 0.15);
 }
 
 @media (max-width: 640px) {
@@ -2685,7 +2803,7 @@ a.pill.impact-chip {
   gap: 8px 16px;
 }
 
-/* A heading inside a card is a UI heading: Figtree 700, like every other card title
+/* A heading inside a card is a UI heading: Noto Sans 700, like every other card title
    (brand guide §4, final sweep DP-2). It stays an h2. */
 .dash-card__title {
   margin: 0;
@@ -2775,7 +2893,7 @@ a.pill.impact-chip {
   position: absolute;
   top: calc(50% - 22px);
   z-index: 1;
-  box-shadow: 0 2px 8px rgba(4, 30, 38, 0.25);
+  box-shadow: 0 2px 8px rgba(18, 58, 82, 0.25);
 }
 
 .slider__btn--prev { left: 10px; }
@@ -2963,4 +3081,89 @@ a.pill.impact-chip {
 .update-card__label {
   display: block;
   font-size: 14px;
+}
+
+/* The share page (final polish R41). */
+.share-page__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-flyers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: end;
+  gap: 24px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-flyer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.share-flyer__img {
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(18, 58, 82, 0.18);
+}
+
+.share-flyer--tall .share-flyer__img {
+  max-height: 32rem;
+  width: auto;
+  max-width: 100%;
+}
+
+.share-flyer__name {
+  margin: 0;
+  font-weight: 600;
+}
+
+.share-caption {
+  max-width: 60ch;
+  padding: 16px 20px;
+  border-left: 4px solid var(--accent);
+  background: var(--note);
+  font-size: 18px;
+}
+
+.share-how {
+  display: grid;
+  gap: 12px;
+  max-width: 70ch;
+  padding-left: 1.2em;
+}
+
+.share-how li {
+  scroll-margin-top: calc(var(--bar-h) + 16px);
+}
+
+.share-how li:target {
+  outline: 3px solid var(--accent);
+  outline-offset: 6px;
+}
+
+.share-page__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.share-page__link-input {
+  min-height: 44px;
+  min-width: min(100%, 24rem);
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  font: inherit;
 }

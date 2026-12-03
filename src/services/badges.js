@@ -2,10 +2,13 @@
 //
 // Each area that needs action shows how many things wait there: Inquiries (inquiries
 // nobody has answered), Projects (field entries to review + field stories waiting for
-// consent), University board (new, i.e. submitted, applications only: brief §2.1 and
-// the orchestrator's amendment I2; progress reports waiting stay on the board's own
-// "waiting" line), Team (unanswered field app help). A badge shows only to people who
-// can act on it (D3), so viewers see none.
+// consent), Team (unanswered field app help). A badge shows only to people who can act
+// on it (D3), so viewers see none.
+//
+// Final polish: the University board's applications count is gone with its
+// Applications page (R28, R34; each problem lists its own applications). Archived
+// messages are not waiting on anyone (D2), and entries of drafts and projects in
+// Recently deleted are left out (D8, services/project-state.js).
 //
 // One statement per page: one scalar subquery per badge the person sees, computed at
 // most once per request and only when an admin page is drawn (prepareAdminLayout). No
@@ -16,10 +19,41 @@
 import db from '../db.js';
 import logger from '../logger.js';
 import { can } from '../middleware/roles.js';
+import { liveProjectSql } from './project-state.js';
 
-/** @typedef {'inquiries'|'entries'|'stories'|'applications'|'help'} BadgeKey */
+/**
+ * SQL: the entry `fr` belongs to a live project (D8): not a draft, not in Recently
+ * deleted. Its own alias (lp), so it fits any query that has `field_reports as fr`.
+ */
+export const ENTRY_ON_LIVE_PROJECT = `exists (select 1 from projects lp where lp.id = fr.project_id and ${liveProjectSql('lp')})`;
 
-export const BADGE_KEYS = Object.freeze(['inquiries', 'entries', 'stories', 'applications', 'help']);
+/**
+ * Field entries waiting on a reviewer (LE C.1 #10, LC-2): new entries, and approved
+ * ones whose photos nobody has decided yet; never stories (they wait for consent, below),
+ * with the example rule and on live projects only (D8). A condition on `field_reports
+ * as fr`. The Projects badge, To review, All projects and the entries email all count
+ * with exactly this text.
+ */
+export const ENTRIES_WAITING_WHERE = `(srca_show_example_data() or not fr.is_example) and fr.entry_type <> 'story' and ((fr.status = 'pending_review') or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))) and ${ENTRY_ON_LIVE_PROJECT}`;
+
+/**
+ * Field stories waiting for consent (Stories → Confirm): a story entry not yet confirmed
+ * as a story, with the example rule, on a live project (D8). A condition on
+ * `field_reports as fr`.
+ */
+export const STORIES_WAITING_WHERE = `fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id) and (srca_show_example_data() or not fr.is_example) and ${ENTRY_ON_LIVE_PROJECT}`;
+
+/**
+ * Inquiries waiting for a first reply: real (not suspected spam), not archived (D2),
+ * not answered, with the example rule. A condition on `inquiries as i`. The Inquiries
+ * badge, the Dashboard's card and the weekly summary's late list count with it.
+ */
+export const INQUIRIES_WAITING_WHERE =
+  'not i.is_spam and i.archived_at is null and i.first_staff_response_at is null and (srca_show_example_data() or not i.is_example)';
+
+/** @typedef {'inquiries'|'entries'|'stories'|'help'} BadgeKey */
+
+export const BADGE_KEYS = Object.freeze(['inquiries', 'entries', 'stories', 'help']);
 
 /**
  * Each source: the capability that sees it and a scalar SQL expression (code-owned, no
@@ -28,22 +62,17 @@ export const BADGE_KEYS = Object.freeze(['inquiries', 'entries', 'stories', 'app
 export const BADGE_SOURCES = {
   inquiries: {
     capability: 'crm.edit',
-    sql: () =>
-      `(select count(*)::int from inquiries i where not i.is_spam and i.first_staff_response_at is null and (srca_show_example_data() or not i.is_example))`,
+    sql: () => `(select count(*)::int from inquiries i where ${INQUIRIES_WAITING_WHERE})`,
   },
   entries: {
     capability: 'entries.review',
     sql: () =>
-      `(select count(*)::int from field_reports fr where (srca_show_example_data() or not fr.is_example) and fr.entry_type <> 'story' and ((fr.status = 'pending_review') or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))))`,
+      `(select count(*)::int from field_reports fr where ${ENTRIES_WAITING_WHERE})`,
   },
   stories: {
     capability: 'consent.manage',
     sql: () =>
-      `(select count(*)::int from field_reports fr where fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id) and (srca_show_example_data() or not fr.is_example))`,
-  },
-  applications: {
-    capability: 'board.score',
-    sql: () => `(select count(*)::int from applications a where a.status = 'submitted' and (srca_show_example_data() or not a.is_example))`,
+      `(select count(*)::int from field_reports fr where ${STORIES_WAITING_WHERE})`,
   },
   help: {
     capability: 'team.manage',

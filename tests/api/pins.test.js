@@ -153,7 +153,8 @@ async function publicIds() {
 
 before(async () => {
   people.admin = await session(['admin']);
-  people.editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  people.editor = await session(['admin']);
   people.viewer = await session(['viewer']);
   people.field = await session(['field']);
 });
@@ -224,6 +225,56 @@ describe('GET /api/public/map-pins: the public gate (§7.10, §21.1 #7)', () => 
       assert.ok(ids.includes(ctx.livePin.id));
     } finally {
       await setSetting('show_example_data', true, null);
+    }
+  });
+
+  test('example projects show through “Show example projects on the website”, badged; an example pin on a real project does not (D7, R39)', async () => {
+    // An example pin on a real project: the views' rule (v_public_metric_entries) keeps
+    // it off the map unless example data itself is on.
+    const real = await makeProject();
+    await entry(real.id);
+    const { pin: stray } = await feature(people.admin, real, { status: 'published' });
+    await db('map_pins').where({ id: stray.id }).update({ is_example: true });
+    const problemsOf = async (pin) => {
+      const res = await send(people.viewer, 'get', '/api/admin/map-pins').expect(200);
+      return res.body.pins.find((p) => p.id === pin.id).problems;
+    };
+    try {
+      await setSetting('show_example_data', false, null);
+      await setSetting('show_example_projects', true, null);
+      const res = await request.get('/api/public/map-pins').expect(200);
+      const byId = new Map(res.body.features.map((f) => [f.properties.id, f.properties]));
+      assert.ok(byId.has(ctx.examplePin.id), 'the example project’s pin is on the map');
+      assert.equal(byId.get(ctx.examplePin.id).isExample, true, 'with its Example badge');
+      assert.ok(byId.has(ctx.livePin.id), 'beside the real ones');
+      // No "Help with this project" on it (D7): the inquiry form doesn't offer it.
+      assert.equal(byId.get(ctx.examplePin.id).projectSlug, null);
+      assert.equal(byId.get(ctx.livePin.id).projectSlug, ctx.live.slug);
+      assert.ok(!byId.has(stray.id), 'an example pin on a real project stays off');
+      assert.deepEqual(await problemsOf(ctx.examplePin), [], 'the editor has nothing to warn about');
+      // The stray pin's cause is its own example flag, not the project: the editor says
+      // so rather than pointing at a switch that is already on.
+      const strayProblems = await problemsOf(stray);
+      assert.deepEqual(strayProblems.map((p) => p.code), ['example_row_hidden']);
+      assert.equal(
+        strayProblems[0].message,
+        'This pin is marked as example data on a real project, so it stays off the map while example data is switched off. “Show example projects on the website” doesn’t change that.',
+      );
+
+      await setSetting('show_example_projects', false, null);
+      assert.ok(!(await publicIds()).includes(ctx.examplePin.id), 'switched off, it leaves the map');
+      const exampleCodes = (await problemsOf(ctx.examplePin)).map((p) => p.code);
+      assert.ok(exampleCodes.includes('examples_hidden') && !exampleCodes.includes('example_row_hidden'), `the project rule, named once: ${exampleCodes}`);
+      const hidden = (await problemsOf(ctx.examplePin)).find((p) => p.code === 'examples_hidden');
+      assert.equal(
+        hidden?.message,
+        'Example projects are hidden on the website, so this example pin stays off the map. An admin can show them with “Show example projects on the website” on the Website page.',
+      );
+      assert.deepEqual((await problemsOf(stray)).map((p) => p.code), ['example_row_hidden'], 'both switches off: still its own flag');
+    } finally {
+      await setSetting('show_example_projects', false, null);
+      await setSetting('show_example_data', true, null);
+      await db('map_pins').where({ id: stray.id }).update({ deleted_at: new Date() });
     }
   });
 

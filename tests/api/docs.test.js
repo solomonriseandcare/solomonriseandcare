@@ -106,10 +106,27 @@ describe('no placeholders except the marked spaces', () => {
 describe('docs/AI_PLAN.md (§20)', () => {
   const text = read('docs/AI_PLAN.md');
 
-  test('says AI is deferred and nothing is built', () => {
-    assert.match(text, /deferred/i);
-    assert.match(text, /not built/i);
+  // The final polish (2026-12-02) built Feature 3 as the quarterly report with the Claude
+  // API (DECISIONS §124); triage and draft replies stay deferred. Changed on purpose.
+  test('says Feature 3 is built with the Claude API and the other two are deferred, not built', () => {
+    assert.match(text, /Feature 3 is built/);
+    assert.match(text, /Features 1 and 2 are deferred, not built/);
     assert.match(text, /DECISIONS\.md` §1/);
+    assert.match(text, /DECISIONS\.md`\s+§124/);
+    assert.match(text, /`claude-opus-5-5`/);
+    assert.match(text, /works with the key unset/);
+    // Bedrock was the first proposal; its deny stays in the instance role.
+    assert.match(text, /bedrock:InvokeModel/);
+    assert.match(text, /the deny stays/);
+  });
+
+  test('the built feature sends public-safe facts only, without names, and a person approves', () => {
+    const donor = flat(section(text, 'Feature 3: Donor updates from approved field data'));
+    assert.match(donor, /\*\*Built\*\*/);
+    assert.match(donor, /public-safe\.js/);
+    assert.match(donor, /without names/);
+    assert.match(donor, /<facts>/);
+    assert.match(donor, /fresh sign-in code/);
   });
 
   test('names the three features', () => {
@@ -367,5 +384,127 @@ describe('infra/README.md "What is not verified"', () => {
     assert.match(notVerified, /restore test \(n\)/);
     assert.match(notVerified, /option 2/);
     assert.match(notVerified, /Step \(h\) for the apex/);
+  });
+});
+
+// The final polish's docs (FINAL_POLISH_PROMPT R16, R36, R38, R50, R52; DECISIONS §101 on).
+describe('the final polish documents', () => {
+  const guide = read('docs/ADMIN_GUIDE.md');
+  const decisions = read('docs/DECISIONS.md');
+  const threat = read('docs/THREAT_MODEL.md');
+  const status = read('docs/REQUIREMENTS_STATUS.md');
+  const readme = read('README.md');
+
+  // §101-§138 are the polish's, §139 the build session's review fixes on main, §140 on
+  // integration's (§148 the quarterly report's late decisions, §149 the final review's
+  // changes): one run, in order, no gap.
+  test('DECISIONS runs from §101 to §149 without a gap', () => {
+    const numbers = [...decisions.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
+    const polish = numbers.filter((n) => n >= 101);
+    assert.deepEqual(polish, Array.from({ length: 49 }, (_, i) => 101 + i));
+  });
+
+  test('R16: the Admin guide says how bounces, complaints and unsubscribe replies are handled', () => {
+    const body = flat(section(guide, 'Bounces, complaints and unsubscribe replies'));
+    assert.match(body, /\*\*Stop news\*\*/);
+    assert.match(body, /\*\*Record an unsubscribe request\*\*/);
+    assert.match(body, /within 2 days/);
+  });
+
+  test('R38: the Admin guide’s "Signing in" names admin.solomonriseandcare.org', () => {
+    assert.match(section(guide, 'Signing in'), /admin\.solomonriseandcare\.org/);
+  });
+
+  test('R36: the README names both external APIs, with what each sends and receives', () => {
+    const outside = flat(section(readme, 'Outside services (and the IS 403 external API)'));
+    assert.match(outside, /\*\*Nager\.Date\*\*/);
+    assert.match(outside, /\*\*Claude API\*\*/);
+    assert.match(outside, /\| What the app sends \| What comes back \|/);
+    assert.match(outside, /Tests and local servers never reach any of these/);
+  });
+
+  test('R51: the README has the parts an outsider needs, and no password', () => {
+    for (const heading of ['What the system does', 'Who uses it, and the roles', 'How the pieces fit',
+      'Quick start on a fresh laptop', 'Running the tests', 'A map of the folders', 'Where the other documents are',
+      'Deploys, in outline', 'Security and privacy, in one section', 'Who to contact']) {
+      section(readme, heading);
+    }
+    assert.match(section(readme, 'Quick start on a fresh laptop'), /npm run create-admin/);
+    assert.doesNotMatch(readme, /password_hash|\$2[aby]\$/);
+  });
+
+  test('R50: the stale sentences are gone', () => {
+    assert.doesNotMatch(readme, /before or after the deploy/);
+    assert.doesNotMatch(readme, /runs a build from before phase 9/);
+    assert.doesNotMatch(threat, /has not yet been run on AWS/);
+    assert.doesNotMatch(threat, /Until the restore test has run/);
+    assert.doesNotMatch(read('docs/TRUST.md'), /has not yet been run on AWS/);
+    assert.doesNotMatch(read('docs/CONVENTIONS.md'), /parseRecordFilters\(query\)/);
+    const stillOpen = section(read('docs/PERFORMANCE.md'), 'Still open');
+    assert.doesNotMatch(stillOpen, /is the next step for those pages/);
+    assert.doesNotMatch(stillOpen, /\*\*The sign-in pages and the pin editor link the plain/);
+  });
+
+  test('R50: DECISIONS records each item left unbuilt with its reason', () => {
+    const saved = flat(section(decisions, '127. Everything saved for later: built now, or recorded with its reason (call 24)'));
+    for (const [item, reason] of [
+      ["Trusting Cloudflare's address ranges", /DNS-only for the graded run/],
+      ['Home video', /needs SRCA's own footage/],
+      ['Protomaps basemap', /large outside download/],
+      ['Pijin sign-in pages', /reviewed/],
+      ["The browser's tile cache", /cannot clear/],
+    ]) {
+      assert.ok(saved.includes(`**${item}`), `§127 lacks ${item}`);
+      assert.match(saved, reason, `§127 lacks the reason for ${item}`);
+    }
+  });
+
+  test('R52: REQUIREMENTS_STATUS says what changed on purpose and cites §101 on', () => {
+    const rowOf = (first) => {
+      const row = status.split('\n').find((l) => l.startsWith(`| ${first} |`));
+      assert.ok(row, `no row "${first}"`);
+      return row;
+    };
+    const cites = (row) => [...row.matchAll(/§(\d+)/g)].some((m) => Number(m[1]) >= 101 && Number(m[1]) <= 138);
+    for (const first of ['Review before publishing', 'RBAC']) {
+      const row = rowOf(first);
+      assert.ok(cites(row), `${first} cites no section from §101`);
+      assert.match(row, /on purpose/, `${first} does not say the change is on purpose`);
+      assert.match(row, /§21\.1 #4/);
+    }
+    for (const first of [
+      'AI features',
+      'Owner; contacts (add, edit, remove, main contact); inquiries with form answers, source page and project; timeline',
+      'Mark inquiry as spam / not spam; spam never deleted',
+      'Contacts with several emails and merge (brief §2.5)',
+      'Applications list with filters by problem and status',
+      'Open problems: title, summary, details, pillar, skills wanted, funding available, open and close dates, status',
+    ]) {
+      assert.ok(cites(rowOf(first)), `"${first}" cites no section from §101`);
+    }
+    assert.match(rowOf('Mark inquiry as spam / not spam; spam never deleted'), /still never deleted/);
+  });
+
+  test('R52: THREAT_MODEL covers the AI threats, the unsubscribe exemption, self-approval and example projects', () => {
+    const ai = flat(section(threat, 'AI threats'));
+    for (const word of ['Prompt injection', 'Data minimisation', 'Key handling', 'Spend limits', 'a person edits and approves every send']) {
+      assert.ok(ai.includes(word), `AI threats lack "${word}"`);
+    }
+    const email = flat(section(threat, 'Email out: unsubscribe links and the one CSRF exemption'));
+    assert.match(email, /single CSRF exemption/);
+    assert.match(email, /List-Unsubscribe=One-Click/);
+    assert.match(email, /Rate limit on failures only/);
+    assert.match(threat, /field_reports_self_approval_admin_only/);
+    assert.match(threat, /Example projects on the live site/);
+    assert.match(threat, /No social media scripts/);
+  });
+
+  // The privacy page's words are the email lane's (src/content/pages/privacy.js, R15) and
+  // docs/PRIVACY_POLICY.md's "Policy text" must equal them word for word
+  // (tests/api/public-pages.test.js); both name Anthropic (checked at integration).
+  const privacyPage = read('src/content/pages/privacy.js');
+  test('R52: the privacy policy and the privacy page name Anthropic', () => {
+    assert.match(privacyPage, /Anthropic/);
+    assert.match(read('docs/PRIVACY_POLICY.md'), /Anthropic/);
   });
 });

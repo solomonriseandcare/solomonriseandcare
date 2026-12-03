@@ -42,6 +42,23 @@ describe('defaults', () => {
       notification_email: null,
       email_signature: SIGNATURE,
       email_signature_logo: true,
+      // Final polish (F8): code defaults, no rows needed (D10).
+      key_figures: [
+        { id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' },
+        { id: 'water', key: 'impact.figures.water', metric: 'wash_stations_built', pillar: null },
+        { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees', pillar: null },
+      ],
+      show_example_projects: false,
+      share_kit: {
+        text: null,
+        hashtags: [],
+        link: '/',
+        buttons: { facebook: true, whatsapp: true, instagram: true, tiktok: true, x: true, linkedin: true, copy: true },
+        flyers: { square: null, tall: null, link: null },
+      },
+      news_sending_enabled: false,
+      project_updates_enabled: false,
+      ai_features_enabled: false,
     });
     assert.equal(DEFAULT_STAFF_TZ, 'Pacific/Guadalcanal');
     assert.equal(settings.SETTING_DEFAULTS.staff_time_zone, config.staffTz);

@@ -17,14 +17,17 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
-import { REGISTRY, REGISTRY_BY_KEY } from '../content/registry.js';
-import { DOCUMENT_CATEGORIES } from '../content/pages/accountability.js';
+import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { cmsMode, helpersFor, httpsHref } from '../services/cms.js';
 import { formatDay } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
 import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
 import { listPublicStories } from '../services/stories.js';
+import { listApprovedUpdates } from '../services/public-safe.js';
 import { publicBoard } from '../services/portal.js';
+import { loadDocuments, reportsPageData } from '../services/public-documents.js';
+import { exampleProjectVisible } from '../services/project-state.js';
+import { getSetting } from '../services/settings.js';
 
 const router = Router();
 
@@ -72,6 +75,16 @@ const PAGES = [
     fallback: 'global.nav.accountability',
     load: (req) => accountabilityData(req),
   },
+  // Reports and documents (final polish R-DOCS, Julian's item 34): the full grouped list
+  // of published public_documents. The foundation wired a stub page (hero and the empty
+  // note); the web/docs lane draws the sections.
+  {
+    path: '/about/reports',
+    view: 'public/reports',
+    page: 'reports',
+    fallback: 'global.nav.reports',
+    load: async (req) => ({ ...(await reportsPageData(req)), figures: await keyFigures() }),
+  },
   // Contact is a plain message form: no kind of inquiry and nothing about money (user
   // request, 2026-12-01). "Help with this project" goes to Get involved instead.
   { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact', extra: { formMode: 'contact' } },
@@ -97,6 +110,10 @@ const PAGES = [
         },
       ),
   },
+  // The share page (final polish R41, call 29): the flyers, the caption, the steps for
+  // each app and the link, where the footer's Instagram and TikTok buttons lead without
+  // JavaScript. Its Open Graph image is the 1200×630 flyer, so a shared link previews it.
+  { path: '/share', view: 'public/share', page: 'share', fallback: 'share.hero.title', extra: { ogFlyer: true } },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
 ];
@@ -186,9 +203,18 @@ function pageLocals(res, keys) {
 //   * Display strings (dates, numbers) are made here so templates only place them;
 //     every fixed word around them is a CMS block (§8.1).
 
-// Example rows are visible only while "show example data" is on (§2.3); the same SQL
-// function the public views use decides, so pages and views never disagree.
-const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
+// Example rows (§2.3, final polish D7). Two switches admit them on the public site:
+// "show example data" (local seeds: every example row, as before) and "Show example
+// projects on the website" (R56: example projects with everything they own, badged).
+// Projects use exampleProjectVisible (src/services/project-state.js); a row that
+// belongs to a project (an entry, a photo, a business, a pin) uses the same rule as the
+// views (v_public_metric_entries, v_business_figures): an example row of a real project
+// shows only with example data on. Totals, the three figures and Donate stay real-only.
+const SHOW_DATA = 'srca_show_example_data()';
+const SHOW_PROJECTS = 'srca_show_example_projects()';
+const ownedRowVisibleSql = (row, project) =>
+  `(${SHOW_DATA} or (not ${row}.is_example and not ${project}.is_example) or (${project}.is_example and ${SHOW_PROJECTS}))`;
+const ownedRowVisible = (row, project) => db.raw(ownedRowVisibleSql(row, project));
 
 const THUMB_PX = 400; // §8.4: thumbnails are 400 px on the long edge (as cms.js)
 
@@ -368,7 +394,7 @@ async function loadProjects({ pillarId, slug } = {}) {
       j.on('bp.project_id', 'p.id').andOnVal('bp.is_published', true);
     })
     .where('p.is_published', true)
-    .andWhere(exampleVisible('p.is_example'))
+    .andWhere(exampleProjectVisible('p.is_example'))
     .modify((q) => {
       if (pillarId) q.where('pl.id', pillarId);
       if (slug) q.where('p.slug', slug);
@@ -409,8 +435,12 @@ async function loadProjects({ pillarId, slug } = {}) {
       'gp.goal_date',
       'gp.goal_value_type',
       'gp.goal_unit',
-      // Whether example data is shown (the setting), for a goal on an example indicator.
-      db.raw('srca_show_example_data() as show_examples'),
+      // Whether example data is shown for this project, for a goal on an example
+      // indicator: the setting, or an example project shown by R56's switch.
+      db.raw(`(${SHOW_DATA} or (p.is_example and ${SHOW_PROJECTS})) as show_examples`),
+      // Only "show example data" (local seeds) keeps the old example behaviour of the
+      // help link; an example project shown on the live site offers none (D7).
+      db.raw(`${SHOW_DATA} as show_example_data`),
       'cm.id as cover_id',
       'cm.width as cover_width',
       'cm.height as cover_height',
@@ -424,11 +454,11 @@ async function loadProjects({ pillarId, slug } = {}) {
       'lp.is_example as latest_is_example',
       db.raw(
         `(mp.id is not null
-          and (srca_show_example_data() or not mp.is_example)
+          and ${ownedRowVisibleSql('mp', 'p')}
           and coalesce(pg.public_approved_report_count, 0) > 0) as featured`,
       ),
       'mp.tour_order',
-      db.raw('case when (srca_show_example_data() or not bp.is_example) then bp.slug end as business_slug'),
+      db.raw(`case when ${ownedRowVisibleSql('bp', 'p')} then bp.slug end as business_slug`),
     )
     .orderByRaw('featured desc, mp.tour_order nulls last, p.name, p.id');
   // Each project's tags (Admin → Projects → Tags), so every card and project page labels
@@ -529,7 +559,9 @@ function toProject(r) {
     photo: photoView(cover),
     featured: Boolean(r.featured),
     businessSlug: r.business_slug ?? null,
-    helpHref: `/get-involved?project=${encodeURIComponent(r.slug)}`,
+    // An example project shown on the live site (R56) takes no help, donation or
+    // follow (D7): no "Help with this project" link.
+    helpHref: r.is_example && !r.show_example_data ? null : `/get-involved?project=${encodeURIComponent(r.slug)}`,
   };
 }
 
@@ -571,10 +603,11 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
   const rows = await db('media as m')
     .join('v_media_public_usable as u', 'u.media_id', 'm.id')
     .join('field_reports as r', 'r.id', 'm.report_id')
+    .join('projects as p', 'p.id', 'r.project_id')
     .where('r.project_id', projectId)
     .andWhere('r.status', 'approved')
     .andWhere('m.kind', 'field_photo')
-    .andWhere(exampleVisible('r.is_example'))
+    .andWhere(ownedRowVisible('r', 'p'))
     .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
     .limit(limit)
     .select('m.id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', db.raw('(m.is_example or r.is_example) as is_example'));
@@ -591,77 +624,27 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
 
 // --- Field updates (the project dashboard's carousel) ---------------------------------
 
-// The entry kinds the carousel can name: each has a project.updates.type.<kind> block
-// (src/content/pages/project.js). Read from the registry, so a kind gets its card as
-// soon as its block is declared.
-const UPDATE_TYPE_PREFIX = 'project.updates.type.';
-const UPDATE_TYPES = REGISTRY.filter((d) => d.key.startsWith(UPDATE_TYPE_PREFIX)).map((d) => d.key.slice(UPDATE_TYPE_PREFIX.length));
-
 /**
  * A project's approved field updates, newest first, for the carousel at the foot of its
  * page (user request, 2026-12-01): when each was made, what kind it was, the numbers it
  * recorded for figures the site publishes, and its photos the website may show. The
  * field worker's note is not shown: nobody reviews it for the public and it can name
- * people. Story entries are left out (stories have their own consent and pages).
+ * people. The query lives in the public-safe projection (src/services/public-safe.js,
+ * D6), shared with project update emails; { site: true } keeps this page's own example
+ * rule. Here it only becomes the page's view model.
  * @param {number} projectId
  * @param {{limit?: number}} [opts]
  */
 async function loadUpdates(projectId, { limit = 24 } = {}) {
-  const reports = await db('field_reports as r')
-    .where({ 'r.project_id': projectId, 'r.status': 'approved' })
-    // Kinds with a public name (project.updates.type.<kind>) only: an entry of any
-    // other kind is left out rather than breaking the page, and stories (no such
-    // block) have their own consent and pages.
-    .whereIn('r.entry_type', UPDATE_TYPES)
-    // A photos-only entry is worth a card only with a photo the website may show.
-    .where((q) =>
-      q.whereNot('r.entry_type', 'photos').orWhereExists(
-        db('media as m').join('v_media_public_usable as u', 'u.media_id', 'm.id').whereRaw('m.report_id = r.id').andWhere('m.kind', 'field_photo'),
-      ),
-    )
-    .andWhere(exampleVisible('r.is_example'))
-    .orderBy([{ column: 'r.visit_date', order: 'desc' }, { column: 'r.reviewed_at', order: 'desc' }])
-    .limit(limit)
-    .select('r.id', 'r.entry_type', 'r.visit_date', 'r.is_example');
-  if (!reports.length) return [];
-  const ids = reports.map((r) => r.id);
-  const [values, media] = await Promise.all([
-    // Through v_public_metrics, like every other public number: public, approved, and
-    // hidden with the rest of the example data when it is off (§2.3). metric_definitions
-    // only supplies the order.
-    db('field_metric_values as v')
-      .join('v_public_metrics as pm', 'pm.id', 'v.metric_definition_id')
-      .join('metric_definitions as md', 'md.id', 'pm.id')
-      .whereIn('v.report_id', ids)
-      .orderByRaw('md.public_order, md.id')
-      .select('v.report_id', 'v.value', 'pm.id as metric_id', 'pm.unit', 'pm.value_type', 'pm.label', 'pm.is_example'),
-    db('media as m')
-      .join('v_media_public_usable as u', 'u.media_id', 'm.id')
-      .whereIn('m.report_id', ids)
-      .andWhere('m.kind', 'field_photo')
-      .orderByRaw('coalesce(m.taken_at, m.created_at), m.id')
-      .select('m.id', 'm.report_id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', 'm.is_example'),
-  ]);
-  return (
-    reports
-      .map((r) => ({
-        id: r.id,
-        type: r.entry_type,
-        dateText: fmtDate(r.visit_date),
-        isExample: Boolean(r.is_example),
-        figures: values
-          .filter((v) => v.report_id === r.id)
-          .map((v) => ({ metricId: v.metric_id, label: v.label, isExample: Boolean(v.is_example), display: formatFigure(v.value, { unit: v.unit, valueType: v.value_type }) })),
-        photos: media
-          .filter((m) => m.report_id === r.id)
-          .map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example })),
-      }))
-      // The photos-only rule above, for every kind (final sweep DP-7): an update is worth
-      // a card only with a photo the website may show or a public figure. An entry whose
-      // numbers are all private would otherwise be a tall empty card whose label
-      // ("Business numbers") promises numbers.
-      .filter((u) => u.photos.length > 0 || u.figures.length > 0)
-  );
+  const updates = await listApprovedUpdates(projectId, { limit, site: true });
+  return updates.map((u) => ({
+    id: u.id,
+    type: u.type,
+    dateText: fmtDate(u.visitDate),
+    isExample: u.isExample,
+    figures: u.figures.map((v) => ({ metricId: v.metricId, label: v.label, isExample: v.isExample, display: formatFigure(v.value, { unit: v.unit, valueType: v.valueType }) })),
+    photos: u.photos.map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt, caption: m.caption, isExample: m.isExample })),
+  }));
 }
 
 // --- Businesses ---------------------------------------------------------------------
@@ -681,8 +664,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
     .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
     .where('bp.is_published', true)
     .andWhere('p.is_published', true)
-    .andWhere(exampleVisible('bp.is_example'))
-    .andWhere(exampleVisible('p.is_example'))
+    .andWhere(ownedRowVisible('bp', 'p'))
     .modify((q) => {
       if (slug) q.where('bp.slug', slug);
       if (projectId) q.where('bp.project_id', projectId);
@@ -700,6 +682,8 @@ async function loadBusinesses({ slug, projectId } = {}) {
       'p.id as project_id',
       'p.slug as project_slug',
       'p.name as project_name',
+      'p.is_example as project_is_example',
+      db.raw(`${SHOW_DATA} as show_example_data`),
       'bf.employees',
       'bf.employees_as_of',
       'bf.employees_is_example',
@@ -736,7 +720,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
       isExample: r.is_example,
       project: { id: r.project_id, slug: r.project_slug, name: r.project_name },
       photo: photoView(photo),
-      helpHref: `/get-involved?project=${encodeURIComponent(r.project_slug)}`,
+      helpHref: r.project_is_example && !r.show_example_data ? null : `/get-involved?project=${encodeURIComponent(r.project_slug)}`,
       employees:
         r.employees == null
           ? null
@@ -764,20 +748,24 @@ async function loadBusinesses({ slug, projectId } = {}) {
 
 // --- Page loaders -------------------------------------------------------------------
 
+/** Whether "show example data" is on (local seeds; off in production, DECISIONS §85). */
+async function exampleDataShown() {
+  const row = await db.first(db.raw('srca_show_example_data() as on'));
+  return Boolean(row?.on);
+}
+
 // --- Our impact ----------------------------------------------------------------------
 
-// The three headline figures, one per area of work (user decision, 2026-12-01). Each is
-// an approved public result, so it shows only once SRCA approves the number for the
-// website and an entry behind it (§2.2); until then it reads 0.
+// The three headline figures (R32, call 17): admins choose each from the tracked public
+// indicators in Website (the key_figures setting, src/services/settings.js). Its default
+// is the three the site always showed, one per area of work:
 //   education  people served by education projects (v_pillar_results' share of
 //              people_served: the children in school through SRCA school fees)
-//   water      Wash stations built (wash_stations_built)
-//   jobs       local employees (employees)
-const KEY_FIGURES = Object.freeze([
-  { id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' },
-  { id: 'water', key: 'impact.figures.water', metric: 'wash_stations_built' },
-  { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees' },
-]);
+//   water      Wash stations built (wash_stations_built), organisation-wide
+//   jobs       local employees (employees), organisation-wide
+// Each is an approved public result, so it shows only once SRCA approves the number for
+// the website and an entry behind it (§2.2); until then it reads 0. Totals views stay
+// real-only whatever the example switches say (D7).
 
 const impactQuerySchema = z.object({
   tag: z
@@ -807,34 +795,49 @@ async function tagsByProject(projectIds) {
 }
 
 /**
- * Our impact: the three headline figures (KEY_FIGURES, one per area of work; the
- * "Results so far" table was removed, 2026-12-01), every published project with its
- * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
- * public/js/site/impact.js then filters in place), and the newest stories.
- * @param {import('express').Request} req
- */
-/**
- * The three headline figures Our impact and Home show (KEY_FIGURES above).
+ * The three headline figures Our impact and Home show, from the key_figures setting
+ * (R32): a slot with a pillar is that pillar's figure (its own indicator, or its share of
+ * an indicator about all of SRCA's work, v_pillar_results); a slot without one is the
+ * organisation-wide figure (v_public_results). Each carries its as-of date (the latest
+ * approved entry behind it), drawn under the figure as the brand guide asks.
  * @param {{results?: Awaited<ReturnType<typeof publicResults>>}} [have] public results
  *   the caller already loaded, so they aren't read twice
  */
-async function keyFigures({ results } = {}) {
+export async function keyFigures({ results } = {}) {
+  const slots = await getSetting('key_figures');
   results ??= await publicResults();
   const pillars = new Map((await db('pillars').select('id', 'key')).map((p) => [p.key, p.id]));
+  const byPillar = new Map();
   return Promise.all(
-    KEY_FIGURES.map(async (f) => {
-      const pool = f.pillar ? (pillars.has(f.pillar) ? await pillarResults(pillars.get(f.pillar)) : []) : results;
+    slots.map(async (f) => {
+      let pool = results;
+      if (f.pillar) {
+        if (!byPillar.has(f.pillar)) byPillar.set(f.pillar, pillars.has(f.pillar) ? pillarResults(pillars.get(f.pillar)) : Promise.resolve([]));
+        pool = await byPillar.get(f.pillar);
+      }
       const r = pool.find((x) => x.key === f.metric) ?? null;
       return {
+        id: f.id,
         key: f.key,
+        metric: f.metric,
+        pillar: f.pillar ?? null,
         value: r ? r.display.number : '0',
-        source: r ? { type: 'metric', id: r.metricId } : { type: 'figure', id: f.id },
+        asOf: r?.asOf ?? null,
+        asOfText: r?.asOfText ?? null,
+        // The editor opens the figure's own panel (which indicator, from which area).
+        source: { type: 'key_figure', id: f.id },
         isExample: Boolean(r?.isExample),
       };
     }),
   );
 }
 
+/**
+ * Our impact: the three headline figures (keyFigures), every published project with its
+ * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
+ * public/js/site/impact.js then filters in place), and the newest stories.
+ * @param {import('express').Request} req
+ */
 async function impactData(req) {
   const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
   const [tags, figures] = await Promise.all([tagsByProject(projects.map((p) => p.id)), keyFigures({ results })]);
@@ -929,48 +932,13 @@ async function aboutData() {
 }
 
 /**
- * Accountability's reports and documents (§6.3, §8.6): published public_documents
- * whose PDF is publicly usable (v_media_public_usable also applies the example rule),
- * grouped by category in DOCUMENT_CATEGORIES order, newest first within a group.
- * Empty groups are left out, so a heading never sits over nothing.
- * In the Website editor (edit mode), documents that are not on the website yet are
- * listed too, marked `isHidden`, so they can be found and published there
- * (DECISIONS "Website editor"); visitors and Preview never see them.
- * @param {{includeHidden?: boolean}} [opts]
+ * Accountability's reports and documents: loadDocuments moved verbatim to
+ * src/services/public-documents.js (final polish R-DOCS, F9 seam), where the web/docs
+ * lane builds the Reports and documents page's data (reportsPageData) beside it.
  */
-async function loadDocuments({ includeHidden = false } = {}) {
-  const published = await db('public_documents as d')
-    .join('v_media_public_usable as u', 'u.media_id', 'd.media_id')
-    .join('media as m', 'm.id', 'd.media_id')
-    .where('d.is_published', true)
-    .orderBy([
-      { column: 'd.published_at', order: 'desc' },
-      { column: 'd.id', order: 'desc' },
-    ])
-    .select('d.id', 'd.title', 'd.category', 'd.period_label', 'd.media_id', 'm.is_example');
-  const hidden = includeHidden
-    ? await db('public_documents as d')
-        .join('media as m', 'm.id', 'd.media_id')
-        .where('d.is_published', false)
-        .whereNull('m.deleted_at')
-        .orderBy([
-          { column: 'd.created_at', order: 'desc' },
-          { column: 'd.id', order: 'desc' },
-        ])
-        .select('d.id', 'd.title', 'd.category', 'd.period_label', 'd.media_id', 'm.is_example')
-    : [];
-  const rows = [...published.map((d) => ({ ...d, isHidden: false })), ...hidden.map((d) => ({ ...d, isHidden: true }))];
-  return DOCUMENT_CATEGORIES.map(({ category }) => ({
-    category,
-    headingKey: `accountability.documents.category_${category}`,
-    documents: rows
-      .filter((d) => d.category === category)
-      .map((d) => ({ id: d.id, title: d.title, period: d.period_label ?? null, href: `/media/${d.media_id}`, isExample: Boolean(d.is_example), isHidden: d.isHidden })),
-  })).filter((g) => g.documents.length > 0);
-}
-
 async function accountabilityData(req) {
-  return { documentGroups: await loadDocuments({ includeHidden: cmsMode(req) === 'edit' }) };
+  // Reports & documents' card for its one document (web-docs request 4).
+  return { documentGroups: await loadDocuments({ includeHidden: cmsMode(req) === 'edit' }), styles: ['/css/reports.css'] };
 }
 
 /**
@@ -994,7 +962,10 @@ async function donateData(req) {
   const link = givingLink(req);
   const projects = await loadProjects();
   // In alphabetical order, like the project list on the other forms (user request, 2026-12-01).
-  const donateProjects = projects.filter((p) => p.featured).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id);
+  // Real projects only: an example project shown on the live site (R56) is never a
+  // donation choice (D7); local seeds with "show example data" keep their examples.
+  const showData = await exampleDataShown();
+  const donateProjects = projects.filter((p) => p.featured && (showData || !p.isExample)).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id);
   return { givingLink: link, donateProjects };
 }
 

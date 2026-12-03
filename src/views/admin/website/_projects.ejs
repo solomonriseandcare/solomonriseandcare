@@ -30,8 +30,10 @@
     </ul>
   </div>
 <% } -%>
-<% if (!projects.length) { -%>
-  <p>No projects yet. Add one in Projects.</p>
+<% if (!projects.length && locals.exampleProjects) { -%>
+  <p data-projects-empty>No real projects yet. The <%= exampleProjects %> example <%= exampleProjects === 1 ? 'project is' : 'projects are' %> shown or hidden on the website with “Show example projects on the website” below.</p>
+<% } else if (!projects.length) { -%>
+  <p data-projects-empty>No projects yet. Add one in Projects.</p>
 <% } else { -%>
   <div class="table-wrap">
     <table class="web-projects__table">
@@ -63,7 +65,14 @@
             <input type="hidden" name="rows[<%= p.id %>][focalY]" value="<%= fy %>" data-focal="y">
             <input type="hidden" name="rows[<%= p.id %>][focalXWas]" value="<%= fxWas %>">
             <input type="hidden" name="rows[<%= p.id %>][focalYWas]" value="<%= fyWas %>">
+<%# Without JavaScript the link goes to the project's Website section; a Website
+    editor cannot open Projects (D4), so for them it is a stand-in that
+    editor-projects.js turns into the Framing button (nothing to follow without JS). -%>
+<% if (locals.canOpenProjects) { -%>
             <a class="web-projects__frame" href="/admin/projects/<%= p.id %>#website" data-frame-picture data-src="/media/<%= p.thumbMediaId %>?size=thumb" data-project-name="<%= p.name %>" data-is-cover="<%= p.thumbIsCover ? '1' : '' %>">Framing<span class="visually-hidden">: <%= p.name %></span></a>
+<% } else { -%>
+            <span class="web-projects__frame" hidden data-frame-picture data-src="/media/<%= p.thumbMediaId %>?size=thumb" data-project-name="<%= p.name %>" data-is-cover="<%= p.thumbIsCover ? '1' : '' %>">Framing<span class="visually-hidden">: <%= p.name %></span></span>
+<% } -%>
 <% } -%>
 <% } else { -%>
             <span class="web-projects__thumb web-projects__thumb--none"></span>

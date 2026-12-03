@@ -3,7 +3,7 @@
 //   1. Field staff post evidence from the phone: a photo of a person who agreed to
 //      photos, and a number the public site reports.
 //   2. Nothing about it is public yet: not the number, not the photo (§2.2, §2.5).
-//   3. An editor approves it (§9.7).
+//   3. A second admin approves it (§9.7; since R23 the Website editor opens only the Website).
 //   4. The approved, dated data updates the project's goal ("17 of 40 people reached",
 //      brief 2.3.5: approved entries only) and the public site: the Our impact figure
 //      and its "As of" date, the project card's photo, the project page's figure and
@@ -25,6 +25,7 @@
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
+import { addAccount } from './helpers/accounts.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp, openMenuItem, currentScreen } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, setGoal, staffSession, withdrawConsent } from './helpers/admin.js';
@@ -72,7 +73,9 @@ test('an approved field entry updates the project card and Our impact with its d
   const fieldUser = testUser('field2');
 
   const admin = await staffSession(browser, 'admin', { baseURL });
-  const editor = await staffSession(browser, 'editor', { baseURL });
+  // R23: entries are reviewed by admins now; a second admin account plays the reviewer.
+  addAccount('loopreviewer', { roles: ['admin'], displayName: 'Test Loop Reviewer' });
+  const editor = await staffSession(browser, 'loopreviewer', { baseURL });
   try {
     let project;
     let checkinId;
@@ -161,7 +164,7 @@ test('an approved field entry updates the project card and Our impact with its d
       expect((await readProgress(projectCard(page, project.id))).value).toBe(0);
     });
 
-    await test.step('an editor approves the entry and its photo', async () => {
+    await test.step('a second admin approves the entry and its photo', async () => {
       await approveEntry(editor.page, { projectId: project.id, reportId, photoIds: [photo.id] });
     });
 

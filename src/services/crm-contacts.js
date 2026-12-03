@@ -5,9 +5,8 @@
 // main entry. An email address belongs to one contact only (unique, compared lower-cased),
 // so every website form finds the same contact by ANY of its addresses
 // (findContactByEmail, used by the intake in services/crm.js and the University board's
-// portal). Nothing detects duplicates automatically: staff tick two contacts and Merge,
-// which runs the SQL function srca_crm_merge in one transaction (it moves every child row
-// and refuses if anything would still point at the merged contact).
+// portal). Nothing detects duplicates automatically. (The screens' way of joining two
+// contacts was removed in the final polish, R7; the database function stays.)
 //
 // crm_contacts holds the people who wrote in; inquiries and applications point at one.
 // Their email/phone are kept in step with the lists here (an address staff remove becomes
@@ -15,7 +14,9 @@
 //
 // Privacy: audit_log never holds a name, address, phone number or notes (auditableChange);
 // "Delete" removes the contact and everything they sent, for good (admins, fresh sign-in
-// code, see routes/admin/inquiries-contacts.js).
+// code, see routes/admin/inquiries-contacts.js). "Archive" (final polish R7, D2) hides a
+// contact from the list until "Show archived" is ticked; it is kept whole and changes no
+// email the person asked for.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -40,7 +41,6 @@ import {
   formText,
   idOf,
   likeTerm,
-  listing,
   lockRecord,
   nameOf,
   optionalText,
@@ -102,7 +102,11 @@ export async function personForIntake(trx, recordId, { name, email, phone = null
       const patch = claimed ? { name, phone, role_title: role } : {};
       if (!claimed && !person.phone && phone) patch.phone = phone;
       if (!claimed && !person.role_title && role) patch.role_title = role;
-      if (newsletter && !person.newsletter_opt_in) Object.assign(patch, { newsletter_opt_in: true, newsletter_opt_in_at: trx.fn.now() });
+      // A form's tick is the person's own yes (email-mail requests 13): not an earlier staff
+      // member's spoken yes.
+      if (newsletter && !person.newsletter_opt_in) {
+        Object.assign(patch, { newsletter_opt_in: true, newsletter_opt_in_at: trx.fn.now(), newsletter_opt_in_source: 'form', newsletter_opt_in_by: null });
+      }
       if (Object.keys(patch).length) await trx('crm_contacts').where({ id: person.id }).update({ ...patch, updated_at: trx.fn.now() });
     }
     return { contactId: person.id, newPerson: false };
@@ -209,12 +213,17 @@ const SPAM_ONLY = `(coalesce(${MADE_BY_ITS_FIRST_INQUIRY}, false) and not exists
  * Contacts, newest heard from first. `q` finds a name, any email, any person's name or
  * a phone number (by its digits).
  */
-export async function listContacts({ q = '', page = 1 } = {}) {
+export async function listContacts({ q = '', page = 1, archived = false } = {}) {
   const term = String(q ?? '').trim().slice(0, 100);
   const digits = phoneDigits(term);
   const pageNo = Math.max(1, Math.min(10_000, Number(page) || 1));
+  const withArchived = archived === true;
   const base = db('crm_records as r')
     .whereRaw(`not ${SPAM_ONLY}`)
+    .modify((qb) => {
+      // Archived contacts (R7) are left out unless "Show archived" is ticked.
+      if (!withArchived) qb.whereNull('r.archived_at');
+    })
     .modify((qb) => {
       if (!term) return;
       const like = likeTerm(term);
@@ -242,6 +251,7 @@ export async function listContacts({ q = '', page = 1 } = {}) {
       'r.relationship_type',
       'r.status',
       'r.is_example',
+      'r.archived_at',
       'r.created_at',
       'me.email as main_email',
       db.raw('(select count(*) from inquiries i where i.record_id = r.id and not i.is_spam)::int as inquiry_count'),
@@ -265,11 +275,13 @@ export async function listContacts({ q = '', page = 1 } = {}) {
       inquiryCount: r.inquiry_count,
       lastHeardAt: r.last_heard_at ?? r.created_at,
       isExample: r.is_example,
+      isArchived: Boolean(r.archived_at),
     })),
     total: count,
     page: pageNo,
     pageCount: Math.max(1, Math.ceil(count / CONTACTS_PAGE_SIZE)),
     q: term,
+    archived: withArchived,
   };
 }
 
@@ -305,6 +317,8 @@ export async function getContactDetail(id, { user = null } = {}) {
     notes: r.notes ?? '',
     updatedAt: new Date(r.updated_at).toISOString(),
     isExample: r.is_example,
+    isArchived: Boolean(r.archived_at),
+    archivedAt: r.archived_at,
     recordKind: r.record_kind,
     emails: emails.map((e) => ({ id: e.id, email: e.email, isPrimary: e.is_primary })),
     phones: phones.map((p) => ({ id: p.id, phone: p.phone, isPrimary: p.is_primary })),
@@ -348,7 +362,7 @@ export async function contactHistory(recordId, { limit = 200, user = null } = {}
       .where('n.record_id', recordId)
       .orderBy([{ column: 'n.created_at', order: 'desc' }, { column: 'n.id', order: 'desc' }])
       .limit(limit)
-      .select('n.id', 'n.kind', 'n.body', 'n.created_at', 'n.inquiry_id', db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as author")),
+      .select('n.id', 'n.kind', 'n.body', 'n.created_at', 'n.inquiry_id', 'n.board_only', db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as author")),
     board
       ? db('applications as a')
           .join('open_problems as p', 'p.id', 'a.problem_id')
@@ -358,7 +372,9 @@ export async function contactHistory(recordId, { limit = 200, user = null } = {}
           .select('a.id', 'a.submitted_at', 'p.title')
       : [],
   ]);
-  const notes = board ? allNotes : allNotes.filter((n) => !isBoardNote(n.kind, n.body));
+  // R55: a note the board marked board_only (its decisions) is for board.view only; the
+  // wording rule (isBoardNote) still covers notes written before the flag.
+  const notes = board ? allNotes : allNotes.filter((n) => !n.board_only && !isBoardNote(n.kind, n.body));
   const items = [];
   for (const i of inquiries) {
     const kind = labels.get(i.type_key) ?? i.type_key;
@@ -417,7 +433,7 @@ const createSchema = z
   })
   .transform((v) => ({ ...v, region: v.countryCode === US_COUNTRY_CODE ? v.region : null, email: v.email ? normalizeEmail(v.email) : null }));
 
-/** An address already on another contact: a friendly 409 naming them (with a merge in mind). */
+/** An address already on another contact: a friendly 409 naming them. */
 async function assertEmailFree(conn, email, { exceptRecordId = null, field = 'email' } = {}) {
   const q = conn('crm_contact_emails as e').join('crm_records as r', 'r.id', 'e.record_id').where('e.email', email);
   if (exceptRecordId) q.whereNot('e.record_id', exceptRecordId);
@@ -428,7 +444,7 @@ async function assertEmailFree(conn, email, { exceptRecordId = null, field = 'em
     taken = await p.first('r.id', 'r.display_name');
   }
   if (taken) {
-    throw new HttpError(409, 'email_taken', `This address already belongs to ${taken.display_name}. An address can belong to one contact only: if they are the same, merge the two contacts.`, {
+    throw new HttpError(409, 'email_taken', `This address already belongs to ${taken.display_name}. An address can belong to one contact only: remove it from that contact first.`, {
       field,
       otherId: taken.id,
     });
@@ -677,93 +693,31 @@ async function savePhones(trx, rid, v, changed) {
 }
 
 // ---------------------------------------------------------------------------------
-// Merge
+// Archive (final polish R7, D2)
 
-const MERGE_PICK = 'Tick two contacts to merge them.';
-
-function twoIds(ids) {
-  const list = [...new Set([].concat(ids ?? []).map(String))].filter((x) => /^\d{1,15}$/.test(x)).map(Number);
-  if (list.length !== 2) throw new HttpError(422, 'pick_two', MERGE_PICK, { field: 'ids' });
-  return list;
-}
-
-/** The merge panel: both contacts, every email (with whose), totals. */
-export async function mergePreview(ids) {
-  const [a, b] = twoIds(ids);
-  const labels = await kindLabels();
-  const records = await db('crm_records as r')
-    .whereIn('r.id', [a, b])
-    .select(
-      'r.id',
-      'r.display_name',
-      'r.relationship_type',
-      'r.status',
-      db.raw('(select count(*) from inquiries i where i.record_id = r.id)::int as inquiry_count'),
-      db.raw('(select count(*) from applications x where x.record_id = r.id)::int as application_count'),
-    );
-  if (records.length !== 2) throw new HttpError(404, 'not_found', NOT_FOUND);
-  const ordered = [a, b].map((id) => records.find((r) => r.id === id));
-  const [emails, phones] = await Promise.all([
-    db('crm_contact_emails').whereIn('record_id', [a, b]).orderBy([{ column: 'is_primary', order: 'desc' }, { column: 'id' }]).select('id', 'email', 'is_primary', 'record_id'),
-    db('crm_contact_phones').whereIn('record_id', [a, b]).orderBy('id').select('phone', 'record_id'),
-  ]);
-  const sortedEmails = [...emails].sort((x, y) => (x.record_id === a ? 0 : 1) - (y.record_id === a ? 0 : 1));
-  return {
-    contacts: ordered.map((r) => ({
-      id: r.id,
-      name: r.display_name,
-      kindLabel: labels.get(r.relationship_type) ?? r.relationship_type,
-      statusLabel: STATUS_LABELS[r.status] ?? r.status,
-      inquiryCount: r.inquiry_count,
-      applicationCount: r.application_count,
-    })),
-    emails: sortedEmails.map((e) => ({ id: e.id, email: e.email, isPrimary: e.is_primary, contactId: e.record_id })),
-    phones: phones.map((p) => ({ phone: p.phone, contactId: p.record_id })),
-    inquiryTotal: ordered.reduce((n, r) => n + r.inquiry_count, 0),
-    applicationTotal: ordered.reduce((n, r) => n + r.application_count, 0),
-    defaultMainEmailId: emails.find((e) => e.record_id === a && e.is_primary)?.id ?? sortedEmails[0]?.id ?? null,
-  };
-}
-
-/**
- * Merge two contacts: everything on `otherId` ends up on `keepId` (whose name, kind and
- * status stay), with `mainEmailId` as the main email. One transaction: the SQL function
- * srca_crm_merge moves every child row, then the timeline note and the audit row.
- */
-export async function mergeContacts({ keepId, otherId, mainEmailId = null }, opts = {}) {
-  const keep = idOf(keepId);
-  const other = idOf(otherId);
-  if (keep === other) throw new HttpError(422, 'pick_two', 'Choose two different contacts to merge.', { field: 'keep' });
-  const main = mainEmailId === null || mainEmailId === undefined || mainEmailId === '' ? null : idOf(mainEmailId, 'Choose the main email again.');
+/** Archive one contact: hidden from the list until "Show archived", kept whole, reversible. */
+export async function archiveContact(id, opts = {}) {
+  const rid = idOf(id);
   const actor = actorOf(opts);
   return db.transaction(async (trx) => {
-    const names = await trx('crm_records').whereIn('id', [keep, other]).select('id', 'display_name');
-    const otherName = names.find((n) => n.id === other)?.display_name;
-    let result;
-    try {
-      ({
-        rows: [{ result }],
-      } = await trx.raw('select srca_crm_merge(?::bigint, ?::bigint, ?::bigint) as result', [keep, other, main]));
-    } catch (err) {
-      const message = String(err?.message ?? '').replace(/^.*srca_crm_merge: /s, '');
-      if (err?.code === 'P0002') throw new HttpError(404, 'not_found', NOT_FOUND);
-      if (err?.code === '22023') throw new HttpError(422, 'merge_refused', message.charAt(0).toUpperCase() + message.slice(1) + '.', { field: /main email/.test(message) ? 'mainEmail' : 'keep' });
-      throw err;
-    }
-    const parts = [
-      result.inquiries ? plural(result.inquiries, 'inquiry', 'inquiries') : null,
-      result.applications ? plural(result.applications, 'university application') : null,
-      result.emails ? plural(result.emails, 'email') : null,
-      result.phones ? plural(result.phones, 'phone number') : null,
-    ].filter(Boolean);
-    await addTimelineNote(trx, {
-      recordId: keep,
-      authorId: actor?.id ?? null,
-      kind: 'system',
-      body: `${nameOf(actor)} merged “${otherName}” into this contact${parts.length ? `: ${listing(parts)} moved here` : ''}.`,
-    });
-    await audit(auditRequest(opts.req, actor), { action: 'crm.merge', entityType: 'crm_record', entityId: keep, before: { mergedRecordId: other }, after: result }, trx);
-    return { keepId: keep, ...result };
+    const rec = await lockRecord(trx, rid);
+    if (rec.archived_at) throw new HttpError(422, 'skipped', 'This contact is already archived.', { reason: 'already archived', field: '_form' });
+    await trx('crm_records').where({ id: rid }).update({ archived_at: trx.fn.now(), archived_by: actor?.id ?? null, updated_at: trx.fn.now() });
+    await audit(auditRequest(opts.req, actor), { action: 'crm.record_archive', entityType: 'crm_record', entityId: rid, after: { recordId: rid } }, trx);
+    return { archived: true };
+  });
+}
+
+/** Unarchive one contact: back in the list. */
+export async function unarchiveContact(id, opts = {}) {
+  const rid = idOf(id);
+  const actor = actorOf(opts);
+  return db.transaction(async (trx) => {
+    const rec = await lockRecord(trx, rid);
+    if (!rec.archived_at) throw new HttpError(422, 'skipped', 'This contact is not archived.', { reason: 'not archived', field: '_form' });
+    await trx('crm_records').where({ id: rid }).update({ archived_at: null, archived_by: null, updated_at: trx.fn.now() });
+    await audit(auditRequest(opts.req, actor), { action: 'crm.record_unarchive', entityType: 'crm_record', entityId: rid, after: { recordId: rid } }, trx);
+    return { archived: false };
   });
 }
 
@@ -833,7 +787,7 @@ export async function deleteContact(id, { reason = null } = {}, opts = {}) {
     const rec = await lockRecord(trx, rid);
     const applications = Number((await trx('applications').where({ record_id: rid }).count({ n: '*' }))[0].n);
     if (applications) {
-      throw new HttpError(409, 'has_applications', `${rec.display_name} applied to the University board (${plural(applications, 'application')}). The board keeps those: delete them in Data → Tables → Applications first.`);
+      throw new HttpError(409, 'has_applications', `${rec.display_name} applied to the University board (${plural(applications, 'application')}). The board keeps those: delete them in Data → Tables → Applications first.`, { reason: 'has university applications' });
     }
     const addresses = await contactAddresses(trx, rid);
     const inquiryIds = (await trx('inquiries').where({ record_id: rid }).select('id')).map((x) => x.id);

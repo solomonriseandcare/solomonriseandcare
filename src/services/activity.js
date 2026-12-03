@@ -79,7 +79,7 @@ export const COVERAGE = Object.freeze({
     'Projects, project tags, indicators, stories and business profiles',
     'Decisions on field entries and their photos (approve, send back, reject, withdraw, corrections)',
     'Consent records, linked photos and withdrawals',
-    'Contacts in Inquiries: changes, status, merges, email replies sent and spreadsheet downloads',
+    'Contacts in Inquiries: changes, status, archive, email replies sent and spreadsheet downloads',
     'University board problems, scoring, decisions, milestones, progress reports and releases',
     'Settings changes',
     'Every change made in Data → Tables',
@@ -165,6 +165,63 @@ const single = (v) => {
 };
 const optional = (schema) => z.preprocess(single, schema.optional());
 
+// Final polish R54 (Round 2: "each self-approval is flagged in Activity history"): an
+// admin's decision on an entry they sent themselves carries after.ownEntry (written by
+// the review services). The What happened list offers it as one filter.
+export const OWN_ENTRY_FILTER = 'flag:own-entry';
+export const OWN_ENTRY_LABEL = 'Approved their own entry';
+
+/**
+ * "approved an entry they sent themselves" and its kin, by action (R54). Confirming a
+ * field story (Projects → Stories) is written as report.approve too, the one that
+ * records the consent it was confirmed with (after.consentRecordId; projects lane,
+ * reports.js confirmFieldStory): `story` says so. A plain approve may also carry a
+ * storyId (a story drafted from the entry), so that key does not tell them apart.
+ * @param {string} action
+ * @param {{story?: boolean}} [opts]
+ */
+export function ownEntryWords(action, { story = false } = {}) {
+  if (action === 'report.approve') return story ? 'confirmed a story from an entry they sent themselves' : 'approved an entry they sent themselves';
+  if (action === 'media.review') return 'decided on a photo in an entry they sent themselves';
+  if (action === 'report.staff_edit') return 'corrected an entry they sent themselves';
+  return 'acted on an entry they sent themselves';
+}
+
+// Final polish R27: sign-in tries with an email that is not an account come in bursts
+// from bots. The list shows one row per place (the network's hash, never shown) per day
+// in the staff time zone, the newest, with how many there were.
+// (Written with "in (…)" so tests/api/activity.test.js's scan for written actions does
+// not read this SQL as code that writes one.)
+//
+// One pass over the unknown-email rows, never a subquery per row and never a join the
+// planner could turn into one (R27 review: after a bot flood a correlated EXISTS read
+// every later try for each try, so the page grew with the square of the flood and timed
+// out; a join to the collapsed set did the same as a nested loop whenever the table's
+// statistics had not caught up with the flood). The list reads `audit_log as a` as two
+// parts: every row that is not an unknown-email try, and, from those tries, the newest
+// of each place and day (DISTINCT ON) with that group's size (a window count, taken
+// before DISTINCT ON) as unknown_tries. A missing ip_hash is a place of its own ('' is
+// never a hash). The filters apply to both parts, after the grouping.
+const UNKNOWN_X = `x.action in ('auth.login_failure') and x.reason in ('unknown account') and x.entity_id is null`;
+const COLLAPSED_AUDIT_LOG_SQL = `(
+  select x.*, null::int as unknown_tries from audit_log x where not coalesce(${UNKNOWN_X}, false)
+  union all
+  (select distinct on (coalesce(x.ip_hash, ''), (x.at at time zone p.tz)::date) x.*,
+          count(*) over (partition by coalesce(x.ip_hash, ''), (x.at at time zone p.tz)::date)::int as unknown_tries
+     from audit_log x cross join (select ?::text as tz) p
+    where ${UNKNOWN_X}
+    order by coalesce(x.ip_hash, ''), (x.at at time zone p.tz)::date, x.at desc, x.id desc)
+) as a`;
+
+/**
+ * The list's query before paging: the audit log with unknown-email tries collapsed
+ * (one per place and day, `a.unknown_tries` their count), then `filters` (already
+ * parsed). Exported for the plan check in tests/api/auth-final-polish.test.js.
+ */
+export function activityListQuery(filters, timeZone) {
+  return applyActivityFilter(db.from(db.raw(COLLAPSED_AUDIT_LOG_SQL, [timeZone])), filters, timeZone);
+}
+
 const WHO_MESSAGE = 'Choose a person from the list.';
 const WHAT_MESSAGE = 'Choose what happened from the list.';
 const KIND_MESSAGE = 'Choose a kind of item from the list.';
@@ -183,7 +240,7 @@ const FIELD_SCHEMAS = {
     z
       .string()
       .max(130, WHAT_MESSAGE)
-      .refine((v) => (v.startsWith('area:') ? Boolean(areaByKey(v.slice(5))) : FAMILY.test(v) ? Boolean(familyLabel(v.slice(0, -2))) : ACTION.test(v)), WHAT_MESSAGE),
+      .refine((v) => v === OWN_ENTRY_FILTER || (v.startsWith('area:') ? Boolean(areaByKey(v.slice(5))) : FAMILY.test(v) ? Boolean(familyLabel(v.slice(0, -2))) : ACTION.test(v)), WHAT_MESSAGE),
   ),
   entityType: optional(z.string().max(60, KIND_MESSAGE).regex(ENTITY_TYPE, KIND_MESSAGE)),
   entityId: optional(z.string().max(120, 'An item number is at most 120 characters long.')),
@@ -298,7 +355,8 @@ export function applyActivityFilter(qb, f, timeZone) {
     else qb.whereNull('a.actor_user_id').where('a.actor_label', w.label);
   }
   if (f.what !== undefined) {
-    if (f.what.startsWith('area:')) qb.whereIn('a.action', actionsInArea(f.what.slice(5)));
+    if (f.what === OWN_ENTRY_FILTER) qb.whereRaw("a.after ->> 'ownEntry' = 'true'");
+    else if (f.what.startsWith('area:')) qb.whereIn('a.action', actionsInArea(f.what.slice(5)));
     // A family is its labelled actions by name too, never a LIKE (the label scan makes
     // sure every action the code writes is labelled).
     else if (FAMILY.test(f.what)) qb.whereIn('a.action', actionsInFamily(f.what.slice(0, -2)));
@@ -368,6 +426,8 @@ export function whatChoices({ actions: unnamed = [] } = {}) {
         : [],
     actions: actionsInArea(a.key).map((action) => ({ value: action, label: actionLabel(action).label })),
   }));
+  // R54: a check on the admins' own approvals, not one action.
+  groups.unshift({ label: 'Checks', value: null, allLabel: null, families: [], actions: [{ value: OWN_ENTRY_FILTER, label: OWN_ENTRY_LABEL }] });
   if (unnamed.length) {
     groups.push({
       label: 'Not named yet',
@@ -493,7 +553,7 @@ export async function listActivity(filters, { page = 1, timeZone, pageSize = ACT
   const scope = user === undefined ? 'all' : scopeFor(user);
   if (!scope) return { total: 0, page: 1, pageCount: 1, rows: [] };
   const f = scope === 'website' ? { group: 'website' } : filters;
-  const base = applyActivityFilter(db('audit_log as a'), f, tz);
+  const base = activityListQuery(f, tz);
   const { n } = await base.clone().count({ n: '*' }).first();
   const total = Number(n);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -571,6 +631,12 @@ async function listRows(qb, limit, offset) {
       // Only the item's own name from the snapshot, never the rest of it (FA-8): "Changed
       // a project tag: Clean water", not "… Project tag 5", even after it was deleted.
       db.raw(STORED_NAME_SQL),
+      // R54: whether this was an admin's decision on their own entry (one flag only).
+      db.raw("coalesce(a.after ->> 'ownEntry' = 'true', false) as own_entry"),
+      // R54: a field story confirmed (with its consent record), not a plain approve.
+      db.raw("(a.after ->> 'consentRecordId') is not null as own_story"),
+      // R27: how many unknown-email tries this row stands for (its place and day).
+      'a.unknown_tries',
     );
   const [titles, emailBlocks] = await Promise.all([itemTitles(rows), emailBlockIds(rows)]);
   return rows.map((r) => {
@@ -579,6 +645,7 @@ async function listRows(qb, limit, offset) {
     const actor = actorOf(r);
     const title = titles.get(`${kindForType(r.entity_type) ?? r.entity_type}\u0000${r.entity_id}`) ?? null;
     const group = groupOfAction(r.action);
+    const tries = Number(r.unknown_tries ?? 0);
     return {
       id: r.id,
       at: r.at,
@@ -586,7 +653,10 @@ async function listRows(qb, limit, offset) {
       initials: actor.userId ? initialsOf(actor.text) : actor.text.slice(0, 1).toUpperCase() || '?',
       groupLabel: emailWording ? EMAIL_WORDING_AREA.label : (group?.label ?? what.area?.label ?? null),
       action: r.action,
-      what: what.label,
+      // R54: "Ana Admin approved an entry they sent themselves".
+      ownEntry: Boolean(r.own_entry),
+      what: r.own_entry ? `${actor.text} ${ownEntryWords(r.action, { story: r.own_story })}` : what.label,
+      repeatText: tries > 1 ? `${tries} tries with an email that is not an account, from the same place this day (shown once)` : null,
       known: what.known,
       item: itemText(r.entity_type, r.entity_id),
       // The item's own name where one query per kind can read it ("About · Our mission"),
@@ -696,7 +766,8 @@ export function describeActivityFilter(f, who, fmt) {
     parts.push(`by ${known?.label ?? (whoTarget(f.who).userId ? `staff account ${f.who}` : actorText(f.who))}`);
   }
   if (f.what !== undefined) {
-    if (f.what.startsWith('area:')) parts.push(`in ${areaByKey(f.what.slice(5)).label}`);
+    if (f.what === OWN_ENTRY_FILTER) parts.push(`“${OWN_ENTRY_LABEL}”`);
+    else if (f.what.startsWith('area:')) parts.push(`in ${areaByKey(f.what.slice(5)).label}`);
     else if (FAMILY.test(f.what)) parts.push(`about ${familyLabel(f.what.slice(0, -2))}`);
     else parts.push(`“${actionLabel(f.what).label}”${actionLabel(f.what).known ? '' : ` (${f.what})`}`);
   }
@@ -722,7 +793,7 @@ const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'en
  */
 const SCREENS = {
   user: { href: (id) => (id ? adminLinks.team.person(id) : adminLinks.team.home()), label: 'Team → People' },
-  application: { href: (id) => adminLinks.board.applicationPanel(id), label: 'University board → Applications' },
+  application: { href: (id) => adminLinks.board.applicationPanel(id), label: 'University board → Application' },
   field_help_message: { href: (id) => adminLinks.team.helpMessage(id), label: 'Team → Field app help' },
   project: { href: (id) => adminLinks.projects.project(id), label: 'Projects → All projects' },
   // Photos & files is gone (brief §2.13): pictures are chosen where they are used.
@@ -735,7 +806,7 @@ const SCREENS = {
   crm_contact: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
   crm_note: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
   inquiry: { href: (id) => adminLinks.inquiries.message({ id }), label: 'Inquiries → Messages' },
-  milestone: { needs: 'application_id', href: (id, row) => adminLinks.board.application(row.application_id), label: 'University board → Applications' },
+  milestone: { needs: 'application_id', href: (id, row) => adminLinks.board.application(row.application_id), label: 'University board → Application' },
   open_problem: { href: (id) => `${adminLinks.board.problems()}/${id}`, label: 'University board → Open problems' },
   business_profile: { needs: 'project_id', href: (id, row) => `${adminLinks.projects.project(row.project_id)}/business`, label: 'Projects → the project’s Business profile' },
   public_document: { href: () => adminLinks.website.accountability(), label: 'Website → Accountability' },

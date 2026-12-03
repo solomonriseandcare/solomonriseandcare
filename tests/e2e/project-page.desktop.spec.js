@@ -2,7 +2,8 @@
 // saves through the page; the section list jumps on click (focus lands on the section's
 // heading) and follows the scroll (aria-current="location"); "+ Add team member" moves a
 // person onto the team and Save keeps them; a goal saves; the Check-ins section changes
-// its first check-in (the friendly name follows), adds a Photos one and removes it again;
+// its first check-in (the friendly name follows), adds an Entry with Photos needed (R21:
+// no Photos type) and removes it again;
 // All projects shows the goal bar; and the screens pass axe and the target size check at
 // desktop width.
 
@@ -50,14 +51,21 @@ test('set up a project on its page, then find it in All projects', async ({ brow
     await page.waitForURL((url) => url.pathname === `/admin/projects/${id}`);
     await expect(page.locator('#proj-goal-bar-label')).toContainText('0 of 150');
 
-    // Check-ins: the first one every 2 weeks (its friendly name follows), a Photos one
-    // added beside it, then removed again; the first stays.
+    // Check-ins: the first one every 2 weeks (its friendly name follows), an Entry
+    // asking for 2 photos added beside it (R21), then removed again; the first stays.
     const { ruleId } = await setSchedule(page, id, { every: 'two_weeks' });
     const [rule] = await query('select schedule, interval_count, name from project_checkin_rules where id = $1', [ruleId]);
     expect(rule).toEqual({ schedule: 'weekly', interval_count: 2, name: 'Update every 2 weeks' });
-    const { ruleId: photosId } = await addCheckinRow(page, id, { type: 'photos', every: 'three_months' });
+    await expect(page.locator('#ckType-1 option')).toHaveText(['Entry', 'Story']);
+    const { ruleId: photosId } = await addCheckinRow(page, id, { type: 'entry', photos: 2, every: 'three_months' });
     const [photos] = await query('select name, entry_type, schedule, photos_required, is_active from project_checkin_rules where id = $1', [photosId]);
-    expect(photos).toEqual({ name: 'Photos every 3 months', entry_type: 'visit', schedule: 'quarterly', photos_required: 1, is_active: true });
+    expect(photos).toEqual({ name: 'Update every 3 months', entry_type: 'visit', schedule: 'quarterly', photos_required: 2, is_active: true });
+    await expect(page.locator('#ckPhotos-2')).toHaveValue('2');
+    // Photos needed belongs to an Entry: a Story hides it.
+    await page.locator('#ckType-2').selectOption('story');
+    await expect(page.locator('#ckPhotos-2')).toBeHidden();
+    await page.locator('#ckType-2').selectOption('entry');
+    await expect(page.locator('#ckPhotos-2')).toBeVisible();
     await expect(page.locator('[data-ck-row]')).toHaveCount(2);
     await expect(page.locator('#ckStart-1')).toHaveValue(today);
     await page.locator('#ckEvery-2').selectOption('once');
@@ -66,7 +74,7 @@ test('set up a project on its page, then find it in All projects', async ({ brow
     await expect(page.locator('[data-ck-row]').nth(1)).toHaveClass(/is-removed/);
     await page.locator('.proj-savebar button[type="submit"]').click();
     await page.waitForURL((url) => url.pathname === `/admin/projects/${id}`);
-    await expect(page.locator('.toast__text').first()).toContainText('“Photos every 3 months” was removed; its past check-ins are kept.');
+    await expect(page.locator('.toast__text').first()).toContainText('“Update every 3 months” was removed; its past check-ins are kept.');
     await expect(page.locator('[data-ck-row]')).toHaveCount(1);
     expect((await query('select id from project_checkin_rules where project_id = $1 and is_active order by id', [id])).map((r) => Number(r.id))).toEqual([ruleId]);
 

@@ -16,10 +16,10 @@ const FOOT = 'Footer';
 const NAV_HELP = 'Menu wording only. Where the item goes is fixed so the menu always works.';
 
 /** Short helper so each menu label reads as one line below. */
-const navLabel = (key, label, text, maxLength = 30) => ({
+const navLabel = (key, label, text, maxLength = 30, section = TOP) => ({
   key: `global.nav.${key}`,
   page: PAGE,
-  section: TOP,
+  section,
   label,
   type: 'text',
   default: text,
@@ -54,11 +54,11 @@ export const blocks = [
     section: TOP,
     label: 'Logo in the top bar',
     type: 'image',
-    default: { src: '/brand/v1/logo-icon-white.svg', alt: '', width: 40, height: 40, decorative: true },
-    help: 'The top bar is dark, so use a light (white) version of the logo. The site name is written beside it.',
+    default: { src: '/brand/v1/logo-full-white.svg', alt: '', width: 596, height: 170, decorative: true },
+    help: 'The top bar is dark, so use the white full logo (at least 180 px wide, brand guide). Its name is the link’s text.',
   },
   // The accent colour (§6.4, §8.6), served as /brand.css, which checks its contrast
-  // before using it and falls back to coral otherwise (services/cms.js with
+  // before using it and falls back to the default (Forest Green, D12) otherwise (services/cms.js with
   // public/js/admin/accent.js). A text block so it is versioned and published like any
   // other website change; it is edited in Website → Header & footer, and Publish refuses
   // a colour whose buttons would be hard to read (services/approvals-website.js).
@@ -68,10 +68,10 @@ export const blocks = [
     section: 'Brand',
     label: 'Accent colour',
     type: 'text',
-    default: '#ff6b57',
+    default: '#287a57',
     maxLength: 7,
     required: true,
-    help: 'A colour code like #ff6b57. Publishing checks that buttons stay readable.',
+    help: 'A colour code like #287a57 (the brand’s Forest Green). Publishing checks that buttons stay readable.',
   },
   {
     key: 'global.brand.short_name',
@@ -122,15 +122,20 @@ export const blocks = [
   navLabel('about', 'Menu item: About (also the first item in its menu)', 'About'),
   navLabel('impact', 'Menu item under About: Our impact', 'Our impact'),
   navLabel('accountability', 'Menu item under About: Accountability', 'Accountability'),
+  navLabel('reports', 'Menu item under About: Reports and documents', 'Reports and documents'),
   navLabel('contact', 'Menu item under About: Contact', 'Contact'),
   navLabel('get_involved', 'Menu item: Get involved', 'Get involved'),
   navLabel('donate', 'Menu item under Get involved: Donate', 'Donate'),
   navLabel('universities', 'Menu item under Get involved: University project board', 'University project board'),
-  navLabel('login', 'Menu item for staff to sign in', 'Log in'),
-  navLabel('admin', 'Menu item staff see instead of "Log in" once signed in', 'Admin'),
+  // The account link moved from the top bar to the end of the footer links (final
+  // polish R37, Julian: "Remove the sign in/admin from the top of the webpage and put
+  // it in the footer"). The keys keep their global.nav.* names, so wording SRCA has
+  // already edited stays; the section and labels follow the link to the Footer.
+  navLabel('login', 'Footer link for staff to sign in', 'Staff sign in', 30, FOOT),
+  navLabel('admin', 'Footer link staff see instead of "Staff sign in" once signed in', 'Admin', 30, FOOT),
   // §6.1 only names "Admin", but field-only accounts cannot open /admin (§4), so a
   // signed-in field worker gets a working link to their own app instead.
-  navLabel('field_app', 'Menu item field staff see instead of "Log in" once signed in', 'Field app'),
+  navLabel('field_app', 'Footer link field staff see instead of "Staff sign in" once signed in', 'Field app', 30, FOOT),
   {
     key: 'global.nav.submenu_toggle',
     page: PAGE,
@@ -278,6 +283,17 @@ export const blocks = [
     label: 'Footer link: Accountability',
     type: 'text',
     default: 'Accountability',
+    maxLength: 30,
+    required: true,
+    help: NAV_HELP,
+  },
+  {
+    key: 'global.footer.reports',
+    page: PAGE,
+    section: FOOT,
+    label: 'Footer link: Reports and documents',
+    type: 'text',
+    default: 'Reports and documents',
     maxLength: 30,
     required: true,
     help: NAV_HELP,

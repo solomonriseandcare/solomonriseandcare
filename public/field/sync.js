@@ -180,7 +180,7 @@ export async function clearCachedData() {
     s[S.projects].clear();
     s[S.history].clear();
     s[S.entries].clear();
-    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone', 'photoHoldUntil', 'helpHoldUntil']) s[S.meta].delete(k);
+    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone', 'photoHoldUntil', 'helpHoldUntil', 'placesWiped']) s[S.meta].delete(k);
   });
   await globalThis.caches?.delete(THUMB_CACHE).catch(() => {});
 }
@@ -600,7 +600,13 @@ async function finishPosts(userId) {
           createdAt: old?.createdAt ?? r.createdAt,
           checkins: r.checkins ?? old?.checkins ?? [],
           thumbs: [...(old?.thumbs ?? []), ...mine.map((p) => p.thumb)],
-          payload: { ...payload, photoIds: [...new Set([...(old?.payload?.photoIds ?? []), ...(payload.photoIds ?? [])])] },
+          // Not the exact position it was sent from (house rule 9: staff-only); nothing
+          // here reads it, and a phone that stops syncing keeps its history for weeks.
+          payload: {
+            ...payload,
+            gps: payload.gps ? { status: payload.gps.status } : payload.gps,
+            photoIds: [...new Set([...(old?.payload?.photoIds ?? []), ...(payload.photoIds ?? [])])],
+          },
           serverStatus: r.serverStatus ?? 'pending_review',
           reviewComment: null,
           version: r.serverVersion ?? (old ? (old.version ?? 1) + 1 : 1),
@@ -678,6 +684,8 @@ async function applyBootstrap(body) {
       },
       'bootstrap',
     );
+    // The places a 30-day wipe took (state.js wipeStalePlaces) are back.
+    s[S.meta].delete('placesWiped');
     if (entries) {
       s[S.entries].clear();
       for (const e of entries) s[S.entries].put(e);

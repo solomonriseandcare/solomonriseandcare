@@ -9,6 +9,15 @@
                   Built in JS so permissions are roles.js can(), never decided here.
     adminDisplay  the person's display choices (text size, high contrast, reduce motion).
     guideAnchor   optional: a screen's own topic in docs/ADMIN_GUIDE.md.
+    adminStyles   optional: extra stylesheets a screen needs that the rule below does
+                  not find, by name: ['editor'] and/or ['satmap'].
+
+  Stylesheets (LE C.1 #11; D12): admin.css and the area sheets on every screen, then
+  editor.css only on the Website screens and screens with a picture's framing control
+  (data-media-framing: the project page's cover), satmap.css only on screens with the
+  satellite map (data-satmap: the project page's location picker), then
+  admin-components.css (Select more, the detail dialog), then tokens.css last, so the
+  brand tokens win over the older values (the admin has no CMS accent sheet after it).
 
   Screens draw their title with partials/admin/page-header (which carries the "Help
   with this screen" link and the area's tabs). A page without it (a few Projects pages
@@ -24,6 +33,11 @@
   const htmlClass = [d.highContrast && 'hc', d.reduceMotion && 'reduce-motion'].filter(Boolean).join(' ');
   const anchor = locals.guideAnchor ?? shell?.area?.guide ?? null;
   const fallbackHelp = anchor && !String(body).includes('data-page-header') ? `/admin/guide#${anchor}` : null;
+  const extraStyles = new Set(Array.isArray(locals.adminStyles) ? locals.adminStyles : []);
+  const page = String(body);
+  const path = String(locals.currentPath ?? '');
+  const needsEditorCss = extraStyles.has('editor') || path === '/admin/website' || path.startsWith('/admin/website/') || page.includes('data-media-framing');
+  const needsSatmapCss = extraStyles.has('satmap') || page.includes('data-satmap');
 %><!doctype html>
 <html lang="en" data-text-size="<%= d.textSize || 'normal' %>"<% if (htmlClass) { %> class="<%= htmlClass %>"<% } %>>
 <head>
@@ -40,8 +54,11 @@
   <link rel="stylesheet" href="<%= asset('/css/admin-team.css') %>">
   <link rel="stylesheet" href="<%= asset('/css/admin-data.css') %>">
   <link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
-  <link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
-  <link rel="stylesheet" href="<%= asset('/field/satmap.css') %>">
+  <link rel="stylesheet" href="<%= asset('/css/admin-reports.css') %>">
+  <% if (needsEditorCss) { %><link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
+  <% } %><% if (needsSatmapCss) { %><link rel="stylesheet" href="<%= asset('/field/satmap.css') %>">
+  <% } %><link rel="stylesheet" href="<%= asset('/css/admin-components.css') %>">
+  <link rel="stylesheet" href="<%= asset('/css/tokens.css') %>">
   <script type="module" src="<%= asset('/js/admin/shell.js') %>"></script>
 </head>
 <body class="admin">

@@ -1,0 +1,164 @@
+/* Reports and documents (/about/reports; final polish R-DOCS). Loaded by that page only
+   (reportsPageData's `styles`). Colours and sizes come from the site's tokens (D12): no
+   colour literal here, so brand pass 2 restyles this page with the rest. The document
+   item's base look (.doc-list__item, __link, __meta and its separators) is site.css's,
+   shared with Accountability. */
+
+.reports-updated {
+  padding-block: 18px 0;
+}
+
+.reports-updated__line {
+  margin-block: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* At a glance: Home's light figures band, with its own heading. */
+.reports-glance {
+  padding-block: clamp(28px, 4vw, 48px);
+}
+
+.reports-glance__heading {
+  margin: 0;
+}
+
+.reports-latest h2 {
+  margin-top: 0;
+}
+
+/* The list of sections beside the documents on wide screens, above them on phones. */
+.reports-body {
+  padding-top: clamp(28px, 4vw, 48px);
+}
+
+.reports-body__inner {
+  display: grid;
+  gap: clamp(28px, 4vw, 56px);
+}
+
+@media (min-width: 960px) {
+  .reports-body__inner {
+    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .reports-jump {
+    position: sticky;
+    top: calc(var(--bar-h) + 16px);
+  }
+}
+
+.reports-jump {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.reports-jump__heading {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.reports-jump__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 44 px rows: comfortable targets on a phone (WCAG 2.5.8 needs 24). */
+.reports-jump__link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+}
+
+.reports-section {
+  scroll-margin-top: calc(var(--bar-h) + 16px);
+}
+
+.reports-section + .reports-section {
+  margin-top: clamp(36px, 5vw, 56px);
+}
+
+.reports-section:focus {
+  outline: none;
+}
+
+.reports-section__heading {
+  margin-top: 0;
+}
+
+.reports-section__intro {
+  max-width: 60ch;
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.reports-year + .reports-year {
+  margin-top: 24px;
+}
+
+.reports-year__heading {
+  margin: 0 0 10px;
+  font-size: 20px;
+}
+
+/* One document: the title and "PDF, size" on the first line, then the date and period,
+   then the description. Items sit on white cards with a line, so they read on paper. */
+.doc-items {
+  max-width: 72ch;
+}
+
+.doc-item {
+  border: 1px solid var(--line);
+}
+
+.doc-item__link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-height: 24px;
+}
+
+.doc-item__title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.doc-item__file {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.doc-item__meta {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.doc-item__description {
+  flex-basis: 100%;
+  margin: 0;
+  max-width: 65ch;
+}
+
+.doc-item__badges {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+
+/* The latest annual report: a little larger, with the accent line Home's figures use. */
+.doc-item--featured {
+  padding: 18px 20px;
+  border-top: 3px solid var(--accent);
+}
+
+.doc-item--featured .doc-item__title {
+  font-size: clamp(18px, 2vw, 22px);
+}

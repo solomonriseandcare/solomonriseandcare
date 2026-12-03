@@ -1,0 +1,188 @@
+// Reports and documents (final polish R-DOCS, Julian's item 34), as a Website editor
+// uses it: Website → Reports & documents → Add a document (a PDF under "Financial
+// statements and audits", 2025, a date and a description); before it is put on the
+// website a visitor neither sees it nor can download it; after, the visitor finds it
+// under its section and year with "PDF, … KB" in the link's name; Move up; Take off and
+// it is gone. The same flow runs with JavaScript off and keyboard only. A wrong-type
+// upload shows its error with focus on the summary. Axe (WCAG 2.0/2.1/2.2 A and AA) on
+// the list, the form with errors and the public page at 390 and 1440 px.
+
+import { test, expect, devices } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { signIn } from './helpers/auth.js';
+import { cleanPdf, tinyPng } from '../helpers/pdf-fixtures.js';
+
+const WIDTHS = [
+  { name: 'phone', viewport: { width: 390, height: 844 } },
+  { name: 'desktop', viewport: { width: 1440, height: 900 } },
+];
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+async function staff(browser, baseURL, { javaScriptEnabled = true, viewport = { width: 1440, height: 900 } } = {}) {
+  const context = await browser.newContext({ ...devices['Desktop Chrome'], viewport, baseURL, javaScriptEnabled });
+  const page = await context.newPage();
+  await signIn(page, 'editor');
+  return { context, page };
+}
+
+async function visitorContext(browser, baseURL) {
+  const context = await browser.newContext({ baseURL });
+  return { context, page: await context.newPage() };
+}
+
+async function axe(page, what) {
+  const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  const found = result.violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(' ')}`));
+  expect(found, `axe on ${what}`).toEqual([]);
+}
+
+const pdfFile = (name) => ({ name, mimeType: 'application/pdf', buffer: cleanPdf() });
+
+/** Fill and send the Add form (mouse-free: focus and keys only). */
+async function addDocument(page, { title, year = '2025', date = '2025-06-30', description }) {
+  await page.locator('#doc-file').setInputFiles(pdfFile(`${title}.pdf`));
+  await page.locator('#doc-title').focus();
+  await page.keyboard.type(title);
+  await page.locator('#doc-category-financial_statement').focus();
+  await page.keyboard.press('Space');
+  await page.locator('#doc-year').focus();
+  await page.keyboard.type(year);
+  await page.locator('#doc-date').fill(date);
+  await page.locator('#doc-description').focus();
+  await page.keyboard.type(description);
+  await page.getByRole('button', { name: 'Add document' }).focus();
+  await Promise.all([page.waitForURL(/\/admin\/website\/documents(\?[^#]*)?#doc-\d+$/), page.keyboard.press('Enter')]);
+  return Number(/#doc-(\d+)$/.exec(page.url())[1]);
+}
+
+/** Press a row's button by keyboard and wait for the page to come back at the row. */
+async function rowButton(page, id, name) {
+  const button = page.locator(`#doc-${id}`).getByRole('button', { name: new RegExp(`^${name}\\s*:`) });
+  await button.focus();
+  await Promise.all([page.waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame() }), page.keyboard.press('Enter')]);
+  await page.waitForLoadState();
+  expect(page.url()).toMatch(new RegExp(`#doc-${id}$`));
+}
+
+async function publicReports(browser, baseURL, fn) {
+  const { context, page } = await visitorContext(browser, baseURL);
+  try {
+    await page.goto('/about/reports');
+    return await fn(page);
+  } finally {
+    await context.close();
+  }
+}
+
+for (const mode of [
+  { name: 'with JavaScript', javaScriptEnabled: true },
+  { name: 'with JavaScript off, keyboard only', javaScriptEnabled: false },
+]) {
+  test(`add, publish, move and take off a document (${mode.name})`, async ({ browser, baseURL }) => {
+    const { context, page } = await staff(browser, baseURL, { javaScriptEnabled: mode.javaScriptEnabled });
+    const tag = `${mode.javaScriptEnabled ? 'js' : 'nojs'}-${Date.now().toString(36)}`;
+    const first = `Statements ${tag} A`;
+    const second = `Statements ${tag} B`;
+    try {
+      // Website → the "Reports & documents" tab → Add a document.
+      await page.goto('/admin/website');
+      const tab = page.locator('[data-admin-tabs]').getByRole('link', { name: 'Reports & documents' });
+      await tab.focus();
+      await Promise.all([page.waitForURL('**/admin/website/documents'), page.keyboard.press('Enter')]);
+      const add = page.getByRole('link', { name: 'Add a document' }).first();
+      await add.focus();
+      await Promise.all([page.waitForURL('**/admin/website/documents/new'), page.keyboard.press('Enter')]);
+      const id = await addDocument(page, { title: first, description: `Board-approved statements (${tag}).` });
+      await expect(page.locator(`#doc-${id}`)).toContainText('Not on the website');
+      const mediaHref = await page.locator(`#doc-${id} .web-docs__name a`).getAttribute('href');
+
+      // Before publishing: not on the page, and the PDF answers 404 to a visitor.
+      await publicReports(browser, baseURL, async (visitor) => {
+        await expect(visitor.locator('main')).not.toContainText(first);
+        expect((await visitor.request.get(mediaHref)).status()).toBe(404);
+      });
+
+      await rowButton(page, id, 'Put on the website');
+      await expect(page.locator(`#doc-${id}`)).toContainText('On the website');
+      if (mode.javaScriptEnabled) await expect(page.locator(`#doc-${id} [data-doc-action="unpublish"]`)).toBeFocused();
+
+      // The visitor finds it under its section, then 2025, with the size in the link's name.
+      await publicReports(browser, baseURL, async (visitor) => {
+        const section = visitor.locator('#section-financial-statement');
+        const year = section.locator('.reports-year', { has: visitor.locator('h3', { hasText: /^2025$/ }) });
+        await expect(year.getByRole('link', { name: new RegExp(`^${first} PDF, \\d+ KB$`) })).toBeVisible();
+        expect((await visitor.request.get(mediaHref)).status()).toBe(200);
+      });
+
+      // A second one in the same group (newer date, so listed first), then Move up.
+      await page.goto('/admin/website/documents/new');
+      const id2 = await addDocument(page, { title: second, date: '2025-09-30', description: `Audit report (${tag}).` });
+      const titles = () => page.locator('#section-financial-statement, [aria-labelledby="docs-financial_statement"]').locator('.web-docs__name').allInnerTexts();
+      const order = async () => (await titles()).filter((t) => t.includes(tag));
+      expect(await order()).toEqual([second, first]);
+      await rowButton(page, id, 'Move up');
+      expect(await order()).toEqual([first, second]);
+      if (mode.javaScriptEnabled) await expect(page.locator(`#doc-${id} [data-doc-action="down"]`)).toBeFocused();
+
+      // Take off: gone at once.
+      await rowButton(page, id, 'Take off the website');
+      await publicReports(browser, baseURL, async (visitor) => {
+        await expect(visitor.locator('main')).not.toContainText(first);
+        expect((await visitor.request.get(mediaHref)).status()).toBe(404);
+      });
+      expect(id2).toBeGreaterThan(0);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test('a wrong-type upload shows its error with focus on the summary (JavaScript off)', async ({ browser, baseURL }) => {
+  const { context, page } = await staff(browser, baseURL, { javaScriptEnabled: false });
+  try {
+    await page.goto('/admin/website/documents/new');
+    await page.locator('#doc-file').setInputFiles({ name: 'photo.pdf', mimeType: 'application/pdf', buffer: tinyPng() });
+    await page.locator('#doc-title').fill('Not really a PDF');
+    await page.locator('#doc-category-policy').check();
+    await Promise.all([page.waitForLoadState('load'), page.getByRole('button', { name: 'Add document' }).click()]);
+    const summary = page.locator('#doc-errors');
+    await expect(summary).toBeFocused();
+    await expect(summary.getByRole('link')).toContainText('must be PDF files');
+    await expect(page.locator('#doc-file-error')).toContainText('Choose the PDF again');
+  } finally {
+    await context.close();
+  }
+});
+
+for (const w of WIDTHS) {
+  test(`axe at ${w.viewport.width} px: the list, the form with errors, the public page`, async ({ browser, baseURL }) => {
+    const { context, page } = await staff(browser, baseURL, { viewport: w.viewport });
+    try {
+      // At least one document, published, so the list and the page have rows.
+      await page.goto('/admin/website/documents/new');
+      const id = await addDocument(page, { title: `Axe ${w.name} ${Date.now().toString(36)}`, description: 'For the accessibility check.' });
+      await rowButton(page, id, 'Put on the website');
+      await axe(page, `the list at ${w.viewport.width}`);
+
+      await page.goto('/admin/website/documents/new');
+      await page.locator('#doc-category-annual_report').check();
+      await page.getByRole('button', { name: 'Add document' }).click();
+      await expect(page.locator('#doc-errors')).toBeVisible();
+      await axe(page, `the form with errors at ${w.viewport.width}`);
+
+      const visitor = await browser.newContext({ baseURL, viewport: w.viewport });
+      try {
+        const v = await visitor.newPage();
+        await v.goto('/about/reports');
+        await expect(v.locator('.reports-section').first()).toBeVisible();
+        await axe(v, `/about/reports at ${w.viewport.width}`);
+        await v.goto('/about/accountability');
+        await axe(v, `/about/accountability at ${w.viewport.width}`);
+      } finally {
+        await visitor.close();
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}

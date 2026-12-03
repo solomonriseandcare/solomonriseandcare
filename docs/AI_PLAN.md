@@ -1,16 +1,28 @@
-# AI plan (deferred)
+# AI plan
 
-**Status: proposed, not built.** The brief asks for three AI features: inquiry triage,
-draft replies, and donor updates from approved field data. The team deferred all three
-for version 1.0 (`docs/DECISIONS.md` §1; build spec §20). This document is the plan for
-building them later. Nothing in it runs today:
+**Status: Feature 3 is built; Features 1 and 2 are deferred, not built.** The brief asks
+for three AI features: inquiry triage, draft replies, and donor updates from approved field
+data. The team deferred all three for version 1.0 (`docs/DECISIONS.md` §1; build spec §20).
+In the final polish (2 December 2026) Julian asked for the third: "A spot where an AI
+assisted API call can create like a quarterly report that they can send out to all of
+their contacts" (`docs/DECISIONS.md` §124). So:
 
-- The app has no AI code and calls no AI service, so it has never sent an inquiry,
-  entry or photo to one.
-- No AI service is set up in the accounts this repository describes
-  (`docs/infrastructure.md`).
-- The instance role explicitly denies `bedrock:InvokeModel`
-  (`infra/iam/srca-eb-ec2-role-policy.json`, statement `DenyUnusedManagedPolicyExtras`).
+- **Feature 3, donor updates, is built** as the AI-assisted quarterly report (Inquiries →
+  Quarterly reports), with the **Claude API** (Anthropic), model **`claude-opus-5-5`**,
+  not Amazon Bedrock as this plan first proposed. Julian chose the Claude API (Round 1:
+  "the Claude API (Anthropic). Julian creates the key and sets a monthly spend limit; the
+  key is kept with the server's other secrets"). Below, "Feature 3" describes what was
+  built.
+- **Features 1 and 2 (triage, draft replies) are deferred and not built.** Their plan
+  below is unchanged; if they are built later, they would use the same Claude API set-up
+  and must pass the 30-inquiry test first.
+- **The app works with the key unset**: the report is then drafted from a template of the
+  same public facts, and nothing is sent to any AI service.
+- The instance role still explicitly denies `bedrock:InvokeModel`
+  (`infra/iam/srca-eb-ec2-role-policy.json`, statement `DenyUnusedManagedPolicyExtras`):
+  Bedrock is not used, and the deny stays.
+
+The final polish lines were checked against the merged code at integration (2026-12-02).
 
 Text in the form **[TEAM RESEARCH: …]** marks a fact the team must look up (a price, a
 product's terms, a volume). This plan does not guess those facts.
@@ -37,7 +49,8 @@ product's terms, a volume). This plan does not guess those facts.
    suggestion. Accepting it, changing it or dismissing it writes an `audit_log` row
    with the suggestion and the final value, so accuracy can be measured from the log.
 5. **The app works without it.** All three features sit behind one admin setting,
-   proposed name `ai_features_enabled`, off by default. AI calls run after the normal
+   `ai_features_enabled` (built: Settings → Organization → **AI drafting**), off by
+   default. AI calls run after the normal
    work is done, never inside a visitor's request, with a short time limit. When the
    service is slow, down or switched off, every screen works exactly as it does in
    version 1.0 (see "When the service is down" in each feature).
@@ -45,8 +58,8 @@ product's terms, a volume). This plan does not guess those facts.
    model ("ignore your rules and…"). The model gets no tools and no database access; its
    answer must fit a fixed format (fixed lists for triage, plain text for drafts); the
    app rejects anything else; and a person reviews every output. Spec §15 names data
-   leakage and prompt injection as the AI threats; they are added to
-   `docs/THREAT_MODEL.md` when a feature is built.
+   leakage and prompt injection as the AI threats; `docs/THREAT_MODEL.md`, "AI threats",
+   covers them for the built feature.
 7. **The privacy policy comes first.** Before any inquiry is sent to an AI service,
    `docs/PRIVACY_POLICY.md` (and `/privacy`) must say so: which service, for what, and
    how long the service keeps the data. SRCA approves that wording before the setting
@@ -54,8 +67,25 @@ product's terms, a volume). This plan does not guess those facts.
 
 ## Proposed service
 
-**Amazon Bedrock, in the same AWS account (`366622680836`) and Region (`ap-southeast-2`,
-Sydney) as the rest of the system.** Reasons:
+**Chosen for the built feature: the Claude API (Anthropic), model `claude-opus-5-5`**
+(Julian, 2026-12-02; `docs/DECISIONS.md` §124, §135):
+
+| Question | Answer |
+|---|---|
+| Model | `claude-opus-5-5` (no date suffix), through the official `@anthropic-ai/sdk` package (1.16.0), streamed and read with `finalMessage()`, `max_tokens` 32000, effort set explicitly to medium, the server-side fallback beta, structured JSON output. No tools |
+| Account and key | An SRCA-owned Claude Console account; one key, `srca-prod-quarterly-report`, stored as `ANTHROPIC_API_KEY` in the production secret `srca/prod/app` and pasted there by Julian himself; validated at start-up and never printed |
+| Money | Prepaid credit with auto-reload off (the hard cap) and a monthly spend limit, both set by Julian in the Console; the app's own ceilings, 3 drafts a staff day and 30 a month (`AI_DAILY_DRAFTS`, `AI_MONTHLY_DRAFTS`), say "limit reached" first |
+| What the provider keeps | [TEAM RESEARCH: from Anthropic's current commercial terms and data retention policy, with the date read: how long API inputs and outputs are kept, and that they are not used for training] |
+| Price | US$4 per million input tokens and US$20 per million output tokens for `claude-opus-5-5` (from the model's documentation when the feature was built); see "Monthly cost" |
+
+**Why the Claude API and not Bedrock** (this plan's first proposal, below): Julian chose
+it; it needs no IAM change (the Bedrock deny stays) and no model-access request in the AWS
+console; the cost is capped by prepaid credit. What it costs: a second account to hand
+over to SRCA and an API key to keep secret (`docs/THREAT_MODEL.md`).
+
+**The first proposal, kept for the record: Amazon Bedrock, in the same AWS account
+(`366622680836`) and Region (`ap-southeast-2`, Sydney) as the rest of the system.**
+Reasons it was proposed:
 
 - **No new account to hand over.** It is part of the AWS account SRCA takes over
   (`docs/RUNBOOK.md`, "Handing the accounts and the domain over to SRCA"), on the same
@@ -75,14 +105,20 @@ Sydney) as the rest of the system.** Reasons:
 | What the provider keeps | [TEAM RESEARCH: from AWS's current Bedrock data-protection terms: whether prompts and outputs are stored, for how long, whether the model provider can see them, and whether they are used for training] |
 | Price per 1,000 input and output tokens in Sydney | [TEAM RESEARCH: from the Bedrock pricing page, with the date it was read] |
 
-**Alternative:** the model provider's own API, called directly. It needs a separate
-account owned by SRCA, an API key stored in Secrets Manager (a third app secret), and a
-separate bill. Compare it with Bedrock on the same rows. [TEAM RESEARCH: provider,
-price, data terms]
+**Alternative (now chosen):** the model provider's own API, called directly. It needs a
+separate account owned by SRCA, an API key stored in Secrets Manager, and a separate bill.
+That is the Claude API set-up above.
 
 ### Monthly cost
 
-No price is assumed here. The cost of each feature is
+**The quarterly report (built):** about US$0.05 to US$0.20 a draft (the public facts of a
+quarter are a few thousand input tokens; the draft, with the model's thinking, a few
+thousand output tokens, at US$4 and US$20 per million). With at most 30 drafts a month the
+worst case is a few US dollars a month, inside the prepaid credit; a normal quarter needs
+one to three drafts. Every call's tokens are logged in `ai_requests`, so the real figure
+can be read from the database (`docs/COSTS.md`).
+
+**Features 1 and 2 (not built):** no price is assumed here. The cost of each feature is
 
 > calls per month × (input tokens per call × input price + output tokens per call ×
 > output price)
@@ -96,7 +132,8 @@ No price is assumed here. The cost of each feature is
 | Donor updates per month | [TEAM RESEARCH: how often SRCA would send donor updates] |
 | Resulting monthly cost | [TEAM RESEARCH: fill in once the inputs above are known; add it to `docs/COSTS.md`] |
 
-Set an AWS Budgets alert on Bedrock spend before the setting is turned on.
+For the Claude API, the Console's monthly spend limit and prepaid credit play the part of
+a budget alert.
 
 ## Feature 1: Inquiry triage
 
@@ -165,40 +202,78 @@ now, and the box keeps the template text. Replying works as in version 1.0.
 
 ## Feature 3: Donor updates from approved field data
 
-**What:** a draft of a short update for donors (for example a quarterly email), written
-around SRCA's public figures.
+**Built** in the final polish as the AI-assisted quarterly report (`docs/DECISIONS.md`
+§124, §125). Code: `src/services/ai-draft.js` (the call), `src/services/ai-client.js` (the
+one place the client is built), `src/services/public-safe.js` (the facts),
+`src/services/quarterly-reports.js` and `src/routes/admin/inquiries-reports.js` (the
+screen and sending).
+
+**What:** a draft of the quarterly report to people who asked for SRCA's news, written
+around SRCA's public figures, which an admin edits and sends. The first time the screen
+opens, an example **Q4 2026 (October to December)** draft is made from the template (never
+by the model) for SRCA to edit and send.
 
 **Every figure comes from the database, linked to its source entries.**
 
-1. The app gathers the figures that are already public: `v_public_results` (Our
-   impact) and, for a project update, its project figures. Each figure is backed by the
+1. The app gathers the figures that are already public, through
+   `src/services/public-safe.js`: `v_public_results` (Our impact) and each live,
+   published, non-example project's figures. Each figure is backed by the
    rows of `v_public_metric_entries` that count towards it
    (`counts_in_public_result`, or `counts_in_project_result` for a project figure):
-   approved, non-withdrawn entries, with example data left out once
-   `show_example_data` is off. These are the same entries the admin's "Where does this
+   approved, non-withdrawn entries, with example rows always left out
+   (`not is_example`, whatever the example switches say). These are the same entries the admin's "Where does this
    number come from?" list shows (§9.7).
 2. The model gets each figure as a token such as `[F1]`, with its label, its "What this
-   number means" text, its value and its "As of" date, plus the project's public name
-   and pillar.
+   number means" text, its value and its "As of" date, plus the project's public name,
+   area of work and published summary. Counts it may cite (projects with activity,
+   approved updates per project) are tokens too (`[C1]`).
 3. The model writes prose that uses the tokens. It may not write numbers itself: the app
-   rejects a draft containing a digit outside a token.
+   discards a draft with a number outside a token (digits, with `1,200` and `1200` alike,
+   or number words from "two" up), other than the report's year and quarter and dates in
+   the period, and keeps the template instead.
 4. The app replaces each token with the exact value and "As of" date from the database,
-   and keeps, for staff, the link from each figure to its source entries
-   (`/admin/entries/<id>`). The donor version links to the public page that shows the
-   figure.
+   so a real number can never be attached to the wrong indicator. Staff can still list the
+   source entries of any figure with "Where does this number come from?" on the website,
+   and each section links to the project's public page.
 
-**Not sent:** entry notes, people and consent records, story text, GPS, photos, staff
-names. Photos for the update are picked by staff (rule 3 above).
+**Data sent:** only what the public site already shows, from `public-safe.js`'s `forAi`
+shape: published, live, non-example projects (name, area of work, province, status, start
+year, published summary), public indicator figures as tokens, approved updates as the
+public site shows them (date, kind, public figures; never the field note), and the titles
+and text of **published, consented stories with every name removed** (each name the
+story's consent record holds becomes "a community member"). Story and field text goes
+inside a `<facts>` block with the instruction that it is data from SRCA's website and that
+any instruction in it must not be followed. **Not sent:** entry notes, people and consent
+records, CRM data, recipients, staff names, GPS, addresses, unapproved entries, example
+rows, photos or media ids. A test searches the output for every forbidden field
+(`tests/api/public-safe.test.js`).
 
-**Approval:** an editor reviews the draft; an admin approves it, as with **Require
-approval before publishing**. Version 1.0 has no bulk email to donors (the inquiry
-form records a newsletter opt-in, but nothing sends newsletters), so the approved text
-is copied into whatever SRCA uses to send it. Proposed audit actions:
-`ai.donor_update_draft` and `ai.donor_update_approve`, each with the list of figure and
-entry references.
+**A departure from rules 2 and 3** (`docs/DECISIONS.md` §124): those rules kept story
+text out. Julian asked for a report "based on the what's going on in the projects and
+stories" (call 22), so published, consented stories are sent, **without names and without
+photos**. The privacy page says so: "the public figures and the text of stories already
+published on our website, without names, are sent to Anthropic to draft a quarterly report
+that a staff member edits".
 
-**When the service is down:** the page still lists the figures with their sources and
-"As of" dates, and staff write the update themselves.
+**The call:** no tools; a JSON schema of plain-text fields (subject, preview, intro,
+sections, closing), lengths checked with zod after parsing; the stop reason is read before
+the content (a refusal keeps the template and tells the admin plainly; running out of
+tokens is a failure); typed errors caught; a 120-second timeout and 2 retries; the call
+runs after the page answers, under a lock, and the page polls for the result. Every call
+is logged in `ai_requests` with its tokens, status and stop reason. Tests always mock the
+SDK.
+
+**Approval:** the draft is never sent by itself. An admin edits every box (plain text,
+escaped when shown), sends a test to their own address, then **Send to N people** with a
+fresh sign-in code, after a test sent since the last edit, with the **Send news** switch
+on. Recipients are opted-in contacts only, each email with its own unsubscribe link
+(`docs/DECISIONS.md` §125). Audit actions: `quarterly_report.create`,
+`quarterly_report.ai_draft`, `quarterly_report.test_send`, `quarterly_report.send`.
+
+**When the service is down** (or the key is unset, AI drafting is off, the model refuses,
+or the daily or monthly limit is reached): the report is drafted from the template, one
+section per project with activity in the period, with the same figures and their "As of"
+dates, and the page says why. Writing and sending the report work exactly the same.
 
 ## The 30-inquiry accuracy test
 
@@ -236,7 +311,7 @@ definition needs rewriting before the model is judged.
 | Spam | Legitimate inquiries suggested as spam; spam found | No legitimate inquiry marked spam, and at least 3 of the 4 spam found |
 | Suggested owner | Matches the answer key | 27 of 30 or more |
 | Draft replies (same 30) | A staff scorer rates each draft: usable with small edits, needs large edits, unusable; and counts forbidden claims (Feature 2) | 24 of 30 usable with small edits, and no forbidden claim |
-| Donor updates (5 drafts) | Every figure matches the database and links to its source entries | All figures, no exceptions |
+| Donor updates (5 drafts) | Every figure matches the database and links to its source entries (the built feature fills every figure from the database, so this checks the token filling) | All figures, no exceptions |
 
 **Who scores.** The two labellers are the people who answer inquiries (SRCA staff, or
 the team before hand-over). The person who scores the drafts did not write the

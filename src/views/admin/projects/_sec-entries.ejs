@@ -5,10 +5,12 @@
   own forms). Data: projectEntries, from routes/admin/projects-review.js
   loadProjectSections (passed by projects.js); nothing is drawn without it (a new project).
   Locals: projectEntries {projectId, cards, counts {entries, approved, sentBack},
-  canConsent, reviewHref, approvedHref, sentBackHref, back}, csrfToken.
+  canConsent, readonlyNote (R18: a deleted project's entries wait for Restore), reviewHref,
+  approvedHref, sentBackHref, back}, csrfToken.
 %><% const pe = locals.projectEntries; if (pe) { %>
 <section class="card proj-sec project-sec rev-sec" id="entries" aria-labelledby="entries-h">
   <h2 id="entries-h" class="proj-sec__title" tabindex="-1">Entries<% if (pe.counts.entries) { %> <span class="badge badge--new"><%= pe.counts.entries %><span class="visually-hidden"> waiting</span></span><% } %></h2>
+  <% if (pe.readonlyNote) { %><p class="muted" data-entries-readonly><%= pe.readonlyNote %></p><% } %>
   <% if (!pe.cards.length) { %>
   <p class="muted">Nothing waiting.</p>
   <% } else { %>

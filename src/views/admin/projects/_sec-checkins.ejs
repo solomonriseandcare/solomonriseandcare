@@ -2,7 +2,7 @@
   Project page section 6, Check-ins (Julian, 2026-12-02: "the admin can set different
   types of check-ins that happen at different intervals or maybe a one-time check-in";
   it replaces DECISIONS §72's one line). A short list, one row per check-in (_ck-row.ejs):
-  Name, Type (Entry, Photos or Story: the field app form it opens), How often (once on a
+  Name, Type (Entry or Story: the field app form it opens; an Entry has Photos needed, R21), How often (once on a
   date, every week, 2 weeks, month or 3 months), Starting (On, for a one-time one) and
   Remove; "+ Add a check-in" below. All rows are saved by the page's one Save
   (services/checkins.js saveProjectCheckins): an edit keeps past check-ins as they were,
@@ -10,7 +10,7 @@
   workers are asked now (late, due and next, one per check-in), as saved.
   Without JavaScript "+ Add a check-in" opens one blank row, added when it has a name;
   project-page.js adds rows from the template instead, fills the friendly default name
-  ("Monthly update", "Photos every 3 months", "One-time story") while it is untouched,
+  ("Monthly update", "Update every 3 months", "One-time story") while it is untouched,
   and says "On" rather than "Starting" for a one-time check-in.
   Locals: page, values, errors, ro, isNew, checkinChoices.
 %><%
@@ -28,7 +28,7 @@
 %>
 <section class="card proj-sec" id="checkins" aria-labelledby="checkins-h" data-checkins data-names="<%= JSON.stringify(choices.names) %>" data-next-n="<%= nextN %>" data-today="<%= today %>">
   <h2 class="proj-sec__title" id="checkins-h" tabindex="-1">Check-ins</h2>
-  <p class="field__help proj-sec__help" id="proj-checkins-help">Each check-in shows on the field team’s To do list when it is due. <strong>Entry</strong> asks for the numbers in What workers report, a note and photos; <strong>Photos</strong> asks for photos only; <strong>Story</strong> asks for a story.<% if (!ro) { %> Remove stops a check-in; its past check-ins are kept.<% } %></p>
+  <p class="field__help proj-sec__help" id="proj-checkins-help">Each check-in shows on the field team’s To do list when it is due. <strong>Entry</strong> asks for the numbers in What workers report, a note and photos (Photos needed: how many, 0 for none required); <strong>Story</strong> asks for a story.<% if (!ro) { %> Remove stops a check-in; its past check-ins are kept, and the ones nobody sent are skipped.<% } %></p>
   <input type="hidden" name="checkinsSent" value="1">
   <% if (e('checkins')) { %><p class="field__error" id="proj-checkins-error"><%= e('checkins') %></p><% } %>
   <ol class="proj-cks" id="proj-checkins" data-ck-list aria-label="Check-ins of this project"<%- e('checkins') ? ' aria-describedby="proj-checkins-error"' : '' %>>

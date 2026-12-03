@@ -1,0 +1,72 @@
+<%#
+  "Help for free: share our message" in the footer of every public page (final polish
+  R41, Julian's call 29), between the call-to-action band and the small links.
+  One button per platform the Share kit shows (Facebook, WhatsApp, Instagram, TikTok, X,
+  LinkedIn) and Copy link. Every button is a plain link that works without JavaScript:
+  Facebook, WhatsApp, X and LinkedIn go to the platform's own share address; Instagram
+  and TikTok, which let no website fill in a post, go to the share page's steps.
+  public/js/site/share.js then adds Copy link, the phone's share sheet with the flyer
+  (the flyer fetched before the click) and the small windows that say honestly what each
+  platform does. No social scripts, widgets or pixels. Every word is a CMS block
+  (src/content/pages/share.js); addresses come from cms.share() (src/services/cms.js).
+-%>
+<%
+  const share = cms.share();
+  const label = (p) => cms.value(`global.share.${p}`);
+  const NOTE = { facebook: 'global.share.facebook_note', linkedin: 'global.share.linkedin_note' };
+  const withNote = (p) => NOTE[p] && cms.isDeclared(NOTE[p]);
+-%>
+<section class="site-footer__share share" aria-labelledby="share-heading" data-share>
+  <div class="wrap">
+    <%- cms.text('global.share.heading', { tag: 'h2', attrs: { id: 'share-heading', class: 'share__heading' } }) %>
+    <%- cms.text('global.share.intro', { tag: 'p', attrs: { class: 'share__intro' } }) %>
+    <ul class="share__buttons" aria-label="<%= cms.value('global.share.buttons_label') %>">
+<% for (const b of share.buttons) { -%>
+<% if (b.flyer) { -%>
+      <li><a class="share__button" href="/share#<%= b.platform %>" data-share-flyer="<%= b.platform %>" data-flyer-src="<%= b.flyer.src %>" data-flyer-name="srca-flyer-<%= b.flyer.size %>.png"><%- include('share-icon', { name: b.platform }) %><%- cms.text(`global.share.${b.platform}`) %></a></li>
+<% } else { -%>
+      <li><a class="share__button" href="<%= b.href %>" target="_blank" rel="noopener noreferrer"<% if (withNote(b.platform)) { %> data-share-note="<%= b.platform %>"<% } %>><%- include('share-icon', { name: b.platform }) %><%- cms.text(`global.share.${b.platform}`) %></a></li>
+<% } -%>
+<% } -%>
+<% if (share.copy) { -%>
+      <li><button type="button" class="share__button" data-share-copy hidden><%- include('share-icon', { name: 'copy' }) %><%- cms.text('global.share.copy_link') %></button></li>
+<% } -%>
+    </ul>
+<% if (share.copy) { -%>
+    <p class="share__link" data-share-link-line>
+      <%- cms.text('global.share.link_label', { tag: 'label', attrs: { for: 'share-link' } }) %>
+      <input class="share__link-input" id="share-link" type="text" readonly value="<%= share.link %>">
+    </p>
+<% } -%>
+    <p class="share__status" role="status" data-share-status></p>
+    <dialog class="share-dialog" aria-labelledby="share-dialog-title" data-share-dialog></dialog>
+<% for (const b of share.buttons.filter((x) => x.flyer)) { const vars = { platform: label(b.platform) }; -%>
+    <template data-share-template="<%= b.platform %>">
+      <%- cms.text('global.share.dialog_title', { tag: 'h2', vars, attrs: { id: 'share-dialog-title', class: 'share-dialog__title', tabindex: '-1' } }) %>
+      <img class="share-dialog__flyer" src="<%= b.flyer.src %>" alt="<%= cms.value('share.flyers.alt', { vars: { headline: cms.value('share.flyers.headline') } }) %>" width="<%= b.flyer.width %>" height="<%= b.flyer.height %>" loading="lazy" decoding="async">
+      <%- cms.text('global.share.dialog_steps', { tag: 'p', vars }) %>
+      <%- cms.text('global.share.apps_note', { tag: 'p', attrs: { class: 'share-dialog__note' } }) %>
+      <p class="share-dialog__actions">
+        <%- cms.text('global.share.download_flyer', { tag: 'a', attrs: { class: 'button button--primary', href: b.flyer.src, download: `srca-flyer-${b.flyer.size}.png` } }) %>
+        <%- cms.text('global.share.copy_caption', { tag: 'button', attrs: { type: 'button', class: 'button', 'data-share-copy-caption': true } }) %>
+        <%- cms.text('global.share.open_app', { tag: 'a', vars, attrs: { class: 'button', href: b.appHome, target: '_blank', rel: 'noopener noreferrer' } }) %>
+      </p>
+      <p class="share-dialog__status" role="status" data-share-dialog-status></p>
+      <%- cms.text('global.share.close', { tag: 'button', attrs: { type: 'button', class: 'button share-dialog__close', 'data-share-close': true } }) %>
+    </template>
+<% } -%>
+<% for (const b of share.buttons.filter((x) => withNote(x.platform))) { const vars = { platform: label(b.platform) }; -%>
+    <template data-share-template="<%= b.platform %>">
+      <%- cms.text('global.share.dialog_title', { tag: 'h2', vars, attrs: { id: 'share-dialog-title', class: 'share-dialog__title', tabindex: '-1' } }) %>
+      <%- cms.text(NOTE[b.platform], { tag: 'p' }) %>
+      <p class="share-dialog__actions">
+        <%- cms.text('global.share.open_app', { tag: 'a', vars, attrs: { class: 'button button--primary', href: b.href, target: '_blank', rel: 'noopener noreferrer' } }) %>
+        <%- cms.text('global.share.copy_caption', { tag: 'button', attrs: { type: 'button', class: 'button', 'data-share-copy-caption': true } }) %>
+      </p>
+      <p class="share-dialog__status" role="status" data-share-dialog-status></p>
+      <%- cms.text('global.share.close', { tag: 'button', attrs: { type: 'button', class: 'button share-dialog__close', 'data-share-close': true } }) %>
+    </template>
+<% } -%>
+    <script type="application/json" data-share-data><%- JSON.stringify({ caption: share.caption, link: share.link, linkCopied: cms.value('global.share.link_copied'), captionCopied: cms.value('global.share.caption_copied'), captionCopiedShort: cms.value('global.share.caption_copied_short') }).replace(/</g, '\\u003c') %></script>
+  </div>
+</section>

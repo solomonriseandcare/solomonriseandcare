@@ -2,13 +2,17 @@
 // spreadsheet downloads at the bottom.
 //
 //   GET  /admin/data?range=30d|3m|year|all   the dashboard (admin, editor, view-only)
+//   GET  /admin/data?range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD   a custom period (R30;
+//        bad dates show the default period with one error under the form, never a 400)
+//        &project=&pillar=&q=&removed=1      the Indicators section's filters (R31)
 //   GET  /admin/data/download/:kind?range=   the confirmation page: how many rows,
 //                                            which period, what is left out
 //   POST /admin/data/download/:kind?range=   the file itself, streamed
 //
-// :kind is inquiries, contacts (crm.export), entries or projects (data.manage); all four
-// are admin only and re-check the sign-in code after 15 minutes, as the CRM's exports
-// did: the GET so /mfa returns to the page, the POST because it hands over the data.
+// :kind is inquiries, contacts (crm.export), entries, projects or hosting-costs
+// (data.manage); all are admin only and re-check the sign-in code after 15 minutes, as
+// the CRM's exports did: the GET so /mfa returns to the page, the POST because it hands
+// over the data.
 // Each download is audited before the first byte (crm.export_csv for inquiries and
 // contacts, as before, so Activity's Inquiries filter still finds them; data.export_csv
 // for the other two). The Tables editor is routes/admin/data-tables.js (loads first).
@@ -20,9 +24,11 @@ import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/roles.js';
 import { audit } from '../../services/audit.js';
 import { sendCsv } from '../../services/csv.js';
-import { RANGES, parseRange, rangeWindow, insightsData, bucketLabels } from '../../services/insights.js';
+import { RANGES, rangeWindow, insightsData, bucketLabels, resolvePeriod, periodQuery, CUSTOM_RANGE, CUSTOM_LABEL, CUSTOM_FLOOR } from '../../services/insights.js';
 import { exportSpec, countExport, exportFile, exportFilename, downloadList } from '../../services/exports.js';
+import { indicatorReadings, indicatorFilterChoices, parseIndicatorFilters } from '../../services/indicator-readings.js';
 import { crmClock } from '../../services/crm.js';
+import { filterChips } from '../../admin/filters.js';
 import { columnChart, barList } from '../../admin/charts.js';
 
 const router = Router();
@@ -33,10 +39,11 @@ const DOWNLOAD_GUARDS = Object.freeze({
   contacts: requireCan('crm.export'),
   entries: requireCan('data.manage'),
   projects: requireCan('data.manage'),
+  'hosting-costs': requireCan('data.manage'),
 });
 // Object.hasOwn: a kind like "constructor", "toString" or "__proto__" would otherwise
 // find Object.prototype's own function, which never calls next (the request hangs) or
-// throws (500). Only the four kinds above are downloads (finding SC-4).
+// throws (500). Only the five kinds above are downloads (finding SC-4).
 function downloadGuard(req, res, next) {
   const kind = req.params.kind;
   const guard = Object.hasOwn(DOWNLOAD_GUARDS, kind) ? DOWNLOAD_GUARDS[kind] : null;
@@ -48,13 +55,48 @@ const fmt = (n) => Number(n ?? 0).toLocaleString('en-US');
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 const dayText = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
+/**
+ * The Indicators filters that are on, as removable chips (DECISIONS §60) inside the
+ * filter form: each chip's link keeps the period and the other filters. On a phone the
+ * shell opens a folded toolbar and counts its chips ("Filters (2 on)").
+ */
+function indicatorChips(filters, choices, period) {
+  const hrefFor = (f) => {
+    const qs = new URLSearchParams(period);
+    if (f.q) qs.set('q', f.q);
+    if (f.project) qs.set('project', String(f.project));
+    if (f.pillar) qs.set('pillar', f.pillar);
+    if (f.removed) qs.set('removed', '1');
+    return `/admin/data?${qs}#indicators`;
+  };
+  const projectName = (id) => choices.projects.find((p) => p.id === id)?.name ?? `Project ${id}`;
+  const pillarName = (key) => choices.pillars.find((p) => p.key === key)?.name ?? key;
+  return filterChips(
+    filters,
+    [
+      { key: 'q', label: 'Search', text: String },
+      { key: 'project', label: 'Project', text: projectName },
+      { key: 'pillar', label: 'Area of work', text: pillarName },
+      { key: 'removed', label: 'Removed indicators', text: () => 'Shown' },
+    ],
+    hrefFor,
+  );
+}
+
 // ---------------------------------------------------------------------------------
 // The dashboard
 
 router.get('/data', canView, async (req, res) => {
-  const range = parseRange(req.query.range);
-  const data = await insightsData(range);
+  const clock = await crmClock();
+  const period = resolvePeriod(req.query, clock.today);
+  const range = period.key;
+  const filters = parseIndicatorFilters(req.query);
+  const data = await insightsData(period);
   const { win } = data;
+  const [indicators, choices] = await Promise.all([indicatorReadings(win, filters), indicatorFilterChoices()]);
+  // The custom chip and the form start from the period on screen, never before the
+  // first day a custom range may start ("All time" can reach further back).
+  const customFrom = win.from < CUSTOM_FLOOR ? CUSTOM_FLOOR : win.from;
 
   const inq = bucketLabels(data.inquiries.starts, data.inquiries.unit);
   const inquiriesChart = columnChart({
@@ -114,7 +156,22 @@ router.get('/data', canView, async (req, res) => {
       title: 'Data',
       guideAnchor: 'data-charts-and-downloads',
       range,
-      ranges: Object.entries(RANGES).map(([key, r]) => ({ key, label: r.label, current: key === range })),
+      ranges: [
+        ...Object.entries(RANGES).map(([key, r]) => ({ key, label: r.label, current: key === range, href: `/admin/data?range=${key}` })),
+        // The custom chip opens the current period's dates as a custom range, ready to change.
+        { key: CUSTOM_RANGE, label: CUSTOM_LABEL, current: range === CUSTOM_RANGE, href: `/admin/data?range=${CUSTOM_RANGE}&from=${customFrom}&to=${win.to}#range-custom` },
+      ],
+      custom: {
+        from: period.typed.from ?? customFrom,
+        to: period.typed.to ?? win.to,
+        min: CUSTOM_FLOOR,
+        max: clock.today,
+        error: period.error,
+      },
+      periodQuery: periodQuery(win),
+      indicators,
+      choices,
+      indicatorFilters: indicatorChips(indicators.filters, choices, periodQuery(win)),
       win,
       stats,
       data,
@@ -138,44 +195,58 @@ router.get('/data', canView, async (req, res) => {
 // How Node reports a download the other end stopped reading.
 const CLIENT_GONE = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_DESTROYED', 'EPIPE', 'ECONNRESET']);
 
+// The period of a download: the page's, re-read from the address (a custom range is
+// checked again, so a crafted from/to falls back to the default period).
 async function downloadEnv(kind, query) {
   const spec = exportSpec(kind);
-  const range = parseRange(query.range);
   const clock = await crmClock();
-  const win = spec.usesRange ? await rangeWindow(range, { clock }) : null;
-  return { spec, range, env: { win, clock } };
+  const period = resolvePeriod(query, clock.today);
+  const win = await rangeWindow(period, { clock });
+  return { spec, win, env: { win: spec.usesRange ? win : null, clock } };
 }
 
 const LEFT_OUT = {
-  inquiries: 'Suspected spam is left out.',
-  contacts: 'Every contact is in it, whatever the period on the Data page, except those only suspected spam made.',
-  entries: 'Only approved entries are in it. Story entries, GPS positions and who a story is about are left out.',
-  projects: 'Every project is in it. Exact locations and addresses are left out: the file has the public place name only.',
+  inquiries: 'Suspected spam is left out. Archived messages are in it, marked in the Archived column.',
+  contacts: 'Every contact is in it, whatever the period on the Data page, except those only suspected spam made. Archived contacts are marked in the Archived column.',
+  entries: 'Only approved entries are in it. Story entries, GPS positions and who a story is about are left out, and so are entries of drafts and projects in Recently deleted.',
+  projects: 'Every project is in it, except drafts and projects in Recently deleted. Exact locations and addresses are left out: the file has the public place name only.',
+  'hosting-costs': 'Each month’s cost by AWS service, as last copied from AWS Cost Explorer (the figures on Spending & traffic). Credits and refunds are left out, as on that page. Amounts are in US dollars.',
 };
 
+/** Where the confirmation page's Back goes: Spending & traffic links its own CSV. */
+const backOf = (kind, query, win) =>
+  kind === 'hosting-costs' && query.back === 'spending'
+    ? { href: '/admin/spending', label: 'Back to Spending & traffic', back: '&back=spending' }
+    : { href: `/admin/data?${periodQuery(win)}#downloads`, label: 'Back to Data', back: '' };
+
 router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
-  const { spec, range, env } = await downloadEnv(req.params.kind, req.query);
-  const count = await countExport(db, req.params.kind, env);
-  const what = env.win
-    ? `${spec.title} ${req.params.kind === 'entries' ? 'whose work was done' : 'received'} in the ${env.win.short} (${env.win.text}).`
-    : `Every one of SRCA's ${spec.many}.`;
+  const kind = req.params.kind;
+  const { spec, win, env } = await downloadEnv(kind, req.query);
+  const count = await countExport(db, kind, env);
+  let what;
+  if (!env.win) what = kind === 'hosting-costs' ? 'Every month the website has copied from AWS.' : `Every one of SRCA's ${spec.many}.`;
+  else if (env.win.key === CUSTOM_RANGE) what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} from ${dayText(env.win.from)} to ${dayText(env.win.to)}.`;
+  else what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} in the ${env.win.short} (${env.win.text}).`;
   const lines = [
     count === 0 ? `There are no ${spec.many} to put in it, so the file will only have column headings.` : `The file will have ${plural(count, spec.one, spec.many)}.`,
     what,
-    LEFT_OUT[req.params.kind],
-    'It may hold names, email addresses and messages. Keep it somewhere safe, share it only with people who need it, and delete it when you are done.',
+    LEFT_OUT[kind],
+    spec.personal === false
+      ? 'It holds no names or messages. Share it only with people who need it.'
+      : 'It may hold names, email addresses and messages. Keep it somewhere safe, share it only with people who need it, and delete it when you are done.',
     'Text that starts with = + - or @ begins with an apostrophe in the file, so a spreadsheet never runs it as a formula.',
   ];
+  const back = backOf(kind, req.query, win);
   return res.renderPage(
     'admin/data/download-confirm',
     {
-      title: `Download ${spec.many}`,
-      heading: `Download ${spec.many} as a spreadsheet file (CSV)?`,
+      title: `Download ${spec.title.toLowerCase()}`,
+      heading: `Download ${spec.title.toLowerCase()} as a spreadsheet file (CSV)?`,
       lines,
-      action: `/admin/data/download/${req.params.kind}?range=${range}`,
+      action: `/admin/data/download/${kind}?${periodQuery(win)}${back.back}`,
       button: 'Download the file',
-      cancelHref: `/admin/data?range=${range}#downloads`,
-      cancelLabel: 'Back to Data',
+      cancelHref: back.href,
+      cancelLabel: back.label,
     },
     { layout: 'admin' },
   );
@@ -183,7 +254,8 @@ router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) =>
 
 router.post('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
   const kind = req.params.kind;
-  const { spec, range, env } = await downloadEnv(kind, req.query);
+  const { spec, win, env } = await downloadEnv(kind, req.query);
+  const range = win.key === CUSTOM_RANGE ? { from: win.from, to: win.to } : win.key;
   try {
     // REPEATABLE READ: the count and the rows come from one snapshot, so the audit's
     // row count is exactly the file's. Read only: a slow download holds a connection,
