@@ -68,7 +68,7 @@
 import { adminFetch, confirmAction, toast } from './shell.js';
 import { attachOverlay, DOCUMENTS_PART, DOCUMENTS_SECTION } from './editor-overlay.js';
 import { openMediaPicker, recentPictures } from './media-picker.js';
-import { uploadToLibrary } from './resize.js';
+import { kindOf, uploadToLibrary } from './resize.js';
 import { framingControl, framingWords, shapesForKey } from './framing.js';
 import { PreviewDialog } from './editor-preview.js';
 import { DocumentsPanel } from './editor-documents.js';
@@ -152,16 +152,42 @@ const openEditors = new Set();
  * whose controls are gone and have nothing left to send. Called before anything that
  * redraws the panel or reads the drafts: opening another part, switching Draft/Live,
  * Preview, Publish, list moves, following a link out of the frame.
- * Resolves when every save has finished (or failed: a failure stays in that editor's
- * status line; see the note in BlockEditor.flush on what that means for the words).
+ * Resolves true when every save went through, false when one failed: that editor's
+ * status line says why, and it holds the words it could not send and tries them again
+ * at the next flush (see BlockEditor.flush). Preview and Publish go on either way;
+ * anything that redraws the panel or leaves the screen uses settleEditors, which asks.
  */
 async function flushEditors() {
-  await Promise.all([...openEditors].map((e) => e.flush()));
+  const ok = await Promise.all([...openEditors].map((e) => e.flush()));
   for (const e of openEditors) if (!e.host.isConnected && !e.hasUnsaved()) openEditors.delete(e);
+  return ok.every(Boolean);
 }
 
-// True while any editor has a save waiting for the pause in typing or on the wire
-// (the beforeunload warning below).
+/**
+ * flushEditors before a redraw of the panel or leaving the screen (DECISIONS §23). When
+ * a save failed (no connection, the session ended, someone else saved first, a refused
+ * value), the redraw would throw the typed words away, so the person is asked first.
+ * Resolves true to go on: everything was saved, or they chose "Leave it", which drops
+ * what every editor held and forgets editors whose controls are gone. Resolves false
+ * when they cancelled: the caller then changes nothing, so the words stay in their box.
+ */
+async function settleEditors() {
+  if (await flushEditors()) return true;
+  const ok = await confirmAction({
+    title: 'Your last change was not saved',
+    message: 'Leave it? What you typed will be lost.',
+    confirmLabel: 'Leave it',
+  });
+  if (!ok) return false;
+  for (const e of openEditors) {
+    e.forget();
+    if (!e.host.isConnected) openEditors.delete(e);
+  }
+  return true;
+}
+
+// True while any editor has a save waiting for the pause in typing, on the wire, or
+// held after it failed (the beforeunload warning below).
 const hasUnsavedEdits = () => [...openEditors].some((e) => e.hasUnsaved());
 
 // Every change to the website's content (a saved draft, a discard, a restore, a list
@@ -187,10 +213,9 @@ function debounce(fn, ms) {
   };
 }
 
-// The browser's own "Leave site?" question while a save is still waiting (closing the
-// tab, a sidebar link, Back). preventDefault is the modern way to ask; browsers show
-// their own words, not ours. A save that already failed is not "waiting" any more, so
-// it does not ask then (see BlockEditor.flush).
+// The browser's own "Leave site?" question while a save is still waiting or a failed
+// one is held (closing the tab, a sidebar link, Back). preventDefault is the modern way
+// to ask; browsers show their own words, not ours.
 function warnBeforeLeaving() {
   window.addEventListener('beforeunload', (e) => {
     if (hasUnsavedEdits()) e.preventDefault();
@@ -596,6 +621,9 @@ class BlockEditor {
     this.block = block;
     this.opts = opts;
     this.pending = null;
+    // A patch whose save failed, held until it is sent at the next flush or the person
+    // lets it go (settleEditors' "Leave it", "Load their version", Undo, Restore).
+    this.failed = null;
     this.timer = null;
     this.inflight = null;
     this.readOnly = !DATA.canEdit;
@@ -622,7 +650,15 @@ class BlockEditor {
   }
 
   hasUnsaved() {
-    return Boolean(this.pending || this.inflight);
+    return Boolean(this.pending || this.inflight || this.failed);
+  }
+
+  // Drop what is waiting or held without sending it (the person chose "Leave it", or
+  // the draft was undone or replaced by a restore).
+  forget() {
+    clearTimeout(this.timer);
+    this.pending = null;
+    this.failed = null;
   }
 
   /**
@@ -630,18 +666,21 @@ class BlockEditor {
    * Waits for a save already on the wire first, so it is sent with the updatedAt that
    * save returned. On success the block, the badges and the framed page's Draft badge
    * (opts.onSaved) follow the server's answer. On failure (a refused value, a
-   * stale_update, no connection) the patch is dropped: the words stay in the box for
-   * the owner to fix or type again, but the editor no longer counts them as unsaved,
-   * so opening another part or leaving the page does not ask first.
+   * stale_update, no connection) the patch is held in this.failed: the words stay in
+   * the box, hasUnsaved() stays true (so leaving the page warns and settleEditors asks
+   * before a redraw), and the next flush sends it again, so a dropped connection is
+   * retried. "Load their version" drops it.
    */
   async flush() {
     clearTimeout(this.timer);
     if (this.inflight) await this.inflight.catch(() => {});
-    if (!this.pending) return true;
+    if (!this.pending && !this.failed) return true;
     // Taken before the request: changes typed while it is on the wire start a new
-    // pending patch, sent by the next flush.
-    const patch = this.pending;
+    // pending patch, sent by the next flush. A held patch goes with it, under anything
+    // typed since (later words win).
+    const patch = { ...(this.failed ?? {}), ...(this.pending ?? {}) };
     this.pending = null;
+    this.failed = null;
     this.setStatus('Saving…', 'busy');
     this.inflight = write(this.host, `${API}/blocks/${enc(this.block.key)}`, {
       method: 'PUT',
@@ -656,7 +695,9 @@ class BlockEditor {
       return true;
     } catch (err) {
       this.setStatus(err.message, 'error', err.code === 'stale_update');
-      // A refused value stays in the box for the owner to fix; nothing was saved.
+      // Nothing was saved: hold the patch (the words stay in the box) until it is sent
+      // or let go. Text typed meanwhile is in this.pending and wins at the next flush.
+      this.failed = patch;
       return false;
     } finally {
       this.inflight = null;
@@ -680,7 +721,7 @@ class BlockEditor {
   async reload() {
     const { block } = await adminFetch(`${API}/blocks/${enc(this.block.key)}`);
     this.block = block;
-    this.pending = null;
+    this.forget();
     this.render();
     this.opts.onSaved?.(block);
     this.opts.onPreview?.(block.key, previewValue(block, block.current));
@@ -769,6 +810,8 @@ class BlockEditor {
         body: { expectedUpdatedAt: new Date(this.block.updatedAt).toISOString() },
       });
       this.block = block;
+      // A held failed save is part of what was undone.
+      this.forget();
       this.render();
       this.setStatus('Changes undone. This shows the published version again.', 'ok');
       this.opts.onSaved?.(block);
@@ -856,6 +899,8 @@ class BlockEditor {
     try {
       const { block } = await write(this.host, `${API}/blocks/${enc(this.block.key)}/restore/${v.id}`, { method: 'POST', body: {} });
       this.block = block;
+      // The restored version replaces the draft, a held failed save included.
+      this.forget();
       this.render();
       this.setStatus(`Version ${v.versionNo} copied into your draft.`, 'ok');
       this.opts.onSaved?.(block);
@@ -1246,13 +1291,14 @@ class BlockEditor {
     // save at once rather than after the typing pause, then redraw with the new picture
     // and its framing control. The picture's own library description fills an empty
     // description box (the server does the same when none is sent).
-    // Note: the framing is reset even when the picture chosen is the one already here
-    // (clicking the pressed thumbnail, or "Use this picture" in the picker unchanged).
     const choose = async (media) => {
       if (!media) return;
       // A new picture starts from the usual framing: a point chosen for another photo
-      // rarely fits it (DECISIONS §62).
-      const patch = { mediaId: media.id, focalX: null, focalY: null };
+      // rarely fits it (DECISIONS §62). The picture already here (the pressed
+      // thumbnail, or "Use this picture" with the picker unchanged) keeps its framing:
+      // saving the same value makes no new version.
+      const same = media.id === this.value.mediaId;
+      const patch = same ? { mediaId: media.id } : { mediaId: media.id, focalX: null, focalY: null };
       if (!alt.value.trim() && media.altText) patch.altText = media.altText;
       this.pending = { ...(this.pending ?? {}), ...patch };
       // Refused (someone else changed this part, or the connection dropped): the status
@@ -1265,13 +1311,19 @@ class BlockEditor {
       // Upload a picture: the file is shrunk, stripped of camera data (GPS included)
       // and sent to the media library by resize.js (POST /api/admin/media, which
       // creates a media row), then chosen here. The description typed so far goes with
-      // it, so the library copy has one too. `accept` only filters the file dialog:
-      // nothing here refuses a PDF picked with "All files", which uploadToLibrary would
-      // send as a document before the block save refuses it.
+      // it, so the library copy has one too. `accept` only filters the file dialog, so
+      // a file picked with "All files" is checked here (kindOf) before anything is
+      // sent: uploadToLibrary also takes PDFs, which would land in the library as
+      // documents.
       const file = h('input', { type: 'file', id: `${id}-file`, accept: 'image/jpeg,image/png,image/webp', class: 'visually-hidden' });
       file.addEventListener('change', async () => {
         const f = file.files?.[0];
         if (!f) return;
+        if (kindOf(f) !== 'image') {
+          this.setStatus('Choose a JPEG, PNG or WebP picture.', 'error');
+          file.value = '';
+          return;
+        }
         this.setStatus('Preparing the picture…', 'busy');
         try {
           const fields = alt.value.trim() ? { altText: alt.value.trim() } : {};
@@ -1464,6 +1516,14 @@ class ListEditor {
     const level = this.opts.headingLevel ?? 2;
     const full = l.maxItems && l.items.length >= l.maxItems;
     this.itemsEl = h('ol', { class: 'list-editor__items' });
+    // While a row is dragged, the whole list (gaps and the dragged row itself included)
+    // accepts the drop, so a drop anywhere on it ends with dropEffect 'move'; only a
+    // cancelled drag (Escape, a drop outside the list) ends with 'none' (wireDrag).
+    const asDropTarget = (e) => {
+      if (this.dragging) e.preventDefault();
+    };
+    this.itemsEl.addEventListener('dragover', asDropTarget);
+    this.itemsEl.addEventListener('drop', asDropTarget);
     l.items.forEach((item, i) => this.itemsEl.append(this.itemRow(item, i)));
     const ids = l.items.map((i) => i.id);
     // "Undo the new order" only while the remembered order is a real change and still
@@ -1510,11 +1570,12 @@ class ListEditor {
     const li = h('li', { class: 'list-editor__item', 'data-item-id': item.id });
     const title = this.titleOf(item);
     const editBtn = h('button', { type: 'button', class: 'button', 'aria-expanded': String(isOpen), 'aria-controls': fieldsId, 'data-item-edit': item.id }, isOpen ? 'Close' : this.readOnly ? 'Details' : 'Edit', h('span', { class: 'visually-hidden', text: `: ${title}` }));
-    // Opening or closing an item redraws the whole list from this.list without
-    // flushing first (unlike move, add and remove), so an item field typed in less than
-    // a moment ago is redrawn from the list as it was loaded.
-    editBtn.addEventListener('click', () => {
+    // Opening or closing an item redraws the whole list from this.list, so what was
+    // typed is saved first: each field's onSaved below keeps this.list up to date, and
+    // the redrawn fields start from the saved text and its updatedAt.
+    editBtn.addEventListener('click', async () => {
       const open = editBtn.getAttribute('aria-expanded') !== 'true';
+      if (!(await settleEditors())) return;
       if (open) this.open.add(item.id);
       else this.open.delete(item.id);
       this.render(`[data-item-edit="${item.id}"]`);
@@ -1577,9 +1638,10 @@ class ListEditor {
   // the item's own fields. Move up / Move down do the same without a pointer (§16).
   // HTML drag and drop: while dragging, dragover moves the dragged row before or after
   // the row under the pointer (top or bottom half), so the list shows the new order
-  // live; dragend saves it if it differs. The handle is aria-hidden: the Move buttons
-  // are the accessible way (WCAG 2.5.7). Note that dragend also fires when the drag is
-  // cancelled (Escape, a drop outside), and the order shown is then saved too.
+  // live; dragend saves it if it differs. dragend also fires when the drag is cancelled
+  // (Escape, a drop outside the list: dropEffect 'none'); the saved order is then drawn
+  // again instead. The handle is aria-hidden: the Move buttons are the accessible way
+  // (WCAG 2.5.7).
   wireDrag(li) {
     const handle = li.querySelector('.list-editor__handle');
     handle?.addEventListener('dragstart', (e) => {
@@ -1596,10 +1658,14 @@ class ListEditor {
       const after = e.clientY > r.top + r.height / 2;
       li.parentElement.insertBefore(this.dragging, after ? li.nextSibling : li);
     });
-    handle?.addEventListener('dragend', () => {
+    handle?.addEventListener('dragend', (e) => {
       if (!this.dragging) return;
       this.dragging.classList.remove('is-dragging');
       this.dragging = null;
+      if (e.dataTransfer?.dropEffect === 'none') {
+        this.render();
+        return;
+      }
       const ids = [...this.itemsEl.children].map((c) => Number(c.dataset.itemId));
       const before = this.list.items.map((i) => i.id);
       if (ids.join() !== before.join()) this.saveOrder(ids, li.dataset.itemId);
@@ -1613,8 +1679,12 @@ class ListEditor {
   // 2 of 5") and the earlier order is remembered for "Undo the new order" (the order
   // has no versions of its own). On failure the list is loaded again from the server.
   async saveOrder(ids, movedId, focus, { undo = false } = {}) {
-    // A redraw would show fields from before a save still waiting to be sent.
-    await flushEditors();
+    // A redraw would show fields from before a save still waiting to be sent. If the
+    // person keeps a failed save instead, nothing moves (a dragged row goes back).
+    if (!(await settleEditors())) {
+      this.render(focus);
+      return;
+    }
     const before = this.list.items.map((i) => i.id);
     const live = this.changesWebsite(ids);
     try {
@@ -1657,7 +1727,7 @@ class ListEditor {
   // empty fields (status 'draft', so not on the website yet), opens it and puts focus
   // in its first box.
   async add() {
-    await flushEditors();
+    if (!(await settleEditors())) return;
     try {
       const { item, list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items`, { method: 'POST', body: {} });
       this.list = list;
@@ -1684,7 +1754,7 @@ class ListEditor {
       confirmLabel: 'Remove',
     });
     if (!ok) return;
-    await flushEditors();
+    if (!(await settleEditors())) return;
     try {
       const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items/${item.id}`, { method: 'DELETE' });
       this.list = list;
@@ -1699,9 +1769,10 @@ class ListEditor {
   }
 
   // "Keep it": clear pending_remove on a live item marked for removal
-  // (POST …/items/:id/keep). Unlike add and remove, it does not flush waiting saves
-  // before the redraw.
+  // (POST …/items/:id/keep). Like add and remove, it saves what is waiting first, so
+  // the list the server answers (and the redraw) has the typed words.
   async keep(item, title) {
+    if (!(await settleEditors())) return;
     try {
       const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items/${item.id}/keep`, { method: 'POST', body: {} });
       this.list = list;
@@ -1714,8 +1785,10 @@ class ListEditor {
   }
 
   // "Put the old order back": drop pending_sort_order on every item
-  // (POST …/order/discard), so the live order stands.
+  // (POST …/order/discard), so the live order stands. What is waiting is saved first,
+  // as before every redraw.
   async discardOrder() {
+    if (!(await settleEditors())) return;
     try {
       const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/order/discard`, { method: 'POST', body: {} });
       this.list = list;
@@ -1750,7 +1823,7 @@ class ListEditor {
               class: 'button button--link',
               text: 'Put back',
               onclick: async () => {
-                await flushEditors();
+                if (!(await settleEditors())) return;
                 try {
                   await write(this.host, `${LISTS_API}/${enc(this.key)}/items/${r.id}/restore`, { method: 'POST', body: {} });
                   this.undoOrder = null;
@@ -2059,17 +2132,22 @@ class WebsiteEditor {
     } catch (err) {
       // Viewers can't publish, so they can't ask for the summary either.
       if (err.status === 403) this.pill.hidden = true;
-      else this.pill.textContent = 'Couldn’t count the changes';
+      else {
+        // Unknown, not "nothing": Publish then lets publishFlow's own dry run answer.
+        this.changes = null;
+        this.pill.textContent = 'Couldn’t count the changes';
+      }
     }
   }
 
   // Toolbar Publish (and Preview's Publish): save what is waiting, count again, then
-  // the summary and publish (publishFlow). If the count itself failed, this.changes
-  // keeps the last number it had.
+  // the summary and publish (publishFlow). Only a count of 0 says "up to date"; when
+  // the count failed (this.changes null), publishFlow's own dry run toasts the real
+  // error or "Nothing to publish".
   async publish() {
     await flushEditors();
     await this.count();
-    if (!this.changes) {
+    if (this.changes === 0) {
       toast('Nothing to publish: this page is up to date.', { type: 'info' });
       return;
     }
@@ -2121,7 +2199,7 @@ class WebsiteEditor {
   // canvas (.web-editor.is-live) marks Live mode.
   async setMode(mode) {
     if (mode === this.mode || !['draft', 'live'].includes(mode)) return;
-    await flushEditors();
+    if (!(await settleEditors())) return;
     this.mode = mode;
     for (const btn of this.root.querySelectorAll('[data-editor-view]')) btn.setAttribute('aria-pressed', String(btn.dataset.editorView === mode));
     this.root.classList.toggle('is-live', mode === 'live');
@@ -2167,12 +2245,12 @@ class WebsiteEditor {
 
   // A click on a link in the framed page (links never open while editing): when it
   // points at another page in the page list, go and edit that page instead (after
-  // saving); otherwise say why nothing happened.
+  // saving, or asking when a save failed); otherwise say why nothing happened.
   blockedLink(href) {
     const path = String(href ?? '').split(/[?#]/)[0] || '/';
     const view = DATA.views.find((v) => v.path === path && v.kind === 'page');
     if (view && view.id !== this.view.id) {
-      flushEditors().then(() => window.location.assign(`/admin/website?page=${enc(view.id)}`));
+      settleEditors().then((go) => go && window.location.assign(`/admin/website?page=${enc(view.id)}`));
     } else {
       toast('Links don’t open while you edit. Choose another page from the list on the left.', { type: 'info' });
     }
@@ -2203,10 +2281,11 @@ class WebsiteEditor {
   };
 
   // The overlay's onSelect: a part was clicked or opened with Enter. Saves what is
-  // waiting in the old panel, then opens the right kind of panel for the part id
-  // ("list:<key>", "documents", "source:<type>:<id>" or a block's part).
+  // waiting in the old panel (asking first when a save failed; cancelled, the old panel
+  // stays), then opens the right kind of panel for the part id ("list:<key>",
+  // "documents", "source:<type>:<id>" or a block's part).
   async select({ part, key, source, section }) {
-    await flushEditors();
+    if (!(await settleEditors())) return;
     if (part.startsWith('list:')) this.showList(part.slice(5));
     else if (part === DOCUMENTS_PART) await this.showPart(DOCUMENTS_SECTION, null, { documents: true });
     else if (part.startsWith('source:')) await this.showSource(source);
@@ -2245,11 +2324,11 @@ class WebsiteEditor {
       onSaved: this.savedInFrame,
       onDocumentsChanged: () => this.reloadFrame(),
       onOpenKey: async (k) => {
-        await flushEditors();
+        if (!(await settleEditors())) return;
         this.showKey(k);
       },
       onOpenDocuments: async () => {
-        await flushEditors();
+        if (!(await settleEditors())) return;
         this.overlay?.selectPart(DOCUMENTS_PART);
         this.showPart(DOCUMENTS_SECTION, null, { documents: true });
       },
@@ -2459,7 +2538,7 @@ class WebsiteEditor {
   // words that are never drawn (the keyboard and screen-reader way to reach them).
   async showEverything() {
     if (this.mode === 'live') await this.setMode('draft');
-    await flushEditors();
+    if (!(await settleEditors())) return;
     this.current = { kind: 'everything' };
     fill(this.panel, h('p', { text: 'Loading…' }));
     let all;
