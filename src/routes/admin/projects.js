@@ -349,6 +349,7 @@ function valuesFrom(page, body) {
       teamUserIds: page.team.map((t) => t.id),
       indicatorIds: page.indicators.filter((i) => i.used).map((i) => i.id),
       requiredIds: page.indicators.filter((i) => i.required).map((i) => i.id),
+      websiteIds: page.indicators.filter((i) => i.onWebsite).map((i) => i.id),
       newIndicators: [],
       progressMode: p.progressMode ?? 'ongoing',
       goalMetricId: p.goalMetricId,
@@ -381,6 +382,8 @@ function valuesFrom(page, body) {
     teamUserIds: ids(f.teamUserIds),
     indicatorIds: ids(f.indicatorIds),
     requiredIds: ids(f.requiredIds),
+    // An older page without the switches: show what is saved.
+    websiteIds: f.indWebSent === '1' || f.indWebSent === true ? ids(f.websiteIds) : page.indicators.filter((i) => i.onWebsite).map((i) => i.id),
     newIndicators: f.newIndicators,
     progressMode: f.progressMode ?? 'ongoing',
     goalMetricId: f.goalMetricId ? Number(f.goalMetricId) : null,

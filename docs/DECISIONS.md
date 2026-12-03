@@ -8439,3 +8439,25 @@ migration and no schema change (`metric_definitions.aggregation` and `period` al
   next to How entries add up, so nobody needs Data → Tables for it. Like the other counting
   settings, changing it takes the indicator off the website until it is switched on again;
   a caller that doesn't send it keeps the saved period.
+
+## 158. Each project chooses which of its indicators the website shows (Julian, 2026-12-03)
+
+Julian asked on 2026-12-03 that admins choose, on the project page, which indicators appear
+on the public website and which are tracked internally only. Before, a project page showed
+every indicator the project tracks that is approved for the public site.
+
+- **Schema:** `project_indicators.on_website boolean not null default true`
+  (`db/migrations/2026-12-05-project-indicator-website.sql`, additive; the old app never
+  names it). Default on, so nothing changes until an admin switches one off.
+- **Admin:** What workers report has an **On website** switch per indicator (`web=<id>`,
+  with `indWebSent=1` saying the switches were sent; a form without it keeps what is saved).
+  A new indicator added from the page starts on. Indicators not approved for the public
+  site say "Not approved for the public site yet": the switch alone never publishes one.
+  Changes are in the project.update audit row (`onWebsite`).
+- **Public:** an indicator switched off is left out of that project's page Results, its
+  field-updates figures, its update emails (`public-safe.js` `shownOnProjectSql`) and its
+  map card's figure. An indicator no longer ticked on the project has no row and keeps the
+  old behaviour.
+- **Not changed:** organisation-wide totals (Our impact, Our work pillar results, the
+  headline figures) still count every approved public indicator, and a project's goal
+  progress still uses its goal indicator. Switching those too is a separate decision.

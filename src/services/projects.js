@@ -863,6 +863,10 @@ export const projectPageSchema = z
     indicatorsSent: flag.default(false),
     indicatorIds: idList(60, 'Choose indicators from the list.').default([]),
     requiredIds: idList(60, 'Choose indicators from the list.').default([]),
+    // "On website" switches (project_indicators.on_website). Read only when the form
+    // says it sent them (indWebSent), so an older page keeps what is saved.
+    indWebSent: flag.default(false),
+    websiteIds: idList(60, 'Choose indicators from the list.').default([]),
     newIndicators: z
       .array(
         z.object({
@@ -990,6 +994,8 @@ export function parseProjectPageForm(body = {}) {
     indicatorsSent: b.indicatorsSent,
     indicatorIds: list(b.ind),
     requiredIds: list(b.req),
+    indWebSent: b.indWebSent,
+    websiteIds: list(b.web),
     newIndicators,
     progressMode: b.progressMode || undefined,
     goalMetricId: b.goalMetricId,
@@ -1096,9 +1102,18 @@ export async function indicatorChoices({ trx } = {}) {
     .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
     .whereNull('md.retired_at')
     .modify((qb) => qb.whereRaw('(srca_show_example_data() or not md.is_example)'))
-    .select('md.id', 'md.key', 'md.unit', 'md.value_type', 'md.aggregation', conn.raw('coalesce(pv.label, dv.label, md.key) as label'));
+    .select(
+      'md.id',
+      'md.key',
+      'md.unit',
+      'md.value_type',
+      'md.aggregation',
+      conn.raw('coalesce(pv.label, dv.label, md.key) as label'),
+      // Approved for the public site (v_public_metrics): only these can show on a project page.
+      conn.raw('exists (select 1 from v_public_metrics pm where pm.id = md.id) as public_ok'),
+    );
   return rows
-    .map((r) => ({ id: Number(r.id), key: r.key, label: r.label, unit: r.unit, valueType: r.value_type, aggregation: r.aggregation }))
+    .map((r) => ({ id: Number(r.id), key: r.key, label: r.label, unit: r.unit, valueType: r.value_type, aggregation: r.aggregation, publicOk: Boolean(r.public_ok) }))
     .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }));
 }
 
@@ -1109,7 +1124,7 @@ async function projectIndicatorRows(conn, projectId) {
     .where('pi.project_id', projectId)
     .whereNull('md.retired_at')
     .orderBy([{ column: 'pi.sort_order' }, { column: 'pi.metric_definition_id' }])
-    .select('pi.metric_definition_id as metric_id', 'pi.required', 'pi.sort_order');
+    .select('pi.metric_definition_id as metric_id', 'pi.required', 'pi.sort_order', 'pi.on_website');
 }
 
 /**
@@ -1117,8 +1132,10 @@ async function projectIndicatorRows(conn, projectId) {
  * ticked ones in the order given, sort_order 10, 20, 30…, Required only for ticked
  * ones. Links to retired indicators are left alone (past choices; not offered). Ids
  * that are missing or retired are refused: someone removed one while the page was open.
- * @param {Array<{metricId: number, required: boolean}>} rows
- * @returns {Promise<{before: Array<{metricId, required}>, after: Array<{metricId, required}>}>}
+ * onWebsite (project_indicators.on_website) is written only when every row gives it;
+ * otherwise a new row gets the column default (shown) and a kept row keeps its value.
+ * @param {Array<{metricId: number, required: boolean, onWebsite?: boolean}>} rows
+ * @returns {Promise<{before: Array<{metricId, required, onWebsite}>, after: Array<{metricId, required, onWebsite?}>}>}
  */
 export async function setProjectIndicators(trx, projectId, rows) {
   const wanted = [];
@@ -1126,7 +1143,7 @@ export async function setProjectIndicators(trx, projectId, rows) {
   for (const r of rows) {
     if (seen.has(r.metricId)) continue;
     seen.add(r.metricId);
-    wanted.push({ metricId: r.metricId, required: Boolean(r.required) });
+    wanted.push({ metricId: r.metricId, required: Boolean(r.required), ...(r.onWebsite === undefined ? {} : { onWebsite: Boolean(r.onWebsite) }) });
   }
   if (wanted.length) {
     const found = await trx('metric_definitions').whereIn('id', [...seen]).whereNull('retired_at').pluck('id');
@@ -1134,7 +1151,8 @@ export async function setProjectIndicators(trx, projectId, rows) {
       throw new HttpError(422, 'invalid_input', 'One of the indicators was removed while you were working. Reload the page.', { field: 'indicatorIds' });
     }
   }
-  const before = (await projectIndicatorRows(trx, projectId)).map((r) => ({ metricId: Number(r.metric_id), required: r.required }));
+  const before = (await projectIndicatorRows(trx, projectId)).map((r) => ({ metricId: Number(r.metric_id), required: r.required, onWebsite: r.on_website }));
+  const withWebsite = wanted.length > 0 && wanted.every((w) => w.onWebsite !== undefined);
   const retiredIds = trx('metric_definitions').whereNotNull('retired_at').select('id');
   await trx('project_indicators')
     .where({ project_id: projectId })
@@ -1145,9 +1163,17 @@ export async function setProjectIndicators(trx, projectId, rows) {
     .del();
   if (wanted.length) {
     await trx('project_indicators')
-      .insert(wanted.map((w, i) => ({ project_id: projectId, metric_definition_id: w.metricId, required: w.required, sort_order: Math.min(999, (i + 1) * 10) })))
+      .insert(
+        wanted.map((w, i) => ({
+          project_id: projectId,
+          metric_definition_id: w.metricId,
+          required: w.required,
+          sort_order: Math.min(999, (i + 1) * 10),
+          ...(withWebsite ? { on_website: w.onWebsite } : {}),
+        })),
+      )
       .onConflict(['project_id', 'metric_definition_id'])
-      .merge(['required', 'sort_order']);
+      .merge(withWebsite ? ['required', 'sort_order', 'on_website'] : ['required', 'sort_order']);
   }
   return { before, after: wanted };
 }
@@ -1430,7 +1456,7 @@ export async function newProjectDefaults({ user } = {}) {
     tags: tags.map((t) => ({ id: Number(t.id), name: t.name, checked: false })),
     team: [],
     candidates: candidates.map((c) => ({ id: c.id, name: c.name, initials: initialsOf(c.name), roleLabel: roleLabelOf(roles.get(c.id), c.status === 'invited') })),
-    indicators: indicators.map((i) => ({ ...i, used: false, required: false })),
+    indicators: indicators.map((i) => ({ ...i, used: false, required: false, onWebsite: true })),
     progress: null,
     // One Monthly update Entry from the start (the rows are values.checkins).
     checkins: { rows: [], asked: [], projectStatus: 'planned', today },
@@ -1527,7 +1553,7 @@ export async function getProjectPage(projectId, { user } = {}) {
       .map((c) => ({ id: c.id, name: c.name, initials: initialsOf(c.name), roleLabel: roleLabelOf(roles.get(c.id), c.status === 'invited') })),
     // Used ones first in their saved order, then the rest alphabetically.
     indicators: indicators
-      .map((i) => ({ ...i, used: chosenBy.has(i.id), required: Boolean(chosenBy.get(i.id)?.required) }))
+      .map((i) => ({ ...i, used: chosenBy.has(i.id), required: Boolean(chosenBy.get(i.id)?.required), onWebsite: chosenBy.has(i.id) ? chosenBy.get(i.id).on_website !== false : true }))
       .sort((a, b) => usedOrder(a) - usedOrder(b) || a.label.localeCompare(b.label, 'en', { sensitivity: 'base' })),
     progress: goals.get(id) ?? null,
     checkins,
@@ -1673,11 +1699,13 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     }
     const indicatorIds = [...data.indicatorIds];
     const requiredIds = new Set(data.requiredIds);
+    const websiteIds = new Set(data.websiteIds);
     for (const n of data.newIndicators) {
       const out = await createIndicator({ label: n.label, unit: n.unit, counting: n.counting }, { trx, user, req: opts.req });
       const mid = Number(out.id);
       if (!indicatorIds.includes(mid)) indicatorIds.push(mid);
       if (n.required) requiredIds.add(mid);
+      websiteIds.add(mid); // a new indicator starts on the website, like the column default
     }
 
     const columns = {
@@ -1790,9 +1818,11 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       indicatorsOut = await setProjectIndicators(
         trx,
         id,
-        indicatorIds.map((m) => ({ metricId: m, required: requiredIds.has(m) })),
+        indicatorIds.map((m) => ({ metricId: m, required: requiredIds.has(m), ...(data.indWebSent ? { onWebsite: websiteIds.has(m) } : {}) })),
       );
-      const key = (rows) => rows.map((r) => `${r.metricId}:${r.required ? 1 : 0}`).join();
+      // A row whose on_website was not sent keeps its saved value, so compare it only
+      // when the form sent the switches.
+      const key = (rows) => rows.map((r) => `${r.metricId}:${r.required ? 1 : 0}${data.indWebSent ? `:${r.onWebsite === false ? 0 : 1}` : ''}`).join();
       if (key(indicatorsOut.before) !== key(indicatorsOut.after)) {
         changedBefore.indicators = indicatorsOut.before;
         changedAfter.indicators = indicatorsOut.after;

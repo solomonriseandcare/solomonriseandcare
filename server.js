@@ -117,6 +117,7 @@ async function missingColumns() {
     ['field_help_messages', 'id'],
     ['page_view_counts', 'day'],
     ['aws_cost_cache', 'month'],
+    ['project_indicators', 'on_website'], // 2026-12-05-project-indicator-website.sql
     // 2026-12-04-final-polish.sql: every column it adds and one column of every table it
     // creates (tests/api/db-missing-columns.test.js keeps this list complete).
     ['projects', 'is_draft'],

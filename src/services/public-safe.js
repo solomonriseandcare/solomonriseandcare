@@ -60,6 +60,17 @@ import { liveProjectSql } from './project-state.js';
 import { getSetting } from './settings.js';
 
 /**
+ * SQL: the indicator is not switched to "internal only" on that project (What workers
+ * report -> On website, project_indicators.on_website = false). An indicator the
+ * project no longer lists has no row and stays shown, as before. Org-wide totals do
+ * not use this: a project's internal indicator still counts toward them.
+ * `project` and `metric` are trusted column references written in code, never input.
+ * @param {string} project @param {string} metric
+ */
+export const shownOnProjectSql = (project, metric) =>
+  `not exists (select 1 from project_indicators pi_web where pi_web.project_id = ${project} and pi_web.metric_definition_id = ${metric} and not pi_web.on_website)`;
+
+/**
  * Columns that must never be selected by this module (DX §6 "Staff-only"); the test
  * checks every exported column list against it.
  */
@@ -193,6 +204,7 @@ export async function projectFigures(projectIds, { includeExamples = false, trx 
     .join('v_public_metrics as pm', 'pm.id', 'r.metric_definition_id')
     .whereIn('r.project_id', list)
     .whereRaw(safeProjectSql('p'))
+    .whereRaw(shownOnProjectSql('r.project_id', 'r.metric_definition_id'))
     .where('r.is_example', false)
     .where('pm.is_example', false)
     .whereNotNull('r.value')
@@ -346,7 +358,9 @@ export async function listApprovedUpdates(projectIds, { limit = 24, site = false
     conn('field_metric_values as v')
       .join('v_public_metrics as pm', 'pm.id', 'v.metric_definition_id')
       .join('metric_definitions as md', 'md.id', 'pm.id')
+      .join('field_reports as fr', 'fr.id', 'v.report_id')
       .whereIn('v.report_id', reportIds)
+      .whereRaw(shownOnProjectSql('fr.project_id', 'v.metric_definition_id'))
       .modify((q) => {
         if (!site) q.where('pm.is_example', false);
       })
