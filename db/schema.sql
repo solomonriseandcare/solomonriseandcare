@@ -803,7 +803,8 @@ create index ix_field_reports_status_received on field_reports (status, received
 -- to approved, or a new reviewer), so a historic self-approved row whose admin later
 -- lost the role can still be updated (a photo decision, a staff edit, check-in
 -- linking). The error is a 23514 check_violation naming the constraint, as the old
--- CHECK's was (src/services/data.js maps it).
+-- CHECK's was (src/services/data.js maps it). The decision is DECISIONS §106; Activity
+-- history flags each self-approval so it stays visible.
 create function field_reports_self_approval_admin_only() returns trigger
 language plpgsql
 set search_path = public, pg_temp
