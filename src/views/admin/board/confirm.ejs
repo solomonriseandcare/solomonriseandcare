@@ -5,6 +5,9 @@
   data-confirm. With action null it only explains why the action isn't possible.
   Locals: heading, lines[], action|null, button, cancelHref, cancelLabel?, reasonField?,
   backLabel? (the header's back link to cancelHref, default the area's name).
+  Rendered by routes/admin/board.js for GET …/criteria/:cid/remove and
+  GET …/milestones/:mid/cancel. The button is a danger button and Cancel a plain link
+  back, so the safe choice is the one that does nothing.
 %>
 <section class="confirm-page" aria-labelledby="confirm-heading">
   <%- include('../../partials/admin/page-header', { title: heading, titleId: 'confirm-heading', tabs: false, back: { href: cancelHref, label: locals.backLabel ?? locals.adminShell?.area?.label ?? 'Back' } }) %>

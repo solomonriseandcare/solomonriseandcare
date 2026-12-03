@@ -6,6 +6,9 @@
 // (?app=ID) goes to that application's own page, and the list filtered to one problem
 // (?problem=ID) goes to that problem's page, which lists its applications.
 
+// Collected by src/admin/redirects.js and served by src/routes/admin/_redirects.js
+// (GET only, behind the admin role guard, as a 301). Only an id of digits is carried
+// into the new address, so the query can't be used to build a redirect anywhere else.
 const numeric = (v) => typeof v === 'string' && /^\d{1,15}$/.test(v);
 
 /** /admin/board?app=… or ?problem=… → the page that shows it now. */

@@ -6,6 +6,12 @@
 // old /admin/board address that now redirects, in this area). No badge: the Dashboard
 // card and the badge's count went with the list (data lane, R34).
 
+// Read by src/admin/nav.js, which builds the sidebar (ADMIN_NAV) and the link builders
+// (adminLinks) from one module per area. `capabilities`: the item shows to anyone
+// holding board.view, which is admins only since D4 (middleware/roles.js). `aliases`:
+// addresses that also highlight this item. `guide`: the heading id of the board's
+// section in docs/ADMIN_GUIDE.md, for the area's "?" tip.
+
 /** @type {import('../nav.js').NavItem} */
 export const item = {
   key: 'board',
@@ -19,6 +25,9 @@ export const item = {
   tabs: [{ key: 'problems', label: 'Open problems', href: '/admin/board/problems', capabilities: ['board.view'] }],
 };
 
+// The board's addresses for other code (adminLinks.board in src/admin/nav.js; today
+// Activity history's "open the record" links, services/activity.js), so moving a page
+// is one edit here.
 export const links = {
   home: () => '/admin/board/problems',
   problems: () => '/admin/board/problems',
