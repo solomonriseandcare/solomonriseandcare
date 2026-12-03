@@ -169,7 +169,7 @@ describe('the Website editor: which version is shown', () => {
 // website image block (project banners, cards and photo grids, business pages, partner
 // logos, Donate choices, the map tour), and inside a block that has no framing of its
 // own. A block's own framing still wins in that one place.
-describe('every picture: its own framing from Photos & files', () => {
+describe('every picture: its own framing, set through the library', () => {
   let mediaId;
   let slug;
 
