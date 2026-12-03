@@ -28,7 +28,7 @@ const SETTING_KEYS = ['ai_features_enabled', 'news_sending_enabled'];
 let savedSettings = null;
 
 test.beforeAll(async () => {
-  const { rows } = await query('select key, value from settings where key = any($1)', [SETTING_KEYS]);
+  const rows = await query('select key, value from settings where key = any($1)', [SETTING_KEYS]);
   savedSettings = new Map(rows.map((r) => [r.key, r.value]));
 });
 
