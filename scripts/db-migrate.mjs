@@ -23,8 +23,9 @@
 //
 // The child gets a minimal environment (PATH and the superuser's name and password, as
 // SRCA_MASTER_USER / SRCA_MASTER_PASSWORD), so nothing else from .env leaks into it and
-// db-init never prompts. Note: --i-mean-it is checked here but is not passed on to the
-// child, and db-init applies the same protected-database rule itself.
+// db-init never prompts. --i-mean-it is checked here and passed on to the child
+// (migrateChildArgs in scripts/lib/dbsetup.mjs), because db-init applies the same
+// protected-database rule itself.
 //
 // Tests: tests/api/db-migrate.test.js and tests/api/db-guards.test.js.
 
@@ -32,7 +33,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
-import { DB_DIR, ROOT_DIR, envValue, loadLocalEnv } from './lib/dbsetup.mjs';
+import { DB_DIR, ROOT_DIR, envValue, loadLocalEnv, migrateChildArgs } from './lib/dbsetup.mjs';
 
 loadLocalEnv();
 
@@ -102,7 +103,7 @@ for (const f of pending) {
   console.log(`\nApplying ${f}`);
   const out = spawnSync(
     process.execPath,
-    ['scripts/db-init.mjs', '--no-tls', '--host', host, '--port', port, '--database', DB_NAME, '--migrate', `db/migrations/${f}`],
+    migrateChildArgs({ host, port, database: DB_NAME, file: f, argv: process.argv.slice(2) }),
     {
       cwd: ROOT_DIR,
       encoding: 'utf8',

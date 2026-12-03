@@ -9,7 +9,7 @@
 //
 // Who uses it:
 //   scripts/db-reset.mjs        resetDatabase (db:reset) and runFileOn (seed:demo)
-//   scripts/db-migrate.mjs      envValue, loadLocalEnv, DB_DIR, ROOT_DIR
+//   scripts/db-migrate.mjs      envValue, loadLocalEnv, migrateChildArgs, DB_DIR, ROOT_DIR
 //   scripts/db-init.mjs         readSql, stripPsqlMeta, describeSqlError, lockKey,
 //                               OWNER_ROLE, ROOT_DIR (and so it travels in the
 //                               CloudShell bundle; it must stay free of other imports)
@@ -54,6 +54,32 @@ export function loadLocalEnv() {
 export function envValue(name, fallback = undefined) {
   const v = process.env[name];
   return v === undefined || v.trim() === '' ? fallback : v.trim();
+}
+
+/**
+ * The command line db-migrate runs (with process.execPath, from ROOT_DIR) to apply one
+ * migration file through db-init. --i-mean-it is passed on when db-migrate was given
+ * it, because db-init applies the same protected-database rule (house rule 6) itself.
+ * Kept here, free of side effects, so a test can check it without running db-migrate
+ * itself (tests/api/sweep-scripts.test.js).
+ * @param {{host: string, port: string|number, database: string, file: string, argv?: string[]}} opts
+ *   file: a name in db/migrations/; argv: db-migrate's own arguments
+ * @returns {string[]}
+ */
+export function migrateChildArgs({ host, port, database, file, argv = [] }) {
+  return [
+    'scripts/db-init.mjs',
+    '--no-tls',
+    '--host',
+    host,
+    '--port',
+    String(port),
+    '--database',
+    database,
+    '--migrate',
+    `db/migrations/${file}`,
+    ...(argv.includes('--i-mean-it') ? ['--i-mean-it'] : []),
+  ];
 }
 
 /**
