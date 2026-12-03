@@ -741,7 +741,8 @@ describe('rate limits (§15)', () => {
 });
 
 // §9.4: one contact and one CRM record per email address. Matching is by email only,
-// never by name or organization, and duplicates are left for staff to merge.
+// never by name or organization, and nothing merges duplicates automatically (the
+// manual Merge left the screens in the final polish, DECISIONS §80 note).
 describe('CRM intake (§9.4, §21.1 #9)', () => {
   test('the same email twice gives one contact and one record with two inquiries', async () => {
     const email = uniqueEmail('repeat');

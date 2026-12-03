@@ -16,7 +16,7 @@
 //   - CRM matching: a new email makes a university record and contact, a known one
 //     (any case) adds the application to that contact's record, and a new email under
 //     a university name already in the CRM makes a separate record with no automatic
-//     "another contact" suggestion (staff merge by hand);
+//     "another contact" suggestion and no automatic merge;
 //   - the board page: open problems only, examples hidden with show_example_data off,
 //     funded teams only when published;
 //   - every word on these pages is CMS text or a record's (§8.1), in the states the
@@ -759,7 +759,8 @@ describe('the application form (§9.10)', () => {
 
 // Each application lands in the CRM. A known email (any case, or a second address on a
 // contact) joins the existing contact; a new one makes a university record. Records are
-// never merged automatically: staff merge by hand.
+// never merged automatically. (The assertion message below still says "staff merge by
+// hand"; the manual Merge left the screens in the final polish, DECISIONS §80 note.)
 describe('CRM matching for applicants (§9.10 "creates or matches a CRM record and contact")', () => {
   test('a new email creates a university record named after the university, with the applicant as primary contact', async () => {
     const problem = await makeProblem();
