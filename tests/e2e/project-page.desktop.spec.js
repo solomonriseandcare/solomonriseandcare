@@ -6,6 +6,12 @@
 // no Photos type) and removes it again;
 // All projects shows the goal bar; and the screens pass axe and the target size check at
 // desktop width.
+//
+// Set-up: the admin test account in its own desktop context; each test makes its own
+// example project through + New project (helpers/admin.js), so no other spec's data
+// moves. The second test writes one check-in rule and its date directly, to reach a
+// state ("a one-time check-in kept on its own day") that only a rejected entry after a
+// start move can produce through the screens.
 
 import { test, expect } from '@playwright/test';
 import { addCheckinRow, addToFieldTeam, createProject, setSchedule, staffSession } from './helpers/admin.js';
@@ -22,6 +28,8 @@ test('set up a project on its page, then find it in All projects', async ({ brow
   try {
     const name = `Wash stations e2e ${Date.now()}`;
     const today = new Date().toISOString().slice(0, 10);
+    // The exact spot is stored as typed; the database itself rounds the public point to two
+    // decimals (§2.7), which is what the website may show.
     const { id } = await createProject(page, { name, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Honiara', startDate: today, exactLat: '-9.431234', exactLon: '159.955678' });
     const [row] = await query('select exact_lat, public_lat, public_lon from projects where id = $1', [id]);
     expect(row.exact_lat).toBe('-9.431234');
@@ -53,6 +61,8 @@ test('set up a project on its page, then find it in All projects', async ({ brow
 
     // Check-ins: the first one every 2 weeks (its friendly name follows), an Entry
     // asking for 2 photos added beside it (R21), then removed again; the first stays.
+    // A check-in left with its default name gets a friendly name from how often it comes
+    // ("Update every 2 weeks"), and the name follows when the schedule changes.
     const { ruleId } = await setSchedule(page, id, { every: 'two_weeks' });
     const [rule] = await query('select schedule, interval_count, name from project_checkin_rules where id = $1', [ruleId]);
     expect(rule).toEqual({ schedule: 'weekly', interval_count: 2, name: 'Update every 2 weeks' });
@@ -70,6 +80,8 @@ test('set up a project on its page, then find it in All projects', async ({ brow
     await expect(page.locator('#ckStart-1')).toHaveValue(today);
     await page.locator('#ckEvery-2').selectOption('once');
     await expect(page.locator('label[for="ckStart-2"]')).toHaveText('On');
+    // Removing a check-in ends it from now on (is_active false) but keeps its past dates,
+    // so entries already sent for them still count; the toast says so.
     await page.locator('#ckRemove-2').check();
     await expect(page.locator('[data-ck-row]').nth(1)).toHaveClass(/is-removed/);
     await page.locator('.proj-savebar button[type="submit"]').click();

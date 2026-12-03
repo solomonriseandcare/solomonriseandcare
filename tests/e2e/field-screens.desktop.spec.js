@@ -14,6 +14,11 @@
 // account. That project gets an exact spot for the run (so the Location block and the
 // full-screen map are checked with a point) chosen inside the same 0.01° cell as its
 // public point, so the website's rounded point never moves; afterAll removes it.
+//
+// Screens that need data the demo seed may not have (a photo, a map, an entry) are
+// checked only when they are there, so the walk never fails for missing seed data;
+// every screen the app always has (forms, sheet, Menu screens) is checked every time.
+// All problems are collected and asserted once at the end, so one run lists them all.
 
 import { test, expect } from '@playwright/test';
 import { addAccount } from './helpers/accounts.js';
@@ -22,6 +27,8 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp, openForm, openMenuItem, openProject, currentScreen } from './helpers/field.js';
 
+// The project and its public point before the test changed it; afterAll puts the point
+// back and clears the exact spot and address again.
 let pointProject = null;
 test.afterAll(async () => {
   if (pointProject) {
@@ -65,6 +72,8 @@ test('every screen of the field app at desktop size, in English, Pijin, high con
     await query("update projects set exact_lat = $2, exact_lon = $3, address = 'Example address for the desktop check (test)' where id = $1", [projectId, lat, lon]);
   }
   await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [projectId, worker.id]);
+  // Granted here rather than with test.use, because this file runs in the desktop project
+  // (no phone defaults).
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ latitude: -9.43, longitude: 159.95 });
 
@@ -124,6 +133,8 @@ test('every screen of the field app at desktop size, in English, Pijin, high con
     await check(`Menu → ${item}`);
   }
 
+  // The same screens again with the three display settings that change layout most:
+  // Pijin (longer words), high contrast (other colours) and large text (bigger boxes).
   await openMenuItem(page, 'settings');
   await page.getByTestId('lang-pis').check({ force: true });
   await expect(page.locator('html')).toHaveAttribute('lang', 'pis');
@@ -137,6 +148,7 @@ test('every screen of the field app at desktop size, in English, Pijin, high con
   await check('a project in Pijin, high contrast, large text');
   await openForm(page, projectId, 'entry');
   await check('the Entry form in Pijin, high contrast, large text');
+  // Back to the defaults, so the account's preferences are as they started.
   await openMenuItem(page, 'settings');
   await page.getByTestId('lang-en').check({ force: true });
   await page.getByTestId('high-contrast').uncheck();

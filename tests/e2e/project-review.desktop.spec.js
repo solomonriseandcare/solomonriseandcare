@@ -3,6 +3,14 @@
 // sent; "+ Record new consent" opens a dialog (Escape puts the picker back and returns
 // focus), saves the record and selects it; Approve then makes the photo public with
 // that consent. axe at desktop width with the panel and the dialog open.
+//
+// Set-up: two entries are posted through the real field API (/api/field/reports and
+// the photo PUT) as the `field` test account, with the clean fixture JPEG and thumbnail,
+// so the review screen gets exactly what a phone would send. A second admin account
+// reviews them, because nobody approves their own entry (§9.7).
+// Why it matters: a photo with people in it may reach the website only with a recorded
+// consent (§9.9). The review screen fails closed: Website starts on No, and Approve is
+// refused while "People: Yes" has no consent chosen.
 
 import { test, expect } from '@playwright/test';
 import { addAccount } from './helpers/accounts.js';
@@ -20,6 +28,9 @@ const THUMB = readFileSync(new URL('../fixtures/thumb-clean.jpg', import.meta.ur
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 
 /** Two entries from the field account's phone (the field API, as the app sends them); the second with a photo. */
+// The X-SRCA-Client header is required on every field API call (middleware/auth.js);
+// a custom header is also what lets the JSON calls pass the CSRF check. The visit date
+// is the UTC day, which is never later than the server's Solomon Islands day.
 async function postEntries(browser, baseURL) {
   const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
@@ -70,6 +81,8 @@ test('send back needs a reason; record a consent from the card; approve with it'
   try {
     await page.goto(`/admin/projects/review?project=${projectId}`);
 
+    // A worker who gets an entry back must be told why, so the reason is required; the
+    // check runs in the page first (focus, aria-invalid) and again on the server.
     // Send back: the box opens, an empty reason is caught in the page.
     const first = page.locator(`#entry-${sendBackId}`);
     const toggle = first.locator('[data-sendback-toggle]');
@@ -100,6 +113,8 @@ test('send back needs a reason; record a consent from the card; approve with it'
     await expect(photo.locator('[data-photo-error]')).toHaveText(/choose the consent that covers the people in it/i);
     await expect(page).toHaveURL(/\/admin\/projects\/review/);
 
+    // The "+ Record new consent" option opens a dialog. Escape cancels it: the picker goes
+    // back to empty (not to the special option) and gets focus back.
     await picker.selectOption('__new');
     const dialog = page.locator('#consent-dialog');
     await expect(dialog).toBeVisible();

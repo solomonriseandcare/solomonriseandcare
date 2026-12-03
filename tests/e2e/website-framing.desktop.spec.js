@@ -21,6 +21,13 @@
 // phone, a swipe over the picture scrolls: tests/e2e/website-framing.spec.js.
 //
 // The public side is read by a visitor in a context of its own.
+//
+// Set-up: the admin test account in a 1280 x 800 desktop context; projects are made
+// through + New project where a test needs its own. Framing is stored with the picture
+// (a focal point as two percentages) and drawn on the public site as CSS
+// object-position, so the public checks read the computed object-position of the <img>.
+// Why it matters: the same photo is cropped to different shapes (a circle on About, a
+// card, a banner); without a chosen point a face can be cut off on one of them.
 
 import { test, expect } from '@playwright/test';
 import { createProject, staffSession } from './helpers/admin.js';
@@ -29,6 +36,7 @@ import { closeDb, query } from './helpers/db.js';
 test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
 test.afterAll(closeDb);
 
+// The CMS image beside About's history; on the public page it is img.about-story__img.
 const KEY = 'about.history.photo';
 const PUBLIC_IMG = 'img.about-story__img';
 
@@ -55,6 +63,8 @@ async function visitorSees(browser, baseURL, path, selector, viewport = { width:
   }
 }
 
+// Publish through the dialog; its summary must mention the framing, so the owner sees
+// that a framing change is part of what goes live.
 async function publishFrom(page, button) {
   await button.click();
   const dialog = page.locator('[data-publish-dialog]');
@@ -273,6 +283,9 @@ test('project pictures: Framing in Projects on the website, and a new cover fram
   }
 });
 
+// A refused Save redraws the form from what was posted. The cover picked through
+// "upload one" is not one of the page's ready-made radios, so the redraw must add it
+// back and keep it chosen, or the owner would lose their choice without noticing.
 test('a project’s cover after a refused Save: an uploaded cover stays chosen; no radio keeps the cover; “No cover” clears it', async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   const admin = await staffSession(browser, 'admin', { baseURL });
@@ -347,6 +360,8 @@ test('a project’s cover after a refused Save: an uploaded cover stays chosen; 
   }
 });
 
+// Framing belongs to the picture, not to the project: two projects with the same cover
+// share it, and one Save writes it once.
 test('Projects on the website: two projects showing the same picture follow one framing, saved once', async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   const admin = await staffSession(browser, 'admin', { baseURL });

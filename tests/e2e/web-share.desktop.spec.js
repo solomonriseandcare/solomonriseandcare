@@ -13,6 +13,12 @@
 //   - the header's full logo is at least 180 px wide and the sign-in page's icon at
 //     least 24 px, at 390 and 1440 px;
 //   - axe on the share page and the footer, at 390 and 1440 px.
+//
+// Set-up: desktop project at 1280 x 800 unless a test sets its own width. The share
+// tests need no account: the Web Share API and the clipboard are replaced before any
+// page script runs (stubSharing), so a test can see exactly what would have been
+// shared or copied. The Share kit test signs in as the admin and, at its end, changes
+// approved numbers in the database to make the saved flyers out of date.
 
 import { test, expect } from '@playwright/test';
 import { staffSession } from './helpers/admin.js';
@@ -24,6 +30,8 @@ test.afterAll(() => closeDb());
 test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
 
 /** Stub the Web Share API and the clipboard before any page script runs. */
+// `canShareFiles` picks the path under test: true is a phone whose share sheet takes
+// files (navigator.canShare/share present), false a desktop browser without them.
 async function stubSharing(page, { canShareFiles }) {
   await page.addInitScript((canShareFiles) => {
     window.__shared = [];
@@ -148,6 +156,8 @@ for (const width of [390, 1440]) {
   });
 }
 
+// A flyer carries a figure and the date it was true ("As of …"), so it stays honest
+// when shared later. Once the figure moves on, the admin is told to make it again.
 test('Share kit: make the three flyers with a figure and its date, save, see them on the share page; a changed figure marks them out of date', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'admin', { baseURL });
   try {
@@ -183,7 +193,7 @@ test('Share kit: make the three flyers with a figure and its date, save, see the
     await expect(v.locator('meta[property="og:image"]')).toHaveAttribute('content', new RegExp(`${flyerSrc.replace(/[?]/g, '\\?')}$`));
     await visitor.close();
 
-    // The figure moves on: a newer approved entry on a real project for its indicator.
+    // The figure moves on: every approved value of its indicator is raised by one, behind
     const saved = await query("select value->'flyers'->'square'->>'figureId' as id from settings where key = 'share_kit'");
     const slot = saved[0].id;
     const kf = await query("select value from settings where key = 'key_figures'");
@@ -192,6 +202,7 @@ test('Share kit: make the three flyers with a figure and its date, save, see the
       { id: 'water', metric: 'wash_stations_built' },
       { id: 'jobs', metric: 'employees' },
     ]).find((f) => f.id === slot).metric;
+    // the app (the values are not put back; later specs do not read these figures).
     // Every approved value of the indicator moves (integration: with seed phase 10 the
     // newest entry is often in another area than the figure's pillar, or outside its
     // latest period, so moving one entry did not always move the figure).
