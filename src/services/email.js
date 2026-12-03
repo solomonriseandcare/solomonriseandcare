@@ -570,7 +570,10 @@ export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
  *     or personal mail);
  *   - 'capped': over its cap (services/emailCaps.js); no email_log row;
  *   - 'held': mail is not ready (MAIL_FROM blank; SES MessageRejected, sandbox, sending
- *     paused); an email_log row records it; retry later;
+ *     paused); an email_log row records it; retry later. `reason` says why:
+ *     'mail_from_blank', 'suppression_unreadable', or the SES error's name (one of
+ *     MAIL_NOT_READY_ERRORS), so a job can tell an account-wide stop from one message
+ *     SES refused (MessageRejected can be either);
  *   - only 'sent' and 'logged' mean done.
  *
  * @param {object} msg
@@ -580,7 +583,7 @@ export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
  * @param {{type: string, id: string|number}} [msg.related] what the email is about
  * @param {string|null} [msg.signer]      who signs a reply ({name} in the signature)
  * @param {{projectId?: number|null, userId?: number|null, teamInbox?: boolean}} [msg.unsubscribe]
- * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed'|'capped'|'suppressed'|'held', providerMessageId: string|null, error: string|null}>}
+ * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed'|'capped'|'suppressed'|'held', providerMessageId: string|null, error: string|null, reason: string|null}>}
  */
 export async function sendEmail(msg) {
   const { to, templateKey, data, related, signer, unsubscribe } = sendSchema.parse(msg);
@@ -594,6 +597,8 @@ export async function sendEmail(msg) {
   let line = null;
   let providerMessageId = null;
   let sesError = null;
+  /** Why an email was held (see above); null otherwise. */
+  let reason = null;
 
   // The suppression list (D5): only news, project updates and automatic emails.
   if (SUPPRESSIBLE_CATEGORIES.includes(tpl.category)) {
@@ -606,6 +611,7 @@ export async function sendEmail(msg) {
       // A guard that cannot be read must not send to someone who asked to stop.
       logger.error({ error: loggableError(err), templateKey }, 'email: could not read the suppression list; holding the email');
       status = 'held';
+      reason = 'suppression_unreadable';
       error = 'Held: the list of people who asked to stop emails could not be read.';
     }
   }
@@ -616,7 +622,7 @@ export async function sendEmail(msg) {
     const cap = await emailCapReached(templateKey, to, { related });
     if (cap) {
       logger.warn({ templateKey, cap, related }, 'email: not sent, over its sending cap');
-      return { id: null, status: 'capped', providerMessageId: null, error: null };
+      return { id: null, status: 'capped', providerMessageId: null, error: null, reason: null };
     }
   }
 
@@ -634,6 +640,7 @@ export async function sendEmail(msg) {
   // Mail not ready (house rule 19): hold, never fail, in either mode.
   if (!status && !mailFromReady()) {
     status = 'held';
+    reason = 'mail_from_blank';
     error = 'Held: MAIL_FROM is not set, so no email can be sent yet.';
     logger.warn({ templateKey, related }, 'email: held, mail is not ready (MAIL_FROM is blank)');
   }
@@ -713,6 +720,7 @@ export async function sendEmail(msg) {
     } catch (err) {
       if (MAIL_NOT_READY_ERRORS.includes(err?.name)) {
         status = 'held';
+        reason = err.name;
         error = `Held: ${err.name}: ${err?.message ?? ''}`.slice(0, 500);
         logger.warn({ error: loggableError(err), templateKey, related }, 'email: held, Amazon SES is not ready to send');
       } else {
@@ -745,7 +753,7 @@ export async function sendEmail(msg) {
   // the log finds the recipient there, and the address never enters the log itself.
   if (sesError) logger.error({ error: loggableError(sesError), templateKey, emailLogId: id }, 'email: SES send failed');
 
-  return { id, status, providerMessageId, error };
+  return { id, status, providerMessageId, error, reason };
 }
 
 // §12: email_log keeps 180 days. It holds recipients' addresses (visitors and

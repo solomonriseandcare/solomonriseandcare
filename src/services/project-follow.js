@@ -162,11 +162,31 @@ export async function countFollowers(projectId, { trx } = {}) {
 // (it crashed between sending and moving it) first moves the watermark there.
 // A watermark older than 7 days (sending was off, a long outage) is caught up for the
 // last 7 days only, so the first email after switching on is not a backlog.
+//
+// Order: the most-behind follows first (oldest watermark), so a person following more
+// projects than the per-address cap allows in a day gets yesterday's capped one first;
+// follows whose last email SES refused (MessageRejected) go last, so a few addresses SES
+// will never take cannot stop everyone else's emails (below).
+//
+// "Mail not ready" (house rule 19): a blank MAIL_FROM, an unreadable suppression list
+// and SES's account-wide refusals (sending paused, account suspended, MAIL FROM domain
+// not verified) stop the run at once, every follower deferred. MessageRejected can be
+// account-wide (the sandbox, an unverified sender) or about one message or address, so
+// it defers only that follower; REJECTED_IN_A_ROW refusals in a row (as in the sandbox,
+// where every send is refused) stop the run, like the quarterly report's five failures
+// in a row (R14).
 
 /** How far back a run catches up for one follower. */
 export const PROJECT_UPDATES_CATCH_UP_DAYS = 7;
+/** MessageRejected answers in a row that stop a run (SES is refusing everything). */
+export const REJECTED_IN_A_ROW = 5;
 const DAY_MS = 86_400_000;
 const DONE = ['sent', 'logged'];
+/** The held reason (sendEmail's `reason`) that may be about one message only. */
+const ONE_MESSAGE_REFUSAL = 'MessageRejected';
+
+/** The greeting word when a follower's name can't be repeated (as the inquiry reply). */
+const GREETING_FALLBACK_KEY = 'forms.inquiry.reply_greeting_fallback';
 
 const UPDATE_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 function dayText(value) {
@@ -176,9 +196,22 @@ function dayText(value) {
   return Number.isNaN(d.getTime()) ? '' : UPDATE_DAY.format(d);
 }
 
-/** The followers a run may email: active, of a project the public site shows. */
-async function followersToEmail() {
-  return db('project_followers as f')
+/**
+ * The followers a run may email: active, of a project the public site shows; the
+ * most-behind first, those SES refused in the last week last (see above).
+ * @param {Date} since the catch-up floor (refusals older than it are forgotten)
+ */
+async function followersToEmail(since) {
+  const refused = new Set(
+    (
+      await db('email_log')
+        .where({ template_key: 'project_update', related_type: 'project_update', status: 'held' })
+        .where('error', 'like', `Held: ${ONE_MESSAGE_REFUSAL}:%`)
+        .where('created_at', '>', since)
+        .distinct(db.raw(`split_part(related_id, ':', 1) as follower_id`))
+    ).map((r) => String(r.follower_id)),
+  );
+  const rows = await db('project_followers as f')
     .join('projects as p', 'p.id', 'f.project_id')
     .join('crm_contacts as c', 'c.id', 'f.contact_id')
     .join('crm_records as r', 'r.id', 'c.record_id')
@@ -186,8 +219,10 @@ async function followersToEmail() {
     .whereRaw(`p.is_published and ${LIVE_PROJECT_SQL} and not p.is_example`)
     .whereNotNull('c.email')
     .where('r.is_example', false)
-    .orderBy([{ column: 'f.project_id' }, { column: 'f.id' }])
+    .orderBy([{ column: 'f.last_sent_through' }, { column: 'f.id' }])
     .select('f.id', 'f.project_id', 'f.contact_id', 'f.last_sent_through', 'c.email', 'c.name', 'p.name as project_name', 'p.slug');
+  // A stable sort: the database's order within each group.
+  return rows.sort((a, b) => Number(refused.has(String(a.id))) - Number(refused.has(String(b.id))));
 }
 
 /** The latest run time whose email to this follower went out, from email_log. */
@@ -209,7 +244,7 @@ async function lastSentRun(followerId) {
  * The {updates} list of one email, line by line from the owner's words
  * (src/content/pages/emails.js PROJECT_UPDATE_LINES).
  */
-function updatesText(updates, { words, kinds, fillLine, keys, figureValue }) {
+function updatesText(updates, { words, kinds, fillLine, keys, figureValue, photoUrl }) {
   const say = (name, vars) => fillLine(words.get(keys[name]), vars);
   const blocks = [];
   // Oldest first: the email reads as what happened since the last one.
@@ -218,6 +253,9 @@ function updatesText(updates, { words, kinds, fillLine, keys, figureValue }) {
     for (const f of u.figures) lines.push(say('figureLine', { label: f.label, value: figureValue(f) }));
     if (u.photos.length === 1) lines.push(say('photosLineOne', {}));
     else if (u.photos.length > 1) lines.push(say('photosLine', { count: u.photos.length }));
+    // R12: each photo's own address under the count line (only the photos
+    // listApprovedUpdates gives: approved, usable, never an example).
+    for (const photo of u.photos) lines.push(`  ${photoUrl(photo.id)}`);
     blocks.push(lines.join('\n'));
   }
   return blocks.join('\n\n');
@@ -227,11 +265,13 @@ function updatesText(updates, { words, kinds, fillLine, keys, figureValue }) {
  * One run of the evening update emails.
  * @param {{now?: Date}} [opts]
  * @returns {Promise<{at: string, held: null|'switched_off'|'mail_not_ready', followers: number, sent: number,
- *   nothing: number, suppressed: number, capped: number, failed: number, deferred: number}>}
+ *   nothing: number, suppressed: number, capped: number, failed: number, rejected: number, deferred: number}>}
+ *   rejected: followers whose email SES refused (MessageRejected); deferred: followers
+ *   left for the next run (the rejected ones, and everyone after a stop)
  */
 export async function sendProjectUpdates({ now = new Date() } = {}) {
   const T = new Date(now);
-  const out = { at: T.toISOString(), held: null, followers: 0, sent: 0, nothing: 0, suppressed: 0, capped: 0, failed: 0, deferred: 0 };
+  const out = { at: T.toISOString(), held: null, followers: 0, sent: 0, nothing: 0, suppressed: 0, capped: 0, failed: 0, rejected: 0, deferred: 0 };
   const { getSetting } = await import('./settings.js');
   const email = await import('./email.js');
   const { listApprovedUpdates } = await import('./public-safe.js');
@@ -239,6 +279,7 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
   const { formatFigure } = await import('./metrics.js');
   const { default: logger } = await import('../logger.js');
   const { default: config } = await import('../config.js');
+  const { greetingName } = await import('./crm.js');
   const figureValue = (f) => {
     const v = formatFigure(f.value, { unit: f.unit, valueType: f.valueType });
     return v.unit ? `${v.number} ${v.unit}` : v.number;
@@ -255,16 +296,18 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
     return { ...out, held: 'mail_not_ready' };
   }
 
-  const followers = await followersToEmail();
+  const floor = new Date(T.getTime() - PROJECT_UPDATES_CATCH_UP_DAYS * DAY_MS);
+  const followers = await followersToEmail(floor);
   out.followers = followers.length;
   if (!followers.length) return out;
   const { liveTexts, fillLine } = email.digestParts;
   const typeKeys = new Map();
   const { REGISTRY } = await import('../content/registry.js');
   for (const d of REGISTRY) if (d.key.startsWith('project.updates.type.')) typeKeys.set(d.key.slice('project.updates.type.'.length), d.key);
-  const words = await liveTexts([...Object.values(PROJECT_UPDATE_LINES), ...typeKeys.values()], 'project_update');
+  const words = await liveTexts([...Object.values(PROJECT_UPDATE_LINES), ...typeKeys.values(), GREETING_FALLBACK_KEY], 'project_update');
   const kinds = new Map([...typeKeys].map(([kind, key]) => [kind, words.get(key)]));
-  const floor = new Date(T.getTime() - PROJECT_UPDATES_CATCH_UP_DAYS * DAY_MS);
+  const photoUrl = (id) => `${config.publicBaseUrl}/media/${encodeURIComponent(id)}`;
+  let rejectedInRow = 0;
   const moveTo = (id, at) => db('project_followers').where({ id }).where('last_sent_through', '<', at).update({ last_sent_through: at, updated_at: db.fn.now() });
 
   for (const f of followers) {
@@ -287,12 +330,14 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
       continue;
     }
     const first = !sentRun && !(await db('email_log').where({ template_key: 'project_update', related_type: 'project_update' }).where('related_id', 'like', `${f.id}:%`).whereIn('status', DONE).first('id'));
-    const list = updatesText(updates, { words, kinds, fillLine, keys: PROJECT_UPDATE_LINES, figureValue });
+    const list = updatesText(updates, { words, kinds, fillLine, keys: PROJECT_UPDATE_LINES, figureValue, photoUrl });
     const res = await email.sendEmail({
       to: f.email,
       templateKey: 'project_update',
       data: {
-        name: f.name,
+        // The name was typed into a public form: greeted only when it reads like a
+        // name (crm.greetingName, harden note F5), never as a stranger's own text.
+        name: greetingName(f.name) ?? words.get(GREETING_FALLBACK_KEY),
         project: f.project_name,
         updates: first ? `${fillLine(words.get(PROJECT_UPDATE_LINES.firstNote), { project: f.project_name })}\n\n${list}` : list,
         project_link: `${config.publicBaseUrl}/projects/${f.slug}`,
@@ -300,6 +345,7 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
       related: { type: 'project_update', id: `${f.id}:${T.toISOString()}` },
       unsubscribe: { projectId: Number(f.project_id) },
     });
+    if (res.status !== 'held') rejectedInRow = 0;
     if (DONE.includes(res.status)) {
       await moveTo(f.id, T);
       out.sent += 1;
@@ -307,10 +353,17 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
       // They asked to stop: nothing is owed later either.
       await moveTo(f.id, T);
       out.suppressed += 1;
+    } else if (res.status === 'held' && res.reason === ONE_MESSAGE_REFUSAL && rejectedInRow + 1 < REJECTED_IN_A_ROW) {
+      // SES refused this one email: this follower waits, the others go on.
+      rejectedInRow += 1;
+      out.rejected += 1;
+      out.deferred += 1;
     } else if (res.status === 'held') {
-      // Mail stopped being ready part-way: the rest wait for the next run.
+      // Mail is not ready (or SES refuses everything): the rest wait for the next run.
+      if (res.reason === ONE_MESSAGE_REFUSAL) out.rejected += 1;
       out.deferred += followers.length - followers.indexOf(f);
       out.held = 'mail_not_ready';
+      logger.warn({ job: 'project_updates.send', reason: res.reason, deferred: out.deferred }, 'project updates: held, mail is not ready; the rest wait for the next run');
       break;
     } else if (res.status === 'capped') {
       out.capped += 1;

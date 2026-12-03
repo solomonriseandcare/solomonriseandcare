@@ -111,10 +111,19 @@ export async function contactIdsWithHash(conn, hash) {
  * @param {{req?: import('express').Request, user?: object|null, audited?: boolean}} [opts]
  *   audited: false when the caller writes its own audit row (staff in the contact
  *   panel write `crm.news_consent`)
- * @returns {Promise<{suppressionId: number, created: boolean, newsStopped: number, followsStopped: number}>}
+ * A project-update stop for a project that was deleted for good (purged from Recently
+ * deleted, while its emails' links stay valid for 400 days) has nothing left to stop:
+ * its follows went with it (cascade) and no update about it can be sent, so no row is
+ * written (email_suppressions.project_id references projects) and the answer is
+ * `suppressionId: null`; the visitor is still told it is done.
+ * @returns {Promise<{suppressionId: number|null, created: boolean, newsStopped: number, followsStopped: number}>}
  */
 export async function applyUnsubscribe(trx, { emailHash: hash, category, projectId = null, source }, { req, user, audited = true } = {}) {
   const pid = category === 'project_updates' && projectId ? Number(projectId) : null;
+  // FOR SHARE: the project cannot be purged between this check and the insert.
+  if (pid && !(await trx('projects').where({ id: pid }).forShare().first('id'))) {
+    return { suppressionId: null, created: false, newsStopped: 0, followsStopped: 0 };
+  }
   const { id, created } = await suppress(trx, { emailHash: hash, category, projectId: pid, source });
   const contacts = await contactIdsWithHash(trx, hash);
   let newsStopped = 0;

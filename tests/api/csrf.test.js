@@ -238,6 +238,17 @@ describe('the one-click unsubscribe (final polish D5, RFC 8058): the single othe
       request.post(`/unsubscribe/${token}`).set('Content-Type', 'application/json').send(JSON.stringify({ 'List-Unsubscribe': 'One-Click' })),
       request.post(`/unsubscribe/${token}?List-Unsubscribe=One-Click`).type('form').send(''),
       request.post(`/unsubscribe/${token}`).type('form').send({ scope: 'all' }),
+      // a multipart part with a second Content-Disposition line, or another header
+      ...[
+        'Content-Disposition: form-data; name="List-Unsubscribe"\r\nContent-Disposition: form-data; name="scope"',
+        'Content-Disposition: form-data; name="scope"\r\nContent-Disposition: form-data; name="List-Unsubscribe"',
+        'Content-Disposition: form-data; name="List-Unsubscribe"\r\nContent-Type: text/plain',
+      ].map((head) =>
+        request
+          .post(`/unsubscribe/${token}`)
+          .set('Content-Type', 'multipart/form-data; boundary=b0undary')
+          .send(`--b0undary\r\n${head}\r\n\r\nOne-Click\r\n--b0undary--\r\n`),
+      ),
     ];
     for (const res of await Promise.all(refused)) assert.equal(res.status, 403, `${res.req.method} ${res.req.path}`);
     // The page's buttons with the visitor token but from another site.

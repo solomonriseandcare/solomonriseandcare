@@ -234,6 +234,7 @@ describe('mail not ready (house rule 19, call 32)', () => {
       email.setEmailTransportForTests({ mode, sesClient: ses.client, from: '' });
       const res = await email.sendEmail({ to: `held-${mode}@srca-mail-test.org`, templateKey: 'inquiry_auto_reply', data: sampleData(TEMPLATES_BY_KEY.get('inquiry_auto_reply')) });
       assert.equal(res.status, 'held', mode);
+      assert.equal(res.reason, 'mail_from_blank', `${mode}: the reason a job reads`);
       assert.equal(ses.sent.length, 0);
       assert.equal((await db('email_log').where({ id: res.id }).first()).status, 'held');
     }
@@ -248,6 +249,7 @@ describe('mail not ready (house rule 19, call 32)', () => {
       email.setEmailTransportForTests({ mode: 'ses', sesClient: ses.client });
       const res = await email.sendEmail({ to: `ses-${name}@srca-mail-test.org`, templateKey: 'crm_reply', data: sampleData(TEMPLATES_BY_KEY.get('crm_reply')) });
       assert.equal(res.status, 'held');
+      assert.equal(res.reason, name, 'the SES error’s name, so a job can tell one refused message from a paused account');
       assert.equal(ses.sent.length, 1, 'not retried without the logo: mail is not ready');
       assert.equal((await db('email_log').where({ id: res.id }).first()).status, 'held');
     });
@@ -287,7 +289,10 @@ describe('caps (R11)', () => {
     const statuses = [];
     for (let i = 0; i < 4; i += 1) statuses.push((await email.sendEmail({ to, templateKey: 'project_update', data, unsubscribe: { projectId: i + 1 } })).status);
     assert.deepEqual(statuses, ['logged', 'logged', 'logged', 'capped']);
-    assert.deepEqual(caps.EMAIL_CAPS.project_update, { perAddress: { max: 3, hours: 24 }, overall: { max: 200, hours: 1 } });
+    // "A day" is 20 hours: shorter than the 24 hours between two evening runs, so one
+    // run's sends never count in the next (project-updates.test.js runs it twice).
+    assert.deepEqual(caps.EMAIL_CAPS.project_update, { perAddress: { max: 3, hours: 20 }, overall: { max: 200, hours: 1 } });
+    assert.ok(caps.EMAIL_CAPS.project_update.perAddress.hours < 24, 'shorter than the time between two runs');
     assert.ok(caps.EMAIL_CAPS.quarterly_report.daily.max <= 25_000, 'leaves half of a 50,000 day for account mail');
     caps.setEmailCapsForTests(false);
   });
