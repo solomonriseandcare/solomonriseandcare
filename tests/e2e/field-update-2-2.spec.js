@@ -16,11 +16,12 @@
 //      only while they are signed in), and the Contact us draft is left as it was.
 //
 // "2.2.0" is every /field/ file read from git at 713445b (DEPLOYED_REF; d9a9c60 has the
-// same files); "the current shell" is what this server serves. The phone reaches the
-// app through a small forward proxy that the test switches between the two, as a
-// deploy or a rollback switches the server (startShellServer, helpers/field-shell.js):
-// a rollback is offered by the browser's own update check, which Playwright's routes
-// never see, so field-update.spec.js's ctx.route can't stand in for the server here. A
+// same files), each under the server's own headers (its CSP included); "the current
+// shell" is what this server serves. The phone reaches the app through a small forward
+// proxy that the test switches between the two, as a deploy or a rollback switches the
+// server (startShellServer, helpers/field-shell.js): a rollback is offered by the
+// browser's own update check, which Playwright's routes never see, so
+// field-update.spec.js's ctx.route can't stand in for the server here. A
 // persistent profile keeps the worker, its caches, IndexedDB and the cookie between the
 // two sessions of each test, like a phone switched off and on. The API is held back
 // (holdApi) until the new shell runs, so each post is sent by the shell the test means.
@@ -47,17 +48,27 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { currentScreen, openForm, openMenuItem, outboxCounts, readStore, waitForSyncIdle } from './helpers/field.js';
 import { addPhoto, fillNotes } from './helpers/field-post.js';
-import { cachedText, holdApi, launchPhone, metaValue, runningVersion, shellCaches, shellFileAt, shellVersionAt, startShellServer, watchErrors } from './helpers/field-shell.js';
+import { cachedText, fieldPolicies, holdApi, launchPhone, metaValue, runningVersion, shellCaches, shellFileAt, shellFilesAt, shellVersionAt, startShellServer, watchErrors } from './helpers/field-shell.js';
 import { APP_VERSION } from '../../public/field/version.js';
 
 test.afterAll(closeDb);
 
 // Production's field app. FIELD_DEPLOYED_REF=<commit> runs both tests against another.
+// Move it to the deployed commit after each deploy that ships a field app: the update
+// test only proves a shell differs from this one, so once 2.2.1 is live a later field
+// change that kept 2.2.1 would still pass against 2.2.0.
 const DEPLOYED_REF = process.env.FIELD_DEPLOYED_REF || '713445b';
-const DEPLOYED = shellVersionAt(DEPLOYED_REF);
+// Read from git in beforeAll, not as the file loads: a commit git can't read (a shallow
+// clone, a mistyped FIELD_DEPLOYED_REF) fails this file's tests, not the whole run's
+// loading. Both are set before either test starts.
+let DEPLOYED = null;
+let DEPLOYED_FILES = null;
+test.beforeAll(() => {
+  DEPLOYED = shellVersionAt(DEPLOYED_REF);
+  // The files that make that shell: its sw.js and every /field/ file of its SHELL list.
+  DEPLOYED_FILES = shellFilesAt(DEPLOYED_REF);
+});
 const shellCache = (version) => `srca-field-shell-v${version}`;
-// The files that make a shell: the page, the worker and its whole import graph.
-const GRAPH = ['/field/', '/field/sw.js', '/field/sync.js', '/field/idb.js', '/field/version.js', '/field/app.js'];
 const NO_OUTBOX = { reports: 0, photos: 0, consents: 0, help: 0 };
 
 /** A field account of this spec's own on one demo project with no required number. */
@@ -133,11 +144,15 @@ test('2.2.0 to the current shell: Update ready, its queued Entry is sent and its
       const page = ctx.pages()[0] ?? (await ctx.newPage());
       watchErrors(page, errors);
       await firstOpen(page, 'fieldupd22', projectId);
-      // The page and the worker are 713445b's own files, not this branch's with an old
-      // version.js.
-      for (const f of GRAPH) expect(server.served, f).toContain(f);
+      // The page, the worker and the whole shell are 713445b's own files, not this
+      // branch's with an old version.js, and the page kept the server's CSP and
+      // Permissions-Policy, so 2.2.0 runs under them as on a phone.
+      for (const f of DEPLOYED_FILES) expect(server.served, f).toContain(f);
       expect(await runningVersion(page)).toBe(DEPLOYED);
       expect(await shellCaches(page)).toEqual([shellCache(DEPLOYED)]);
+      const policies = await fieldPolicies(baseURL);
+      expect(policies[0], "the server's CSP").toContain("script-src 'self'");
+      expect(await fieldPolicies(baseURL, page, shellCache(DEPLOYED)), "2.2.0's page has the server's headers").toEqual(policies);
 
       // No signal to SRCA from here on in this session: the post stays on the phone.
       await holdApi(ctx);
@@ -276,7 +291,8 @@ test('the current shell back to 2.2.0: Update ready, the pending sign-out ends t
       await expect(page.getByTestId('update-ready')).toBeVisible({ timeout: 30_000 });
       expect(await shellCaches(page), 'the waiting 2.2.0 worker has a cache of its own beside the running one').toEqual([shellCache(APP_VERSION), shellCache(DEPLOYED)].sort());
       expect(await cachedText(page, shellCache(APP_VERSION), '/field/version.js'), "the running shell's cache is untouched").toContain(`APP_VERSION = '${APP_VERSION}'`);
-      for (const f of GRAPH) expect(server.served, `${f} came from ${DEPLOYED_REF}`).toContain(f);
+      for (const f of DEPLOYED_FILES) expect(server.served, `${f} came from ${DEPLOYED_REF}`).toContain(f);
+      expect(await fieldPolicies(baseURL, page, shellCache(DEPLOYED)), "2.2.0's page has the server's headers").toEqual(await fieldPolicies(baseURL));
 
       await waitForSyncIdle(page);
       await Promise.all([page.waitForEvent('load'), page.getByTestId('update-ready').click()]);
@@ -288,15 +304,24 @@ test('the current shell back to 2.2.0: Update ready, the pending sign-out ends t
       await expect.poll(() => shellCaches(page), { message: 'one shell cache left' }).toEqual([shellCache(DEPLOYED)]);
       expect(await metaValue(page, 'pendingLogout')).toEqual({ userId: account.id });
 
+      // The phone's session cookie, sent from here (no browser route holds it back): it
+      // still opens the field API, so the 401 below is about the session, not the call.
+      const cookie = (await ctx.cookies(baseURL)).map((c) => `${c.name}=${c.value}`).join('; ');
+      const withOldCookie = async () => {
+        const res = await fetch(new URL('/api/field/bootstrap', baseURL), { headers: { cookie, 'X-SRCA-Client': 'field' } });
+        await res.arrayBuffer();
+        return res.status;
+      };
+      expect(await withOldCookie(), 'the phone\'s cookie opens the field API before the sign-out is finished').toBe(200);
+
       // Signal again, and the app is opened: 2.2.0 ends the server session first.
       release();
       await page.reload({ waitUntil: 'commit' });
       await page.waitForURL((url) => url.pathname === '/login', { timeout: 30_000 });
       await expect.poll(() => metaValue(page, 'pendingLogout'), { message: '2.2.0 finished the pending sign-out' }).toBeUndefined();
       expect(await query("select count(*)::int as n from session where (sess::jsonb ->> 'userId')::int = $1", [account.id]), 'the server session ended').toEqual([{ n: 0 }]);
-      // The browser's own cookie (the page is /login now, same origin) is turned away.
-      const status = await page.evaluate(() => fetch('/api/field/bootstrap', { headers: { 'X-SRCA-Client': 'field' } }).then((r) => r.status));
-      expect(status, 'the old cookie no longer opens the field API').toBe(401);
+      // /logout also cleared the browser's cookie, so the old one is replayed from here.
+      expect(await withOldCookie(), 'the old cookie no longer opens the field API').toBe(401);
       expect(await outboxCounts(page), 'the Entry stays on the phone, waiting for its owner').toEqual({ ...NO_OUTBOX, reports: 1, photos: 1 });
 
       // The same person signs in again: 2.2.0 sends the Entry the current shell queued.

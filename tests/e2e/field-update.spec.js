@@ -33,15 +33,17 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openForm, outboxCounts, readStore } from './helpers/field.js';
 import { addPhoto } from './helpers/field-post.js';
-import { launchPhone, runningVersion, serveShellAt, shellCaches, watchErrors } from './helpers/field-shell.js';
+import { fieldPolicies, launchPhone, runningVersion, serveShellAt, shellCaches, shellFilesAt, shellVersionAt, watchErrors } from './helpers/field-shell.js';
 import { APP_VERSION } from '../../public/field/version.js';
 
 test.afterAll(closeDb);
 
 const OLD_REF = process.env.FIELD_OLD_REF || '904271c';
-const OLD_VERSION = '2.1.0';
 test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its Photos draft opens as an Entry', async ({ baseURL }) => {
   test.setTimeout(4 * 60_000);
+  // The old shell's version, from OLD_REF's own version.js (2.1.0 at 904271c). Read here,
+  // not as the file loads, so a commit git can't read fails this test only.
+  const OLD_VERSION = shellVersionAt(OLD_REF);
   // An update needs a new version: the shell cache is named after it (sw.js).
   expect(APP_VERSION, 'the current shell is a newer version than the old one').not.toBe(OLD_VERSION);
   const worker = addAccount('fieldupdate', { roles: ['field'], displayName: 'Test Field Update' });
@@ -63,7 +65,7 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
   const watch = (page) => watchErrors(page, errors);
   let queuedId;
   try {
-    await test.step('2.1.0: sign in; a Photos post waits in the outbox and a Photos draft on the phone', async () => {
+    await test.step(`${OLD_VERSION} (${OLD_REF}): sign in; a Photos post waits in the outbox and a Photos draft on the phone`, async () => {
       const ctx = await launch();
       const served = await serveShellAt(ctx, OLD_REF);
       const page = ctx.pages()[0] ?? (await ctx.newPage());
@@ -80,9 +82,12 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
       await expect(page.locator('html')).toHaveAttribute('data-sw-ready', '1', { timeout: 30_000 });
       await expect(page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`)).toBeVisible({ timeout: 30_000 });
       expect(await page.evaluate(() => caches.keys())).toContain(`srca-field-shell-v${OLD_VERSION}`);
-      // The worker and the page are 2.1.0's own files, not the current ones with an old version.js.
-      for (const f of ['/field/', '/field/sw.js', '/field/sync.js', '/field/idb.js', '/field/version.js', '/field/app.js']) expect(served, f).toContain(f);
+      // The worker, the page and the whole shell are 2.1.0's own files, not the current
+      // ones with an old version.js, and the page kept the server's CSP and
+      // Permissions-Policy.
+      for (const f of shellFilesAt(OLD_REF)) expect(served, f).toContain(f);
       expect(await runningVersion(page)).toBe(OLD_VERSION);
+      expect(await fieldPolicies(baseURL, page, `srca-field-shell-v${OLD_VERSION}`), "2.1.0's page has the server's headers").toEqual(await fieldPolicies(baseURL));
       expect(await page.evaluate(() => fetch('/field/sw.js').then((r) => r.text()))).not.toContain('/field/places.js');
       // Two photos prepared by the app itself (resized, no EXIF, fingerprinted).
       await openForm(page, project.id, 'entry');

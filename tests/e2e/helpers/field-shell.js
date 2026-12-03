@@ -25,6 +25,11 @@
 // The files come from `git show <ref>:public/field/<file>`, so these specs need the git
 // history: a shallow clone that lacks the commit gets the server's own files instead,
 // and the specs' "served" and version checks fail with a clear message.
+//
+// A file answered from git keeps the headers the server sends for that address (its
+// Content-Security-Policy, Permissions-Policy and the rest), so the old shell runs under
+// the same policy as on a phone; only the body and what describes it are git's. The
+// header code is the same at 904271c, 713445b and today, comments aside.
 
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
@@ -60,9 +65,36 @@ export function shellVersionAt(ref) {
 }
 
 /**
+ * Every /field/ file of the shell `ref` shipped: its sw.js and the /field/ entries of
+ * that sw.js's SHELL list (the page, every module, the styles, strings and icons). A
+ * spec checks that each was answered from git, so no file of the server's own slips
+ * into an old shell.
+ * @param {string} ref
+ * @returns {string[]}
+ */
+export function shellFilesAt(ref) {
+  const list = /^const SHELL = \[([^]*?)^\];/m.exec(shellFileAt(ref, '/field/sw.js')?.toString() ?? '');
+  const files = list ? [...list[1].matchAll(/'(\/field\/[^']*)'/g)].map((m) => m[1]) : [];
+  if (!files.length) throw new Error(`No SHELL list in ${ref}'s public/field/sw.js: this spec reads it with git show, so it needs the git history (a shallow clone lacks it).`);
+  return ['/field/sw.js', ...files];
+}
+
+// The server's headers that describe its own body, not the git body sent in its place:
+// sending its etag or date with git's body would let the browser revalidate one against
+// the other. The type and the cache rule are set for the git file instead.
+const BODY_HEADERS = new Set(['content-length', 'content-encoding', 'content-type', 'cache-control', 'etag', 'last-modified']);
+// Request headers dropped when asking the server for those headers, so it answers a
+// plain 200 (no 304, no range, no compression) whatever the browser had cached.
+const CONDITIONAL = new Set(['if-none-match', 'if-modified-since', 'if-match', 'if-unmodified-since', 'if-range', 'range', 'accept-encoding']);
+
+/** The content type of a /field/ file served from git, by its extension. */
+const typeOf = (pathname) => TYPES[pathname === '/field/' ? 'html' : pathname.split('.').pop()] ?? 'application/octet-stream';
+
+/**
  * Serve every /field/ file from `ref` in this browser context: the page's own requests
  * and the service worker's (its script, its imports and the shell it precaches).
- * Files `ref` did not have fall through to the real server (route.fallback).
+ * Files `ref` did not have fall through to the real server (route.fallback). Each git
+ * answer carries the server's headers for the same address (route.fetch).
  * @param {import('@playwright/test').BrowserContext} ctx
  * @param {string} ref
  * @returns {Promise<Set<string>>} the paths answered from git so far, so a spec can
@@ -72,13 +104,15 @@ export async function serveShellAt(ctx, ref) {
   const served = new Set();
   await ctx.route(
     (url) => url.pathname.startsWith('/field/'),
-    (route) => {
+    async (route) => {
       const { pathname } = new URL(route.request().url());
       const body = shellFileAt(ref, pathname);
       if (!body) return route.fallback();
       served.add(pathname);
-      const ext = pathname === '/field/' ? 'html' : pathname.split('.').pop();
-      return route.fulfill({ status: 200, body, headers: { 'Content-Type': TYPES[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' } });
+      const asked = Object.entries(await route.request().allHeaders()).filter(([name]) => !CONDITIONAL.has(name));
+      const answer = await route.fetch({ headers: Object.fromEntries(asked) });
+      const kept = Object.entries(answer.headers()).filter(([name]) => !BODY_HEADERS.has(name));
+      return route.fulfill({ status: 200, body, headers: { ...Object.fromEntries(kept), 'content-type': typeOf(pathname), 'cache-control': 'no-store' } });
     },
   );
   return served;
@@ -87,13 +121,15 @@ export async function serveShellAt(ctx, ref) {
 // Headers about one hop of the connection, which a proxy must not pass on (RFC 9110
 // §7.6.1), as in helpers/cut-proxy.js.
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
-const endToEnd = (raw) => raw.flatMap((v, i) => (i % 2 === 0 && !HOP_BY_HOP.has(v.toLowerCase()) ? [v, raw[i + 1]] : []));
+/** Node's raw headers ([name, value, name, value, …]) without the names in `names`. */
+const without = (raw, names) => raw.flatMap((v, i) => (i % 2 === 0 && !names.has(v.toLowerCase()) ? [v, raw[i + 1]] : []));
+const endToEnd = (raw) => without(raw, HOP_BY_HOP);
 
 /**
  * The app under test as a server that can be redeployed: a forward proxy (Playwright's
  * `proxy` option; for Chromium it carries localhost too) that passes every request on
  * to the app, except, after serve(ref), GETs of /field/ files, which it answers with
- * `ref`'s copy from git. Everything below the browser goes through it: the page, the
+ * `ref`'s copy from git under the app's own headers. Everything below the browser goes through it: the page, the
  * worker, and the browser's own update checks of an installed worker. Only the app's
  * origin is reachable through it; it listens on 127.0.0.1 at a port the system picks.
  * @param {string} appOrigin the run's baseURL
@@ -114,15 +150,18 @@ export async function startShellServer(appOrigin) {
       return;
     }
     const body = ref && req.method === 'GET' && url.pathname.startsWith('/field/') ? shellFileAt(ref, url.pathname) : null;
-    if (body) {
-      served.add(url.pathname);
-      const ext = url.pathname === '/field/' ? 'html' : url.pathname.split('.').pop();
-      req.resume();
-      res.writeHead(200, { 'content-type': TYPES[ext] ?? 'application/octet-stream', 'content-length': body.length, 'cache-control': 'no-cache' }).end(body);
-      return;
-    }
-    const upstream = http.request({ hostname: app.hostname, port: app.port, method: req.method, path: url.pathname + url.search, headers: endToEnd(req.rawHeaders) });
+    if (body) served.add(url.pathname);
+    // For a git answer the app is still asked, for its headers only.
+    const headers = body ? without(endToEnd(req.rawHeaders), CONDITIONAL) : endToEnd(req.rawHeaders);
+    const upstream = http.request({ hostname: app.hostname, port: app.port, method: req.method, path: url.pathname + url.search, headers });
     upstream.on('response', (answer) => {
+      if (body) {
+        // The server's own headers for this address, with git's body in place of its own.
+        answer.resume();
+        const kept = without(endToEnd(answer.rawHeaders), BODY_HEADERS);
+        res.writeHead(200, [...kept, 'content-type', typeOf(url.pathname), 'content-length', String(body.length), 'cache-control', 'no-cache']).end(body);
+        return;
+      }
       res.writeHead(answer.statusCode, answer.statusMessage, endToEnd(answer.rawHeaders));
       answer.pipe(res);
     });
@@ -187,15 +226,27 @@ export function launchPhone(profile, baseURL, options = {}) {
   return chromium.launchPersistentContext(profile, { ...pixel, baseURL, timezoneId: 'Pacific/Guadalcanal', ...options });
 }
 
+const watchedContexts = new WeakSet();
+
 /**
- * Collect the page's uncaught errors and console errors in `errors` (failed loads are
- * expected while a spec holds the API back, so they are left out).
+ * Collect the page's uncaught errors and console errors in `errors`, and the console
+ * errors of every service worker of its context (sync.js logs a failed run there with
+ * console.error; a worker's console is not the page's). Failed loads are expected while
+ * a spec holds the API back, so they are left out. Once per context: a second page of
+ * the same context adds its own page events only.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} errors
  */
 export function watchErrors(page, errors) {
+  const keep = (m, from = '') => m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text()) && errors.push(from + m.text());
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text()) && errors.push(m.text()));
+  page.on('console', (m) => keep(m));
+  const ctx = page.context();
+  if (watchedContexts.has(ctx)) return;
+  watchedContexts.add(ctx);
+  const watchWorker = (w) => w.on('console', (m) => keep(m, `service worker ${new URL(w.url()).pathname}: `));
+  ctx.serviceWorkers().forEach(watchWorker);
+  ctx.on('serviceworker', watchWorker);
 }
 
 /** The APP_VERSION of the shell the page runs. */
@@ -212,6 +263,24 @@ export const shellCaches = (page) => page.evaluate(() => caches.keys().then((k) 
  */
 export const cachedText = (page, cache, pathname) =>
   page.evaluate(([c, p]) => caches.open(c).then((x) => x.match(p, { ignoreSearch: true })).then((r) => (r ? r.text() : null)), [cache, pathname]);
+
+/**
+ * The field page's Content-Security-Policy and Permissions-Policy: as the server sends
+ * them now (no `page`), or as the page is kept in one shell cache. A shell served from
+ * git must carry the server's, or the old shell would run under no policy at all.
+ * @param {string} baseURL
+ * @param {import('@playwright/test').Page} [page]
+ * @param {string} [cache]
+ */
+export async function fieldPolicies(baseURL, page, cache) {
+  const names = ['content-security-policy', 'permissions-policy'];
+  if (!page) {
+    const res = await fetch(new URL('/field/', baseURL));
+    await res.arrayBuffer();
+    return names.map((n) => res.headers.get(n));
+  }
+  return page.evaluate(([c, n]) => caches.open(c).then((x) => x.match('/field/')).then((r) => n.map((h) => r?.headers.get(h) ?? null)), [cache, names]);
+}
 
 /**
  * One value of the app's `meta` store, or undefined. Opened without a version number,
