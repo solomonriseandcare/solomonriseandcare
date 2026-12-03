@@ -32,8 +32,9 @@ const flashOf = async (who) => /class="toast__text">([^<]*)</.exec((await page(w
 
 before(async () => {
   fieldUser = await createUser({ roles: ['field'] });
-  editor = await session(['editor']);
-  editorUser = { id: editor.id, roles: ['editor'] };
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  editor = await session(['admin']);
+  editorUser = { id: editor.id, roles: ['admin'] };
   viewer = await session(['viewer']);
   const type = await db('project_types').orderBy('id').first('id', 'default_focus_area_id');
   const [p] = await db('projects')

@@ -7,9 +7,13 @@
 //     defaults until you choose; not audited: a personal choice).
 //   Display (everyone): text size, high contrast, reduce motion for the admin, applied
 //     to every admin page by the layout (res.locals.adminDisplay).
-//   Organization (admins, settings.manage): the team inbox (settings.notification_email,
-//     audited as settings.update), and where the email signature and the Give online
-//     link now live.
+//   Organization (admins, settings.manage): the team inbox (settings.notification_email),
+//     the replies to forms (auto_reply_enabled and inquiry_response_business_days, moved
+//     here from Inquiries → Automatic emails, final polish R8: Late, the Dashboard and
+//     Data still read them), and the three switches other screens read (R8, D5, R14):
+//     Send news (news_sending_enabled), Send project updates (project_updates_enabled)
+//     and AI drafting (ai_features_enabled). All audited as settings.update; each form
+//     saves only its own fields (`form`: inbox, replies, sending).
 // Every other setting is fixed (brief §2.11 "Removed from the screen"): the 2026-12-02
 // migration set them once, they keep their rows and readers, and an admin can change
 // one only in Data → Tables → Settings (audited), the documented emergency path for
@@ -323,30 +327,83 @@ router.post('/settings/display', canUse, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Organization (admins)
 
-async function renderOrganization(req, res, { value = null, error = null } = {}, status = 200) {
+/** The three switches (R8): each with what must be true before it is turned on. */
+const SENDING_SWITCHES = Object.freeze([
+  {
+    key: 'news_sending_enabled',
+    label: 'Send news (quarterly reports)',
+    help: 'Turn this on only after SRCA’s sending address has a mailbox and a test email reached a real inbox (the launch checklist). While it is off, a report can only be sent as a test to yourself.',
+  },
+  {
+    key: 'project_updates_enabled',
+    label: 'Send project updates',
+    help: 'Turn this on only after the same mail checks pass. While it is off, people who ask for updates are recorded, and nothing is sent until it is on.',
+  },
+  {
+    key: 'ai_features_enabled',
+    label: 'AI drafting',
+    help: 'Turn this on only after the privacy page names Anthropic as a service SRCA uses for drafting and the Claude API key is set. While it is off, a report starts from the template.',
+  },
+]);
+
+const ORG_FORMS = Object.freeze(['inbox', 'replies', 'sending']);
+
+async function renderOrganization(req, res, { values = {}, errors = {}, form = null } = {}, status = 200) {
   const settings = await getSettings();
   res.status(status);
+  const pick = (key) => (form && Object.hasOwn(values, key) ? values[key] : settings[key]);
   return render(res, 'organization', {
     title: 'Settings: organization',
     tabs: tabsFor(req.user, 'organization'),
-    value: value ?? settings.notification_email ?? '',
-    error,
+    value: form === 'inbox' ? (values.notification_email ?? '') : (settings.notification_email ?? ''),
+    error: form === 'inbox' ? (errors.notification_email ?? errors._form ?? null) : null,
+    replies: { autoReply: pick('auto_reply_enabled'), replyWithin: pick('inquiry_response_business_days') },
+    switches: SENDING_SWITCHES.map((sw) => ({ ...sw, on: Boolean(pick(sw.key)) })),
+    form,
+    errors: form ? errors : {},
   });
 }
 
 router.get('/settings/organization', canManage, (req, res) => renderOrganization(req, res));
 
+const ticked = (v) => {
+  const one = Array.isArray(v) ? v.at(-1) : v;
+  return one === 'on' || one === '1' || one === 'true';
+};
+
 router.post('/settings/organization', canManage, async (req, res) => {
-  const value = String(req.body?.notification_email ?? '').trim();
-  try {
-    await setSettings({ notification_email: value }, req.user, { req });
-  } catch (err) {
-    const errors = fieldErrors(err);
-    if (!errors) throw err;
-    return renderOrganization(req, res, { value: value.slice(0, 254), error: errors.notification_email ?? Object.values(errors)[0] }, 422);
+  const b = req.body ?? {};
+  const raw = Array.isArray(b.form) ? b.form.at(-1) : b.form;
+  // An older page without `form` posted only the team inbox.
+  const form = ORG_FORMS.includes(raw) ? raw : 'inbox';
+  if (form === 'inbox') {
+    const value = String(b.notification_email ?? '').trim();
+    try {
+      await setSettings({ notification_email: value }, req.user, { req });
+    } catch (err) {
+      const errors = fieldErrors(err);
+      if (!errors) throw err;
+      return renderOrganization(req, res, { form, values: { notification_email: value.slice(0, 254) }, errors: { notification_email: errors.notification_email ?? Object.values(errors)[0] } }, 422);
+    }
+    flash(req, 'success', value ? `Team alerts now go to ${value}.` : 'No team inbox: team alerts go only to the people who switched them on.');
+    return res.redirect(303, '/admin/settings/organization');
   }
-  flash(req, 'success', value ? `Team alerts now go to ${value}.` : 'No team inbox: team alerts go only to the people who switched them on.');
-  return res.redirect(303, '/admin/settings/organization');
+  if (form === 'replies') {
+    const autoReply = ticked(b.autoReply);
+    const text = String(Array.isArray(b.replyWithin) ? b.replyWithin.at(-1) : (b.replyWithin ?? '')).trim();
+    const days = Number(text);
+    const values = { auto_reply_enabled: autoReply, inquiry_response_business_days: text };
+    if (!/^\d{1,2}$/.test(text) || days < 1 || days > 30) {
+      return renderOrganization(req, res, { form, values, errors: { replyWithin: 'Enter a number of working days from 1 to 30.' } }, 422);
+    }
+    const changed = await setSettings({ auto_reply_enabled: autoReply, inquiry_response_business_days: days }, req.user, { req });
+    flash(req, changed?.length === 0 ? 'info' : 'success', changed?.length === 0 ? 'Nothing changed.' : 'Replies to forms saved.');
+    return res.redirect(303, '/admin/settings/organization#set-replies');
+  }
+  const patch = Object.fromEntries(SENDING_SWITCHES.map((sw) => [sw.key, ticked(b[sw.key])]));
+  const changed = await setSettings(patch, req.user, { req });
+  flash(req, changed?.length === 0 ? 'info' : 'success', changed?.length === 0 ? 'Nothing changed.' : 'Sending and AI switches saved.');
+  return res.redirect(303, '/admin/settings/organization#set-sending');
 });
 
 // ---------------------------------------------------------------------------------

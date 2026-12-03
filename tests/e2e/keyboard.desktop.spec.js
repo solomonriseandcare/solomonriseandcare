@@ -28,6 +28,7 @@ import { addToFieldTeam, createProject } from './helpers/admin.js';
 import { tabThrough } from './helpers/axe.js';
 import { signIn } from './helpers/auth.js';
 import { closeDb } from './helpers/db.js';
+import { selectMoreDone, selectMoreKeyboard } from './helpers/select-more.js';
 import { openFieldApp, outboxCounts } from './helpers/field.js';
 import { discoverPages } from './helpers/site-pages.js';
 
@@ -299,21 +300,9 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
       await publish(before);
     });
 
-    await test.step('Inquiries → Contacts: tick two contacts and open Merge with the keyboard', async () => {
-      await page.goto('/admin/inquiries/contacts');
-      const ticks = page.locator('[data-merge-tick]');
-      await tabTo(page, ticks.nth(0), { max: 250 });
-      await page.keyboard.press('Space');
-      await tabTo(page, ticks.nth(1));
-      await page.keyboard.press('Space');
-      await tabTo(page, page.locator('#merge-submit'));
-      await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === '/admin/inquiries/contacts/merge');
-      await expect(page.locator('#contact-detail')).toContainText('Merge these two?');
-      // Leave without merging: the demo data stays as it was for the other specs.
-      await tabTo(page, page.locator('#contact-detail a', { hasText: 'Cancel' }));
-      await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === '/admin/inquiries/contacts');
+    await test.step('Inquiries → Contacts: Select more, tick two contacts with the keyboard, then Done (R7: Merge is gone)', async () => {
+      await selectMoreKeyboard(page, { path: '/admin/inquiries/contacts', ticks: 2 });
+      await selectMoreDone(page);
     });
   });
 });

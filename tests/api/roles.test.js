@@ -67,12 +67,11 @@ describe('capability map (§4 table)', () => {
     assert.equal(can(u('viewer'), 'crm.view'), true);
   });
 
-  test('an editor cannot export the CRM or see the audit log', () => {
-    assert.equal(can(u('editor'), 'crm.export'), false);
-    assert.equal(can(u('editor'), 'audit.view'), false);
-    assert.equal(can(u('editor'), 'team.manage'), false);
-    assert.equal(can(u('editor'), 'crm.edit'), true);
-    assert.equal(can(u('editor'), 'entries.review'), true);
+  test('a Website editor holds the Website and the admin shell, nothing else (final polish D4, R23)', () => {
+    assert.deepEqual(capabilitiesOf(u('editor')).sort(), ['admin.home', 'website.edit', 'website.publish', 'website.view']);
+    for (const cap of ['crm.view', 'crm.edit', 'crm.export', 'audit.view', 'team.manage', 'entries.view', 'entries.review', 'projects.view', 'projects.edit', 'board.view', 'board.score', 'consent.manage', 'insights.view', 'metrics.view', 'activity.website', 'dashboard.view']) {
+      assert.equal(can(u('editor'), cap), false, cap);
+    }
   });
 
   test('a field account can only use the field app', () => {
@@ -88,14 +87,15 @@ describe('capability map (§4 table)', () => {
     assert.equal(can(both, 'field.use'), true);
     assert.equal(can(both, 'website.publish'), true);
     assert.equal(can(both, 'crm.export'), false);
+    assert.equal(can(both, 'entries.view'), false, 'field staff review nothing in the admin');
   });
 
   test('the redesign screens (2026-12): who may see insights, spending and website activity', () => {
     const holders = (cap) => ['admin', 'editor', 'viewer', 'field'].filter((r) => can(u(r), cap));
-    assert.deepEqual(holders('insights.view'), ['admin', 'editor', 'viewer']);
+    assert.deepEqual(holders('insights.view'), ['admin', 'viewer']);
     assert.deepEqual(holders('spending.view'), ['admin', 'viewer']);
     assert.deepEqual(holders('spending.refresh'), ['admin']);
-    assert.deepEqual(holders('activity.website'), ['admin', 'editor']);
+    assert.deepEqual(holders('activity.website'), ['admin'], 'Activity Undo closes for Website editors (D4)');
   });
 
   test('the final-polish capabilities (D4): Dashboard, deleting projects, the news report', () => {
@@ -103,15 +103,13 @@ describe('capability map (§4 table)', () => {
     assert.deepEqual(holders('dashboard.view'), ['admin', 'viewer']);
     assert.deepEqual(holders('projects.delete'), ['admin']);
     assert.deepEqual(holders('news.manage'), ['admin']);
-    // Added, not yet narrowing: a Website editor keeps everything the redesign gave it
-    // until the team lane narrows the role (admin.home still opens the Dashboard).
-    for (const cap of ['admin.home', 'projects.edit', 'crm.edit', 'entries.review', 'board.view', 'insights.view', 'activity.website']) {
-      assert.equal(can(u('editor'), cap), true, cap);
-    }
   });
 
-  test('no permission that existed before the redesign changed', () => {
-    // The §4 table as it stood on 2026-12-01 (DECISIONS: "Roles: no permission changes").
+  test('the map as of final polish: only the Website editor changed, View only kept its grants (D4)', () => {
+    // The §4 table as it stood on 2026-12-01 (DECISIONS: "Roles: no permission changes"),
+    // with the editor narrowed to the Website (final polish D4, R23; Clint and Jaemin:
+    // "Website editor should only be able to see the website tab and edit the website").
+    // Every other role's grants are unchanged.
     const before = {
       'field.use': ['admin', 'field'],
       'admin.home': ['admin', 'editor', 'viewer'],
@@ -138,14 +136,18 @@ describe('capability map (§4 table)', () => {
       'audit.view': ['admin'],
       'settings.manage': ['admin'],
     };
-    for (const [cap, roles] of Object.entries(before)) assert.deepEqual([...CAPABILITIES[cap]], roles, cap);
+    const narrowed = ['admin.home', 'website.view', 'website.edit', 'website.publish'];
+    for (const [cap, roles] of Object.entries(before)) {
+      const expected = narrowed.includes(cap) ? roles : roles.filter((r) => r !== 'editor');
+      assert.deepEqual([...CAPABILITIES[cap]], expected, cap);
+    }
   });
 
-  test('role words: Field staff, Admin, View only; editor stays as Website editor', () => {
+  test('role words: Field staff, Admin, View only, Website editor; Invite offers Website editor, not View only (R23)', () => {
     assert.deepEqual(ROLE_LABELS, { admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
     assert.deepEqual([...ROLE_ORDER], ['admin', 'editor', 'viewer', 'field']);
     assert.deepEqual([...ROLE_ORDER].sort(), Object.values(ROLES).sort(), 'every role has a place');
-    assert.deepEqual([...INVITE_ROLES], ['field', 'admin', 'viewer'], 'the invite offers no editor');
+    assert.deepEqual([...INVITE_ROLES], ['field', 'admin', 'editor'], 'the invite offers Website editor, not View only');
     assert.equal(roleLabels(['field', 'admin']), 'Admin, Field staff');
     assert.equal(roleLabels(['viewer', 'viewer']), 'View only');
     assert.equal(roleLabels(['editor', 'someday']), 'Website editor, someday');

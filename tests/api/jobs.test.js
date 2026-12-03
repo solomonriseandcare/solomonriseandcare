@@ -262,6 +262,9 @@ describe('email_log.prune', () => {
 // digest.send is the Monday summary since the 2026-12 redesign (services/notify.js
 // sendWeeklySummary): it goes to staff who get it (admins by default, anyone who switched
 // it on), each seeing what their role can act on; the team inbox gets team alerts only.
+// Final polish D4: only people who see the Dashboard (dashboard.view) get it, so the
+// second person here is a View only account, never a Website editor (whom
+// weekly-summary-data.test.js checks).
 describe('digest.send', () => {
   const tag = `${process.pid}-${Date.now().toString(36)}`;
   const SHARED = `team-${tag}@solomonriseandcare.org`;
@@ -301,7 +304,7 @@ describe('digest.send', () => {
 
   before(async () => {
     admin = await createUser({ roles: ['admin'], displayName: 'Ana Admin', email: `admin-${tag}@solomonriseandcare.org` });
-    owner = await createUser({ roles: ['editor'], displayName: 'Olu Owner', email: `owner-${tag}@solomonriseandcare.org` });
+    owner = await createUser({ roles: ['viewer'], displayName: 'Olu Owner', email: `owner-${tag}@solomonriseandcare.org` });
     await settings.setSetting('notification_email', SHARED, admin);
     await settings.setSetting('show_example_data', false, admin);
     settings.clearSettingsCache();
@@ -372,7 +375,7 @@ describe('digest.send', () => {
 
   test('each person gets what their role can act on, and nothing private about the visitors', async () => {
     let byTo = mine(await notify.buildWeeklySummary());
-    assert.deepEqual(Object.keys(byTo), [admin.email], 'admins by default; an editor only once they switch it on');
+    assert.deepEqual(Object.keys(byTo), [admin.email], 'admins by default; View only once they switch it on');
     await db('user_preferences').insert({ user_id: owner.id, notify_weekly_summary: true }).onConflict('user_id').merge();
     const summary = await notify.buildWeeklySummary();
     byTo = mine(summary);
@@ -419,14 +422,16 @@ describe('digest.send', () => {
     assert.deepEqual(logged.map((r) => r.status), ['failed', 'sent']);
   });
 
-  test('a rejected send leaves the address out of the application log, and keeps it in email_log', async () => {
+  // MessageRejected is "mail not ready" since the email lane (house rule 19): the send is
+  // held, not failed (the next test). Another SES error still fails.
+  test('a failed send leaves the address out of the application log, and keeps it in email_log', async () => {
     email.setEmailTransportForTests({
       mode: 'ses',
       sesClient: {
         async send(cmd) {
           const to = cmd.input.Destination.ToAddresses[0];
           throw Object.assign(new Error(`Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: ${to}`), {
-            name: 'MessageRejected',
+            name: 'TooManyRequestsException',
             $metadata: { httpStatusCode: 400 },
           });
         },
@@ -454,6 +459,41 @@ describe('digest.send', () => {
       assert.ok(row, 'the log line points at its email_log row');
       assert.ok(row.error.includes(row.to_email), 'email_log keeps the full reason');
     }
+  });
+
+  test('a send SES refuses as not ready (MessageRejected) is held: a warning without the address, email_log keeps the reason', async () => {
+    email.setEmailTransportForTests({
+      mode: 'ses',
+      sesClient: {
+        async send(cmd) {
+          const to = cmd.input.Destination.ToAddresses[0];
+          throw Object.assign(new Error(`Email address is not verified. The following identities failed the check in region AP-SOUTHEAST-2: ${to}`), {
+            name: 'MessageRejected',
+            $metadata: { httpStatusCode: 400 },
+          });
+        },
+      },
+    });
+    const warned = [];
+    const original = logger.warn;
+    logger.warn = (...args) => warned.push(args);
+    let out;
+    try {
+      // Two weeks on, so the rows of the tests above are untouched.
+      out = await notify.sendWeeklySummary({ now: new Date(Date.now() + 14 * 86_400_000) });
+    } finally {
+      logger.warn = original;
+    }
+    assert.equal(out.failed, 0, 'held is not failed');
+    const lines = warned.filter(([, msg]) => msg === 'email: held, Amazon SES is not ready to send');
+    assert.ok(lines.length >= 2);
+    for (const [obj] of lines) {
+      const text = JSON.stringify(obj);
+      for (const to of [owner.email, admin.email]) assert.ok(!text.includes(to), 'no recipient address in the log');
+    }
+    const rows = await db('email_log').where({ template_key: 'overdue_digest', related_id: out.date, status: 'held' });
+    assert.ok(rows.length >= 2, 'held rows in email_log');
+    for (const row of rows) assert.ok(row.error.includes(row.to_email), 'email_log keeps the full reason');
   });
 
   test('every word of the list is the owner\'s to change (§8.1, §13)', async () => {

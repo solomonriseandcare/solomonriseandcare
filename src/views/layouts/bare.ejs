@@ -25,13 +25,20 @@
   <% if (flash) { %><div class="flash flash--<%= flash.type %>" role="status"<% if (flash.key) { %> data-cms-key="<%= flash.key %>"<% } %>><%= flash.message %></div><% } %>
 <%# The brand's own logo and names (Website → Brand), as in the top bar: site.css shows
     them above the card on the sign-in screens only (body.bare:has(.auth)). -%>
+<%# As the top bar (topbar.ejs, D12): the full white logo, named by its alt text; a logo
+    the owner chose in Website (a library picture) keeps the picture beside the names. -%>
 <% if (locals.cms) { -%>
+<% const chosenLogo = cms.value('global.brand.logo'); -%>
   <a class="bare-brand surface-dark" href="/">
+<% if (chosenLogo?.mediaId) { -%>
     <%- cms.img('global.brand.logo', { attrs: { class: 'bare-brand__mark', loading: 'eager' } }) %>
     <span class="bare-brand__names">
       <%- cms.text('global.brand.short_name', { attrs: { class: 'bare-brand__wordmark' } }) %>
       <%- cms.text('global.brand.full_name', { attrs: { class: 'bare-brand__fullname' } }) %>
     </span>
+<% } else { -%>
+    <img class="bare-brand__full" src="<%= asset('/brand/v1/logo-full-white.svg') %>" alt="<%= cms.value('global.brand.full_name') %>" width="568" height="170"<%- cms.marks('global.brand.logo') || ' data-cms-key="global.brand.logo"' %>>
+<% } -%>
   </a>
 <% } -%>
   <main id="main" tabindex="-1"><%- body %></main>

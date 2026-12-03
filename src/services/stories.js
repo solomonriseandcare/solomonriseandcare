@@ -28,6 +28,7 @@
 
 import { z } from 'zod';
 import db from '../db.js';
+import { liveProjectSql } from './project-state.js';
 import { audit } from './audit.js';
 import { auditRequest, saveDraft, publish, discardDraft, restore, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
 import { HttpError } from '../middleware/errors.js';
@@ -771,6 +772,7 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
       .whereRaw(`((${STORIES_TO_CONFIRM_SQL}) or (${STORIES_SENT_BACK_SQL}))`)
       .modify((q) => {
         if (pid) q.where('fr.project_id', pid);
+        else q.whereRaw(liveProjectSql('p')); // D8: drafts and deleted projects leave the Stories tab
       })
       .orderByRaw("(fr.status = 'pending_review') desc, fr.received_at desc, fr.id")
       .limit(200)
@@ -785,6 +787,7 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
       .leftJoin('users as fu', 'fu.id', 'fr.submitted_by')
       .modify((q) => {
         if (pid) q.where('s.project_id', pid);
+        else q.whereRaw(liveProjectSql('p'));
       })
       .orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }])
       .limit(300)

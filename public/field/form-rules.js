@@ -1,9 +1,25 @@
-// The Entry, Photos, Story and Contact us forms' rules (brief §1.4, §1.7), checked on
-// the phone before anything is saved, offline included; the server checks the same
-// again. Pure: no DOM, no IndexedDB, no strings (problems come back as string keys
-// with their variables), so `node --test` imports it (tests/api/field-client.test.js).
+// The Entry, Story and Contact us forms' rules (brief §1.4, §1.7), checked on the phone
+// before anything is saved, offline included; the server checks the same again. Pure:
+// no DOM, no IndexedDB, no strings (problems come back as string keys with their
+// variables), so `node --test` imports it (tests/api/field-client.test.js).
+//
+// Field app 2.2.0 (call 23): the photo-only Photos form is gone. An Entry carries
+// numbers, a note and photos, and is valid with any one of them ("a number, a note or
+// a photo"), so a photo-only Entry takes the old Photos form's place. Posts, drafts and
+// links an older shell left with `form: 'photos'` are read as Entry ones (legacyForm).
 
-export const FORMS = Object.freeze(['entry', 'photos', 'story']);
+export const FORMS = Object.freeze(['entry', 'story']);
+
+/**
+ * The form a stored value names, for this app: 'photos' (a 2.0.x or 2.1.0 post, draft,
+ * link or cached check-in) is an Entry; anything else not a form gives null.
+ * @param {unknown} form
+ * @returns {'entry'|'story'|null}
+ */
+export function legacyForm(form) {
+  if (form === 'photos') return 'entry';
+  return FORMS.includes(form) ? form : null;
+}
 /** Photos per entry (DECISIONS overnight: raised from 30 to 60). */
 export const MAX_PHOTOS = 60;
 export const NOTE_MAX = 2000;
@@ -102,18 +118,6 @@ export function entryProblems({ visitDate, today, indicators = [], values = {}, 
   return { metrics, problems };
 }
 
-/** Photos form: a date and at least one photo (or as many as its check-in asks for), nothing else (brief §1.4). */
-export function photosProblems({ visitDate, today, photoCount = 0, photosNeeded = null }) {
-  const problems = [];
-  const dp = dateProblem(visitDate, today);
-  if (dp) problems.push(dp);
-  const needed = photosNeededProblem(photoCount, photosNeeded);
-  if (!photoCount && !needed) problems.push({ key: 'form.needPhotos', field: 'photos' });
-  if (needed) problems.push(needed);
-  if (photoCount > MAX_PHOTOS) problems.push({ key: 'form.tooManyPhotos', field: 'photos' });
-  return problems;
-}
-
 /** Story form: date and text; "Who is it about?" and the one photo are optional, unless its check-in asks for a photo. */
 export function storyProblems({ visitDate, today, text = '', photoCount = 0, photosNeeded = null }) {
   const problems = [];
@@ -141,16 +145,26 @@ export function helpProblems({ message = '', phone = '' }) {
   return problems;
 }
 
-/** The form an entry type belongs to (a Fix opens the same form). */
+/**
+ * The kind an entry type is shown as: 'entry', 'story', or 'photos' for an entry the
+ * old Photos form made (its card still says "· Photos", with the camera). Display
+ * only: a Fix of such an entry opens the Entry form (fixFormOf).
+ */
 export function formOfEntryType(entryType) {
   if (entryType === 'photos') return 'photos';
   if (entryType === 'story') return 'story';
   return 'entry';
 }
 
-/** The entry type a new form sends: a business's Entry stays "Business numbers" (design D2). */
+/** The form a Fix of an entry opens: its own, or Entry for an old Photos entry. */
+export const fixFormOf = (entryType) => (entryType === 'story' ? 'story' : 'entry');
+
+/**
+ * The entry type a form sends: a business's Entry stays "Business numbers" (design D2).
+ * A Fix of an old Photos entry is sent as an Entry too (the server refuses form `entry`
+ * with type `photos`), and becomes a visit with its photos kept.
+ */
 export function entryTypeFor(project, form) {
-  if (form === 'photos') return 'photos';
   if (form === 'story') return 'story';
   return project?.kind === 'business' ? 'business_metrics' : 'visit';
 }
@@ -198,16 +212,47 @@ export function draftHasContent(d) {
 }
 
 /**
+ * The Entry form once its check-in is taken off with the × (field app 2.1.1): the number
+ * boxes it showed only for that check-in (`forCheckin`: ones the check-in asks for that
+ * are not the project's indicators, screens-forms.js renderForm) go, with what was typed
+ * in them, so the post carries no number its project does not count (the server refuses
+ * one for good, 422 indicator_not_on_project).
+ * @param {Array<{metricId:number|string, forCheckin?:boolean}>} indicators the form's boxes
+ * @param {Record<string,string>} metrics the draft's typed values
+ * @returns {{indicators: object[], metrics: Record<string,string>, removed: object[]}}
+ */
+export function withoutCheckinNumbers(indicators = [], metrics = {}) {
+  const removed = indicators.filter((i) => i.forCheckin);
+  const gone = new Set(removed.map((i) => String(i.metricId)));
+  return {
+    indicators: indicators.filter((i) => !i.forCheckin),
+    metrics: Object.fromEntries(Object.entries(metrics ?? {}).filter(([k]) => !gone.has(String(k)))),
+    removed,
+  };
+}
+
+/**
  * A version-1 draft (the old app's "u:p" / "u:p:checkin:c" records) as a version-2
  * draft, or null when it holds nothing. Its people's consents travel with it, so a
  * post started on the old app keeps them when it is sent from the new one.
+ *
+ * The old app let a worker tick several check-ins of any kind on one post. Any draft
+ * that ticked check-ins keeps them all (`oldTicks`, todo.js postLinks): it is sent
+ * linked to those, as the old app would have sent it, and never to a check-in the
+ * worker did not tick, even when the ticked ones are gone from the phone or the server.
+ * A draft of photos alone for a Photos check-in (2.1.1 made it a Photos draft) is an
+ * Entry draft now: the Entry form shows that check-in with "Needs a photo" (2.2.0).
+ * @param {object} old the version-1 draft
+ * @param {string} today
  */
 export function fromOldDraft(old, today) {
   if (!old || typeof old !== 'object' || old.form || !old.userId) return null;
   const photos = Array.isArray(old.photos) ? old.photos : [];
   const note = String(old.note ?? '');
   const metrics = Object.fromEntries(Object.entries(old.metrics ?? {}).map(([k, v]) => [String(k), v == null ? '' : String(v)]));
-  if (!photos.length && !note.trim() && !Object.values(metrics).some((v) => v !== '') && !old.revision) return null;
+  const hasNumbers = Object.values(metrics).some((v) => v.trim() !== '');
+  if (!photos.length && !note.trim() && !hasNumbers && !old.revision) return null;
+  const checkinIds = Array.isArray(old.checkinIds) ? old.checkinIds : [];
   const base = {
     userId: old.userId,
     projectId: old.projectId,
@@ -216,14 +261,60 @@ export function fromOldDraft(old, today) {
     note,
     aboutName: '',
     photos,
-    checkinIds: Array.isArray(old.checkinIds) ? old.checkinIds : [],
+    checkinIds,
     consents: old.consents ?? {},
     storyConsentIds: old.storyConsentIds ?? null,
     updatedAt: Date.now(),
   };
   if (old.revision?.reportId) {
-    return { ...base, key: fixDraftKey(old.userId, old.revision.reportId), form: formOfEntryType(old.revision.entryType ?? old.entryType), mode: 'fix', reportId: old.revision.reportId };
+    return { ...base, key: fixDraftKey(old.userId, old.revision.reportId), form: fixFormOf(old.revision.entryType ?? old.entryType), mode: 'fix', reportId: old.revision.reportId };
   }
   const form = old.entryType === 'story' ? 'story' : 'entry';
-  return { ...base, key: draftKey(old.userId, old.projectId, form), form, mode: 'new', reportId: null };
+  return {
+    ...base,
+    ...(checkinIds.length ? { oldTicks: true } : {}),
+    key: draftKey(old.userId, old.projectId, form),
+    form,
+    mode: 'new',
+    reportId: null,
+  };
+}
+
+/**
+ * Field app 2.2.0: drafts of the Photos form, converted once (meta draftsV3, beside
+ * migrateOldDrafts). A new Photos draft becomes its project's Entry draft; when there
+ * already is one, the photos are added to it (all of them: no photo is lost; past
+ * MAX_PHOTOS the Entry form says "Too many photos" and the worker takes some off), its
+ * people's consents with them, and its check-in link is kept when the Entry draft has
+ * none. A Fix draft of a Photos entry only changes form (its key stays). Pure.
+ * @param {object[]} drafts every draft on the phone
+ * @returns {{put: object[], remove: string[]}} drafts to write, and keys to delete
+ */
+export function convertPhotosDrafts(drafts = []) {
+  const byKey = new Map(drafts.map((d) => [d.key, d]));
+  const put = new Map();
+  const remove = [];
+  for (const d of drafts) {
+    if (d?.form !== 'photos') continue;
+    if (d.mode === 'fix') {
+      put.set(d.key, { ...d, form: 'entry' });
+      continue;
+    }
+    const key = draftKey(d.userId, d.projectId, 'entry');
+    const entry = put.get(key) ?? byKey.get(key);
+    remove.push(d.key);
+    if (!entry) {
+      put.set(key, { ...d, key, form: 'entry', metrics: d.metrics ?? {}, note: d.note ?? '' });
+      continue;
+    }
+    const ticks = entry.checkinIds?.length ? {} : { checkinIds: d.checkinIds ?? [], ...(d.oldTicks ? { oldTicks: true } : {}), ...(d.noAutoLink ? { noAutoLink: true } : {}) };
+    put.set(key, {
+      ...entry,
+      ...ticks,
+      photos: [...(entry.photos ?? []), ...(d.photos ?? [])],
+      consents: { ...(d.consents ?? {}), ...(entry.consents ?? {}) },
+      updatedAt: Math.max(entry.updatedAt ?? 0, d.updatedAt ?? 0),
+    });
+  }
+  return { put: [...put.values()], remove };
 }

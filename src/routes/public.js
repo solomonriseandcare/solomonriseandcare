@@ -26,6 +26,8 @@ import { listPublicStories } from '../services/stories.js';
 import { listApprovedUpdates } from '../services/public-safe.js';
 import { publicBoard } from '../services/portal.js';
 import { loadDocuments, reportsPageData } from '../services/public-documents.js';
+import { exampleProjectVisible } from '../services/project-state.js';
+import { getSetting } from '../services/settings.js';
 
 const router = Router();
 
@@ -108,6 +110,10 @@ const PAGES = [
         },
       ),
   },
+  // The share page (final polish R41, call 29): the flyers, the caption, the steps for
+  // each app and the link, where the footer's Instagram and TikTok buttons lead without
+  // JavaScript. Its Open Graph image is the 1200×630 flyer, so a shared link previews it.
+  { path: '/share', view: 'public/share', page: 'share', fallback: 'share.hero.title', extra: { ogFlyer: true } },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
 ];
@@ -197,9 +203,18 @@ function pageLocals(res, keys) {
 //   * Display strings (dates, numbers) are made here so templates only place them;
 //     every fixed word around them is a CMS block (§8.1).
 
-// Example rows are visible only while "show example data" is on (§2.3); the same SQL
-// function the public views use decides, so pages and views never disagree.
-const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
+// Example rows (§2.3, final polish D7). Two switches admit them on the public site:
+// "show example data" (local seeds: every example row, as before) and "Show example
+// projects on the website" (R56: example projects with everything they own, badged).
+// Projects use exampleProjectVisible (src/services/project-state.js); a row that
+// belongs to a project (an entry, a photo, a business, a pin) uses the same rule as the
+// views (v_public_metric_entries, v_business_figures): an example row of a real project
+// shows only with example data on. Totals, the three figures and Donate stay real-only.
+const SHOW_DATA = 'srca_show_example_data()';
+const SHOW_PROJECTS = 'srca_show_example_projects()';
+const ownedRowVisibleSql = (row, project) =>
+  `(${SHOW_DATA} or (not ${row}.is_example and not ${project}.is_example) or (${project}.is_example and ${SHOW_PROJECTS}))`;
+const ownedRowVisible = (row, project) => db.raw(ownedRowVisibleSql(row, project));
 
 const THUMB_PX = 400; // §8.4: thumbnails are 400 px on the long edge (as cms.js)
 
@@ -379,7 +394,7 @@ async function loadProjects({ pillarId, slug } = {}) {
       j.on('bp.project_id', 'p.id').andOnVal('bp.is_published', true);
     })
     .where('p.is_published', true)
-    .andWhere(exampleVisible('p.is_example'))
+    .andWhere(exampleProjectVisible('p.is_example'))
     .modify((q) => {
       if (pillarId) q.where('pl.id', pillarId);
       if (slug) q.where('p.slug', slug);
@@ -420,8 +435,12 @@ async function loadProjects({ pillarId, slug } = {}) {
       'gp.goal_date',
       'gp.goal_value_type',
       'gp.goal_unit',
-      // Whether example data is shown (the setting), for a goal on an example indicator.
-      db.raw('srca_show_example_data() as show_examples'),
+      // Whether example data is shown for this project, for a goal on an example
+      // indicator: the setting, or an example project shown by R56's switch.
+      db.raw(`(${SHOW_DATA} or (p.is_example and ${SHOW_PROJECTS})) as show_examples`),
+      // Only "show example data" (local seeds) keeps the old example behaviour of the
+      // help link; an example project shown on the live site offers none (D7).
+      db.raw(`${SHOW_DATA} as show_example_data`),
       'cm.id as cover_id',
       'cm.width as cover_width',
       'cm.height as cover_height',
@@ -435,11 +454,11 @@ async function loadProjects({ pillarId, slug } = {}) {
       'lp.is_example as latest_is_example',
       db.raw(
         `(mp.id is not null
-          and (srca_show_example_data() or not mp.is_example)
+          and ${ownedRowVisibleSql('mp', 'p')}
           and coalesce(pg.public_approved_report_count, 0) > 0) as featured`,
       ),
       'mp.tour_order',
-      db.raw('case when (srca_show_example_data() or not bp.is_example) then bp.slug end as business_slug'),
+      db.raw(`case when ${ownedRowVisibleSql('bp', 'p')} then bp.slug end as business_slug`),
     )
     .orderByRaw('featured desc, mp.tour_order nulls last, p.name, p.id');
   // Each project's tags (Admin → Projects → Tags), so every card and project page labels
@@ -540,7 +559,9 @@ function toProject(r) {
     photo: photoView(cover),
     featured: Boolean(r.featured),
     businessSlug: r.business_slug ?? null,
-    helpHref: `/get-involved?project=${encodeURIComponent(r.slug)}`,
+    // An example project shown on the live site (R56) takes no help, donation or
+    // follow (D7): no "Help with this project" link.
+    helpHref: r.is_example && !r.show_example_data ? null : `/get-involved?project=${encodeURIComponent(r.slug)}`,
   };
 }
 
@@ -582,10 +603,11 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
   const rows = await db('media as m')
     .join('v_media_public_usable as u', 'u.media_id', 'm.id')
     .join('field_reports as r', 'r.id', 'm.report_id')
+    .join('projects as p', 'p.id', 'r.project_id')
     .where('r.project_id', projectId)
     .andWhere('r.status', 'approved')
     .andWhere('m.kind', 'field_photo')
-    .andWhere(exampleVisible('r.is_example'))
+    .andWhere(ownedRowVisible('r', 'p'))
     .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
     .limit(limit)
     .select('m.id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', db.raw('(m.is_example or r.is_example) as is_example'));
@@ -642,8 +664,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
     .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
     .where('bp.is_published', true)
     .andWhere('p.is_published', true)
-    .andWhere(exampleVisible('bp.is_example'))
-    .andWhere(exampleVisible('p.is_example'))
+    .andWhere(ownedRowVisible('bp', 'p'))
     .modify((q) => {
       if (slug) q.where('bp.slug', slug);
       if (projectId) q.where('bp.project_id', projectId);
@@ -661,6 +682,8 @@ async function loadBusinesses({ slug, projectId } = {}) {
       'p.id as project_id',
       'p.slug as project_slug',
       'p.name as project_name',
+      'p.is_example as project_is_example',
+      db.raw(`${SHOW_DATA} as show_example_data`),
       'bf.employees',
       'bf.employees_as_of',
       'bf.employees_is_example',
@@ -697,7 +720,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
       isExample: r.is_example,
       project: { id: r.project_id, slug: r.project_slug, name: r.project_name },
       photo: photoView(photo),
-      helpHref: `/get-involved?project=${encodeURIComponent(r.project_slug)}`,
+      helpHref: r.project_is_example && !r.show_example_data ? null : `/get-involved?project=${encodeURIComponent(r.project_slug)}`,
       employees:
         r.employees == null
           ? null
@@ -725,20 +748,24 @@ async function loadBusinesses({ slug, projectId } = {}) {
 
 // --- Page loaders -------------------------------------------------------------------
 
+/** Whether "show example data" is on (local seeds; off in production, DECISIONS §85). */
+async function exampleDataShown() {
+  const row = await db.first(db.raw('srca_show_example_data() as on'));
+  return Boolean(row?.on);
+}
+
 // --- Our impact ----------------------------------------------------------------------
 
-// The three headline figures, one per area of work (user decision, 2026-12-01). Each is
-// an approved public result, so it shows only once SRCA approves the number for the
-// website and an entry behind it (§2.2); until then it reads 0.
+// The three headline figures (R32, call 17): admins choose each from the tracked public
+// indicators in Website (the key_figures setting, src/services/settings.js). Its default
+// is the three the site always showed, one per area of work:
 //   education  people served by education projects (v_pillar_results' share of
 //              people_served: the children in school through SRCA school fees)
-//   water      Wash stations built (wash_stations_built)
-//   jobs       local employees (employees)
-const KEY_FIGURES = Object.freeze([
-  { id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' },
-  { id: 'water', key: 'impact.figures.water', metric: 'wash_stations_built' },
-  { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees' },
-]);
+//   water      Wash stations built (wash_stations_built), organisation-wide
+//   jobs       local employees (employees), organisation-wide
+// Each is an approved public result, so it shows only once SRCA approves the number for
+// the website and an entry behind it (§2.2); until then it reads 0. Totals views stay
+// real-only whatever the example switches say (D7).
 
 const impactQuerySchema = z.object({
   tag: z
@@ -768,34 +795,49 @@ async function tagsByProject(projectIds) {
 }
 
 /**
- * Our impact: the three headline figures (KEY_FIGURES, one per area of work; the
- * "Results so far" table was removed, 2026-12-01), every published project with its
- * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
- * public/js/site/impact.js then filters in place), and the newest stories.
- * @param {import('express').Request} req
- */
-/**
- * The three headline figures Our impact and Home show (KEY_FIGURES above).
+ * The three headline figures Our impact and Home show, from the key_figures setting
+ * (R32): a slot with a pillar is that pillar's figure (its own indicator, or its share of
+ * an indicator about all of SRCA's work, v_pillar_results); a slot without one is the
+ * organisation-wide figure (v_public_results). Each carries its as-of date (the latest
+ * approved entry behind it), drawn under the figure as the brand guide asks.
  * @param {{results?: Awaited<ReturnType<typeof publicResults>>}} [have] public results
  *   the caller already loaded, so they aren't read twice
  */
-async function keyFigures({ results } = {}) {
+export async function keyFigures({ results } = {}) {
+  const slots = await getSetting('key_figures');
   results ??= await publicResults();
   const pillars = new Map((await db('pillars').select('id', 'key')).map((p) => [p.key, p.id]));
+  const byPillar = new Map();
   return Promise.all(
-    KEY_FIGURES.map(async (f) => {
-      const pool = f.pillar ? (pillars.has(f.pillar) ? await pillarResults(pillars.get(f.pillar)) : []) : results;
+    slots.map(async (f) => {
+      let pool = results;
+      if (f.pillar) {
+        if (!byPillar.has(f.pillar)) byPillar.set(f.pillar, pillars.has(f.pillar) ? pillarResults(pillars.get(f.pillar)) : Promise.resolve([]));
+        pool = await byPillar.get(f.pillar);
+      }
       const r = pool.find((x) => x.key === f.metric) ?? null;
       return {
+        id: f.id,
         key: f.key,
+        metric: f.metric,
+        pillar: f.pillar ?? null,
         value: r ? r.display.number : '0',
-        source: r ? { type: 'metric', id: r.metricId } : { type: 'figure', id: f.id },
+        asOf: r?.asOf ?? null,
+        asOfText: r?.asOfText ?? null,
+        // The editor opens the figure's own panel (which indicator, from which area).
+        source: { type: 'key_figure', id: f.id },
         isExample: Boolean(r?.isExample),
       };
     }),
   );
 }
 
+/**
+ * Our impact: the three headline figures (keyFigures), every published project with its
+ * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
+ * public/js/site/impact.js then filters in place), and the newest stories.
+ * @param {import('express').Request} req
+ */
 async function impactData(req) {
   const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
   const [tags, figures] = await Promise.all([tagsByProject(projects.map((p) => p.id)), keyFigures({ results })]);
@@ -919,7 +961,10 @@ async function donateData(req) {
   const link = givingLink(req);
   const projects = await loadProjects();
   // In alphabetical order, like the project list on the other forms (user request, 2026-12-01).
-  const donateProjects = projects.filter((p) => p.featured).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id);
+  // Real projects only: an example project shown on the live site (R56) is never a
+  // donation choice (D7); local seeds with "show example data" keep their examples.
+  const showData = await exampleDataShown();
+  const donateProjects = projects.filter((p) => p.featured && (showData || !p.isExample)).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id);
   return { givingLink: link, donateProjects };
 }
 

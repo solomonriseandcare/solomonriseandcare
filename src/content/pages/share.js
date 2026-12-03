@@ -13,19 +13,21 @@
 // the public site is a CMS block); the Share kit panel edits them as blocks, and the
 // setting keeps the rest (the link to share, the flyers, which buttons show).
 //
-// Both places are on the "Everywhere" page (Website → Header & footer) until the share
-// page has its own view in the Website editor; moving them is a change of `page` here.
+// The footer's words are on the "Everywhere" page (Website → Header & footer); the share
+// page's own words (share.*) are on "Share page", its view in the Website editor.
 // No button text promises a pre-filled post: Facebook, Instagram and TikTok take no
 // text from a website.
 
 const PAGE = 'Everywhere';
 const FOOTER = 'Footer: share our message';
 const SHARE_PAGE = 'Share page';
+// The registry page of the share page's own words (the Website editor's view "share").
+const SHARE_VIEW_PAGE = 'Share page';
 const PLATFORM_HELP = 'The platform’s name, shown as the button’s text.';
 
 const text = (key, section, label, value, { maxLength = 120, required = true, help } = {}) => ({
   key,
-  page: PAGE,
+  page: key.startsWith('share.') ? SHARE_VIEW_PAGE : PAGE,
   section,
   label,
   type: 'text',
@@ -36,7 +38,7 @@ const text = (key, section, label, value, { maxLength = 120, required = true, he
 });
 
 /** The platforms in the order the buttons show (R41). */
-export const SHARE_PLATFORMS = Object.freeze(['facebook', 'whatsapp', 'instagram', 'tiktok', 'x']);
+export const SHARE_PLATFORMS = Object.freeze(['facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'linkedin']);
 
 export const blocks = [
   // --- Footer section --------------------------------------------------------------
@@ -48,6 +50,7 @@ export const blocks = [
   text('global.share.instagram', FOOTER, 'Button: Instagram', 'Instagram', { maxLength: 30, help: PLATFORM_HELP }),
   text('global.share.tiktok', FOOTER, 'Button: TikTok', 'TikTok', { maxLength: 30, help: PLATFORM_HELP }),
   text('global.share.x', FOOTER, 'Button: X', 'X', { maxLength: 30, help: PLATFORM_HELP }),
+  text('global.share.linkedin', FOOTER, 'Button: LinkedIn', 'LinkedIn', { maxLength: 30, help: PLATFORM_HELP }),
   text('global.share.copy_link', FOOTER, 'Button that copies the link', 'Copy link', { maxLength: 30 }),
   text('global.share.link_copied', FOOTER, 'Message once the link is copied', 'Link copied', { maxLength: 60 }),
   text('global.share.link_label', FOOTER, 'Words before the link, when it is shown as text', 'Link to share:', { maxLength: 60, help: 'Shown when the browser can’t copy the link, so the visitor can copy it by hand.' }),
@@ -56,6 +59,10 @@ export const blocks = [
   text('global.share.facebook_note', FOOTER, 'What the Facebook button does', 'Facebook adds the picture and title; write your own words or paste the caption.', {
     maxLength: 200,
     help: 'Facebook doesn’t let websites fill in the words of a post, so say so honestly.',
+  }),
+  text('global.share.linkedin_note', FOOTER, 'What the LinkedIn button does', 'LinkedIn adds the picture and title; write your own words or paste the caption.', {
+    maxLength: 200,
+    help: 'LinkedIn doesn’t let websites fill in the words of a post, so say so honestly.',
   }),
   text('global.share.caption_copied', FOOTER, 'Message after the phone’s share sheet (Instagram and TikTok)', 'Caption copied: paste it in your post. Instagram and TikTok don’t let websites fill in a post for you.', {
     maxLength: 200,
@@ -94,7 +101,7 @@ export const blocks = [
     'share.meta.description',
     SHARE_PAGE,
     'Short description shown in search results and link previews',
-    'Flyers and words to share Solomon Rise & Care Association’s work on Facebook, WhatsApp, Instagram, TikTok and X.',
+    'Flyers and words to share Solomon Rise & Care Association’s work on Facebook, WhatsApp, Instagram, TikTok, X and LinkedIn.',
     { maxLength: 160 },
   ),
   text('share.hero.title', SHARE_PAGE, 'Main heading', 'Share our message', { maxLength: 90 }),
@@ -129,6 +136,7 @@ export const blocks = [
   text('share.how.facebook', SHARE_PAGE, 'Steps for Facebook', 'Facebook: press the Facebook button. Facebook adds the picture and title; write your own words or paste the caption.', { maxLength: 300 }),
   text('share.how.whatsapp', SHARE_PAGE, 'Steps for WhatsApp', 'WhatsApp: press the WhatsApp button and choose who to send it to. The words and the link are filled in for you.', { maxLength: 300 }),
   text('share.how.x', SHARE_PAGE, 'Steps for X', 'X: press the X button. The words and the link are filled in, and you can change them before you post.', { maxLength: 300 }),
+  text('share.how.linkedin', SHARE_PAGE, 'Steps for LinkedIn', 'LinkedIn: press the LinkedIn button. LinkedIn adds the picture and title; write your own words or paste the caption.', { maxLength: 300 }),
   text(
     'share.how.instagram',
     SHARE_PAGE,

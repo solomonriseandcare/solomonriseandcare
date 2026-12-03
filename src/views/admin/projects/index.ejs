@@ -1,25 +1,43 @@
 <%#
   Admin → Projects → All projects (brief 2.3; prototype #pt-all, renderProjects()):
   photo, name and address, tags, field team (initials), progress (a bar toward the
-  goal, or "Ongoing since 2025"), on the website (Showing / Archived), ★ Featured, and
-  what waits for review. Clicking a row opens the project (project-page.js); the
-  name is a real link, the keyboard and no-JavaScript path.
-  Locals: projects (services/projects.js listProjectsTable), q, tabs, currentTab, canEdit.
+  goal, or "Ongoing since 2025"), on the website (Showing / Hidden from the website,
+  R17), ★ Featured, and what waits for review. Clicking a row opens the project
+  (project-page.js, which ignores the Select more boxes); the name is a real link, the
+  keyboard and no-JavaScript path. Final polish: a filter All / On the website /
+  Hidden from the website (call 2; a GET form with a Show button, no auto-submit), and
+  Select more (D1) with Delete for admins (partials/admin/select-bar.ejs).
+  Locals: projects (services/projects.js listProjectsTable), q, website, websiteFilters,
+  tabs, currentTab, canEdit, bulk (src/admin/bulk.js bulkBarLocals).
 %><%- include('_head', { head: { title: 'Projects', tabs, currentTab, actions: canEdit ? [{ label: 'New project', href: '/admin/projects/new', kind: 'primary', icon: 'plus' }] : [] } }) %>
 
-<form method="get" action="/admin/projects" class="proj-search" role="search" aria-label="Find a project">
-  <label class="field__label" for="proj-q">Find a project</label>
-  <div class="proj-search__row">
+<form method="get" action="/admin/projects" class="proj-search proj-filters" role="search" aria-label="Find a project">
+  <div class="proj-filters__q">
+    <label class="field__label" for="proj-q">Find a project</label>
     <input class="control" id="proj-q" name="q" type="search" maxlength="100" value="<%= q %>" autocomplete="off">
-    <button type="submit" class="button">Find</button>
-    <% if (q) { %><a class="button button--link" href="/admin/projects">Show all</a><% } %>
+  </div>
+  <div class="proj-filters__web">
+    <label class="field__label" for="proj-website">On the website</label>
+    <select class="control" id="proj-website" name="website">
+      <% for (const [key, label] of Object.entries(websiteFilters)) { %><option value="<%= key %>"<%= website === key ? ' selected' : '' %>><%= label %></option><% } %>
+    </select>
+  </div>
+  <div class="proj-filters__go">
+    <button type="submit" class="button">Show</button>
+    <% if (q || website !== 'all') { %><a class="button button--link" href="/admin/projects">Show all</a><% } %>
   </div>
 </form>
 
+<% const filtered = Boolean(q) || website !== 'all'; %>
+<div class="list-head proj-list-head">
+  <p class="list-count"><%= projects.length === 1 ? '1 project' : `${projects.length} projects` %><%= website === 'on' ? ' on the website' : website === 'hidden' ? ' hidden from the website' : '' %></p>
+  <% if (projects.length) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'toggle' }) %><% } %>
+</div>
+
 <% if (!projects.length) { %>
 <div class="empty-state">
-  <p class="empty-state__title"><%= q ? `No project matches “${q}”.` : 'No projects yet.' %></p>
-  <% if (canEdit && !q) { %><p><a class="button button--primary" href="/admin/projects/new"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>New project</a></p><% } %>
+  <p class="empty-state__title"><%= q ? `No project matches “${q}”.` : website === 'on' ? 'No project is on the website.' : website === 'hidden' ? 'No project is hidden from the website.' : 'No projects yet.' %></p>
+  <% if (canEdit && !filtered) { %><p><a class="button button--primary" href="/admin/projects/new"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>New project</a></p><% } %>
 </div>
 <% } else { %>
 <div class="table-wrap">
@@ -27,6 +45,7 @@
   <caption class="visually-hidden">All projects<%= q ? ` matching “${q}”` : '' %>. Choose a project to open it.</caption>
   <thead>
     <tr>
+      <%- include('../../partials/admin/select-bar', { bulk, part: 'head' }) %>
       <th scope="col"><span class="visually-hidden">Photo</span></th>
       <th scope="col">Project</th>
       <th scope="col">Tags</th>
@@ -40,6 +59,7 @@
   <tbody>
     <% for (const p of projects) { const href = `/admin/projects/${p.id}`; %>
     <tr class="proj-row" data-row-link="<%= href %>">
+      <%- include('../../partials/admin/select-bar', { bulk, part: 'cell', id: p.id, name: p.name }) %>
       <td class="proj-table__photo">
         <% if (p.thumbUrl) { %><img class="thumb proj-thumb" src="<%= p.thumbUrl %>" alt="" width="44" height="44" loading="lazy"><% } else { %><span class="thumb proj-thumb proj-thumb--<%= p.focusKey %>" aria-hidden="true"></span><% } %>
       </td>
@@ -63,7 +83,7 @@
         </span>
         <% } else { %><span class="progress__ongoing"><%= p.progress.text %></span><% if (p.progress.lastUpdateText) { %><span class="proj-table__where muted"><%= p.progress.lastUpdateText %></span><% } %><% } %>
       </td>
-      <td data-label="On the website"><% if (p.isPublished) { %><span class="badge badge--ok">Showing</span><% } else { %><span class="badge badge--off">Archived</span><% } %></td>
+      <td data-label="On the website"><% if (p.isPublished) { %><span class="badge badge--ok">Showing</span><% } else { %><span class="badge badge--off">Hidden from the website</span><% } %></td>
       <td data-label="Featured"><% if (p.featured) { %><span class="badge badge--dark"><span aria-hidden="true">★ </span>Featured</span><% } %></td>
       <td data-label="Waiting"><% if (p.waiting.total) { %><a class="badge badge--new proj-waiting" href="<%= href %>#entries"><%= p.waiting.total %> to review</a><% } %></td>
     </tr>
@@ -71,5 +91,7 @@
   </tbody>
 </table>
 </div>
+<%- include('../../partials/admin/select-bar', { bulk }) %>
 <% } %>
 <script type="module" src="<%= asset('/js/admin/project-page.js') %>"></script>
+<script type="module" src="<%= asset('/js/admin/select-more.js') %>"></script>

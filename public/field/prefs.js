@@ -31,7 +31,7 @@ export function applyPrefs(p, root = document.documentElement) {
   root.lang = current.language;
   root.dataset.lang = current.language;
   setLanguage(current.language);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', current.highContrast ? '#000000' : '#041e26');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', current.highContrast ? '#000000' : '#123a52');
   try {
     localStorage.setItem(MIRROR, JSON.stringify(current));
   } catch {

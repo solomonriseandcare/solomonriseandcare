@@ -19,9 +19,8 @@ export const item = {
     { key: 'messages', label: 'Messages', href: '/admin/inquiries', capabilities: ['crm.view'], badge: 'inquiries' },
     { key: 'contacts', label: 'Contacts', href: '/admin/inquiries/contacts', capabilities: ['crm.view'] },
     { key: 'emails', label: 'Automatic emails', href: '/admin/inquiries/emails', capabilities: ['crm.view'] },
-    // pending: hidden until the email/report lane's screen is merged (R14); integration
-    // deletes the flag at that merge (this file is the inbox lane's).
-    { key: 'reports', label: 'Quarterly reports', href: '/admin/inquiries/reports', capabilities: ['news.manage'], pending: true },
+    // Quarterly reports (R14, email/report lane): admins only (news.manage).
+    { key: 'reports', label: 'Quarterly reports', href: '/admin/inquiries/reports', capabilities: ['news.manage'] },
   ],
 };
 

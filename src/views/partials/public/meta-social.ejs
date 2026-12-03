@@ -1,8 +1,51 @@
 <%#
   Open Graph and Twitter card tags (final polish R41), in the <head> of every public
-  page (layouts/public.ejs; never the bare layout or staff pages). Renders nothing until
-  the web lane fills it: og:title, og:description, og:image (the page's cover, else the
-  current 1200×630 flyer, else /brand/v1/share-link.png, absolute from
-  config.publicOrigin), og:url, og:type and twitter:card = summary_large_image, all
-  escaped CMS text. The share page's words are in src/content/pages/share.js.
+  page (layouts/public.ejs; never the bare layout or staff pages), so any shared SRCA
+  link shows a proper preview. og:image is the page's own picture (a project's or
+  business's photo, else the page's banner), else the current 1200×630 flyer (the Share
+  kit's, else /brand/v1/share-link.png); the share page always uses the flyer. Every
+  address is absolute on the site's own origin. All text is the page's CMS words,
+  escaped on output.
 -%>
+<%
+  const share = cms.share();
+  const origin = share.origin;
+  const abs = (src) => (typeof src === 'string' && src.startsWith('/') && !src.startsWith('//') ? `${origin}${src}` : null);
+  let image = null;
+  let imageSize = null;
+  if (!locals.ogFlyer) {
+    if (locals.bannerPhoto?.src) {
+      image = abs(locals.bannerPhoto.src);
+      imageSize = { width: locals.bannerPhoto.width, height: locals.bannerPhoto.height };
+    } else if (locals.hero?.imageKey) {
+      const v = cms.value(locals.hero.imageKey);
+      image = abs(v?.src);
+      imageSize = v?.width && v?.height ? { width: v.width, height: v.height } : null;
+    }
+  }
+  if (!image) {
+    image = share.flyers.link.absolute;
+    imageSize = { width: share.flyers.link.width, height: share.flyers.link.height };
+  }
+  const siteName = cms.value('global.brand.full_name');
+  const ogTitle = locals.title || siteName;
+  const path = typeof locals.currentPath === 'string' && locals.currentPath.startsWith('/') ? locals.currentPath : '/';
+-%>
+  <meta property="og:site_name" content="<%= siteName %>">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="<%= ogTitle %>">
+<% if (locals.description) { -%>
+  <meta property="og:description" content="<%= locals.description %>">
+<% } -%>
+  <meta property="og:url" content="<%= `${origin}${path}` %>">
+  <meta property="og:image" content="<%= image %>">
+<% if (imageSize?.width && imageSize?.height) { -%>
+  <meta property="og:image:width" content="<%= imageSize.width %>">
+  <meta property="og:image:height" content="<%= imageSize.height %>">
+<% } -%>
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="<%= ogTitle %>">
+<% if (locals.description) { -%>
+  <meta name="twitter:description" content="<%= locals.description %>">
+<% } -%>
+  <meta name="twitter:image" content="<%= image %>">

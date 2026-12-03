@@ -7,7 +7,11 @@
 //    each message sits under its field and is tied to it with aria-describedby, and a
 //    list at the top links to every field to fix and takes the focus, so keyboard and
 //    screen-reader users land on it (WCAG 3.3.1, 3.3.3);
-//  - a second click on "Send" while the first is on its way is ignored.
+//  - a second click on "Send" while the first is on its way is ignored;
+//  - "Email me updates on {project}" (R10) shows only while a project that can be
+//    followed is chosen, named after it; otherwise it is hidden and unticked.
+//
+// Loaded after the first paint by forms-boot.js (LE C.1 #16, docs/PERFORMANCE.md).
 //
 // It handles the form's four modes (config.mode, see src/routes/site/inquiries.js):
 // on Contact the kind of inquiry is fixed (config.fixedType) and none of the fields
@@ -264,8 +268,28 @@ function enhance(form, config) {
     delete form.dataset.sending;
   });
 
+  // R10: the project-updates box follows the chosen project.
+  const follow = form.querySelector('[data-project-updates]');
+  const followLabel = follow?.querySelector('[data-project-updates-label]');
+  const followBox = follow?.querySelector('input[name="project_updates"]');
+  function applyProject() {
+    if (!follow || !config.projectUpdates) return;
+    const chosen = donate ? form.querySelector('input[name="project"]:checked')?.value : form.querySelector('select[name="project"]')?.value;
+    const name = chosen && Object.hasOwn(config.projectUpdates.projects, chosen) ? config.projectUpdates.projects[chosen] : null;
+    follow.hidden = !name;
+    if (followBox) {
+      followBox.disabled = !name;
+      if (!name) followBox.checked = false;
+    }
+    if (name && followLabel) followLabel.textContent = config.projectUpdates.label.replace(/\{project\}/g, name);
+  }
+  form.addEventListener('change', (event) => {
+    if (event.target?.name === 'project') applyProject();
+  });
+
   applyType();
   applyCountry();
+  applyProject();
   // The server sent the form back: start on the list of things to fix.
   if (summary && !summary.hidden) summary.focus();
 }

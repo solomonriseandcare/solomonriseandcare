@@ -215,7 +215,8 @@ router.post('/projects/:id/stories/:storyId', canEdit, async (req, res) => {
   }
 });
 
-router.post('/projects/:id/stories/:storyId/unpublish', canPublish, async (req, res) => {
+// D4: the area's own capability in front of website.publish.
+router.post('/projects/:id/stories/:storyId/unpublish', canEdit, canPublish, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const storyId = parseStoryParam(req.params.storyId);
   const out = await unpublishStory(storyId, { req, projectId });

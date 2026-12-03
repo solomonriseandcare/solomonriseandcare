@@ -311,7 +311,10 @@ describe('filters, search and field photos: staff see them, the public only with
 
   test('linking a consent that allows photos unlocks it; viewers never see the consent itself', async () => {
     const c = await consent({ allowsPhoto: true });
-    const res = await api(editor, 'patch', `/api/admin/media/${lockedPhoto}`).send({ consentIds: [c] }).expect(200);
+    // Linking consents to a field photo is project work: admins (R23; a Website editor
+    // is refused a field photo that is not usable yet).
+    await api(editor, 'patch', `/api/admin/media/${lockedPhoto}`).send({ consentIds: [c] }).expect(403);
+    const res = await api(admin, 'patch', `/api/admin/media/${lockedPhoto}`).send({ consentIds: [c] }).expect(200);
     assert.equal(res.body.item.usable, true);
     assert.equal(res.body.item.lock, null);
     assert.equal(res.body.item.consents[0].id, c);
@@ -321,7 +324,7 @@ describe('filters, search and field photos: staff see them, the public only with
     assert.equal(asViewer.consentsHidden, true);
     assert.equal(asViewer.consentCount, 1);
     // Unlinking puts the lock back, and the public loses it at once.
-    await api(editor, 'patch', `/api/admin/media/${lockedPhoto}`).send({ consentIds: [] }).expect(200);
+    await api(admin, 'patch', `/api/admin/media/${lockedPhoto}`).send({ consentIds: [] }).expect(200);
     await request.get(`/media/${lockedPhoto}`).expect(404);
   });
 

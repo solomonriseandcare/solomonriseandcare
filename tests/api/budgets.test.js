@@ -224,6 +224,21 @@ describe('§16: each public page’s first load is under 1 MB', () => {
   }
 });
 
+describe('the inquiry form’s script loads after the first paint (LE C.1 #16)', () => {
+  test('Contact, Get involved and Donate link forms-boot.js, never forms.js itself; forms-boot imports forms.js', async () => {
+    for (const page of ['/contact', '/get-involved', '/get-involved/donate']) {
+      const res = await get(page);
+      assert.equal(res.status, 200, page);
+      const doc = parse(res.body.toString());
+      const boot = doc.querySelectorAll('script[src*="/js/site/forms-boot.js"]');
+      assert.equal(boot.length, 1, `${page}: one forms-boot.js`);
+      assert.match(boot[0].getAttribute('src'), /\/js\/site\/forms-boot\.js\?v=[0-9a-f]+$/, `${page}: versioned`);
+      assert.equal(doc.querySelectorAll('script[src*="/js/site/forms.js"]').length, 0, `${page}: forms.js is not in the page`);
+    }
+    assert.match(readFileSync(path.join(PUBLIC_DIR, 'js/site/forms-boot.js'), 'utf8'), /import\('\.\/forms\.js'\)/);
+  });
+});
+
 describe('§10.12: the field app’s first load is at most 250 KB', () => {
   test('the shell the service worker precaches, and the worker itself', async (t) => {
     const sw = readFileSync(path.join(PUBLIC_DIR, 'field', 'sw.js'), 'utf8');
@@ -339,11 +354,6 @@ function imageSize(buf) {
 describe('§16 caching: versioned static URLs, cached for a year; pages no-cache', () => {
   // Files whose names are pinned to a version (src/app.js staticCacheControl).
   const PINNED = /^\/(vendor|fonts|brand)\//;
-  // Known and recorded (docs/PERFORMANCE.md "Still open"): the sign-in pages use the
-  // bare layout (src/views/layouts/bare.ejs), which still links the plain /brand.css
-  // (a one-minute cache). It can use cms.brandCssHref() as the public layout does;
-  // remove this entry when it does.
-  const NOT_YET_VERSIONED = new Map([['/login', new Set(['/brand.css'])]]);
   const checked = new Set();
 
   for (const page of PAGES) {
@@ -362,7 +372,6 @@ describe('§16 caching: versioned static URLs, cached for a year; pages no-cache
       assert.ok(urls.length > 0);
       for (const url of urls) {
         const { pathname, searchParams } = new URL(url, base);
-        if (NOT_YET_VERSIONED.get(page)?.has(url)) continue;
         assert.ok(searchParams.has('v') || PINNED.test(pathname), `${page}: ${url} is versioned`);
         if (checked.has(url)) continue;
         checked.add(url);

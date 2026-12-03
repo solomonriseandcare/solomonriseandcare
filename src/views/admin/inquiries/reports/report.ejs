@@ -20,7 +20,6 @@
   const fieldIds = { title: 'qr-title', subject: 'qr-subject', preview: 'qr-preview', intro: 'qr-intro', closing: 'qr-closing' };
   v.sections.forEach((s, i) => { fieldIds[`heading_${i}`] = `qr-heading-${i}`; fieldIds[`body_${i}`] = `qr-body-${i}`; });
 %>
-<link rel="stylesheet" href="<%= asset('/css/admin-reports.css') %>">
 <%- include('../_header', { tabs }) %>
 
 <div class="qr-head" data-qr-report data-qr-status="<%= report.status %>" data-qr-status-url="<%= base %>/<%= report.id %>/status">

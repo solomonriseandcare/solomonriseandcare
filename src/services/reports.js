@@ -35,7 +35,7 @@ import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { auditRequest } from './versions.js';
 import { BODY_MAX as STORY_BODY_MAX, createStoryFromEntry, insertStoryIn, publishStoryIn, storyConsentProblem } from './stories.js';
-import { can } from '../middleware/roles.js';
+import { can, hasRole } from '../middleware/roles.js';
 import { getSetting } from './settings.js';
 import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
@@ -584,11 +584,33 @@ export async function lockReport(trx, reportId) {
   return r;
 }
 
+/**
+ * §4 note 2 as changed by Julian's Round 2 answer (R20): someone else has to approve an
+ * entry, except an admin, who may approve (approve photos, confirm a story, correct)
+ * their own. Everyone else is refused here and by the database trigger
+ * field_reports_self_approval_admin_only. Returns true when an admin passes on their
+ * own entry, so the caller flags the audit row (`after.ownEntry: true`).
+ * @returns {boolean} whether this is the person's own entry (an admin's, since others throw)
+ */
 export function assertNotOwn(r, user, verb = 'approve') {
-  // §4 note 2, also a CHECK on field_reports: someone else has to look at it.
-  if (r.submitted_by === user.id) {
-    throw new HttpError(403, 'own_entry', `You sent this entry yourself, so someone else needs to ${verb} it.`);
-  }
+  if (r.submitted_by !== user.id) return false;
+  if (hasRole(user, 'admin')) return true;
+  throw new HttpError(403, 'own_entry', `You sent this entry yourself, so someone else needs to ${verb} it.`);
+}
+
+/**
+ * An entry of a project in Recently deleted is not approved (R18): restore the project
+ * first. The key-share lock makes the deleted.purge job's FOR UPDATE wait for this
+ * approval (or this approval wait for the purge), so an approval is never lost.
+ */
+async function assertProjectNotDeleted(trx, projectId) {
+  const p = await trx('projects').where({ id: projectId }).forKeyShare().first('deleted_at');
+  if (p?.deleted_at) throw new HttpError(409, 'project_deleted', 'This entry’s project is in Recently deleted. Restore the project first.');
+}
+
+/** May this person approve their own entry? Admins only (R20). */
+export function mayApproveOwn(user) {
+  return hasRole(user, 'admin');
 }
 
 export function assertWaiting(r) {
@@ -822,10 +844,11 @@ export async function approveEntry(id, input, opts = {}) {
   const p = decisionSchema.parse(input ?? {});
   const out = await db.transaction(async (trx) => {
     const r = await lockReport(trx, reportId);
-    assertNotOwn(r, user);
+    const ownEntry = assertNotOwn(r, user);
     assertWaiting(r);
     assertVersion(r, p.expectedVersion);
     await assertNoOpenConflict(trx, reportId);
+    await assertProjectNotDeleted(trx, r.project_id);
 
     // The same check-in covered by more than one entry (§9.7): the reviewer chooses
     // which entry completes it. Unless told otherwise, an approved entry that already
@@ -880,6 +903,7 @@ export async function approveEntry(id, input, opts = {}) {
           checkinsTakenFromAnotherEntry: taken,
           storyId: story.created ? story.storyId : null,
           ...(fallback.changed.length || fallback.needsAttention.length ? { recordsChanged: fallback.changed, needsAttention: fallback.needsAttention } : {}),
+          ...(ownEntry ? { ownEntry: true } : {}),
         },
       },
       trx,
@@ -1000,7 +1024,7 @@ export async function setPhotoDecision(id, mediaId, decisionInput, opts = {}) {
   const out = await db.transaction(async (trx) => {
     const r = await lockReport(trx, reportId);
     if (r.status !== 'approved') throw new HttpError(409, 'not_approved', 'Decide on the photos when you approve the entry.');
-    if (decision === 'approve') assertNotOwn(r, user);
+    const ownEntry = decision === 'approve' && assertNotOwn(r, user);
     // Locked so a consent link or withdrawal touching this photo waits for this
     // decision, and the "was it public?" answer below can't go stale before the update.
     const photo = await trx('media').where({ id: mid.data.toLowerCase(), report_id: reportId, kind: 'field_photo' }).whereNull('deleted_at').forUpdate().first('id', 'review_status');
@@ -1021,6 +1045,7 @@ export async function setPhotoDecision(id, mediaId, decisionInput, opts = {}) {
           reviewStatus: status,
           reportId,
           ...(fallback.changed.length || fallback.needsAttention.length ? { recordsChanged: fallback.changed, needsAttention: fallback.needsAttention } : {}),
+          ...(ownEntry ? { ownEntry: true } : {}),
         },
       },
       trx,
@@ -1046,7 +1071,7 @@ export async function reviewPendingPhotos(id, input, opts = {}) {
   const out = await db.transaction(async (trx) => {
     const r = await lockReport(trx, reportId);
     if (r.status !== 'approved') throw new HttpError(409, 'not_approved', 'Decide on the photos when you approve the entry.');
-    if (Object.values(p.photoDecisions).includes('approve')) assertNotOwn(r, user);
+    const ownEntry = Object.values(p.photoDecisions).includes('approve') && assertNotOwn(r, user);
     const { photoChanges, unreviewed, fallback } = await applyPhotoReview(trx, r, p, { user, req: opts.req, onlyPending: true });
     for (const c of photoChanges) {
       await audit(
@@ -1062,6 +1087,7 @@ export async function reviewPendingPhotos(id, input, opts = {}) {
             ...(c.people ? { people: c.people } : {}),
             ...(c.consentId ? { consentId: c.consentId } : {}),
             ...(fallback.changed.length || fallback.needsAttention.length ? { recordsChanged: fallback.changed, needsAttention: fallback.needsAttention } : {}),
+            ...(ownEntry && c.to === 'approved' ? { ownEntry: true } : {}),
           },
         },
         trx,
@@ -1102,9 +1128,10 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
     const r = await lockReport(trx, id);
     if (r.entry_type !== 'story') throw new HttpError(409, 'not_a_story', 'This entry is not a story.');
     assertWaiting(r);
-    assertNotOwn(r, user, 'confirm');
+    const ownEntry = assertNotOwn(r, user, 'confirm');
     assertVersion(r, p.expectedVersion);
     await assertNoOpenConflict(trx, id);
+    await assertProjectNotDeleted(trx, r.project_id);
     const existing = await trx('stories').where({ report_id: id }).first('id');
     if (existing) throw new HttpError(409, 'story_exists', 'This story was already confirmed. Reload the page to see it.');
 
@@ -1141,6 +1168,7 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
           consentRecordId: consent.id,
           photos: photoChanges,
           ...(fallback.changed.length || fallback.needsAttention.length ? { recordsChanged: fallback.changed, needsAttention: fallback.needsAttention } : {}),
+          ...(ownEntry ? { ownEntry: true } : {}),
         },
       },
       trx,
@@ -1224,7 +1252,7 @@ export async function staffEdit(id, input, opts = {}) {
   return db.transaction(async (trx) => {
     const r = await lockReport(trx, reportId);
     if (['rejected', 'withdrawn'].includes(r.status)) throw new HttpError(409, 'not_editable', `This entry was ${STATUS_LABELS[r.status].toLowerCase()}, so it can no longer be changed.`);
-    if (r.status === 'approved') assertNotOwn(r, user, 'correct');
+    const ownEntry = r.status === 'approved' && assertNotOwn(r, user, 'correct');
     assertVersion(r, p.expectedVersion);
     const before = await currentSnapshot(trx, reportId);
     const metrics = Object.fromEntries(Object.entries(p.metrics).filter(([, v]) => v != null).sort(([a], [b]) => Number(a) - Number(b)));
@@ -1253,7 +1281,7 @@ export async function staffEdit(id, input, opts = {}) {
         entityType: 'field_report',
         entityId: reportId,
         before: { version: r.version, visitDate: before.visitDate, note: before.note, metrics: before.metrics },
-        after: { version, visitDate: after.visitDate, note: after.note, metrics: after.metrics },
+        after: { version, visitDate: after.visitDate, note: after.note, metrics: after.metrics, ...(ownEntry ? { ownEntry: true } : {}) },
       },
       trx,
     );

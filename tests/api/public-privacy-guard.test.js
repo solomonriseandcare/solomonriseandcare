@@ -145,6 +145,7 @@ before(async () => {
     samples: {
       '/invite/:token': ['/invite/this-link-does-not-exist'],
       '/get-involved/universities/my/:token': ['/get-involved/universities/my/this-link-does-not-exist'],
+      '/unsubscribe/:token': ['/unsubscribe/this-link-does-not-exist'],
       '/our-work/:pillar': ['/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
       '/our-businesses/:slug': (await db('business_profiles').where({ is_published: true }).orderBy('id').pluck('slug')).slice(0, 1).map((s) => `/our-businesses/${s}`),
     },

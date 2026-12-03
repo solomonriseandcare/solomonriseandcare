@@ -21,7 +21,6 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const board = await import('../../src/services/board.js');
 const { badgeCounts } = await import('../../src/services/badges.js');
-const { dashboardApplications } = await import('../../src/services/dashboard.js');
 const { loadJobs, runJobNow, listJobs } = await import('../../src/jobs.js');
 const { setSetting } = await import('../../src/services/settings.js');
 const { findByToken } = await import('../../src/services/portal.js');
@@ -50,6 +49,7 @@ let pillarId;
 let admin;
 let admin2;
 let editor;
+let websiteEditor;
 let editor2;
 let viewer;
 
@@ -117,7 +117,9 @@ async function sendReport(milestoneId, body = 'Here is our progress.') {
 
 before(async () => {
   ({ id: pillarId } = await db('pillars').orderBy('id').first('id'));
-  [admin, admin2, editor, editor2, viewer] = await Promise.all([session(['admin']), session(['admin']), session(['editor']), session(['editor']), session(['viewer'])]);
+  // Final polish R23: the Website editor opens only the Website now; the board's reviewers
+  // here are admins (board.score is admins'), and websiteEditor checks the refusals.
+  [admin, admin2, editor, editor2, viewer, websiteEditor] = await Promise.all([session(['admin']), session(['admin']), session(['admin']), session(['admin']), session(['viewer']), session(['editor'])]);
 });
 
 after(async () => {
@@ -128,11 +130,13 @@ after(async () => {
 // ---------------------------------------------------------------------------------
 
 describe('who may do what (§4)', () => {
-  test('a viewer cannot open the board; editors and admins can', async () => {
+  test('a viewer or a Website editor cannot open the board; admins can', async () => {
     const p = await problemWithRubric();
     const app = await application(p.id);
-    await page(viewer, '/admin/board').expect(403);
-    await page(viewer, `/admin/board/applications/${app.id}`).expect(403);
+    for (const who of [viewer, websiteEditor]) {
+      await page(who, '/admin/board').expect(403);
+      await page(who, `/admin/board/applications/${app.id}`).expect(403);
+    }
     for (const who of [editor, admin]) {
       const list = await page(who, '/admin/board').expect(200);
       assert.match(list.text, new RegExp(`data-application-id="${app.id}"`));
@@ -141,22 +145,19 @@ describe('who may do what (§4)', () => {
     }
   });
 
-  test('editors cannot decide, change problems, publish or touch milestones', async () => {
+  test('a Website editor cannot decide, change problems, publish or touch milestones (R23)', async () => {
     const p = await problemWithRubric();
     const app = await application(p.id);
-    const res = await form(editor, `/admin/board/applications/${app.id}/decision`, { decision: 'approve' }).expect(403);
+    const res = await form(websiteEditor, `/admin/board/applications/${app.id}/decision`, { decision: 'approve' }).expect(403);
     assert.doesNotMatch(res.text, /Application approved/);
     assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'submitted');
-    await form(editor, '/admin/board/problems', { title: 'X', summary: 'X', details: 'X', pillarId, status: 'draft' }).expect(403);
-    await form(editor, `/admin/board/problems/${p.id}/criteria`, { name: 'X', weight: '1', maxScore: '5' }).expect(403);
-    await form(editor, `/admin/board/applications/${app.id}/publish`, { published: '1' }).expect(403);
-    await form(editor, `/admin/board/applications/${app.id}/milestones`, { title: 'X', dueOn: '2027-02-01', amountUsd: '10' }).expect(403);
+    await form(websiteEditor, '/admin/board/problems', { title: 'X', summary: 'X', details: 'X', pillarId, status: 'draft' }).expect(403);
+    await form(websiteEditor, `/admin/board/problems/${p.id}/criteria`, { name: 'X', weight: '1', maxScore: '5' }).expect(403);
+    await form(websiteEditor, `/admin/board/applications/${app.id}/publish`, { published: '1' }).expect(403);
+    await form(websiteEditor, `/admin/board/applications/${app.id}/milestones`, { title: 'X', dueOn: '2027-02-01', amountUsd: '10' }).expect(403);
     // The service refuses too, so a script or job can't skip the rule.
-    await assert.rejects(board.decideApplication(app.id, { decision: 'approve' }, { user: editor.user }), { status: 403 });
-    // And the page offers an editor no decision form.
-    const detail = await page(editor, `/admin/board/applications/${app.id}`).expect(200);
-    assert.doesNotMatch(detail.text, /data-decision-form/);
-    assert.match(detail.text, /data-review-form/);
+    await assert.rejects(board.decideApplication(app.id, { decision: 'approve' }, { user: websiteEditor.user }), { status: 403 });
+    await page(websiteEditor, `/admin/board/applications/${app.id}`).expect(403);
   });
 
   test('the website editor says where board records shown on the public page are edited (§8.3)', async () => {
@@ -548,7 +549,7 @@ describe('milestones (§9.10) and the daily job (§12)', () => {
     await assert.rejects(board.updateMilestone(m1, { title: 'First!', dueOn: addDays(t, 5), amountUsd: '500' }, { user: admin.user }), { status: 409, code: 'milestone_locked' });
 
     // Editors can't review reports.
-    await form(editor, `/admin/board/applications/${app.id}/reports/${rid}/review`, { decision: 'accept' }).expect(403);
+    await form(websiteEditor, `/admin/board/applications/${app.id}/reports/${rid}/review`, { decision: 'accept' }).expect(403);
     // Accept → the milestone is approved.
     await form(admin, `/admin/board/applications/${app.id}/reports/${rid}/review`, { decision: 'accept' }).expect(303);
     const approvedRow = await db('milestones').where({ id: m1 }).first();
@@ -598,35 +599,26 @@ describe('milestones (§9.10) and the daily job (§12)', () => {
 // ---------------------------------------------------------------------------------
 
 describe('the board’s waiting count, the sidebar badge and the Dashboard card (§9.2; brief §2.1, §2.2)', () => {
-  test('an editor’s waiting list empties as they review; the badge counts new (submitted) applications only, never progress reports', async () => {
+  // R23: the board's reviewers are admins now, and an admin's waiting count includes the
+  // decision, so a review alone no longer empties it (it did for a Website editor).
+  test('the waiting count holds until the decision; the badge counts new (submitted) applications only, never progress reports', async () => {
     await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
     const p = await problemWithRubric();
     const app = await application(p.id);
     const home = async (who) => Number(/data-card="applications-to-review">\s*<a href="\/admin\/board\?waiting=1"><strong data-waiting-count>(\d+)</.exec((await page(who, '/admin/board').expect(200)).text)?.[1]);
     assert.equal(await home(editor), 1);
-    assert.equal((await badgeCounts(editor.user)).applications, 1);
-    assert.equal((await badgeCounts(admin.user)).applications, 1);
-    assert.equal((await dashboardApplications(editor.user)).count, 1);
-    assert.deepEqual((await dashboardApplications(editor.user)).items.map((i) => i.id), [app.id]);
-    assert.equal((await badgeCounts({ id: 0, roles: ['viewer'] })).applications, null, 'viewers see no badge');
+    // R34 (data lane): the applications badge and the Dashboard's University board card are gone.
+    assert.ok(!('applications' in (await badgeCounts(admin.user))), 'no applications badge (R34)');
 
     await board.saveReview(app.id, { [`score_${p.c1}`]: '3', [`score_${p.c2}`]: '3', recommendation: 'decline', submit: true }, { user: editor.user });
-    assert.equal(await home(editor), 0);
+    assert.equal(await home(editor), 1, 'reviewed, still waiting on the decision');
     assert.equal(await home(admin), 1, 'still waiting on the admin’s decision');
-    const list = await page(editor, '/admin/board?waiting=1').expect(200);
-    assert.doesNotMatch(list.text, new RegExp(`data-application-id="${app.id}"`));
-    const status = (await db('applications').where({ id: app.id }).first('status')).status;
-    const expected = status === 'submitted' ? 1 : 0;
-    assert.equal((await badgeCounts(admin.user)).applications, expected, 'the badge counts submitted applications');
-    assert.equal((await dashboardApplications(admin.user)).count, expected, 'the Dashboard card agrees');
 
     // A progress report waiting: on the board's own waiting line, not on the badge
     // (brief §2.1 "new applications"; amendment I2).
     await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
     const { milestoneId } = await board.addMilestone(app.id, { title: 'Report me', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
     await sendReport(milestoneId);
-    assert.equal((await badgeCounts(admin.user)).applications, 0);
-    assert.equal((await badgeCounts(editor.user)).applications, 0);
     assert.match((await page(admin, '/admin/board')).text, /progress reports? (is|are) waiting for your review/);
   });
 

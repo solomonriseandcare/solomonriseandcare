@@ -35,7 +35,8 @@ const tick = () => randomBytes(3).toString('hex');
 
 before(async () => {
   admin = await session(['admin']);
-  editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  editor = await session(['admin']);
   viewer = await session(['viewer']);
   fieldUser = await createUser({ roles: ['field'] });
   const type = await db('project_types').orderBy('id').first('id', 'default_focus_area_id');
@@ -87,7 +88,7 @@ describe('the tab', () => {
     assert.doesNotMatch(res.text, /\+ New tag|\+ New indicator/);
     assert.doesNotMatch(res.text, /style=/, 'no inline styles (CSP)');
     await form(viewer, '/admin/projects/tags', { name: 'Nope' }).expect(403);
-    await form(editor, '/admin/projects/indicators', { label: 'Nope', unit: 'things' }).expect(403);
+    await form(viewer, '/admin/projects/indicators', { label: 'Nope', unit: 'things' }).expect(403);
     const asAdmin = await page(admin, '/admin/projects/tags').expect(200);
     assert.match(asAdmin.text, /\+ New tag/);
     assert.match(asAdmin.text, /\+ New indicator/);
@@ -230,7 +231,7 @@ describe('indicators', () => {
 
   test('On website: admins only, refused without SRCA’s own meaning; on = approved and public; off keeps approval', async () => {
     const m = await metrics.createIndicator({ label: `Switch indicator ${tick()}`, unit: 'people' }, { user: admin });
-    await form(editor, `/admin/projects/indicators/${m.id}/website`, { on: '1' }).expect(403);
+    await form(viewer, `/admin/projects/indicators/${m.id}/website`, { on: '1' }).expect(403);
     await form(admin, `/admin/projects/indicators/${m.id}/website`, { on: '1' }).expect(303);
     assert.match(await flashOf(admin), /Write what this indicator means first/);
     assert.equal((await metric(m.id)).is_public, false);

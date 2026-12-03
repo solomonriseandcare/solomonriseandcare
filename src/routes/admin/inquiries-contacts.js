@@ -1,9 +1,13 @@
-// Inquiries → Contacts (brief 2.5): everyone SRCA has heard from. Click a contact to see
-// and edit it (name, kind, status, notes, several emails and phone numbers with one main
-// of each) and its history; email them or add a note. Tick two contacts and Merge: staff
-// choose whose name stays and which email is main, and everything ends up on one contact.
+// Inquiries → Contacts (brief 2.5; final polish R7): everyone SRCA has heard from. Click
+// a contact to see and edit it (name, kind, status, notes, several emails and phone
+// numbers with one main of each) and its history; email them or add a note.
 // "+ Add a contact" for someone who phoned; "Delete" removes a contact and everything they
 // sent, for good (admins only, with a fresh sign-in code).
+//
+// Select more (D1, src/admin/bulk.js): Archive / Unarchive (crm.edit; archived contacts
+// leave the list until "Show archived" is ticked) and Delete (the privacy delete, each
+// contact in turn, through one GET confirmation page behind a fresh sign-in code; the
+// POST checks the code again). A contact with university applications is skipped.
 //
 // crm.view reads; crm.edit changes; data.manage + a recent sign-in code deletes.
 
@@ -14,17 +18,20 @@ import { COUNTRIES, US_STATES, US_COUNTRY_CODE } from '../../data/countries.js';
 import { addNote, sendContactEmail } from '../../services/crm.js';
 import { RECORD_STATUSES, STATUS_LABELS, plural } from '../../services/crm-model.js';
 import {
+  archiveContact,
   createContact,
   deleteContact,
   deletePreview,
   getContactDetail,
   kindChoices,
   listContacts,
-  mergeContacts,
-  mergePreview,
+  unarchiveContact,
   updateContact,
 } from '../../services/crm-contacts.js';
+import db from '../../db.js';
+import { bulkBarLocals, bulkConfirmChoice, bulkRequest, finishBulk, freshCodeOk, needsFreshCode, runBulk } from '../../admin/bulk.js';
 import { flash, formErrors, isId, lastOf, screenLocals } from '../../admin/inquiries-screen.js';
+import { contactEmailPrefs } from './inquiries-email-prefs.js';
 
 const router = Router();
 const canView = requireCan('crm.view');
@@ -72,26 +79,37 @@ export function parseContactForm(body = {}) {
 
 // University board lines (applications and the board's notes) are in a contact's
 // history only for people who may open the board: getContactDetail({ user }) leaves
-// them out for a viewer (SC-5), so their links never answer 403 either.
-async function renderContacts(req, res, { contact = null, merge = null, form = null, errors = {}, values = {}, status = 200, mergeIds = [] } = {}) {
+// them out for a viewer (SC-5, R55), so their links never answer 403 either.
+async function renderContacts(req, res, { contact = null, form = null, errors = {}, values = {}, status = 200 } = {}) {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
-  const list = await listContacts({ q, page: req.query.page });
+  const archived = lastOf(req.query.archived) === '1';
+  const list = await listContacts({ q, page: req.query.page, archived });
   res.status(status);
-  const qs = new URLSearchParams();
-  if (list.q) qs.set('q', list.q);
-  const query = qs.toString() ? `?${qs}` : '';
+  const keep = (extra = {}) => {
+    const p = new URLSearchParams();
+    if (list.q) p.set('q', list.q);
+    if (archived) p.set('archived', '1');
+    for (const [k, v] of Object.entries(extra)) p.set(k, v);
+    const t = p.toString();
+    return t ? `?${t}` : '';
+  };
+  const query = keep();
+  // Select more on the list's own address (not on an open contact's).
+  const bulk = contact ? null : bulkBarLocals(req, 'contacts', { post: '/admin/inquiries/contacts/bulk', actions: ['archive', 'unarchive', 'delete'] });
   return res.renderPage(
     'admin/inquiries/contacts',
     {
-      title: contact ? `${contact.name} · Contacts` : merge ? 'Merge two contacts' : 'Contacts',
+      title: contact ? `${contact.name} · Contacts` : 'Contacts',
       ...(await screenLocals(req, 'contacts')),
       list,
       query,
-      prevHref: list.page > 1 ? `/admin/inquiries/contacts?${new URLSearchParams({ ...(list.q ? { q: list.q } : {}), page: String(list.page - 1) })}` : null,
-      nextHref: list.page < list.pageCount ? `/admin/inquiries/contacts?${new URLSearchParams({ ...(list.q ? { q: list.q } : {}), page: String(list.page + 1) })}` : null,
+      bulk,
+      prevHref: list.page > 1 ? `/admin/inquiries/contacts${keep({ page: String(list.page - 1) })}` : null,
+      nextHref: list.page < list.pageCount ? `/admin/inquiries/contacts${keep({ page: String(list.page + 1) })}` : null,
       contact,
-      merge,
-      mergeIds: mergeIds.map(String),
+      // "Emails they get" inside the panel (email-mail R15; the same partial is also its
+      // own page at /admin/inquiries/contacts/:id/email-prefs).
+      emailPrefs: contact ? await contactEmailPrefs(contact.id) : null,
       form,
       errors,
       values,
@@ -143,46 +161,38 @@ router.post('/inquiries/contacts', canEdit, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------------
-// Merge
+// Select more (R7, D1)
 
-router.get('/inquiries/contacts/merge', canEdit, async (req, res) => {
-  const ids = [].concat(req.query.ids ?? []);
-  try {
-    const merge = await mergePreview(ids);
-    return renderContacts(req, res, { merge, mergeIds: merge.contacts.map((c) => c.id) });
-  } catch (err) {
-    if (err instanceof HttpError && [404, 422].includes(err.status)) {
-      flash(req, 'error', err.status === 404 ? 'One of those contacts is no longer there. Tick two contacts again.' : err.message);
-      return res.redirect(303, '/admin/inquiries/contacts');
-    }
-    throw err;
-  }
+const BULK_RUN = {
+  archive: (req) => (id) => archiveContact(id, { req }),
+  unarchive: (req) => (id) => unarchiveContact(id, { req }),
+  delete: (req) => (id) => deleteContact(id, {}, { req }),
+};
+
+router.post('/inquiries/contacts/bulk', canView, bulkRequest('contacts'), async (req, res) => {
+  const { policy, ids, action } = req.bulk;
+  if (!freshCodeOk(req, res, { needed: needsFreshCode(policy, { count: ids.length }) })) return;
+  const results = await runBulk(ids, BULK_RUN[action](req), { log: req.log });
+  return finishBulk(req, res, results);
 });
 
-router.post('/inquiries/contacts/merge', canEdit, async (req, res) => {
-  const ids = [...new Set([].concat(req.body?.ids ?? []).map(String))];
-  const keep = String(lastOf(req.body?.keep) ?? '');
-  const other = ids.find((x) => x !== keep);
-  const mainEmail = lastOf(req.body?.mainEmail) || null;
-  try {
-    // The name kept is one of the two contacts the panel showed, never a third.
-    if (ids.length !== 2 || !ids.includes(keep)) throw new HttpError(422, 'pick_two', 'Choose whose name to keep: one of the two contacts.', { field: 'keep' });
-    const result = await mergeContacts({ keepId: keep, otherId: other, mainEmailId: mainEmail }, { req });
-    const detail = await getContactDetail(result.keepId, { user: req.user });
-    flash(req, 'success', `Merged: one contact now has ${plural(detail.inquiryCount, 'inquiry', 'inquiries')}, and every email and note from both.`);
-    return res.redirect(303, `/admin/inquiries/contacts/${result.keepId}`);
-  } catch (err) {
-    const errors = formErrors(err);
-    if (!errors) throw err;
-    let merge = null;
-    try {
-      merge = await mergePreview(ids);
-    } catch {
-      flash(req, 'error', err.message);
-      return res.redirect(303, '/admin/inquiries/contacts');
-    }
-    return renderContacts(req, res, { merge, mergeIds: ids, errors, values: { keep, mainEmail }, status: err instanceof HttpError ? err.status : 422 });
-  }
+router.get('/inquiries/contacts/bulk/confirm', canView, requireRecentMfa(15), async (req, res) => {
+  const choice = bulkConfirmChoice(req, 'contacts');
+  const rows = await db('crm_records as r')
+    .whereIn('r.id', choice.ids.map(Number))
+    .select('r.id', 'r.display_name', db.raw('(select count(*) from applications a where a.record_id = r.id)::int as applications'), db.raw('(select count(*) from inquiries i where i.record_id = r.id)::int as inquiries'));
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  const names = choice.ids.map((id) => {
+    const r = byId.get(id);
+    if (!r) return `Contact ${id} (no longer there)`;
+    if (r.applications) return `${r.display_name} (applied to the University board: it will be kept)`;
+    return `${r.display_name}, with ${plural(r.inquiries, 'message')}`;
+  });
+  return res.renderPage(
+    'admin/inquiries/bulk-confirm',
+    { title: choice.words.title, ...(await screenLocals(req, 'contacts')), choice, post: '/admin/inquiries/contacts/bulk', names },
+    { layout: 'admin' },
+  );
 });
 
 // ---------------------------------------------------------------------------------
@@ -231,11 +241,43 @@ router.post('/inquiries/contacts/:id/email', canEdit, async (req, res, next) => 
   const values = { to: lastOf(req.body?.to), emailBody: lastOf(req.body?.body) };
   try {
     const r = await sendContactEmail(req.params.id, { toEmailId: values.to, body: values.emailBody }, { req });
-    flash(req, 'success', r.status === 'logged' ? 'Email saved in the history. This server writes emails to its log instead of sending them.' : `Email sent to ${r.to}. It is kept in the history.`);
+    flash(
+      req,
+      'success',
+      r.status === 'held'
+        ? 'Saved in the history. Email isn’t set up yet, so it was not sent.'
+        : r.status === 'logged'
+          ? 'Email saved in the history. This server writes emails to its log instead of sending them.'
+          : `Email sent to ${r.to}. It is kept in the history.`,
+    );
     return res.redirect(303, `/admin/inquiries/contacts/${req.params.id}#history`);
   } catch (err) {
     return redrawContact(req, res, err, 'email', values);
   }
+});
+
+router.post('/inquiries/contacts/:id/archive', canEdit, async (req, res, next) => {
+  if (!isId(req.params.id)) return next();
+  try {
+    await archiveContact(req.params.id, { req });
+    flash(req, 'success', 'Contact archived. Tick Show archived to see it in the list.');
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
+    flash(req, 'info', err.message);
+  }
+  return res.redirect(303, `/admin/inquiries/contacts/${req.params.id}?archived=1`);
+});
+
+router.post('/inquiries/contacts/:id/unarchive', canEdit, async (req, res, next) => {
+  if (!isId(req.params.id)) return next();
+  try {
+    await unarchiveContact(req.params.id, { req });
+    flash(req, 'success', 'Contact unarchived. It is back in the list.');
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
+    flash(req, 'info', err.message);
+  }
+  return res.redirect(303, `/admin/inquiries/contacts/${req.params.id}`);
 });
 
 // ---------------------------------------------------------------------------------

@@ -109,6 +109,8 @@ describe('+ New project', () => {
       'ckType-2': 'entry',
       'ckEvery-2': 'month',
       'ckStart-2': daysFrom(today, -30),
+      // R21: a page loaded before the deploy posts the old Photos type: taken as an
+      // Entry with at least one photo, named as an Entry.
       'ckAdd-3': '1',
       'ckName-3': '',
       'ckType-3': 'photos',
@@ -142,7 +144,7 @@ describe('+ New project', () => {
       rules.map((r) => [r.name, r.entry_type, r.schedule, r.interval_count, r.photos_required, r.first_due_offset_days]),
       [
         ['Update every 2 weeks', 'visit', 'weekly', 2, 0, 0],
-        ['One-time photos', 'visit', 'once', 1, 1, 50],
+        ['One-time update', 'visit', 'once', 1, 1, 50],
       ],
     );
     const text = await db('project_versions').where({ id: project.published_version_id }).first();
@@ -153,11 +155,13 @@ describe('+ New project', () => {
     assert.equal(audit.after.exactPoint, 'set');
   });
 
-  test('an editor cannot add a new indicator, and nothing is created', async () => {
+  // R23: a Website editor no longer opens Projects at all (403, before the page's own
+  // "Only an admin can add a new indicator" check, which no role reaches now).
+  test('a Website editor cannot add a project or a new indicator, and nothing is created', async () => {
     const before = await db('projects').count({ n: '*' }).first();
     const res = await form(people.editor, '/admin/projects', pageForm({ 'newIndLabel-1': 'Editors cannot', 'newIndUnit-1': 'things' }));
-    assert.equal(res.status, 422);
-    assert.match(res.text, /Only an admin can add a new indicator/);
+    assert.equal(res.status, 403);
+    assert.equal(await db('metric_definition_versions').where({ label: 'Editors cannot' }).first('id'), undefined, 'no indicator added');
     const after = await db('projects').count({ n: '*' }).first();
     assert.equal(Number(after.n), Number(before.n));
   });

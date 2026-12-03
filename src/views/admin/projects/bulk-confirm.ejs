@@ -1,0 +1,7 @@
+<%#
+  Projects' Select more confirmation page (D1, R17, R18): All projects → Delete of more
+  than one project or of a project on the website, and Recently deleted → Delete for
+  good. Reached by GET behind requireRecentMfa(15); posts the choice with confirmed=1.
+  Locals: choice (src/admin/bulk.js bulkConfirmChoice), post, names, message.
+%><%- include('_head', { head: { title: choice.words.title, back: { href: choice.back, label: choice.listKey === 'deleted-projects' ? 'Recently deleted' : 'All projects' }, tabs: false } }) %>
+<%- include('../../partials/admin/bulk-confirm', { choice, post, names, message: locals.message }) %>

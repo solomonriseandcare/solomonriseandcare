@@ -23,6 +23,7 @@ import { audit } from '../services/audit.js';
 import { applySessionLifetime, clearSessionCookies } from '../middleware/auth.js';
 import { signIn as signInLimit } from '../middleware/rateLimits.js';
 import { can } from '../middleware/roles.js';
+import { adminHomeFor, areaForPath, canOpen } from '../admin/nav.js';
 
 const router = Router();
 
@@ -68,16 +69,20 @@ export function safeNext(raw) {
 }
 
 /**
- * §6.3: field-only users go to /field/, everyone else to /admin, unless a safe next= says
- * otherwise. An account without the field app that asked for it (an editor who opened
- * /field/ signed out) still goes home, and with `req` the home page says why (final
- * sweep R-1), rather than the person landing in the admin without a word.
+ * §6.3: field-only users go to /field/, everyone else to their admin home (the
+ * Dashboard, or for a Website editor the Website: final polish R23), unless a safe
+ * next= says otherwise. An account without the field app that asked for it (an editor
+ * who opened /field/ signed out) still goes home, and with `req` the home page says why
+ * (final sweep R-1), rather than the person landing in the admin without a word. A next=
+ * in an admin area the person cannot open goes home too, not to a 403.
  */
 function destinationFor(user, next, req) {
   const fieldOnly = users.isFieldOnly(user);
-  const home = fieldOnly ? '/field/' : '/admin';
+  const home = fieldOnly ? '/field/' : (adminHomeFor(user) ?? '/admin');
   const path = safeNext(next);
   if (!path) return home;
+  const area = path === '/admin' || path.startsWith('/admin/') || path.startsWith('/admin?') ? areaForPath(path) : null;
+  if (area && !canOpen(user, area)) return home;
   if (path === '/field' || path.startsWith('/field/')) {
     if (can(user, 'field.use')) return path;
     const cms = req?.res?.locals?.cms;

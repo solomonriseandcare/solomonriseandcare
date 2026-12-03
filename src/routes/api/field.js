@@ -35,9 +35,7 @@
 //                  reviewComment? (mine and needs_changes only),
 //                  numbers [{metricId, label, unit, valueType, value}], photoIds [uuid],
 //                  approvedPhotoIds [uuid] (mine only)}],
-//        olderOwnEntries,
-//        todo [{kind: fix|late|due|upcoming, labelKey, label, ruleName?, form?, when,
-//               dueBy?, projectId, checkinId|null, ruleId?, reportId|null, reviewComment?}]}
+//        olderOwnEntries}
 //   with a strong ETag; If-None-Match with the same tag → 304 and no body.
 //   The answer is a SUPERSET of what shells before 2.0.0 read: every old key keeps its
 //   name and meaning (DECISIONS-OVERNIGHT "bootstrap superset").
@@ -53,10 +51,9 @@
 //     entries carry no GPS, aboutName or reviewComment. olderEntries / olderOwnEntries:
 //     older ones were left out ("Older entries are not on this phone"). An entry's
 //     photoIds leave out photos staff rejected; approvedPhotoIds are the ones a Fix keeps.
-//   - todo: the worker's sent-back entries, then one row per check-in (a project may
-//     have several: Julian, 2026-12-02): its oldest late occurrence, else its next one
-//     due within upcomingDays (brief §1.5); late first, then due and upcoming by date.
-//     label and ruleName are the check-in's name; form is the form it opens.
+//   - todo: removed in field app 2.2.0 (R46). The 2.0 redesign sent a server-built To
+//     do list that no shell read: every shell builds To do on the phone from
+//     projects[].checkins and its own outbox.
 //   - checkins: overdue, due, or upcoming within upcomingDays (14), the
 //     tracked ones (v_checkins.is_tracked: the plan's, and past ones an edit kept on an
 //     earlier version of their rule) on active projects (a paused project lists, but
@@ -66,7 +63,12 @@
 //     the field app form it opens (services/checkins.js checkinFormOf: a Photos
 //     check-in is a visit rule asking for photos only, so its entryType stays visit,
 //     which older shells post). A post with a form and no checkinIds covers the
-//     earliest open due or late check-in of its own form (services/sync.js).
+//     earliest open due or late check-in of its own form whose photos it gives
+//     (services/sync.js autoLinkCheckin; a Photos check-in counts as an Entry one).
+//     state is dueState's (services/due-state.js, R22): overdue = due before today on
+//     the staff clock, due = today, upcoming = later.
+//   - projects: only live ones (D8: not a draft, not deleted); posting to a draft or
+//     deleted project is 403 not_assigned.
 //   - nextDue: the project's earliest open check-in, even beyond the window.
 //   - since: pass the previous answer's serverTime. myReports then holds only posts
 //     changed since (with a 10-minute overlap); without it, the last 60 days.
@@ -105,8 +107,19 @@
 //   (details.metricIds: a number that is not one of the project's indicators, a ticked
 //   check-in's or, on a Fix, the entry's own); an indicator made required, or taken off
 //   the project, after the plan the phone showed (planAsOf, else deviceCreatedAt) is
-//   forgiven. A Fix with a form lists every photo the entry keeps in photoIds: the
-//   worker's own photos still waiting for review that it leaves out are taken off.
+//   forgiven, and so is a number a ticked check-in asked for in that plan when the
+//   check-in vanished or its rule changed since. A Fix with a form lists every photo
+//   the entry keeps in photoIds: the worker's own photos still waiting for review that
+//   it leaves out are taken off.
+//
+//   Field app 2.2.0 no longer sends form photos (call 23: the photo-only form is gone;
+//   an Entry with only photos takes its place). A photos post or revision an older
+//   phone still holds is accepted as before and linked as an Entry.
+//
+//   New in 2.1.1 (both /reports and /revisions): noAutoLink (optional boolean). true:
+//   the post is never linked automatically (the worker tapped the form's × to say it is
+//   not for its check-in, or a draft from the 1.0 app ticked its own check-ins). Left
+//   out, as by every older shell, the post links as before.
 //
 // POST /reports/:id/revisions   body {revisionId, baseVersion, …the same fields as a
 //                   post (id, projectId and deviceCreatedAt optional; gps optional with

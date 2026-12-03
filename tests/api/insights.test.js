@@ -127,18 +127,19 @@ before(async () => {
 // ---------------------------------------------------------------------------------
 
 describe('who may open it', () => {
-  test('admin, editor and view-only: 200; field staff 403; visitors sign in', async () => {
-    for (const role of ['admin', 'editor', 'viewer']) await page(role).expect(200);
-    await page('field').expect(403);
+  test('admin and view-only: 200; a Website editor (R23) and field staff 403; visitors sign in', async () => {
+    for (const role of ['admin', 'viewer']) await page(role).expect(200);
+    for (const role of ['editor', 'field']) await page(role).expect(403);
     const res = await request.get('/admin/data').expect(303);
     assert.match(res.headers.location, /^\/login\?next=/);
   });
 
   test('downloads and Tables are for admins', async () => {
     const admin = await page('admin').expect(200);
-    assert.equal((admin.text.match(/Download CSV/g) ?? []).length, 4);
+    // Inquiries, contacts, entries, projects and (final polish R33) hosting costs.
+    assert.equal((admin.text.match(/Download CSV/g) ?? []).length, 5);
     assert.match(admin.text, /href="\/admin\/data\/tables"/);
-    for (const role of ['editor', 'viewer']) {
+    for (const role of ['viewer']) {
       const res = await page(role).expect(200);
       assert.doesNotMatch(res.text, /Download CSV/);
       assert.match(res.text, /Spreadsheet downloads are for admins\./);
@@ -256,7 +257,7 @@ describe('the figures', () => {
     assert.equal(out.from, addDays(today, -29));
     assert.equal(out.reply.received, before.reply.received + 1, 'the 31-day-old message is left out');
     assert.equal(out.reply.answered, before.reply.answered + 1);
-    const res = await page('editor', '/admin').expect(200);
+    const res = await page('admin', '/admin').expect(200);
     const card = /<section class="card dash-card" data-dashboard-card="metric"[\s\S]*?<\/section>/.exec(res.text)?.[0] ?? '';
     assert.match(card, new RegExp(`data-key-figure="reply">${out.reply.medianDays} working days?</p>`));
     assert.match(card, /median first reply to inquiries, last 30 days/);

@@ -2,13 +2,14 @@
 // the projects' "Due" / "Late" tags (brief §1.2, §1.5), from the admin's check-ins as
 // the bootstrap sends them. A project may have several check-ins (Julian, 2026-12-02:
 // "different types of check-ins that happen at different intervals or maybe a one-time
-// check-in"), each with a name ("Monthly update", "Quarterly photos"), a type (Entry,
-// Photos or Story) and how often it comes. To do shows one row per check-in: its
+// check-in"), each with a name ("Monthly update", "Quarterly photos"), a type (Entry
+// or Story; field app 2.2.0 reads an older Photos check-in as an Entry one that asks
+// for photos) and how often it comes. To do shows one row per check-in: its
 // oldest late date, else its next one due in the next 14 days (so a weekly check-in
 // left for months is still one row). Pure: no DOM, no IndexedDB, no strings, so
 // `node --test` imports it.
 
-import { FORMS, formOfEntryType } from './form-rules.js';
+import { legacyForm, formOfEntryType } from './form-rules.js';
 
 /** Days ahead an upcoming update shows (brief §1.5). */
 export const UPCOMING_DAYS = 14;
@@ -21,16 +22,23 @@ const addDays = (iso, n) => new Date(fromISO(iso) + n * 86_400_000).toISOString(
 const byDue = (a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id;
 
 /**
- * The form a check-in asks for: 'entry' | 'photos' | 'story'. The bootstrap's `form`
- * when the server sends it, else from its entry type (an older rule's "people served"
- * or "business numbers" is an Entry).
+ * The form a check-in asks for: 'entry' | 'story'. The bootstrap's `form` when the
+ * server sends it, else from its entry type (an older rule's "people served" or
+ * "business numbers" is an Entry). A Photos check-in (a bootstrap from before 2.2.0
+ * still cached, or a server that sends it) is an Entry check-in asking for photos.
  */
 export function formOf(c) {
-  return FORMS.includes(c?.form) ? c.form : formOfEntryType(c?.entryType);
+  return legacyForm(c?.form) ?? legacyForm(formOfEntryType(c?.entryType)) ?? 'entry';
 }
 
-/** The form a post on this phone was made with (an old app's post has only its type). */
-const formOfPost = (payload) => (FORMS.includes(payload?.form) ? payload.form : formOfEntryType(payload?.entryType));
+/**
+ * The form a post on this phone was made with (an old app's post has only its type). A
+ * Photos post queued by 2.0.x or 2.1.0 counts as an Entry, as the server links it.
+ */
+export const formOfPost = (payload) => legacyForm(payload?.form) ?? legacyForm(formOfEntryType(payload?.entryType)) ?? 'entry';
+
+/** The photos a post declares (its photoIds; a Fix lists those it keeps too). */
+const photosOfPost = (payload) => new Set(payload?.photoIds ?? []).size;
 
 /** The check-in's name as the admin wrote it (`ruleName`; `name` from servers before 2026-12-02). */
 export const nameOf = (c) => String(c?.ruleName ?? c?.name ?? '').trim();
@@ -39,28 +47,81 @@ export const nameOf = (c) => String(c?.ruleName ?? c?.name ?? '').trim();
 export const checkinHref = (row) => `#p/${row.projectId}/${row.form}/c/${row.checkinId}`;
 
 /**
+ * An address of the old Photos form (#p/:id/photos, #p/:id/photos/c/:checkinId: a link,
+ * a bookmark, a screen open when the app updated) as the Entry form's, linked to the
+ * same check-in; null for any other address. app.js replaces the address with it.
+ * @param {string} hash
+ * @returns {string|null}
+ */
+export function entryHashFor(hash) {
+  const m = /^#\/?p\/([^/]+)\/photos(\/c\/[^/]+)?$/.exec(String(hash ?? ''));
+  return m ? `#p/${m[1]}/entry${m[2] ?? ''}` : null;
+}
+
+/**
+ * The check-in a new post's form is for: the first one its draft ticks that the phone
+ * still lists as open and that this form answers (a link to a check-in of another type
+ * is ignored). A draft the 1.0 app left (`oldTicks`, form-rules.js fromOldDraft) may tick
+ * check-ins of any type, as that app allowed: when none is this form's, its first one
+ * listed is shown. null when none.
+ */
+export function linkedCheckin(project, draft, form) {
+  const ticked = new Set((draft?.checkinIds ?? []).map(String));
+  const listed = (project?.checkins ?? []).filter((c) => ticked.has(String(c.id)));
+  return listed.find((c) => formOf(c) === form) ?? (draft?.oldTicks ? listed[0] : null) ?? null;
+}
+
+/**
+ * What a new post says about its check-ins: {checkinIds, noAutoLink}.
+ *   - linked (linkedCheckin): that one check-in;
+ *   - after the form's × (`draft.noAutoLink`): none, and noAutoLink, so neither the
+ *     server nor localCoverage links it to another (field app 2.1.1: the × says "Not
+ *     for Monthly update", and the earliest due one is usually that very check-in);
+ *   - a draft the 1.0 app left that ticked check-ins (`draft.oldTicks`): every one it
+ *     ticked, as that app sent them (the server keeps those that still exist, of any
+ *     type), and noAutoLink, so it never counts for one the worker did not tick;
+ *   - otherwise none: the server links it to the earliest due one of its form.
+ * @returns {{checkinIds: Array<number|string>, noAutoLink: boolean}}
+ */
+export function postLinks(project, draft, form) {
+  const ticked = draft?.checkinIds ?? [];
+  if (draft?.oldTicks && ticked.length) return { checkinIds: [...new Set(ticked)], noAutoLink: true };
+  const c = linkedCheckin(project, draft, form);
+  if (c) return { checkinIds: [c.id], noAutoLink: false };
+  return { checkinIds: [], noAutoLink: draft?.noAutoLink === true };
+}
+
+/**
  * Check-ins this phone already covers but the server does not know yet: those a post
  * still in the outbox (or sent since the last download) is linked to, and the one a new
  * post without a link will take on the server: the earliest due or late check-in of
  * the same type (Entry, Photos or Story) at or before its date (DECISIONS overnight
- * "auto-link", extended to every type on 2026-12-02).
+ * "auto-link", extended to every type on 2026-12-02). A post the server refused (state
+ * 'error', "Couldn't send") covers nothing: it never reached SRCA. One sent with
+ * `noAutoLink` (the form's ×) covers only what it is linked to. A post without a link
+ * covers only a check-in whose photos it gives (photosRequired at most the photos it
+ * declares), as the server links it (field app 2.2.0, FE §1.3 point 9): a numbers-only
+ * Entry never quietly takes "Quarterly photos" ahead of the monthly update.
  * @param {{projects: object[], reports: object[], history?: object[], lastSyncAt?: string|null, today: string}} input
  * @returns {Set<string>} check-in ids
  */
 export function localCoverage({ projects = [], reports = [], history = [], lastSyncAt = null, today }) {
   const covered = new Set();
   const pending = [
-    ...reports.map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
+    ...reports.filter((r) => r.state !== 'error').map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
     ...history.filter((h) => !lastSyncAt || (h.sentAt ?? h.createdAt) > lastSyncAt).map((h) => ({ projectId: h.projectId, payload: h.payload ?? {}, at: h.createdAt })),
   ];
   for (const x of pending) for (const id of x.payload.checkinIds ?? []) covered.add(String(id));
-  const autos = pending.filter((x) => !(x.payload.checkinIds ?? []).length && !x.payload.revisionOf);
+  const autos = pending.filter((x) => !(x.payload.checkinIds ?? []).length && !x.payload.revisionOf && x.payload.noAutoLink !== true);
   autos.sort((a, b) => (a.at < b.at ? -1 : 1));
   for (const x of autos) {
     const p = projects.find((q) => String(q.id) === String(x.projectId));
     const form = formOfPost(x.payload);
     const until = (x.payload.visitDate ?? today) < today ? x.payload.visitDate : today;
-    const next = (p?.checkins ?? []).filter((c) => !covered.has(String(c.id)) && c.dueDate && c.dueDate <= until && formOf(c) === form).sort(byDue)[0];
+    const photos = photosOfPost(x.payload);
+    const next = (p?.checkins ?? [])
+      .filter((c) => !covered.has(String(c.id)) && c.dueDate && c.dueDate <= until && formOf(c) === form && (Number(c.photosRequired) || 0) <= photos)
+      .sort(byDue)[0];
     if (next) covered.add(String(next.id));
   }
   return covered;

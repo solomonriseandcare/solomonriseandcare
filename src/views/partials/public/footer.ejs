@@ -34,6 +34,10 @@
 <% for (const [key, href] of FOOTER_LINKS) { -%>
           <li><%- cms.text(`global.footer.${key}`, { tag: 'a', attrs: { href, 'aria-current': locals.currentPath === href ? 'page' : false } }) %></li>
 <% } -%>
+<%# Staff sign in, last (final polish R37): "Staff sign in" for visitors, "Admin" or
+    "Field app" once signed in (cms.accountLink, from ADMIN_SITE_ROLES). -%>
+<% const account = cms.accountLink(); -%>
+          <li class="site-footer__account"><%- cms.text(`global.nav.${account.key}`, { tag: 'a', attrs: { href: account.href, 'data-account-link': true, 'aria-current': locals.currentPath === account.href ? 'page' : false } }) %></li>
         </ul>
       </nav>
       <%# SRCA's contact details: the Contact page's own block (office, mailing address,

@@ -41,8 +41,9 @@ describe('role defaults (nothing stored)', () => {
 
   test('everyone else gets nothing, and sees only the kinds their role can receive', async () => {
     const editor = await prefs.getPreferences(people.editor);
-    assert.deepEqual(kindsOf(editor), ['applications', 'entries', 'inquiries', 'weekly_summary']);
-    assert.ok(Object.values(editor.notify).every((n) => n.on === false && n.isDefault));
+    // Final polish D4 and R23: a Website editor acts on no inquiry, entry or application
+    // and holds no dashboard.view (weekly summary), so no staff email is theirs.
+    assert.deepEqual(kindsOf(editor), []);
     const viewer = await prefs.getPreferences(people.viewer);
     assert.deepEqual(kindsOf(viewer), ['inquiries', 'weekly_summary']);
     assert.ok(Object.values(viewer.notify).every((n) => n.on === false));
@@ -57,6 +58,9 @@ describe('role defaults (nothing stored)', () => {
     assert.throws(() => prefs.notifyDefault('nope', ['admin']), /Unknown notification kind/);
     assert.deepEqual(Object.keys(prefs.NOTIFY_KINDS), ['inquiries', 'entries', 'field_help', 'applications', 'weekly_summary']);
     for (const k of Object.values(prefs.NOTIFY_KINDS)) assert.match(k.column, /^notify_[a-z_]+$/);
+    assert.equal(prefs.NOTIFY_KINDS.weekly_summary.capability, 'dashboard.view');
+    // Each kind names its email, so a staff email's off link knows its preference (D5).
+    for (const [kind, k] of Object.entries(prefs.NOTIFY_KINDS)) assert.equal(prefs.KIND_BY_TEMPLATE[k.template], kind);
     assert.deepEqual([...prefs.FIELD_LANGUAGES], ['en', 'pis']);
     assert.deepEqual([...prefs.TEXT_SIZES], ['small', 'normal', 'large']);
   });
@@ -214,8 +218,10 @@ describe('staff notification recipients (services/notify.js)', () => {
     const admin = await createUser({ roles: ['admin'], mfa: false, email: `boss-${process.pid}@example.org` });
     const quietAdmin = await createUser({ roles: ['admin'], mfa: false });
     await prefs.setNotificationPreferences(quietAdmin, { inquiries: false, entries: false });
-    const editor = await createUser({ roles: ['editor'], mfa: false });
-    await prefs.setNotificationPreferences(editor, { entries: true, applications: true });
+    // R23: a Website editor gets no staff email, so the person who chose applications is
+    // an admin who turned the rest off.
+    const editor = await createUser({ roles: ['admin'], mfa: false });
+    await prefs.setNotificationPreferences(editor, { inquiries: false, field_help: false, weekly_summary: false, entries: true, applications: true });
     const viewer = await createUser({ roles: ['viewer'], mfa: false });
     await prefs.setNotificationPreferences(viewer, { inquiries: true });
     const disabled = await createUser({ roles: ['admin'], mfa: false, status: 'disabled' });
@@ -226,7 +232,7 @@ describe('staff notification recipients (services/notify.js)', () => {
     const to = async (kind) => (await notify.staffRecipients(kind)).map((r) => r.to.toLowerCase()).sort();
     assert.deepEqual(await to('inquiries'), [admin.email, viewer.email].sort(), 'the inbox equals the admin: once');
     assert.deepEqual(await to('entries'), [admin.email, editor.email].sort(), 'entries never go to the team inbox');
-    assert.deepEqual(await to('applications'), [admin.email, editor.email].sort(), 'the inbox (= admin) plus the editor who chose it');
+    assert.deepEqual(await to('applications'), [admin.email, editor.email].sort(), 'the inbox (= admin) plus the admin who chose it');
     assert.deepEqual(await to('field_help'), [admin.email, quietAdmin.email].sort());
     assert.deepEqual(await to('weekly_summary'), [admin.email, quietAdmin.email].sort());
 
@@ -238,6 +244,18 @@ describe('staff notification recipients (services/notify.js)', () => {
     assert.ok(!(await to('entries')).includes(INBOX.toLowerCase()));
     const inbox = (await notify.staffRecipients('field_help')).find((r) => r.userId === null);
     assert.deepEqual(inbox, { to: INBOX, name: null, userId: null, roles: [] });
+  });
+
+  test('a Website editor is neither offered nor sent the weekly summary (final polish D4)', async () => {
+    const editor = await createUser({ roles: ['editor'], mfa: false });
+    assert.ok(!('weekly_summary' in (await prefs.getPreferences(editor)).notify), 'not offered');
+    await assert.rejects(prefs.setNotificationPreferences(editor, { weekly_summary: true }), (err) => err.status === 400);
+    // Even a choice stored before the change sends nothing.
+    await db('user_preferences').insert({ user_id: editor.id, notify_weekly_summary: true }).onConflict('user_id').merge();
+    const to = (await notify.staffRecipients('weekly_summary')).map((r) => r.userId);
+    assert.ok(!to.includes(editor.id), 'not sent');
+    const summary = await notify.buildWeeklySummary();
+    assert.ok(!summary.recipients.some((r) => r.to === editor.email));
   });
 
   test('a team alert that would reach nobody goes to every active admin', async () => {

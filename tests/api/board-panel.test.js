@@ -28,6 +28,7 @@ const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie
 let pillarId;
 let admin;
 let editor;
+let websiteEditor;
 let viewer;
 
 async function problem({ status = 'open', funding = 1500, dates = true, criteria = true } = {}) {
@@ -77,7 +78,9 @@ const ids = (html) => [...html.matchAll(/data-application-id="(\d+)"/g)].map((m)
 
 before(async () => {
   ({ id: pillarId } = await db('pillars').orderBy('id').first('id'));
-  [admin, editor, viewer] = await Promise.all([session(['admin']), session(['editor']), session(['viewer'])]);
+  // Final polish R23: the Website editor opens only the Website now; the board's reviewer
+  // here is an admin, and websiteEditor checks the refusals.
+  [admin, editor, viewer, websiteEditor] = await Promise.all([session(['admin']), session(['admin']), session(['viewer']), session(['editor'])]);
 });
 
 describe('Applications: chips, list and panel', () => {
@@ -126,10 +129,8 @@ describe('Applications: chips, list and panel', () => {
     assert.match(panel, new RegExp(`href="/admin/board/applications/${app.id}">Open the full page`));
     assert.match(res.text, new RegExp(`href="/admin/board\\?app=${app.id}#application"[^>]*aria-current="true"`));
 
-    // Editors score but don't decide.
-    const ed = await page(editor, `/admin/board?app=${app.id}`).expect(200);
-    assert.match(ed.text, new RegExp(`name="score_${p.c1}"`));
-    assert.doesNotMatch(ed.text, /name="decision" value="approve"/);
+    // A Website editor does not open the board (R23).
+    await page(websiteEditor, `/admin/board?app=${app.id}`).expect(403);
 
     // The panel alone, for split-panel.js: no layout, never cached.
     const frag = await page(admin, `/admin/board/applications/${app.id}/panel`).expect(200);
@@ -228,10 +229,9 @@ describe('Open problems: Publish, Close, Reopen, Archive, Back to draft', () => 
     assert.equal(refused.headers.location, '/admin/board/problems');
     assert.equal((await db('open_problems').where({ id: undated.id }).first('status')).status, 'draft');
 
-    // Editors see no buttons and can't post.
-    const ed = await page(editor, '/admin/board/problems').expect(200);
-    assert.doesNotMatch(ed.text, /\/status"/);
-    await form(editor, `/admin/board/problems/${p.id}/status`, { status: 'open' }).expect(403);
-    await assert.rejects(board.setProblemStatus(p.id, 'open', { user: editor.user }), (e) => e.status === 403);
+    // A Website editor (R23) and a viewer can't open the problems or post.
+    await page(websiteEditor, '/admin/board/problems').expect(403);
+    await form(websiteEditor, `/admin/board/problems/${p.id}/status`, { status: 'open' }).expect(403);
+    await assert.rejects(board.setProblemStatus(p.id, 'open', { user: websiteEditor.user }), (e) => e.status === 403);
   });
 });

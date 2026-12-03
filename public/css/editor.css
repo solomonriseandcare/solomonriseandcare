@@ -66,7 +66,7 @@ h6.editor-block__title {
   font-weight: 600;
 }
 .editor-status[data-tone='ok'] {
-  color: #1d5a46;
+  color: var(--ok);
 }
 .editor-status[data-tone='busy'] {
   color: var(--muted);
@@ -106,7 +106,7 @@ h6.editor-block__title {
   padding: 0 0.5rem;
   border: 1px solid var(--ink);
   border-radius: 999px;
-  background: var(--white, #fff);
+  background: var(--white);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -140,7 +140,7 @@ h6.editor-block__title {
   padding: 0.5rem 0.75rem;
   border: 2px solid var(--input-border);
   border-radius: 10px;
-  background: var(--white, #fff);
+  background: var(--white);
   overflow-wrap: anywhere;
 }
 .editor-rich:focus-visible {
@@ -179,7 +179,7 @@ h6.editor-block__title {
   width: 100%;
   max-height: 16rem;
   object-fit: contain;
-  background: repeating-conic-gradient(#eef3f2 0 25%, #fff 0 50%) 0 0 / 20px 20px;
+  background: repeating-conic-gradient(var(--brand-mist) 0 25%, #fff 0 50%) 0 0 / 20px 20px;
   border: 1px solid var(--line);
   border-radius: 12px;
 }
@@ -248,7 +248,7 @@ label.button:has(+ input[type='file']:focus-visible) {
   margin: 0 0 0.5rem;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--white, #fff);
+  background: var(--white);
 }
 .list-editor__item.is-dragging {
   opacity: 0.5;
@@ -312,7 +312,7 @@ label.button:has(+ input[type='file']:focus-visible) {
 }
 
 .editor-dialog::backdrop {
-  background: rgb(4 30 38 / 0.55);
+  background: rgb(18 58 82 / 0.55);
 }
 .editor-dialog input,
 .editor-dialog select,
@@ -322,7 +322,7 @@ label.button:has(+ input[type='file']:focus-visible) {
   padding: 0.5rem 0.75rem;
   border: 2px solid var(--input-border);
   border-radius: 10px;
-  background: var(--white, #fff);
+  background: var(--white);
   /* The dialog sits outside .admin-main, so it draws the admin text box's muted bottom
      edge itself: the 3:1 control edge WCAG 1.4.11 needs (A-3). */
   box-shadow: inset 0 -1px 0 var(--muted);
@@ -420,7 +420,7 @@ html.cms-editing .draft-ribbon {
 html.cms-editing .page-hero__intro:empty {
   min-height: 1.6em;
   min-width: 16rem;
-  border: 1px dashed rgba(232, 242, 240, 0.6);
+  border: 1px dashed rgba(234, 242, 243, 0.6);
   border-radius: 8px;
 }
 html.cms-editing .page-hero__intro:empty::before {
@@ -479,7 +479,7 @@ html.cms-editing .page-hero__intro:empty::before {
   height: 1.75rem;
   border: 3px solid #fff;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--ink), 0 2px 8px rgb(4 30 38 / 0.45);
+  box-shadow: 0 0 0 2px var(--ink), 0 2px 8px rgb(18 58 82 / 0.45);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -527,7 +527,7 @@ html.cms-editing .page-hero__intro:empty::before {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--media-bg, #e9eef0);
+  background: var(--media-bg);
 }
 .editor-framing__crop--round .editor-framing__crop-box {
   border-radius: 50%;
@@ -651,7 +651,7 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-pages__link:hover {
   color: var(--ink);
-  background: rgb(11 47 56 / 0.05);
+  background: rgb(21 55 70 / 0.05);
 }
 .web-pages__link[aria-current='page'] {
   color: var(--ink);
@@ -701,15 +701,15 @@ html.cms-editing .page-hero__intro:empty::before {
   font-weight: 800;
 }
 .web-unpub--none {
-  background: var(--ok-bg, #e3f3ea);
-  color: var(--ok, #176c47);
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 .web-unpub[hidden] {
   display: none;
 }
 .web-seg {
   display: inline-flex;
-  border: 1px solid var(--control-line, #8fa7a3);
+  border: 1px solid var(--control-line);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -758,7 +758,7 @@ html.cms-editing .page-hero__intro:empty::before {
   background: var(--white);
 }
 .web-editor.is-live .web-canvas {
-  box-shadow: 0 0 0 3px var(--ok, #176c47);
+  box-shadow: 0 0 0 3px var(--ok);
 }
 .web-canvas--projects,
 .web-canvas--words {
@@ -984,7 +984,7 @@ html.cms-editing .page-hero__intro:empty::before {
   flex-direction: column;
 }
 .web-preview::backdrop {
-  background: rgb(4 30 38 / 0.55);
+  background: rgb(18 58 82 / 0.55);
 }
 .web-preview__bar {
   display: flex;
@@ -1007,7 +1007,7 @@ html.cms-editing .page-hero__intro:empty::before {
   position: relative;
   flex: 1;
   overflow: hidden;
-  background: #e9e5dc;
+  background: var(--brand-mist);
 }
 .web-preview__frame {
   position: absolute;
@@ -1042,7 +1042,7 @@ html.cms-editing .page-hero__intro:empty::before {
   font-weight: 700;
 }
 .web-projects__table tr.is-invalid {
-  background: #fff4f2;
+  background: var(--bad-bg);
 }
 .web-projects__thumb {
   display: block;
@@ -1133,7 +1133,7 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-order__stop.is-dragging {
   border-color: var(--ink);
-  box-shadow: 0 4px 14px rgb(4 30 38 / 0.15);
+  box-shadow: 0 4px 14px rgb(18 58 82 / 0.15);
 }
 .web-order__n {
   font-weight: 800;
@@ -1182,10 +1182,10 @@ html.cms-editing .cms-from-badge[hidden] {
   display: none;
 }
 html.cms-editing .cms-part-box--selected {
-  border: 3px solid #ff6b57;
+  border: 3px solid var(--bad);
 }
 html.cms-editing .cms-part-box--hover.cms-part-box--locked {
-  border: 2px dotted #557079;
+  border: 2px dotted var(--muted);
 }
 html.cms-editing .cms-part-box__tag {
   position: absolute;
@@ -1194,22 +1194,22 @@ html.cms-editing .cms-part-box__tag {
   max-width: 20rem;
   padding: 2px 8px;
   border-radius: 6px;
-  background: #041e26;
-  color: #fbfcfa;
+  background: var(--deep);
+  color: var(--paper);
   font: 700 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 html.cms-editing .cms-part-box--selected .cms-part-box__tag {
-  background: #a8392a;
+  background: var(--bad);
 }
 html.cms-editing .cms-from-badge {
   position: absolute;
   padding: 2px 8px;
   border-radius: 6px;
-  background: rgb(4 30 38 / 0.88);
-  color: #fbfcfa;
+  background: rgb(18 58 82 / 0.88);
+  color: var(--paper);
   font: 600 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
   pointer-events: none;
 }
@@ -1231,8 +1231,8 @@ html.cms-chrome-only main#main {
   margin-left: 0.5rem;
   padding: 2px 8px;
   border-radius: 6px;
-  background: #fff3c4;
-  color: #5c4400;
+  background: var(--needs-bg);
+  color: var(--needs-text);
   font-size: 1rem;
   font-weight: 700;
 }
@@ -1316,4 +1316,100 @@ html.cms-editing .cms-from-badge {
   .web-panel__to-page {
     display: none;
   }
+}
+
+/* Projects on the website: the example-projects switch (R56) and the three impact
+   figures (R32), each its own small form under the projects table. */
+.web-examples,
+.web-figures {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.web-figures__form + .web-figures__form {
+  margin-top: 0.75rem;
+}
+.web-figures__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+}
+.web-figures__row .field {
+  margin: 0;
+  min-width: min(100%, 14rem);
+}
+.web-figures__row .button {
+  min-height: 44px;
+}
+
+/* Website → Share kit (final polish R41). */
+.share-kit__part {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.share-kit__caption {
+  margin: 0.5rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--line);
+  background: var(--white);
+}
+.share-kit__count--over {
+  color: var(--error);
+  font-weight: 600;
+}
+.share-kit__flyers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.share-kit__flyer-img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.15);
+}
+.share-kit__upload {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.share-kit__maker {
+  margin-top: 1.5rem;
+}
+.share-kit__photos {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 18rem;
+  overflow: auto;
+}
+.share-kit__photo label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.share-kit__photo img {
+  object-fit: cover;
+  border-radius: 4px;
+}
+.share-kit__previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.share-kit__previews canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 8px;
+}
+.share-kit__qr {
+  border: 1px solid var(--line);
+  background: #fff;
 }

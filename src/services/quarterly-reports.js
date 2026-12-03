@@ -39,7 +39,7 @@ import { collectFacts, forAi } from './public-safe.js';
 import { getSetting } from './settings.js';
 import { staffToday } from './due-state.js';
 import { MADE_BY_ITS_FIRST_INQUIRY } from './crm-model.js';
-import { digestParts, renderEmail, sendEmail } from './email.js';
+import { digestParts, isReservedAddress, renderEmail, sendEmail } from './email.js';
 import { QUARTERLY_TEST_PREFIX_KEY } from '../content/pages/emails.js';
 import {
   AI_MODEL,
@@ -545,8 +545,6 @@ export async function latestAiRequest(reportId) {
 // ---------------------------------------------------------------------------------
 // Recipients
 
-// Reserved example domains (RFC 2606/6761) can never receive mail (as in email.js).
-const RESERVED = /@(?:[^@]+\.)?(?:example\.(?:com|org|net)|[^@]*\.(?:example|test|invalid|localhost))$/i;
 // The address check sendEmail makes (email.js sendSchema). crm_contacts.email's own
 // check is looser ("a@b", older or imported rows): such an address would make sendEmail
 // throw, so it is never counted or tried.
@@ -592,7 +590,7 @@ export async function listRecipients(conn = db) {
     )
     .orderByRaw('lower(c.email::text), c.id')
     .select(conn.raw('distinct on (lower(c.email::text)) c.id, c.email::text as email, c.name, c.newsletter_opt_in_source'));
-  return rows.filter((r) => !RESERVED.test(r.email) && sendable(r.email)).map((r) => ({ contactId: Number(r.id), email: r.email, name: greetingName(r) }));
+  return rows.filter((r) => !isReservedAddress(r.email) && sendable(r.email)).map((r) => ({ contactId: Number(r.id), email: r.email, name: greetingName(r) }));
 }
 
 /**

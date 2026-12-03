@@ -82,6 +82,8 @@ import { audit } from './audit.js';
 import { auditRequest } from './versions.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
+import { dueState } from './due-state.js';
+import { LIVE_PROJECT_SQL } from './project-state.js';
 
 const log = logger.child({ component: 'checkins' });
 
@@ -511,6 +513,8 @@ export async function generateForProject(projectId, { trx, backfill = false, tod
       where r.project_id = ?
         and r.is_active
         and p.status = 'active'
+        -- Drafts and deleted projects get no check-ins (D8, R18-R19).
+        and ${LIVE_PROJECT_SQL}
         and (d.due_date > srca_today()
              or (r.id = ?::bigint and d.due_date = srca_today())
              or (?::boolean and not exists (
@@ -609,6 +613,7 @@ export async function rescheduleProject(trx, projectId, { backfill = false } = {
 export async function generateAllCheckins() {
   const ids = await db('projects as p')
     .where('p.status', 'active')
+    .whereRaw(LIVE_PROJECT_SQL)
     .whereExists(db('project_checkin_rules as r').whereRaw('r.project_id = p.id').where('r.is_active', true))
     .orderBy('p.id')
     .pluck('p.id');
@@ -1506,23 +1511,24 @@ export async function unskipCheckin(checkinId, { req, user, trx } = {}) {
 // the past check-ins on an earlier version of the rule, Remove takes the rule out of the
 // plan and keeps its past check-ins, and every other rule stays as it is.
 //
-// Types are the field app's three forms (brief §1.4): Entry (the project's numbers, a
-// note and photos), Photos (photos only) and Story. A rule's entry_type keeps the four
-// values of §5.2 (visit, people_served, business_metrics, story: the schema's CHECK, and
-// this change adds no migration), so the type is read from the rule (checkinFormOf):
-//   * Story: entry_type story.
-//   * Photos: a visit that asks for photos and nothing else (at least one photo, no
-//     written note, no numbers of its own), as the old plans' "Before photos",
-//     "Installation photos" and "Quarterly photo" did.
-//   * Entry: everything else (a visit, people served, business numbers).
+// Types are the field app's two forms (final polish R21, call 23: the photo-only entry
+// is gone): Entry (the project's numbers, a note and photos) and Story. A rule's
+// entry_type keeps the four values of §5.2 (visit, people_served, business_metrics,
+// story: the schema's CHECK; no migration), so the type is read from the rule
+// (checkinFormOf): Story is entry_type story, Entry everything else. An Entry check-in
+// has "Photos needed" (0-20, photos_required). The old plans' Photos check-ins (a visit
+// asking for photos and nothing else: "Before photos", "Quarterly photo") read as
+// Entry check-ins that still ask for their 1-2 photos, and a page loaded before the
+// deploy that posts ckType=photos is taken as Entry with at least one photo.
 // The page writes each type's plain form (typeFields). A rule whose type stays the same
-// keeps what else the old editor gave it (its photos, numbers, written note, overdue
-// window, completion weight, stop date), and the page says what that is; changing the
-// type clears it. So an Entry set up here asks for no photos of its own: "an Entry
-// that needs a photo" would read as a Photos check-in.
+// keeps what else the old editor gave it (its numbers, written note, overdue window,
+// completion weight, stop date), and the page says what that is; changing the type
+// clears it.
 
-export const CHECKIN_TYPES = Object.freeze(['entry', 'photos', 'story']);
-export const CHECKIN_TYPE_LABELS = Object.freeze({ entry: 'Entry', photos: 'Photos', story: 'Story' });
+export const CHECKIN_TYPES = Object.freeze(['entry', 'story']);
+export const CHECKIN_TYPE_LABELS = Object.freeze({ entry: 'Entry', story: 'Story' });
+/** "Photos needed" on an Entry check-in (R21): photos_required, 0-20. */
+export const PHOTOS_NEEDED_MAX = 20;
 /** The most check-ins one project may have at a time. */
 export const CHECKINS_MAX = 20;
 
@@ -1538,36 +1544,30 @@ export const SCHEDULE_CHOICES = Object.freeze({
 /** The friendly name a new check-in starts with, by type and how often. */
 export const CHECKIN_DEFAULT_NAMES = Object.freeze({
   entry: Object.freeze({ once: 'One-time update', week: 'Weekly update', two_weeks: 'Update every 2 weeks', month: 'Monthly update', three_months: 'Update every 3 months' }),
-  photos: Object.freeze({ once: 'One-time photos', week: 'Weekly photos', two_weeks: 'Photos every 2 weeks', month: 'Monthly photos', three_months: 'Photos every 3 months' }),
   story: Object.freeze({ once: 'One-time story', week: 'Weekly story', two_weeks: 'Story every 2 weeks', month: 'Monthly story', three_months: 'Story every 3 months' }),
 });
 
-/** "Monthly update", "Photos every 3 months", "One-time story". */
+/** "Monthly update", "Update every 3 months", "One-time story". */
 export function defaultCheckinName(type, every) {
-  return CHECKIN_DEFAULT_NAMES[type]?.[every] ?? (type === 'photos' ? 'Photos' : type === 'story' ? 'Story' : 'Update');
+  const key = type === 'photos' ? 'entry' : type;
+  return CHECKIN_DEFAULT_NAMES[key]?.[every] ?? (key === 'story' ? 'Story' : 'Update');
 }
 
 /** What a rule of each type asks for, as the page writes it (see above). */
-function typeFields(type) {
-  if (type === 'photos') return { entryType: 'visit', photosRequired: 1, reportRequired: false, metricIds: [] };
+function typeFields(type, photosNeeded = 0) {
   if (type === 'story') return { entryType: 'story', photosRequired: 0, reportRequired: false, metricIds: [] };
-  return { entryType: 'visit', photosRequired: 0, reportRequired: false, metricIds: [] };
+  return { entryType: 'visit', photosRequired: photosNeeded, reportRequired: false, metricIds: [] };
 }
 
 /**
- * The field app form a check-in opens: 'entry', 'photos' or 'story' (see above).
- * Takes a camelCase rule, a v_checkins row or a rule row.
- * @param {{entryType?: string, entry_type?: string, photosRequired?: number, photos_required?: number,
- *   reportRequired?: boolean, report_required?: boolean, metricIds?: number[], metric_definition_ids?: Array<number|string>}} rule
- * @returns {'entry'|'photos'|'story'}
+ * The field app form a check-in opens: 'entry' or 'story' (see above; never 'photos'
+ * since R21). Takes a camelCase rule, a v_checkins row or a rule row.
+ * @param {{entryType?: string, entry_type?: string}} rule
+ * @returns {'entry'|'story'}
  */
 export function checkinFormOf(rule) {
   const type = rule.entryType ?? rule.entry_type;
-  if (type === 'story') return 'story';
-  const photos = Number(rule.photosRequired ?? rule.photos_required ?? 0);
-  const report = Boolean(rule.reportRequired ?? rule.report_required);
-  const own = rule.metricIds ?? rule.metric_definition_ids ?? [];
-  return type === 'visit' && photos >= 1 && !report && own.length === 0 ? 'photos' : 'entry';
+  return type === 'story' ? 'story' : 'entry';
 }
 
 /**
@@ -1576,10 +1576,8 @@ export function checkinFormOf(rule) {
  * @param {string} r
  */
 export function checkinFormSql(r) {
-  return `(case when ${r}.entry_type = 'story' then 'story'
-               when ${r}.entry_type = 'visit' and ${r}.photos_required >= 1 and not ${r}.report_required
-                    and not exists (select 1 from project_checkin_rule_metrics fm where fm.rule_id = ${r}.id) then 'photos'
-               else 'entry' end)`;
+  if (!/^[a-z_][a-z0-9_]*$/.test(r)) throw new Error(`Not a table alias: ${r}`);
+  return `(case when ${r}.entry_type = 'story' then 'story' else 'entry' end)`;
 }
 
 /** The choice key a rule's schedule matches, or 'current' when it is none of them. */
@@ -1599,10 +1597,9 @@ function isoPlusDays(iso, n) {
   return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
 }
 
-/** What a kept rule asks for beyond its type's plain form, in words, or null. */
+/** What a kept rule asks for beyond its type's plain form (Photos needed has its own field), in words, or null. */
 function extrasOf(rule, type, catalog) {
-  if (type === 'photos') return rule.photosRequired > 1 ? `Asks for ${rule.photosRequired} photos.` : null;
-  const parts = requirementParts(rule, catalog, { short: true });
+  const parts = requirementParts({ ...rule, photosRequired: type === 'entry' ? 0 : rule.photosRequired }, catalog, { short: true });
   return parts.length ? `Also asks for ${joinAnd(parts)}.` : null;
 }
 
@@ -1614,7 +1611,7 @@ function extrasOf(rule, type, catalog) {
  * @returns {Promise<Array<{kind: 'late'|'due'|'next', ruleId: number, name: string, dueDate: string, dueLabel: string}>>}
  */
 async function askedNow(project, rules, { trx } = {}) {
-  if (project.status !== 'active') return [];
+  if (project.status !== 'active' || project.is_draft || project.deleted_at) return [];
   const q = trx ?? db;
   const today = await staffToday({ trx });
   const open = await q('v_checkins')
@@ -1624,8 +1621,11 @@ async function askedNow(project, rules, { trx } = {}) {
     .select('id', 'rule_id', 'rule_name', 'state', 'due_date');
   const byRule = new Map();
   for (const c of open) if (!byRule.has(c.rule_id)) byRule.set(c.rule_id, c);
+  // One rule for "late" everywhere (R22, due-state.js): before today in the staff time
+  // zone is Late, today is Due now, later is Next, as the field app says it.
+  const KIND_OF = { late: 'late', due: 'due', upcoming: 'next' };
   const items = [...byRule.values()].map((c) => ({
-    kind: c.state === 'overdue' ? 'late' : c.state === 'due' ? 'due' : 'next',
+    kind: KIND_OF[dueState(c.due_date, today)],
     ruleId: c.rule_id,
     name: c.rule_name,
     dueDate: c.due_date,
@@ -1650,7 +1650,7 @@ async function askedNow(project, rules, { trx } = {}) {
 export async function projectCheckins(projectId, { trx } = {}) {
   const q = trx ?? db;
   const id = parseId(projectId, 'That project was not found.');
-  const project = await q('projects').where({ id }).first('id', 'start_date', 'end_date', 'status');
+  const project = await q('projects').where({ id }).first('id', 'start_date', 'end_date', 'status', 'is_draft', 'deleted_at');
   if (!project) throw new HttpError(404, 'not_found', 'That project was not found.');
   const rows = await q('project_checkin_rules').where({ project_id: id, is_active: true }).orderBy(['sort_order', 'id']).select('*');
   const metrics = await metricIdsByRule(q, 'project_checkin_rule_metrics', rows.map((r) => r.id));
@@ -1672,6 +1672,7 @@ export async function projectCheckins(projectId, { trx } = {}) {
         type,
         every,
         currentText: every === 'current' ? scheduleText(rule) : null,
+        photosNeeded: type === 'entry' ? Number(rule.photosRequired ?? 0) : 0,
         startOn: isoPlusDays(project.start_date, rule.firstDueOffsetDays ?? 0),
         startLabel: formatDay(isoPlusDays(project.start_date, rule.firstDueOffsetDays ?? 0)),
         finished: finished.has(Number(rule.id)),
@@ -1686,7 +1687,57 @@ export async function projectCheckins(projectId, { trx } = {}) {
 
 /** The one check-in a new project starts with: a Monthly update Entry from its start. */
 export function defaultCheckinRow(startOn, { every = 'month' } = {}) {
-  return { n: 1, id: null, name: '', type: 'entry', every, startOn, remove: false };
+  return { n: 1, id: null, name: '', type: 'entry', every, startOn, photosNeeded: 0, remove: false };
+}
+
+/**
+ * Photos needed for a row (R21): the posted number (0-20); a row without one (a page
+ * from before the field) keeps the rule's; a legacy ckType=photos row asks for at least one.
+ */
+function photosNeededOf(row, rule) {
+  const saved = rule && checkinFormOf(rule) === 'entry' ? Number(rule.photosRequired ?? 0) : 0;
+  let n = row.photosNeeded == null || row.photosNeeded === '' ? saved : Number(row.photosNeeded);
+  if (!Number.isInteger(n) || n < 0 || n > PHOTOS_NEEDED_MAX) throw rowError(`ckPhotos-${row.n}`, `Photos needed: enter a whole number from 0 to ${PHOTOS_NEEDED_MAX}.`);
+  if (row.legacyPhotos) n = Math.max(1, n);
+  return n;
+}
+
+/**
+ * A rule's past check-ins nobody sent (R22): late (before today, dueState) and the one
+ * due today, which the removed or retyped check-in no longer asks for either; not
+ * skipped, no entry in play covering them. Upcoming ones are removed by the rule
+ * services themselves.
+ * @returns {Promise<number[]>}
+ */
+async function lateUnsentIds(trx, ruleId) {
+  const { rows } = await trx.raw(
+    `select c.id from checkins c
+      where c.rule_id = ? and c.skipped_at is null and c.due_date <= srca_today() and not ${reportedSql('c')}
+      order by c.due_date, c.id`,
+    [ruleId],
+  );
+  return rows.map((r) => Number(r.id));
+}
+
+/**
+ * Skip those check-ins in the Save's transaction, with one Activity row for the rule
+ * (checkin.skip, ids and counts only), so a removed or retyped check-in's late dates
+ * leave To do and the phones' Late list (R22; DECISIONS §100's open point).
+ * @returns {Promise<number>} how many were skipped
+ */
+async function skipLate(trx, ids, { ruleId, name, why }, { req, user } = {}) {
+  if (!ids.length) return 0;
+  const reason = why === 'type' ? 'Its type changed on the project page' : 'Removed from the project page';
+  const actorId = user?.id ?? req?.user?.id ?? null;
+  const n = await trx('checkins').whereIn('id', ids).whereNull('skipped_at').update({ skipped_at: trx.fn.now(), skipped_by: actorId, skipped_reason: reason });
+  if (n) {
+    await audit(
+      auditRequest(req, user),
+      { action: 'checkin.skip', entityType: 'checkin_rule', entityId: ruleId, reason, before: { state: 'overdue', rule: name, count: n }, after: { state: 'skipped', checkinIds: ids } },
+      trx,
+    );
+  }
+  return n;
 }
 
 function rowError(field, message, status = 422) {
@@ -1721,11 +1772,12 @@ function rowFields(row, rule, project, { today = null, backfill = false } = {}) 
   if (when.schedule === 'once' && !backfill && today && project.status === 'active' && row.startOn < today && (!rule || rule.schedule !== 'once')) {
     throw rowError(`ckStart-${row.n}`, `Choose today (${formatDay(today)}) or a later day. Workers are asked for a new one-time check-in from its day on.`);
   }
-  if (!CHECKIN_TYPES.includes(row.type)) throw rowError(`ckType-${row.n}`, 'Choose Entry, Photos or Story.');
+  if (!CHECKIN_TYPES.includes(row.type)) throw rowError(`ckType-${row.n}`, 'Choose Entry or Story.');
   const keep = rule && checkinFormOf(rule) === row.type;
+  const photosNeeded = row.type === 'entry' ? photosNeededOf(row, rule) : 0;
   const asks = keep
-    ? { entryType: rule.entryType, photosRequired: rule.photosRequired, reportRequired: rule.reportRequired, metricIds: [...(rule.metricIds ?? [])] }
-    : typeFields(row.type);
+    ? { entryType: rule.entryType, photosRequired: row.type === 'entry' ? photosNeeded : rule.photosRequired, reportRequired: rule.reportRequired, metricIds: [...(rule.metricIds ?? [])] }
+    : typeFields(row.type, photosNeeded);
   // An empty name takes the friendly one; so does a saved friendly name left as it was
   // when the type or how often changed (the page's script does the same as you choose).
   let name = String(row.name ?? '').trim();
@@ -1801,9 +1853,12 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
   const kept = active.length - rows.filter((r) => r.id != null && r.remove).length + rows.filter((r) => r.id == null && !r.remove).length;
   if (kept > CHECKINS_MAX) throw rowError('checkins', `A project can have at most ${CHECKINS_MAX} check-ins.`);
 
-  const out = { created: [], updated: [], removed: [] };
+  const out = { created: [], updated: [], removed: [], skippedLate: 0 };
   for (const row of rows.filter((r) => r.id != null && r.remove)) {
+    // R22: its late dates nobody sent leave To do with it (skipped, audited).
+    const late = await lateUnsentIds(trx, Number(row.id));
     await deleteProjectRule(Number(row.id), { trx, req, user, removePast: false });
+    out.skippedLate += await skipLate(trx, late, { ruleId: Number(row.id), name: byId.get(Number(row.id)).name, why: 'removed' }, { req, user });
     out.removed.push({ id: Number(row.id), name: byId.get(Number(row.id)).name });
   }
   for (const row of rows.filter((r) => r.id != null && !r.remove)) {
@@ -1819,11 +1874,16 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     }
     const fields = rowFields(row, rule, project, ctx);
     if (sameRule(rule, fields)) continue;
+    // R22: a type change (Entry ↔ Story) asks for something else from now on, so the
+    // late dates of the old type nobody sent leave To do (skipped, audited).
+    const typeChanged = checkinFormOf(rule) !== row.type;
+    const late = typeChanged ? await lateUnsentIds(trx, rule.id) : [];
     try {
       await updateProjectRule(rule.id, fields, { trx, req, user });
     } catch (err) {
       throw onRow(err, row);
     }
+    if (late.length) out.skippedLate += await skipLate(trx, late, { ruleId: rule.id, name: rule.name, why: 'type' }, { req, user });
     out.updated.push(rule.id);
   }
   for (const row of rows.filter((r) => r.id == null && !r.remove)) {

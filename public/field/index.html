@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#041e26">
+<meta name="theme-color" content="#123a52">
 <meta name="color-scheme" content="light">
 <title>SRCA Field</title>
 <link rel="manifest" href="/field/manifest.webmanifest">
@@ -21,6 +21,7 @@
 <link rel="modulepreload" href="/field/entries.js">
 <link rel="modulepreload" href="/field/todo.js">
 <link rel="modulepreload" href="/field/form-rules.js">
+<link rel="modulepreload" href="/field/places.js">
 <link rel="modulepreload" href="/field/location.js">
 <link rel="modulepreload" href="/field/prefs.js">
 <link rel="modulepreload" href="/field/icons.js">
@@ -69,7 +70,6 @@
   <section id="screen-project" class="screen screen--fab" data-testid="screen-project" hidden></section>
   <section id="screen-map" class="screen" data-testid="screen-map" hidden></section>
   <section id="screen-entry" class="screen" data-testid="screen-entry" hidden></section>
-  <section id="screen-photos" class="screen" data-testid="screen-photos" hidden></section>
   <section id="screen-story" class="screen" data-testid="screen-story" hidden></section>
   <section id="screen-detail" class="screen" data-testid="screen-detail" hidden></section>
   <section id="screen-todo" class="screen" data-testid="screen-todo" hidden></section>
@@ -79,6 +79,7 @@
   <section id="screen-gate" class="screen gate" data-testid="screen-gate" hidden></section>
 </main>
 <div id="toast" class="toast" role="status" aria-live="polite" data-testid="toast"></div>
+<input type="file" id="photo-camera" accept="image/*" capture="environment" data-testid="photo-camera" hidden>
 <input type="file" id="photo-input" accept="image/*" multiple data-testid="photo-input" hidden>
 <input type="file" id="photo-input-one" accept="image/*" data-testid="photo-input-one" hidden>
 <dialog id="menu" class="drawer" aria-labelledby="menu-name" data-testid="menu"></dialog>

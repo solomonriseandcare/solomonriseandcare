@@ -21,7 +21,8 @@
 //
 // Counts live in memory, one store per app instance, like the rate limiters in
 // middleware/rateLimits.js: with the one or two instances SRCA runs, a client could get
-// at most double the budget. Each try is claimed synchronously before the secret is
+// at most double the budget. Unlock now (Team, final polish R27) clears this instance's
+// counts for an account (clearAccount); another instance's lapse on their own. Each try is claimed synchronously before the secret is
 // checked (claim), so parallel requests cannot all slip in under the limit.
 
 import { ipKeyGenerator } from 'express-rate-limit';
@@ -122,6 +123,36 @@ export function refund(key, attempt) {
 /** Forget the counter (a completed sign-in, a passed re-check, an ended session). */
 export function clear(key) {
   entries.delete(key);
+}
+
+const accountPrefix = (userId) => `pw:${userId}|`;
+
+/**
+ * How many addresses this instance holds a password lock for, for this account (the
+ * Team person panel and Unlock now; final polish R27).
+ */
+export function lockedAddresses(userId) {
+  const prefix = accountPrefix(userId);
+  let n = 0;
+  for (const key of [...entries.keys()]) if (key.startsWith(prefix) && read(key)?.lockedUntil) n += 1;
+  return n;
+}
+
+/**
+ * Unlock now (final polish R27): forget every per-address password count and lock this
+ * instance holds for the account. A lock held by another instance's memory cannot be
+ * reached from here; it lapses on its own (at most its lock time).
+ * @returns {number} how many address locks were lifted here
+ */
+export function clearAccount(userId) {
+  const prefix = accountPrefix(userId);
+  let lifted = 0;
+  for (const key of [...entries.keys()]) {
+    if (!key.startsWith(prefix)) continue;
+    if (read(key)?.lockedUntil) lifted += 1;
+    entries.delete(key);
+  }
+  return lifted;
 }
 
 /** When the lock on this key ends (ms since epoch), or null when it is not locked. */

@@ -1,15 +1,21 @@
 // Data → Download a spreadsheet (brief 2.9: "at the bottom, CSV downloads: inquiries,
-// contacts, field entries, projects"). Four whole files, moved here from the CRM's
-// filtered exports (DECISIONS "CSV downloads move to Data"):
+// contacts, field entries, projects"). Whole files, moved here from the CRM's filtered
+// exports (DECISIONS "CSV downloads move to Data"), plus the hosting costs (final
+// polish R33):
 //
 //   inquiries  every real message (suspected spam left out) received in the period,
 //              with its replies                                    capability crm.export
 //   contacts   everyone SRCA has heard from, always complete       capability crm.export
 //   entries    every approved field entry whose work fell in the period, with one
 //              column per indicator                                capability data.manage
-//   projects   every project, its progress and its approved results, always complete
-//                                                                  capability data.manage
+//   projects   every live project, its progress and its approved results, always
+//              complete                                            capability data.manage
+//   hosting-costs  each month's AWS cost by service, as copied from Cost Explorer
+//              (aws_cost_cache; no AWS call)                       capability data.manage
 //
+// Final polish: drafts and projects in Recently deleted are left out of the entries
+// and projects files (D8); archived messages and contacts are in their files, marked
+// in an "Archived" column (D2). A custom period carries its dates (R30).
 // What the files leave out, on purpose: a CSV leaves the system once downloaded, so
 // nothing staff-only about places or people goes in it: no exact point, address or
 // entry/photo GPS, no story entries or who a story is about, no IP hash, and no
@@ -25,10 +31,21 @@ import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { STATUS_LABELS, RECORD_KIND_LABELS } from './crm.js';
 import { ENTRY_TYPE_LABELS } from './checkins.js';
-import { progressFor } from './insights.js';
+import { progressFor, periodQuery, CUSTOM_RANGE } from './insights.js';
 import { cursorRows, csvFilename } from './csv.js';
+import { liveProjectSql } from './project-state.js';
+import { categoryFor, COST_CATEGORIES } from './costs.js';
 
-export const EXPORT_KINDS = Object.freeze(['inquiries', 'contacts', 'entries', 'projects']);
+export const EXPORT_KINDS = Object.freeze(['inquiries', 'contacts', 'entries', 'projects', 'hosting-costs']);
+
+const LIVE_REPORT_SQL = `exists (select 1 from projects lp where lp.id = fr.project_id and ${liveProjectSql('lp')})`;
+const COST_CATEGORY_LABELS = Object.freeze(Object.fromEntries(COST_CATEGORIES.map((c) => [c.key, c.label])));
+/** Postgres numeric arrives as a string: a number for the file, so a credit stays -12.34 (not '-12.34). */
+const amountOf = (v) => {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
 
 const ENTRY_LABELS = Object.freeze({ ...ENTRY_TYPE_LABELS, photos: ENTRY_TYPE_LABELS.photos ?? 'Photos only' });
 const PROJECT_STATUS = Object.freeze({ planned: 'Planned', active: 'Active', completed: 'Completed', paused: 'Paused' });
@@ -106,6 +123,7 @@ const SPECS = Object.freeze({
           'i.newsletter_opt_in',
           'i.source_page',
           'i.is_example',
+          conn.raw('(i.archived_at is not null) as archived'),
           conn.raw(`(select string_agg(pl.name, '; ' order by pl.sort_order, pl.id) from inquiry_pillars ip join pillars pl on pl.id = ip.pillar_id where ip.inquiry_id = i.id) as pillars`),
           conn.raw(`(select string_agg(st.label, '; ' order by st.id) from inquiry_support_types ist join support_types st on st.id = ist.support_type_id where ist.inquiry_id = i.id) as support_types`),
           conn.raw(`(select string_agg(n.body, E'\\n\\n----\\n\\n' order by n.created_at, n.id) from crm_notes n where n.inquiry_id = i.id and n.kind = 'email_out') as replies`),
@@ -144,6 +162,7 @@ const SPECS = Object.freeze({
       { header: 'Waiting too long for a reply', key: 'awaiting' },
       { header: 'Automatic reply sent', key: 'auto_reply_sent' },
       { header: 'Staff replies', key: 'replies' },
+      { header: 'Archived', key: 'archived' },
       { header: 'Example', key: 'is_example' },
     ],
   },
@@ -186,6 +205,7 @@ const SPECS = Object.freeze({
           'r.status',
           'r.region',
           'r.is_example',
+          conn.raw('(r.archived_at is not null) as archived'),
           'co.name as country_name',
           conn.raw('coalesce(t.label, r.relationship_type) as type_label'),
           conn.raw(`${emails} as emails`),
@@ -216,6 +236,7 @@ const SPECS = Object.freeze({
       { header: 'First heard from', key: 'first_heard' },
       { header: 'Last heard from', key: 'last_heard' },
       { header: 'Wants the newsletter', key: 'newsletter' },
+      { header: 'Archived', key: 'archived' },
       { header: 'Example', key: 'is_example' },
     ],
   },
@@ -231,7 +252,7 @@ const SPECS = Object.freeze({
     entityType: 'data_export',
     // Approved entries only, never story entries (they carry who a story is about).
     filter: ({ win }) => (qb) => {
-      qb.where('fr.status', 'approved').andWhereNot('fr.entry_type', 'story');
+      qb.where('fr.status', 'approved').andWhereNot('fr.entry_type', 'story').andWhereRaw(LIVE_REPORT_SQL);
       if (win) qb.andWhere('fr.visit_date', '>=', win.from).andWhere('fr.visit_date', '<=', win.to);
     },
     base: (conn, env) => conn('field_reports as fr').modify(SPECS.entries.filter(env)),
@@ -289,9 +310,9 @@ const SPECS = Object.freeze({
     usesRange: false,
     action: 'data.export_csv',
     entityType: 'data_export',
-    base: (conn) => conn('projects as p'),
+    base: (conn) => conn('projects as p').whereRaw(liveProjectSql('p')),
     prepare: async (conn) => ({
-      metrics: await indicatorColumns(conn, (qb) => qb.where('fr.status', 'approved')),
+      metrics: await indicatorColumns(conn, (qb) => qb.where('fr.status', 'approved').andWhereRaw(LIVE_REPORT_SQL)),
       progress: await progressFor(null, { conn }),
     }),
     select: (qb, conn) =>
@@ -357,6 +378,42 @@ const SPECS = Object.freeze({
       ...metrics.map((m) => ({ header: metricHeader(m), value: (r) => r.metric_totals?.[String(m.id)] ?? '' })),
     ],
   },
+
+  // Final polish R33 (call 18): the monthly figures behind Spending & traffic, from
+  // the daily copy (aws_cost_cache). Never calls AWS. Amounts are written as numbers
+  // (a credit or refund stays a negative number); only text cells are neutralised.
+  'hosting-costs': {
+    one: 'cost line',
+    many: 'cost lines',
+    title: 'Hosting costs',
+    description: 'What the website cost on AWS each month, by service',
+    capability: 'data.manage',
+    usesRange: false,
+    personal: false,
+    action: 'data.export_csv',
+    entityType: 'data_export',
+    base: (conn) => conn('aws_cost_cache as c'),
+    select: (qb, conn, { clock }) =>
+      qb
+        .select(
+          conn.raw('c.month::text as month'),
+          'c.service',
+          'c.amount',
+          'c.currency',
+          'c.is_estimated',
+          stamp(conn, 'c.fetched_at', clock.calendar.tz, 'fetched'),
+        )
+        .orderBy([{ column: 'c.month', order: 'desc' }, { column: 'c.amount', order: 'desc' }, { column: 'c.service' }]),
+    columns: () => [
+      { header: 'Month', value: (r) => String(r.month).slice(0, 7) },
+      { header: 'Category', value: (r) => COST_CATEGORY_LABELS[categoryFor(r.service)] ?? 'Other' },
+      { header: 'AWS service', key: 'service' },
+      { header: 'Amount (USD)', value: (r) => amountOf(r.amount) },
+      { header: 'Currency', key: 'currency' },
+      { header: 'Month still running (estimate)', key: 'is_estimated' },
+      { header: 'Copied from AWS', key: 'fetched' },
+    ],
+  },
 });
 
 /**
@@ -386,16 +443,21 @@ export async function exportFile(trx, kind, env) {
   return { columns: spec.columns(extra), rows: cursorRows(trx, query) };
 }
 
-/** "srca-inquiries-last-3-months-2026-12-01.csv" */
+/**
+ * "srca-inquiries-last-3-months-2026-12-01.csv"; a custom period carries its dates:
+ * "srca-inquiries-2026-09-01-to-2026-11-30-2026-12-01.csv".
+ */
 export function exportFilename(kind, win, today) {
-  const range = win ? win.short.replace(/\s+/g, '-') : null;
-  return range ? csvFilename('srca', kind, range, today) : csvFilename('srca', kind, today);
+  if (!win) return csvFilename('srca', kind, today);
+  const range = win.key === CUSTOM_RANGE ? `${win.from}-to-${win.to}` : win.short.replace(/\s+/g, '-');
+  return csvFilename('srca', kind, range, today);
 }
 
 /**
- * The download card's rows for this person: only those they may download.
+ * The download card's rows for this person: only those they may download. Each link
+ * keeps the page's period (a custom one with its dates).
  * @param {object} user
- * @param {{ key: string, short: string }} win
+ * @param {{ key: string, short: string, from?: string, to?: string }} win
  */
 export function downloadList(user, win) {
   return EXPORT_KINDS.filter((kind) => can(user, SPECS[kind].capability)).map((kind) => {
@@ -405,8 +467,8 @@ export function downloadList(user, win) {
       title: s.title,
       description: s.description,
       usesRange: s.usesRange,
-      rangeNote: s.usesRange ? `(${win.short})` : '(all of them)',
-      href: `/admin/data/download/${kind}?range=${win.key}`,
+      rangeNote: s.usesRange ? `(${win.short})` : kind === 'hosting-costs' ? '(every month copied)' : '(all of them)',
+      href: `/admin/data/download/${kind}?${periodQuery(win)}`,
     };
   });
 }

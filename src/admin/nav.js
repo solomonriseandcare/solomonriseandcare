@@ -142,6 +142,33 @@ export function tabsFor(user, item, urlPath) {
   return visible.map((t) => ({ key: t.key, label: t.label, href: t.href, current: t.key === current, badge: t.badge ?? null }));
 }
 
+/**
+ * Where this person's admin starts: the Dashboard for those who may see it, otherwise
+ * the first area of the sidebar they can open (a Website editor: the Website), and
+ * Settings when nothing else is open. Null for someone who cannot use the admin.
+ * @returns {string|null}
+ */
+export function adminHomeFor(user) {
+  if (!can(user, 'admin.home')) return null;
+  const first = ADMIN_NAV.find((i) => canOpen(user, i));
+  return first ? first.href : navItem('settings').href;
+}
+
+/**
+ * The roles that may open an area (or a capability), in words, for the 403 page:
+ * "Admins", "Admins and View only accounts". Admin-site roles only (field staff never
+ * open the admin).
+ * @param {string[]} capabilities any one is enough
+ * @returns {string|null}
+ */
+export function whoCanOpen(capabilities) {
+  const roles = ROLE_ORDER.filter((r) => r !== 'field' && capabilities.some((c) => can({ roles: [r] }, c)));
+  if (!roles.length) return null;
+  const words = roles.map((r) => (r === 'admin' ? 'admins' : `${ROLE_LABELS[r]} accounts`));
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+  return `${list[0].toUpperCase()}${list.slice(1)}`;
+}
+
 /** How the admin names this person's role: the most powerful one they hold. */
 export function roleLabel(user) {
   const roles = user?.roles ?? [];
@@ -165,7 +192,9 @@ export function initials(text) {
 
 /**
  * @typedef {object} AdminShell
- * @property {Array<{key, label, href, icon, group, current: boolean, badges: string[], badge: null|{count: number, display: string, text: string}}>} items
+ * @property {Array<{key, label, href, icon, group, locked: boolean, current: boolean, badges: string[], badge: null|{count: number, display: string, text: string}}>} items
+ *   every area for someone who may use the admin, `locked` when they cannot open it
+ * @property {string|null} home  where their admin starts (adminHomeFor)
  * @property {null|{key, label, guide, tabs: Array<{key, label, href, current, count: number|null, countText: string|null, badge: BadgeKey|null}>}} area
  * @property {null|{name, initials, roleLabel, accountHref}} me
  * @property {boolean} canUseAdmin
@@ -181,18 +210,28 @@ export function initials(text) {
 export function adminShellFor(user, urlPath) {
   const current = areaForPath(urlPath);
   const mayOpenCurrent = Boolean(current && canOpen(user, current));
-  const items = ADMIN_NAV.filter((i) => canOpen(user, i)).map((i) => ({
-    key: i.key,
-    label: i.label,
-    href: i.href,
-    icon: i.icon,
-    group: i.group,
-    current: mayOpenCurrent && current.key === i.key,
-    badges: i.badges,
-    badge: null,
-  }));
+  // Every area, the ones this person cannot open drawn locked (final polish D4, R23:
+  // "All the other tabs should just be blocked out so they can't click those"). Someone
+  // who cannot use the admin at all (a field-only account) gets no list.
+  const items = can(user, 'admin.home')
+    ? ADMIN_NAV.map((i) => {
+        const locked = !canOpen(user, i);
+        return {
+          key: i.key,
+          label: i.label,
+          href: i.href,
+          icon: i.icon,
+          group: i.group,
+          locked,
+          current: !locked && mayOpenCurrent && current.key === i.key,
+          badges: locked ? [] : i.badges,
+          badge: null,
+        };
+      })
+    : [];
   return {
     items,
+    home: adminHomeFor(user),
     area: mayOpenCurrent
       ? {
           key: current.key,

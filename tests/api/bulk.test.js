@@ -189,7 +189,9 @@ describe('a list’s POST /bulk and GET confirmation page (through the helpers)'
     return t.send(body);
   };
 
-  test('an action the person’s role does not cover: 403 before any item runs (a crm.edit-only user sends delete)', async () => {
+  // R23: no role holds crm.edit without data.manage any more (the Website editor lost
+  // crm.edit), so the role that lacks the capability here is the Website editor.
+  test('an action the person’s role does not cover: 403 before any item runs (a Website editor sends delete)', async () => {
     done.length = 0;
     const res = await post('editor', 'action=delete&ids=1&ids=2&confirmed=1', 1).expect(403);
     assert.equal(res.body.code, 'forbidden');
@@ -213,7 +215,7 @@ describe('a list’s POST /bulk and GET confirmation page (through the helpers)'
 
   test('an action without a fresh code runs each item and goes back, selection off, with the summary', async () => {
     done.length = 0;
-    const res = await post('editor', 'action=move&to=replied&ids=5&ids=6&back=%2Fadmin%2Finquiries%3Fselect%3D1').expect(303);
+    const res = await post('admin', 'action=move&to=replied&ids=5&ids=6&back=%2Fadmin%2Finquiries%3Fselect%3D1').expect(303);
     assert.equal(res.headers.location, '/admin/inquiries');
     assert.deepEqual(done, ['move:5', 'move:6']);
     assert.deepEqual(JSON.parse(res.headers['x-flash']), { type: 'success', message: '2 moved to Replied.' });
@@ -272,8 +274,10 @@ describe('the bar’s locals', () => {
     assert.deepEqual(admin.move.options.map((o) => o.label), ['New', 'Replied', 'Spam']);
     assert.equal(admin.actions.find((a) => a.value === 'delete').confirm, null, 'a delete with a confirmation page needs no dialog');
     assert.match(admin.actions.find((a) => a.value === 'archive').confirm, /\{count\}/);
+    // R23: the Website editor has no crm.edit, so nothing is offered (before R23 an editor
+    // got Archive without Delete; no role holds crm.edit without data.manage now).
     const editor = bulkBarLocals(req('editor', '/admin/inquiries'), 'messages', { post: '/x', actions: ['move', 'archive', 'delete'] });
-    assert.deepEqual(editor.actions.map((a) => a.value), ['archive'], 'no Delete without data.manage');
+    assert.equal(editor.usable, false, 'a Website editor is offered nothing');
     const viewer = bulkBarLocals(req('viewer', '/admin/inquiries'), 'messages', { post: '/x' });
     assert.equal(viewer.usable, false, 'nothing to offer: no Select more at all');
     assert.throws(() => bulkBarLocals(req('admin', '/admin/inquiries'), 'messages', { post: '/x', actions: ['nuke'] }), /Unknown bulk action/);

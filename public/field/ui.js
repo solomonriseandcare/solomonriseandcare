@@ -88,7 +88,7 @@ export function openSheet(dialog) {
 /**
  * Ask a yes/no question in the shared #confirm dialog. `danger` draws the yes button
  * red (.btn--danger) for Delete and for Sign out with unsent items; every call sets it,
- * so a question after a dangerous one is coral again.
+ * so a question after a dangerous one is the primary colour again.
  * @returns {Promise<boolean>}
  */
 export function ask({ title, message, yes, no, testid = 'confirm', danger = false }) {

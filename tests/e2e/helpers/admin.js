@@ -8,7 +8,7 @@
 //   const { id } = await createProject(admin.page, { name, typeName: 'School / education', … });
 //   await addToFieldTeam(admin.page, id, testUser('field2'));
 //   const { ruleId } = await setSchedule(admin.page, id, { every: 'month' });
-//   const { ruleId: photos } = await addCheckinRow(admin.page, id, { name: 'Quarterly photos', type: 'photos', every: 'three_months' });
+//   const { ruleId: photos } = await addCheckinRow(admin.page, id, { name: 'Quarterly photos', type: 'entry', photos: 1, every: 'three_months' });
 //   await admin.close();
 //
 // Staff screens run in their own desktop context: §1.1 puts US staff on desktops, the
@@ -92,7 +92,8 @@ export async function createProject(page, p) {
   if (p.exactLat) await page.locator('#exactLat').fill(p.exactLat);
   if (p.exactLon) await page.locator('#exactLon').fill(p.exactLon);
   await page.locator('#proj-published').setChecked(p.published ?? true);
-  await submitAndArrive(page, page.locator('.proj-savebar button[type="submit"]'), (url) => /^\/admin\/projects\/\d+$/.test(url.pathname), `Adding the project "${p.name}"`);
+  // The new-project page has Add project and Save as draft (R19): Add project.
+  await submitAndArrive(page, page.locator('.proj-savebar button[name="saveAs"][value="live"]'), (url) => /^\/admin\/projects\/\d+$/.test(url.pathname), `Adding the project "${p.name}"`);
   const id = Number(/\/admin\/projects\/(\d+)$/.exec(new URL(page.url()).pathname)[1]);
   if (p.example ?? true) {
     const { query } = await import('./db.js');
@@ -138,16 +139,26 @@ export async function addToFieldTeam(page, projectId, person) {
 const SCHEDULE_EVERY = { weekly: 'week', monthly: 'month', quarterly: 'three_months', once: 'once' };
 
 /**
+ * R21: the check-in types are Entry and Story; an Entry has Photos needed. The old
+ * 'photos' type (specs written before R21) is an Entry asking for at least one photo.
+ */
+async function chooseType(row, type, photos) {
+  const wantPhotos = type === 'photos' ? Math.max(1, photos ?? 1) : photos;
+  await row.locator('[data-ck-type]').selectOption(type === 'photos' ? 'entry' : type);
+  if (wantPhotos != null && type !== 'story') await row.locator('[data-ck-photos]').fill(String(wantPhotos));
+}
+
+/**
  * The project page's first check-in (Check-ins section, Julian 2026-12-02): how often
- * (and its starting day, its type), then Save.
+ * (and its starting day, its type, its photos needed), then Save.
  * @param {import('@playwright/test').Page} page
  * @param {number} projectId
- * @param {{every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string, type?: 'entry'|'photos'|'story'}} line
+ * @param {{every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string, type?: 'entry'|'story'|'photos', photos?: number}} line
  * @returns {Promise<{ruleId: number}>} the project's first active check-in rule
  */
-export async function setSchedule(page, projectId, { every, startOn, type }) {
+export async function setSchedule(page, projectId, { every, startOn, type, photos }) {
   await openProjectPage(page, projectId);
-  if (type) await page.locator('#ckType-1').selectOption(type);
+  if (type || photos != null) await chooseType(page.locator('[data-ck-row]').first(), type ?? 'entry', photos);
   await page.locator('#ckEvery-1').selectOption(every);
   if (startOn) await page.locator('#ckStart-1').fill(startOn);
   await saveProjectPage(page, projectId, `Setting the first check-in to ${every}`);
@@ -158,18 +169,19 @@ export async function setSchedule(page, projectId, { every, startOn, type }) {
 
 /**
  * The project page's "+ Add a check-in": a new row with its name (the friendly one when
- * left out), type, how often and starting day (today, or the project's start, when left
+ * left out), type (Entry with its photos needed, or Story; 'photos' = an Entry asking for
+ * a photo, R21), how often and starting day (today, or the project's start, when left
  * out), then Save.
  * @param {import('@playwright/test').Page} page
  * @param {number} projectId
- * @param {{name?: string, type: 'entry'|'photos'|'story', every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string}} c
+ * @param {{name?: string, type: 'entry'|'story'|'photos', photos?: number, every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string}} c
  * @returns {Promise<{ruleId: number}>} the new check-in's rule
  */
-export async function addCheckinRow(page, projectId, { name, type, every, startOn }) {
+export async function addCheckinRow(page, projectId, { name, type, photos, every, startOn }) {
   await openProjectPage(page, projectId);
   await page.locator('[data-ck-add]').click();
   const row = page.locator('[data-ck-row]').last();
-  await row.locator('[data-ck-type]').selectOption(type);
+  await chooseType(row, type, photos);
   await row.locator('[data-ck-every]').selectOption(every);
   if (name) await row.locator('[data-ck-name]').fill(name);
   if (startOn) await row.locator('[data-ck-start]').fill(startOn);
