@@ -449,6 +449,23 @@ async function assertCanOpen(trx, problemId, status) {
 }
 
 /**
+ * 422 `closing_day_passed` when a problem is being opened whose applications have
+ * already closed (the last second of its closing day is past). A new problem can't be
+ * created open at all (assertCanOpen: it has no criteria yet), so only a change to
+ * open asks this. `field` is the box the message goes next to: 'status' for the list's
+ * buttons (the message then says where the day is set), 'closesOn' on the edit form.
+ */
+function assertClosesLater(closesAt, field) {
+  if (closesAt && new Date(closesAt).getTime() <= Date.now()) {
+    const message =
+      field === 'closesOn'
+        ? 'This closing day has passed. Set a later one to open the problem for applications.'
+        : 'Its closing day has passed: open the problem and set a later closing day first.';
+    throw new HttpError(422, 'closing_day_passed', message, { field });
+  }
+}
+
+/**
  * The parsed form as open_problems columns. The two days become instants here: the first
  * second of the opening day and the last second of the closing day, both in staff time.
  */
@@ -508,6 +525,10 @@ export async function updateProblem(id, input, opts = {}) {
       await assertPillar(trx, data.pillarId);
       await assertCanOpen(trx, pid, data.status);
       const cols = problemColumns(data, tz);
+      // Changing to Open needs a closing day still ahead (as Publish and Reopen do). A
+      // problem that is already open may be past its day (it closes on its own, DECISIONS
+      // §36), so editing one is never refused for it.
+      if (data.status === 'open' && before.status !== 'open') assertClosesLater(cols.applications_close_at, 'closesOn');
       // Only the columns that really changed are written and audited. Dates compare as
       // instants, money as numbers ("2500" and "2500.00" are the same amount), the rest as
       // plain values. Nothing changed: no write, no audit row, and the flash says so.
@@ -544,8 +565,8 @@ export async function updateProblem(id, input, opts = {}) {
  * Publish, Close, Reopen or Archive from the Open problems list (admin, brief §2.7
  * "draft, publish, close"; final polish R29), one at a time or through Select more
  * (Unarchive is unarchiveProblem, below, which picks closed or draft).
- * Same rules and audit row as updateProblem: opening needs a scoring criterion and both
- * application dates.
+ * Same rules and audit row as updateProblem: opening needs a scoring criterion, both
+ * application dates, and a closing day that has not passed.
  *
  * `opts.from` (Select more) lists the statuses the change may start from, checked under
  * the row lock: from any other status it changes nothing and throws a 409
@@ -573,11 +594,13 @@ export async function setProblemStatus(id, status, opts = {}) {
       }
       await assertCanOpen(trx, pid, next);
       // Publish and Reopen come from list buttons that carry no dates, so the stored dates
-      // must already be there. Note: a closing day already in the past is not refused; the
-      // problem is then "open" but takes no applications (portal.js ACCEPTING).
+      // must already be there, and the closing day must still be ahead: a problem opened
+      // after it would say "open" while the website lists it nowhere and refuses every
+      // application (portal.js ACCEPTING), so the button is refused instead (sweep F3).
       if (next === 'open' && (!before.applications_open_at || !before.applications_close_at)) {
         throw new HttpError(422, 'needs_dates', 'Set the days applications open and close first: open the problem and fill them in.', { field: 'status' });
       }
+      if (next === 'open') assertClosesLater(before.applications_close_at, 'status');
       await trx('open_problems').where({ id: pid }).update({ status: next, updated_at: trx.fn.now() });
       await audit(
         opts.req ?? null,

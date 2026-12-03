@@ -186,3 +186,34 @@ describe('F2: "Add the project and link it" twice at once', () => {
     assert.equal(rows.length, 1);
   });
 });
+
+// ---------------------------------------------------------------------------------
+
+describe('F3: opening a problem after its closing day is refused', () => {
+  test('Reopen after the closing day: 422, the problem stays closed, the list says why', async () => {
+    const p = await problemWithRubric({ closesIn: '-2 days', status: 'closed' });
+    await assert.rejects(board.setProblemStatus(p.id, 'open', { user: admin.user }), (e) => e.status === 422 && e.code === 'closing_day_passed');
+    assert.equal((await db('open_problems').where({ id: p.id }).first('status')).status, 'closed');
+    await form(admin, `/admin/board/problems/${p.id}/status`, { status: 'open' }).expect(303);
+    const list = await page(admin, '/admin/board/problems').expect(200);
+    assert.match(list.text, /closing day has passed/);
+    assert.doesNotMatch(list.text, /Problem is now open for applications/);
+    // A problem whose closing day is ahead still reopens.
+    const ahead = await problemWithRubric({ status: 'closed' });
+    assert.deepEqual(await board.setProblemStatus(ahead.id, 'open', { user: admin.user }), { changed: true });
+  });
+
+  test('the edit form: changing to Open needs a later closing day; an open problem past its day still saves', async () => {
+    const t = await today();
+    const fields = { title: unique('Edit form problem'), summary: 'Short.', details: 'Long.', pillarId: String(pillarId), opensOn: addDays(t, -40), closesOn: addDays(t, -2) };
+    const p = await problemWithRubric({ closesIn: '-2 days', status: 'closed' });
+    await assert.rejects(board.updateProblem(p.id, { ...fields, status: 'open' }, { user: admin.user }), (e) => e.status === 422 && e.code === 'closing_day_passed' && e.details?.field === 'closesOn');
+    assert.equal((await db('open_problems').where({ id: p.id }).first('status')).status, 'closed');
+    // With a later closing day it opens.
+    assert.deepEqual(await board.updateProblem(p.id, { ...fields, closesOn: addDays(t, 7), status: 'open' }, { user: admin.user }), { changed: true });
+    // An open problem past its closing day (the normal state: problems close on their
+    // own, DECISIONS §36) can still be edited.
+    const open = await problemWithRubric({ closesIn: '-2 days', status: 'open' });
+    assert.deepEqual(await board.updateProblem(open.id, { ...fields, title: unique('Renamed'), status: 'open' }, { user: admin.user }), { changed: true });
+  });
+});
