@@ -1,5 +1,8 @@
 // Check-in background job (§12). The schedule rules live in services/checkins.js next
-// to the save-time path, which calls the same per-project generator directly.
+// to the save-time path, which calls the same per-project generator directly. It
+// inserts the coming check-ins of every live project's rules (ON CONFLICT (rule_id,
+// due_date) DO NOTHING, so a rerun adds nothing); "overdue" is never stored, it is
+// worked out from the staff day when v_checkins is read.
 
 import { registerJob } from '../jobs.js';
 import { generateAllCheckins } from '../services/checkins.js';

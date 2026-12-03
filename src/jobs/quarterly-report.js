@@ -6,6 +6,9 @@
 //     deploy, a send cap, "mail not ready" (house rule 19) or failures in a row. The
 //     report's own advisory lock means a loop already running is left alone, and
 //     email_log means nobody gets it twice.
+// The sweep runs first. resumeSending then runs each loop to its end inside this job
+// (about one email a second), so while a long send runs, this job's lock stays held and
+// the next 5-minute run (and so the next sweep) waits until the send stops.
 
 import { registerJob } from '../jobs.js';
 import { resumeSending, sweepStuckDrafts } from '../services/quarterly-reports.js';

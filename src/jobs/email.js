@@ -1,6 +1,10 @@
 // Email background jobs (§12): the weekly staff summary, the 15-minute "entries to
 // review" email, and the email_log retention rule, which lives in services/email.js
 // next to the table's only writer.
+//
+// Each job is a thin call into a service, so tests run the same function directly.
+// None of them throws for an email that could not be delivered: sendEmail records the
+// outcome in email_log and the functions return counts that the job runner logs.
 
 import { registerJob } from '../jobs.js';
 import { pruneEmailLog } from '../services/email.js';
@@ -17,5 +21,7 @@ registerJob('email_log.prune', { every: 'week', day: 'sun', at: '04:00', tz: 'UT
 registerJob('digest.send', { every: 'week', day: 'mon', at: '08:00', tz: 'staff' }, () => sendWeeklySummary());
 
 // Every 15 minutes on the clock: at most one "entries to review" email per person per
-// slot (brief: batched, never one email per entry).
+// slot (brief: batched, never one email per entry). The slot is the quarter hour that
+// just ended (services/notify.js sendEntriesNotice); a slot missed while no instance
+// ran is not caught up (the badge and the Monday summary still show the entries).
 registerJob('notify.entries', { every: 'minutes', step: 15 }, () => sendEntriesNotice());

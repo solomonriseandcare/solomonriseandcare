@@ -8,7 +8,27 @@
 // All of §12: checkins.generate, holidays.refresh, digest.send, invites.expire,
 // email_log.prune and milestones.report_due (src/jobs/board.js, the university board);
 // since the 2026-12 redesign also notify.entries (src/jobs/email.js) and costs.fetch
-// (src/jobs/costs.js).
+// (src/jobs/costs.js); since the final polish also deleted.purge (src/jobs/deleted.js),
+// project_updates.send (src/jobs/project-updates.js) and quarterly_report.send
+// (src/jobs/quarterly-report.js).
+//
+// The full timetable (staff time is the Staff time zone setting, Pacific/Guadalcanal in
+// production):
+//   every 5 minutes        quarterly_report.send   sweep stuck AI drafts, resume sends
+//   every 15 minutes       notify.entries          "entries to review" email
+//   hourly at :00          invites.expire          Activity row for invites that ran out
+//   02:00 staff            checkins.generate       the next 60 days of check-ins
+//   03:00 UTC              holidays.refresh        public holidays (production only)
+//   03:30 UTC              deleted.purge           Recently deleted older than 30 days
+//   06:00 UTC              costs.fetch             AWS costs (when switched on)
+//   07:00 staff            milestones.report_due   university milestone reminders
+//   18:00 staff            project_updates.send    the evening project update emails
+//   Mondays 08:00 staff    digest.send             the weekly summary to staff
+//   Sundays 04:00 UTC      email_log.prune         email_log older than 180 days
+//
+// Who calls this file: server.js (startJobs at boot, stopJobs on SIGTERM) and tests
+// (loadJobs, runJobNow, runHeldForTests). It writes no table itself; the only database
+// work here is the advisory lock (pg_try_advisory_lock / pg_advisory_unlock).
 //
 // Schedules:
 //   { every: 'day',  at: 'HH:MM', tz: 'staff' | 'UTC' | <IANA zone> }
@@ -71,12 +91,15 @@ export function jobLockKey(name) {
   return createHash('sha256').update(`srca.job:${name}`).digest().readBigInt64BE(0).toString();
 }
 
+// "HH:MM" (24-hour) as [hours, minutes]; throws for anything else, so a typo in a
+// job's schedule fails at registerJob (boot), not silently at run time.
 function parseHHMM(at) {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(at ?? '');
   if (!m) throw new Error(`Schedule time must be "HH:MM", got "${at}"`);
   return [Number(m[1]), Number(m[2])];
 }
 
+// Throws for a schedule shape the planner does not understand (see the header).
 function validateSchedule(s) {
   if (s?.every === 'day') parseHHMM(s.at);
   else if (s?.every === 'week') {
@@ -132,6 +155,11 @@ function zonedToUtc(tz, y, mo, d, h, mi) {
   return guess;
 }
 
+/**
+ * The IANA zone a schedule means: its own zone, or for 'staff' the Staff time zone
+ * setting (checked by building a formatter with it, which throws for a bad zone), else
+ * STAFF_TZ. Read at every planning, so a changed setting applies from the next plan.
+ */
 async function resolveTz(tz) {
   if (tz && tz !== 'staff') return tz;
   try {
@@ -276,6 +304,10 @@ export async function runJobNow(name) {
 
 // `after` is the slot just handled, so a timer that fires a millisecond early can
 // never schedule the same slot again.
+// One timer per job: it sleeps until the next slot (or at most an hour, then plans
+// again without running), runs the job under its lock with the minimum hold, then plans
+// the next slot. A job that runs long delays its own next slot on this instance (the
+// timer is only set after the run ends); the other instance finds the lock held.
 function plan(job, after = 0) {
   clearTimeout(timers.get(job.name));
   nextRunAt(job.schedule, Math.max(Date.now(), after))
