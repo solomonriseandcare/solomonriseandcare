@@ -44,13 +44,15 @@
 
 <form method="post" action="/admin/team/help/<%= m.id %>/reply" class="team-help__reply" novalidate data-help-reply data-draft-url="/admin/team/help/<%= m.id %>/draft">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%# The newest reply when this box was drawn: a draft save that arrives after this author has replied since is not kept (a late autosave never brings a sent reply back as a draft). %>
+  <input type="hidden" name="after_reply" value="<%= Math.max(0, ...m.replies.map((r) => Number(r.id) || 0)) %>">
   <div class="field">
     <label class="field__label" for="help-reply">Reply by email to <%= m.email %></label>
     <textarea class="control" id="help-reply" name="body" rows="6" maxlength="5000" required aria-describedby="help-reply-help<%= replyError ? ' help-reply-error' : '' %>"<% if (replyError) { %> aria-invalid="true"<% } %> data-help-draft><%= replyValue %></textarea>
     <p class="field__help" id="help-reply-help">Sent from the team’s address, signed with your name. They can answer by email. A reply you haven’t sent is kept as your draft, which only you can see.</p>
     <% if (replyError) { %><p class="field__error" id="help-reply-error"><%= replyError %></p><% } %>
   </div>
-  <p class="button-row"><button type="submit" class="button button--primary">Send reply</button> <button type="submit" class="button" formaction="/admin/team/help/<%= m.id %>/draft" formnovalidate>Save draft</button> <span class="muted team-help__draft-status" data-draft-status><%= m.draft ? 'Draft saved.' : '' %></span></p>
+  <p class="button-row"><button type="submit" class="button button--primary">Send reply</button> <button type="submit" class="button" formaction="/admin/team/help/<%= m.id %>/draft" formnovalidate>Save draft</button> <span class="muted team-help__draft-status" role="status" aria-live="polite" data-draft-status><%= m.draft ? 'Draft saved.' : '' %></span></p>
 </form>
 
 <% if (m.replies.length) { %>

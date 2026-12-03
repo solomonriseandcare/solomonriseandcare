@@ -19,7 +19,8 @@ import { inventory, sample } from '../helpers/routes.js';
 
 const { app, request, db } = await createTestApp();
 const { LEGACY_HANDLER } = await import('../../src/admin/redirects.js');
-const { can } = await import('../../src/middleware/roles.js');
+const { can, hasRole } = await import('../../src/middleware/roles.js');
+const { GUARD_INFO } = await import('../../src/middleware/auth.js');
 const { NOTIFY_KINDS } = await import('../../src/services/preferences.js');
 const cms = await import('../../src/services/cms.js');
 const { REGISTRY } = await import('../../src/content/registry.js');
@@ -42,10 +43,21 @@ const EDITOR_ALLOWLIST = [
   { match: /^GET \/admin\/guide(\/.*)?$/, reason: 'the Admin guide' },
 ];
 
-/** Inside the allowlisted areas, but refused all the same (admins only). */
+/**
+ * Inside the allowlisted areas, but refused all the same (admins only). Every entry must
+ * be a mounted route ("not mounted" otherwise), so a renamed route cannot drop out of
+ * the walk unnoticed. Beyond these, any allowlisted route whose own guard asks for more
+ * than a Website editor has is walked as a refusal too (guardRefusesEditor below).
+ */
 const MUST_REFUSE = [
   { method: 'POST', path: '/admin/website/key-figures', reason: 'the three impact numbers are settings.manage (D4)' },
+  { method: 'POST', path: '/admin/website/example-projects', reason: 'the example-projects switch is settings.manage (R56, D4)' },
 ];
+/**
+ * MUST_REFUSE routes the web lane adds, not mounted on fp/team. Once a branch mounts one
+ * the test fails and asks for it to be removed here: integration empties this list.
+ */
+const NOT_MOUNTED_ON_THIS_BRANCH = ['POST /admin/website/key-figures', 'POST /admin/website/example-projects'];
 
 /**
  * Routes another lane guards (D4: "each done by the lane that owns the file"). Until
@@ -67,7 +79,16 @@ const label = (r) => `${r.method} ${r.path}`;
 const isApi = (r) => r.path.startsWith('/api/');
 const legacy = (r) => r.handles.some((h) => h[LEGACY_HANDLER]);
 const allowed = (r) => EDITOR_ALLOWLIST.some((a) => a.match.test(label(r)));
-const mustRefuse = (r) => MUST_REFUSE.some((m) => m.method === r.method && m.path === r.path);
+const EDITOR = { roles: ['editor'] };
+/** The route's own guard (requireCan, requireAnyCan, requireRole) refuses a Website editor. */
+const guardRefusesEditor = (r) =>
+  r.handles.some((h) => {
+    const g = h[GUARD_INFO];
+    if (!g) return false;
+    if (g.roles) return !hasRole(EDITOR, ...g.roles);
+    return g.any ? !g.capabilities.some((c) => can(EDITOR, c)) : !g.capabilities.every((c) => can(EDITOR, c));
+  });
+const mustRefuse = (r) => MUST_REFUSE.some((m) => m.method === r.method && m.path === r.path) || guardRefusesEditor(r);
 const pending = (r) => PENDING_OTHER_LANES.some((p) => p.method === r.method && p.path === r.path);
 const adminRoutes = routes.filter((r) => /^\/(api\/)?admin(\/|$)/.test(r.path) && !legacy(r));
 
@@ -110,7 +131,17 @@ describe('a Website editor walking every admin route (D4)', () => {
       assert.ok(adminRoutes.some((r) => a.match.test(label(r))), `${a.match} matches no route any more`);
     }
     for (const p of PENDING_OTHER_LANES) assert.ok(routes.some((r) => r.method === p.method && r.path === p.path), `${p.method} ${p.path} is not a route any more`);
+    for (const m of MUST_REFUSE) {
+      const name = `${m.method} ${m.path}`;
+      const mounted = routes.some((r) => r.method === m.method && r.path === m.path);
+      if (NOT_MOUNTED_ON_THIS_BRANCH.includes(name)) assert.ok(!mounted, `${name} is mounted now: remove it from NOT_MOUNTED_ON_THIS_BRANCH`);
+      else assert.ok(mounted, `${name} (MUST_REFUSE) is not mounted`);
+    }
     assert.ok(adminRoutes.length >= 150, `admin routes: ${adminRoutes.length}`);
+    // The guards say what they ask for (GUARD_INFO), so the walk can tell an admin-only
+    // route inside the allowlist (most admin routes carry such a guard).
+    const byGuard = adminRoutes.filter(guardRefusesEditor).length;
+    assert.ok(byGuard >= 100, `routes whose own guard refuses a Website editor: ${byGuard}`);
   });
 
   test('every /admin and /api/admin route outside the allowlist answers 403', async () => {
@@ -214,7 +245,7 @@ describe('the content API refuses the words of emails without crm.view + website
 // ---------------------------------------------------------------------------------
 // The media rule (D4)
 
-async function makeFieldPhoto(review) {
+async function makeFieldPhoto(review, { people = 'none', keepInternal = true } = {}) {
   const data = randomBytes(64);
   const [m] = await db('media')
     .insert({
@@ -224,9 +255,9 @@ async function makeFieldPhoto(review) {
       height: 600,
       byte_size: data.length,
       sha256: createHash('sha256').update(data).digest('hex'),
-      people_in_photo: 'none',
+      people_in_photo: people,
       review_status: review,
-      keep_internal: true,
+      keep_internal: keepInternal,
     })
     .returning('id');
   await db('media_blobs').insert({ media_id: m.id, data, thumb: data });
@@ -242,6 +273,54 @@ describe('a Website editor and field photos (D4: /media/:id)', () => {
     await admin.client.get(`/media/${id}`).expect(200);
     const approved = await makeFieldPhoto('approved');
     await editor.client.get(`/media/${approved}`).expect(200);
+  });
+});
+
+// The library API (/api/admin/media/:id, allowlisted for the Website's pictures) keeps
+// the same rule as /media/:id, and leaves a field photo's people and record to those
+// who review entries (team review, findings 10 and 12). The fix is in files no lane
+// owns (src/services/media.js, src/routes/api/admin/media.js): team-requests.md item 12,
+// with the patch in NOTES/lanes/team-media-guards.patch, which also removes these todos.
+const MEDIA_FIX = 'integration: apply NOTES/lanes/team-media-guards.patch (team-requests 12), which removes this todo';
+
+describe('a Website editor and field photos through the library API (D4)', () => {
+  const api = (s, method, url) => s.client[method](url).set('X-CSRF-Token', s.token);
+  const usable = async (id) => Boolean(await db('v_media_public_usable').where({ media_id: id }).first());
+
+  test('a photo waiting for review (or rejected) is not there for a Website editor: read, change and delete answer 404, and it stays in its entry', { todo: MEDIA_FIX }, async () => {
+    for (const review of ['pending', 'rejected']) {
+      const id = await makeFieldPhoto(review);
+      await api(editor, 'get', `/api/admin/media/${id}`).expect(404);
+      await api(editor, 'patch', `/api/admin/media/${id}`).send({ caption: 'edited by a website editor', peopleInPhoto: 'none' }).expect(404);
+      await api(editor, 'delete', `/api/admin/media/${id}`).expect(404);
+      const row = await db('media').where({ id }).first('caption', 'deleted_at');
+      assert.deepEqual([row.caption, row.deleted_at], [null, null], review);
+      const seen = await api(admin, 'get', `/api/admin/media/${id}`).expect(200);
+      assert.equal(seen.body.item.reviewStatus, review);
+    }
+  });
+
+  test('who is in a field photo is the reviewers’ call: a Website editor cannot re-mark “Yes, people” as “Nobody” and make it public', { todo: MEDIA_FIX }, async () => {
+    const id = await makeFieldPhoto('approved', { people: 'yes', keepInternal: false });
+    assert.equal(await usable(id), false, 'people and no consent: not public');
+    await request.get(`/media/${id}`).expect(404);
+    const res = await api(editor, 'patch', `/api/admin/media/${id}`).send({ peopleInPhoto: 'none' });
+    assert.equal(res.status, 403);
+    assert.equal((await db('media').where({ id }).first('people_in_photo')).people_in_photo, 'yes');
+    assert.equal(await usable(id), false, 'still not public');
+    await request.get(`/media/${id}`).expect(404);
+    // Its words are still the Website editor's to fix.
+    await api(editor, 'patch', `/api/admin/media/${id}`).send({ caption: 'A caption' }).expect(200);
+    // An admin may decide it.
+    await api(admin, 'patch', `/api/admin/media/${id}`).send({ peopleInPhoto: 'none' }).expect(200);
+    assert.equal(await usable(id), true);
+  });
+
+  test('a field photo is part of a visit’s record: a Website editor cannot delete one, even approved and unused', { todo: MEDIA_FIX }, async () => {
+    const id = await makeFieldPhoto('approved');
+    await api(editor, 'delete', `/api/admin/media/${id}`).expect(403);
+    assert.equal((await db('media').where({ id }).first('deleted_at')).deleted_at, null);
+    await api(admin, 'delete', `/api/admin/media/${id}`).expect(200);
   });
 });
 

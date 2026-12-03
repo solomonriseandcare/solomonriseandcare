@@ -171,12 +171,19 @@ const optional = (schema) => z.preprocess(single, schema.optional());
 export const OWN_ENTRY_FILTER = 'flag:own-entry';
 export const OWN_ENTRY_LABEL = 'Approved their own entry';
 
-/** "approved an entry they sent themselves" and its kin, by action (R54). */
-export function ownEntryWords(action) {
-  if (action === 'report.approve') return 'approved an entry they sent themselves';
+/**
+ * "approved an entry they sent themselves" and its kin, by action (R54). Confirming a
+ * field story (Projects → Stories) is written as report.approve too, the one that
+ * records the consent it was confirmed with (after.consentRecordId; projects lane,
+ * reports.js confirmFieldStory): `story` says so. A plain approve may also carry a
+ * storyId (a story drafted from the entry), so that key does not tell them apart.
+ * @param {string} action
+ * @param {{story?: boolean}} [opts]
+ */
+export function ownEntryWords(action, { story = false } = {}) {
+  if (action === 'report.approve') return story ? 'confirmed a story from an entry they sent themselves' : 'approved an entry they sent themselves';
   if (action === 'media.review') return 'decided on a photo in an entry they sent themselves';
   if (action === 'report.staff_edit') return 'corrected an entry they sent themselves';
-  if (String(action).startsWith('story.')) return 'confirmed a story from an entry they sent themselves';
   return 'acted on an entry they sent themselves';
 }
 
@@ -185,16 +192,34 @@ export function ownEntryWords(action) {
 // in the staff time zone, the newest, with how many there were.
 // (Written with "in (…)" so tests/api/activity.test.js's scan for written actions does
 // not read this SQL as code that writes one.)
-const UNKNOWN_EMAIL_SQL = `a.action in ('auth.login_failure') and a.reason in ('unknown account') and a.entity_id is null`;
-const SAME_UNKNOWN_GROUP = `b.action in ('auth.login_failure') and b.reason in ('unknown account') and b.entity_id is null
-  and b.ip_hash is not distinct from a.ip_hash and (b.at at time zone ?)::date = (a.at at time zone ?)::date`;
+//
+// One pass over the unknown-email rows, never a subquery per row and never a join the
+// planner could turn into one (R27 review: after a bot flood a correlated EXISTS read
+// every later try for each try, so the page grew with the square of the flood and timed
+// out; a join to the collapsed set did the same as a nested loop whenever the table's
+// statistics had not caught up with the flood). The list reads `audit_log as a` as two
+// parts: every row that is not an unknown-email try, and, from those tries, the newest
+// of each place and day (DISTINCT ON) with that group's size (a window count, taken
+// before DISTINCT ON) as unknown_tries. A missing ip_hash is a place of its own ('' is
+// never a hash). The filters apply to both parts, after the grouping.
+const UNKNOWN_X = `x.action in ('auth.login_failure') and x.reason in ('unknown account') and x.entity_id is null`;
+const COLLAPSED_AUDIT_LOG_SQL = `(
+  select x.*, null::int as unknown_tries from audit_log x where not coalesce(${UNKNOWN_X}, false)
+  union all
+  (select distinct on (coalesce(x.ip_hash, ''), (x.at at time zone p.tz)::date) x.*,
+          count(*) over (partition by coalesce(x.ip_hash, ''), (x.at at time zone p.tz)::date)::int as unknown_tries
+     from audit_log x cross join (select ?::text as tz) p
+    where ${UNKNOWN_X}
+    order by coalesce(x.ip_hash, ''), (x.at at time zone p.tz)::date, x.at desc, x.id desc)
+) as a`;
 
-/** Leave out every unknown-email try but the newest of its place and day. */
-function collapseUnknownEmails(qb, timeZone) {
-  return qb.whereRaw(
-    `not (${UNKNOWN_EMAIL_SQL} and exists (select 1 from audit_log b where ${SAME_UNKNOWN_GROUP} and (b.at > a.at or (b.at = a.at and b.id > a.id))))`,
-    [timeZone, timeZone],
-  );
+/**
+ * The list's query before paging: the audit log with unknown-email tries collapsed
+ * (one per place and day, `a.unknown_tries` their count), then `filters` (already
+ * parsed). Exported for the plan check in tests/api/auth-final-polish.test.js.
+ */
+export function activityListQuery(filters, timeZone) {
+  return applyActivityFilter(db.from(db.raw(COLLAPSED_AUDIT_LOG_SQL, [timeZone])), filters, timeZone);
 }
 
 const WHO_MESSAGE = 'Choose a person from the list.';
@@ -528,12 +553,12 @@ export async function listActivity(filters, { page = 1, timeZone, pageSize = ACT
   const scope = user === undefined ? 'all' : scopeFor(user);
   if (!scope) return { total: 0, page: 1, pageCount: 1, rows: [] };
   const f = scope === 'website' ? { group: 'website' } : filters;
-  const base = collapseUnknownEmails(applyActivityFilter(db('audit_log as a'), f, tz), tz);
+  const base = activityListQuery(f, tz);
   const { n } = await base.clone().count({ n: '*' }).first();
   const total = Number(n);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Number(page) || 1), pageCount);
-  const rows = await listRows(base, pageSize, (current - 1) * pageSize, tz);
+  const rows = await listRows(base, pageSize, (current - 1) * pageSize);
   return { total, page: current, pageCount, rows };
 }
 
@@ -582,7 +607,7 @@ async function emailBlockIds(rows) {
 const STORED_NAME_SQL = `nullif(btrim(coalesce(a.after->>'label', a.before->>'label', a.after->>'name', a.before->>'name', a.after->>'title', a.before->>'title')), '') as stored_name`;
 
 /** One page of list rows, newest first, in plain words (never before, after or ip_hash beyond the item's name). */
-async function listRows(qb, limit, offset, timeZone = 'UTC') {
+async function listRows(qb, limit, offset) {
   const rows = await qb
     .leftJoin('users as u', 'u.id', 'a.actor_user_id')
     .orderBy([
@@ -608,8 +633,10 @@ async function listRows(qb, limit, offset, timeZone = 'UTC') {
       db.raw(STORED_NAME_SQL),
       // R54: whether this was an admin's decision on their own entry (one flag only).
       db.raw("coalesce(a.after ->> 'ownEntry' = 'true', false) as own_entry"),
+      // R54: a field story confirmed (with its consent record), not a plain approve.
+      db.raw("(a.after ->> 'consentRecordId') is not null as own_story"),
       // R27: how many unknown-email tries this row stands for (its place and day).
-      db.raw(`case when ${UNKNOWN_EMAIL_SQL} then (select count(*)::int from audit_log b where ${SAME_UNKNOWN_GROUP}) end as unknown_tries`, [timeZone, timeZone]),
+      'a.unknown_tries',
     );
   const [titles, emailBlocks] = await Promise.all([itemTitles(rows), emailBlockIds(rows)]);
   return rows.map((r) => {
@@ -628,7 +655,7 @@ async function listRows(qb, limit, offset, timeZone = 'UTC') {
       action: r.action,
       // R54: "Ana Admin approved an entry they sent themselves".
       ownEntry: Boolean(r.own_entry),
-      what: r.own_entry ? `${actor.text} ${ownEntryWords(r.action)}` : what.label,
+      what: r.own_entry ? `${actor.text} ${ownEntryWords(r.action, { story: r.own_story })}` : what.label,
       repeatText: tries > 1 ? `${tries} tries with an email that is not an account, from the same place this day (shown once)` : null,
       known: what.known,
       item: itemText(r.entity_type, r.entity_id),

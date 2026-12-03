@@ -187,17 +187,27 @@ export function requireAuth(req, res, next) {
 }
 
 /**
+ * What a guard below asks for, readable from the handler itself (`handler[GUARD_INFO]`:
+ * `{roles}` or `{capabilities, any}`). Only tests read it: editor-guards.test.js walks
+ * every route a Website editor may open and expects 403 wherever a route's own guard
+ * asks for more than the role has, so an admin-only route added inside the Website's
+ * addresses is checked the day it is added.
+ */
+export const GUARD_INFO = Symbol.for('srca.guardInfo');
+const tagged = (handler, info) => Object.defineProperty(handler, GUARD_INFO, { value: Object.freeze(info) });
+
+/**
  * Requires at least one of the roles. Not signed in → as requireAuth; signed in
  * without the role → 403 (page or JSON).
  * @param {...string} roles role keys from ROLES in roles.js
  * @returns {import('express').RequestHandler}
  */
 export function requireRole(...roles) {
-  return (req, res, next) => {
+  return tagged((req, res, next) => {
     if (!req.user) return deny(req, res, next, 401);
     if (!hasRole(req.user, ...roles)) return deny(req, res, next, 403, { roles });
     next();
-  };
+  }, { roles });
 }
 
 /**
@@ -209,11 +219,11 @@ export function requireCan(capability) {
   // Resolve the name once at startup: an unknown capability throws here, when the
   // route file loads, instead of on the first request.
   can(null, capability);
-  return (req, res, next) => {
+  return tagged((req, res, next) => {
     if (!req.user) return deny(req, res, next, 401);
     if (!can(req.user, capability)) return deny(req, res, next, 403, { capabilities: [capability] });
     next();
-  };
+  }, { capabilities: [capability], any: false });
 }
 
 /**
@@ -224,11 +234,11 @@ export function requireCan(capability) {
 export function requireAnyCan(...capabilities) {
   if (!capabilities.length) throw new Error('requireAnyCan needs at least one capability');
   for (const c of capabilities) can(null, c);
-  return (req, res, next) => {
+  return tagged((req, res, next) => {
     if (!req.user) return deny(req, res, next, 401);
     if (!capabilities.some((c) => can(req.user, c))) return deny(req, res, next, 403, { capabilities });
     next();
-  };
+  }, { capabilities, any: true });
 }
 
 /**

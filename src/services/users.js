@@ -283,8 +283,10 @@ export async function authenticate(email, password, req) {
         reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
         actorLabel: 'system',
       });
-      // Final polish R27: the owner and the admins hear of every lockout.
-      await sendSignInAlert(row.id, { kind: 'lockout', reason: 'password', until });
+      // Final polish R27: the owner and the admins hear of every lockout. Not awaited:
+      // the emails (one to the owner, one per admin) must not hold the answer, or its
+      // delay would tell a real account from an unknown email (the !row path sends none).
+      void sendSignInAlert(row.id, { kind: 'lockout', reason: 'password', until });
     }
     return { ok: false };
   }
@@ -568,12 +570,13 @@ export async function failAttempt(userId, req, reason, attempt) {
       reason: `${MAX_FAILED_LOGINS} failed attempts`,
       actorLabel: 'system',
     });
-    // Final polish R27: the owner and the admins hear of every lockout.
-    await sendSignInAlert(userId, { kind: 'lockout', reason: 'code', until: row.locked_until });
+    // Final polish R27: the owner and the admins hear of every lockout (not awaited, like
+    // the password lockout's: the answer never waits on 1 + N emails).
+    void sendSignInAlert(userId, { kind: 'lockout', reason: 'code', until: row.locked_until });
   } else if (attempt) {
     // A wrong code (or recovery code) after the right password: someone may know the
     // password. Not on a lockout, which sends its own alert.
-    await sendSignInAlert(userId, { kind: 'wrong_code' });
+    void sendSignInAlert(userId, { kind: 'wrong_code' });
   }
   return { locked };
 }
@@ -609,6 +612,7 @@ export async function recentSignInAlerts(userId) {
  */
 export function sendSignInAlert(userId, alert) {
   // One at a time per account on this instance, so a burst of tries counts the cap right.
+  // Callers do not await it (the sign-in answer must not wait on email); it never rejects.
   const key = String(userId);
   const run = (alertQueue.get(key) ?? Promise.resolve()).then(() => deliverSignInAlert(userId, alert));
   const tail = run.catch(() => {});
@@ -616,7 +620,15 @@ export function sendSignInAlert(userId, alert) {
   tail.then(() => {
     if (alertQueue.get(key) === tail) alertQueue.delete(key);
   });
-  return run;
+  return tail;
+}
+
+/**
+ * Wait until every security alert this instance has started is done (sent, capped or
+ * failed). For tests, which check email_log after a sign-in answer that no longer waits.
+ */
+export async function settleSignInAlerts() {
+  while (alertQueue.size) await Promise.all([...alertQueue.values()]);
 }
 
 async function deliverSignInAlert(userId, { kind, reason = 'password', until = null }) {
