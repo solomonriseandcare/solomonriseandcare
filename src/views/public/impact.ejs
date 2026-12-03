@@ -35,6 +35,10 @@
 <% if (cards.length === 0) { -%>
     <%- cms.text('impact.projects.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
 <% } else { -%>
+<%# The tag filter: plain links (?tag=<slug>#our-work), so it works without JavaScript;
+    impact.js intercepts the clicks, toggles `hidden` on the cards, moves
+    aria-current and updates the address with history.replaceState. Left out when
+    there is only "All" (no project carries a tag). -%>
 <% if (chips.length > 1) { -%>
     <nav class="impact-filter" aria-label="<%= cms.value('impact.projects.filter_label') %>">
       <ul class="pill-row">

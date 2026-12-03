@@ -54,6 +54,8 @@
   </p>
 </section>
 
+<%# The two public figures, read-only. figures is null for an example business while
+    example data is off, because the public page would not show it either. -%>
 <section class="panel admin-section" aria-labelledby="figures-title">
   <h2 id="figures-title">Numbers on the website</h2>
   <p>These come only from approved field entries with business numbers, so they can’t be typed in here. To change them, field staff send new numbers from the field app, and you approve them in Projects → To review.</p>
@@ -115,6 +117,10 @@
   <% } %>
 </section>
 
+<%# The versioned text. The photo list holds only pictures the public may see; a photo
+    chosen earlier that is no longer usable (consent withdrawn) stays selected as its
+    own option, so saving does not silently drop it, and the public page simply
+    leaves it out. -%>
 <section class="admin-section" aria-labelledby="text-title">
   <h2 id="text-title">Name, description and photo</h2>
   <% if (canEdit) { %>
@@ -187,5 +193,9 @@
 </section>
 <% } %>
 
+<%# "See earlier versions" (§8.5), shared with stories: Restore copies an earlier
+    version into a new draft, which still has to be published. public/js/admin/stories.js
+    adds the "42 of 120 characters" counters to the fields marked data-count-max (the
+    server checks every limit again). -%>
 <%- include('../stories/_versions', { versions, hasDraft: business.hasUnpublishedChanges, canRestore: canEdit, restoreBase: `${base}/restore`, liveLabel: business.isPublished ? 'On the website' : 'Last published' }) %>
 <script type="module" src="<%= asset('/js/admin/stories.js') %>"></script>
