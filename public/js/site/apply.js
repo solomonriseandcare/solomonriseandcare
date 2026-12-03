@@ -12,6 +12,20 @@
 //  - a second click on Send while the first is on its way is ignored.
 // Loaded as a module (deferred), so the forms are parsed when this runs; no inline
 // code (CSP, §15).
+//
+// Where it runs: the application page of an open problem (views/public/
+// universities-apply.ejs, only while the problem accepts applications) and an
+// applicant's private portal page (only when a milestone can take a report);
+// src/routes/site/universities.js adds it to those pages' scripts. The server stays
+// the judge: everything checked here is checked again there, so a visitor who turns
+// this off loses only the early messages. This file sends nothing itself; the browser
+// submits the form as usual.
+//
+// The page passes its settings as JSON in <script type="application/json"> (CSP-safe):
+//   #apply-config   usCode, maxSummary, maxTeam, maxBytes, dateMin, dateMax,
+//                   submission (a finished-work submission, not a funding application)
+//                   and messages ({key, text} per problem, the CMS words)
+//   #report-config  maxBody, maxFiles, maxBytes, types, messages
 
 const applyForm = document.querySelector('form[data-apply-form]');
 const applyConfig = document.getElementById('apply-config');
@@ -33,6 +47,8 @@ if (reportConfig) {
  */
 function showProblems(form, problems, messages, idOf) {
   const summary = form.querySelector('[data-error-summary]');
+  // Every field's message slot is updated, so a problem fixed since the last try is
+  // cleared along with its aria-invalid and its aria-describedby link.
   for (const el of form.querySelectorAll('[data-error-for]')) {
     const name = el.dataset.errorFor;
     const message = problems[name] ? messages[problems[name]] : null;
@@ -78,6 +94,8 @@ function showProblems(form, problems, messages, idOf) {
   }
   summary.append(title, list);
   summary.setAttribute('aria-labelledby', title.id);
+  // The summary is focusable (tabindex="-1" in the markup), so a screen reader reads
+  // the list at once and a keyboard user can follow its links to each field.
   summary.focus();
 }
 
@@ -99,6 +117,15 @@ function guardDoubleSubmit(form) {
 // ---------------------------------------------------------------------------------
 // The application form
 
+/**
+ * The application form: the US state list, checks on Send, and the double-submit
+ * guard. The checks mirror the server's (src/routes/site/universities.js and
+ * services/portal.js): required boxes, an email shape, a team size of 1 to maxTeam, an
+ * amount with at most two decimals ("US$1,200" is accepted), plausible start and end
+ * days, a PDF under maxBytes, and the consent box.
+ * @param {HTMLFormElement} form
+ * @param {object} config the #apply-config JSON
+ */
 function enhanceApply(form, config) {
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
@@ -113,6 +140,8 @@ function enhanceApply(form, config) {
   form.noValidate = true;
 
   const stateField = form.querySelector('[data-show-when-country]');
+  // Show the state list only for the country named in data-show-when-country (the
+  // United States). Run once at start too, for a form drawn again with a country set.
   function applyCountry() {
     if (!stateField) return;
     const shown = value('country') === stateField.dataset.showWhenCountry;
@@ -127,6 +156,7 @@ function enhanceApply(form, config) {
   form.elements.namedItem('country')?.addEventListener('change', applyCountry);
   applyCountry();
 
+  // field name -> message name (a key of config.messages), for each problem found.
   function problems() {
     const out = {};
     for (const name of ['name', 'team_name', 'university', 'program', 'proposal_summary']) if (!value(name)) out[name] = name;
@@ -148,11 +178,13 @@ function enhanceApply(form, config) {
       const start = value('proposed_start');
       const end = value('proposed_end');
       // The server's range too (portal.DATE_RANGE): a typed "0202" is a typo, not a plan.
+      // 'YYYY-MM-DD' strings compare correctly as text, so no Date (and no time zone).
       const plausible = (day) => DAY.test(day) && day >= config.dateMin && day <= config.dateMax;
       if (!plausible(start)) out.proposed_start = 'proposed_start';
       if (!plausible(end) || (plausible(start) && end < start)) out.proposed_end = 'proposed_end';
       if (!file) out.proposal = 'proposal';
     }
+    // A quick look at the type or name only; the server reads the file's own bytes.
     if (file && !(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) out.proposal = 'proposal_type';
     else if (file && file.size > config.maxBytes) out.proposal = 'proposal_size';
     if (!form.elements.namedItem('consent')?.checked) out.consent = 'consent';
@@ -205,10 +237,20 @@ async function withoutMetadata(file) {
   return blob ? new File([blob], file.name, { type: file.type, lastModified: file.lastModified }) : file;
 }
 
+/**
+ * One progress-report form on the applicant's portal: chosen photos are redrawn
+ * without metadata as soon as they are picked (Send is disabled meanwhile), then the
+ * text and files are checked on Send. Where DataTransfer is missing (very old
+ * browsers) the photos go as chosen and the server's metadata check decides.
+ * @param {HTMLFormElement} form
+ * @param {object} config the #report-config JSON
+ */
 function enhanceReport(form, config) {
   const input = form.querySelector('input[type="file"]');
   const body = form.querySelector('textarea[name="body"]');
   const submit = form.querySelector('button[type="submit"]');
+  // Each milestone's form has its own id prefix ("report-12-files" -> "report-12"), so
+  // several forms on one page never share an id.
   const prefix = input?.id.replace(/-files$/, '') ?? '';
   const idOf = (name) => `${prefix}-${name}`;
   form.noValidate = true;
@@ -220,10 +262,13 @@ function enhanceReport(form, config) {
     if (submit) submit.disabled = true;
     preparing = Promise.all(chosen.map(withoutMetadata))
       .then((files) => {
+        // A file input's list can only be replaced with a FileList, and DataTransfer
+        // is the one way to build one. Setting it fires no change event (no loop).
         const dt = new DataTransfer();
         for (const f of files) dt.items.add(f);
         input.files = dt.files;
       })
+      // A failure keeps the originals; the server then explains any metadata refusal.
       .catch(() => {})
       .finally(() => {
         preparing = null;

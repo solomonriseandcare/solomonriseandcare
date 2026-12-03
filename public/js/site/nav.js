@@ -10,6 +10,13 @@
 //  - at ≤ 760 px, "Menu" opens a full-height panel that traps focus until closed.
 // Loaded as a module on every public page, so it runs after the HTML is parsed and
 // needs no inline handlers (CSP, §15).
+//
+// What it looks for in the top bar: [data-site-top] (the header), [data-site-nav] (the
+// menu list, also the phone panel), [data-nav-item] (a menu entry that may hold a
+// submenu), [data-nav-toggle] (its chevron button), [data-nav-open]/[data-nav-close]
+// (the phone "Menu" and close buttons) and the no-JS links they replace. It talks to no
+// server. State lives in classes (is-open on an item or the panel, nav-open on <html>)
+// that site.css styles, and in aria-expanded on each button.
 
 const OPEN_DELAY = 120;
 const CLOSE_DELAY = 300;
@@ -37,6 +44,10 @@ const hasKeyboardFocus = (el) => el.matches(KEYBOARD_FOCUS) || el.querySelector(
 const header = document.querySelector('[data-site-top]');
 if (header) initTopBar(header);
 
+/**
+ * Wire the top bar: menus, hover, focus, Escape and the phone panel.
+ * @param {HTMLElement} header the [data-site-top] element
+ */
 function initTopBar(header) {
   const nav = header.querySelector('[data-site-nav]');
   const openButton = header.querySelector('[data-nav-open]');
@@ -49,6 +60,8 @@ function initTopBar(header) {
   if (closeButton) closeButton.hidden = false;
 
   const items = [...nav.querySelectorAll('[data-nav-item]')];
+  // Per menu: its pending hover timer, and what opened it. "by" decides who may close
+  // it: only a menu hover opened is closed by the pointer leaving.
   /** @type {Map<HTMLElement, {timer: number|undefined, by: 'hover'|'focus'|'toggle'|null}>} */
   const state = new Map(items.map((item) => [item, { timer: undefined, by: null }]));
 
@@ -64,6 +77,8 @@ function initTopBar(header) {
     s.timer = undefined;
   }
 
+  // Open or close one menu: the class, aria-expanded on its chevron and who opened it.
+  // Any pending hover timer is cancelled first, so a late timer can't undo this.
   function setOpen(item, open, by = 'toggle') {
     clearTimer(item);
     const s = state.get(item);
@@ -154,6 +169,7 @@ function initTopBar(header) {
     if (event.key !== 'Escape') return;
     const focused = document.activeElement;
     // The innermost open menu that holds focus: close it and put focus on its button.
+    // Sorted so a menu nested inside another comes first (the innermost one).
     const holder = items
       .filter((item) => isOpen(item) && item.contains(focused))
       .sort((a, b) => (a.contains(b) ? 1 : b.contains(a) ? -1 : 0))[0];
@@ -173,15 +189,22 @@ function initTopBar(header) {
   });
 
   // --- Phone panel -------------------------------------------------------------------
+  // The elements this script made inert, so closing gives back exactly those and never
+  // un-inerts something another script made inert.
   let inertened = [];
   const panelOpen = () => nav.classList.contains('is-open');
 
+  // What Tab can reach inside the panel: links and enabled buttons that are shown
+  // (getClientRects is empty for anything display: none, such as a collapsed group).
   function focusables() {
     return [...nav.querySelectorAll('a[href], button:not([disabled])')].filter(
       (el) => !el.hidden && el.getClientRects().length > 0,
     );
   }
 
+  // Open the phone panel: mark it open, lock the page behind it (nav-open on <html>,
+  // site.css stops it scrolling), make everything else inert, and focus the close
+  // button so a screen reader starts inside the panel.
   function openPanel() {
     nav.classList.add('is-open');
     openButton?.setAttribute('aria-expanded', 'true');
@@ -196,6 +219,8 @@ function initTopBar(header) {
     (closeButton ?? focusables()[0])?.focus();
   }
 
+  // Close the phone panel and undo openPanel. Focus goes back to "Menu" unless the
+  // panel closed because a link was followed (focus then belongs to the new target).
   function closePanel({ restoreFocus = true } = {}) {
     if (!panelOpen()) return;
     nav.classList.remove('is-open');

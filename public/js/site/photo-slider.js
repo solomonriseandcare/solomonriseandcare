@@ -3,7 +3,14 @@
 // adds the previous and next arrows and the "{n} of {total}" count, keeps them in step
 // with swiping and scrolling, and lets the left and right arrow keys move between photos
 // while the row has focus.
+//
+// Where it runs: the public project page (views/public/project.ejs loads it as a
+// module). It finds [data-slider] (the photos) and [data-carousel] (the field updates)
+// and their parts by data attributes, and sends nothing to the server. The controls are
+// hidden in the markup and shown here, so a visitor without JavaScript never sees
+// arrows that do nothing.
 
+// Read once: with reduced motion asked for, every scroll jumps instead of gliding.
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 for (const root of document.querySelectorAll("[data-slider]")) {
@@ -13,12 +20,15 @@ for (const root of document.querySelectorAll("[data-slider]")) {
   const prev = root.querySelector("[data-slider-prev]");
   const next = root.querySelector("[data-slider-next]");
   const count = root.querySelector("[data-slider-count]");
+  // One photo needs no arrows: the slider stays a plain picture.
   if (slides.length < 2 || !controls || !prev || !next) continue;
   controls.hidden = false;
   root.classList.add("slider--ready");
 
+  // The count's wording comes from the CMS through data-template ("{n} of {total}").
   const template = count?.dataset.template ?? "{n} of {total}";
   let current = 0;
+  // Record which photo is showing and update the arrows and the count; no scrolling.
   const show = (i) => {
     current = Math.max(0, Math.min(slides.length - 1, i));
     // aria-disabled, not disabled: a button that disables itself while focused would drop
@@ -27,6 +37,7 @@ for (const root of document.querySelectorAll("[data-slider]")) {
     next.setAttribute("aria-disabled", String(current === slides.length - 1));
     if (count) count.textContent = template.replace("{n}", String(current + 1)).replace("{total}", String(slides.length));
   };
+  // Scroll the row to photo i (clamped to the ends), then record it.
   const go = (i) => {
     const target = Math.max(0, Math.min(slides.length - 1, i));
     track.scrollTo({ left: slides[target].offsetLeft - track.offsetLeft, behavior: reduce ? "auto" : "smooth" });
@@ -40,6 +51,9 @@ for (const root of document.querySelectorAll("[data-slider]")) {
     else if (e.key === "ArrowLeft") { e.preventDefault(); go(current - 1); }
   });
   // Swiping or scrolling the row by hand updates the count once it settles.
+  // The photo in view is worked out from the scroll position, since CSS shows one photo
+  // per row width; waiting 80 ms after the last scroll event avoids updating on every
+  // frame of a swipe.
   let timer = 0;
   track.addEventListener("scroll", () => {
     clearTimeout(timer);
@@ -56,6 +70,8 @@ for (const root of document.querySelectorAll("[data-carousel]")) {
   const prev = root.querySelector("[data-carousel-prev]");
   const next = root.querySelector("[data-carousel-next]");
   if (!track || !controls || !prev || !next) continue;
+  // Hide the arrows when every card fits, and mark an arrow disabled at its end. The
+  // 2 px slack absorbs sub-pixel scroll positions.
   const update = () => {
     const max = track.scrollWidth - track.clientWidth;
     controls.hidden = max <= 2;
@@ -63,6 +79,7 @@ for (const root of document.querySelectorAll("[data-carousel]")) {
     prev.setAttribute("aria-disabled", String(track.scrollLeft <= 2));
     next.setAttribute("aria-disabled", String(track.scrollLeft >= max - 2));
   };
+  // Move by as many whole cards as fit in view (at least one), so no card is skipped.
   const step = (dir) => {
     const card = track.firstElementChild;
     const gap = parseFloat(getComputedStyle(track).columnGap) || 0;

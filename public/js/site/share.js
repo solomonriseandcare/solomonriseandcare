@@ -15,9 +15,30 @@
 //   - Facebook and LinkedIn take no words from a website: a small window says so and
 //     offers Copy caption beside the button that opens the platform.
 // No social scripts, SDKs or pixels; nothing leaves the page but the visitor's click.
+//
+// Where it runs: every public page (layouts/public.ejs loads it as a module), on each
+// [data-share] section: the footer's (partials/public/footer-share.ejs) and the share
+// page's. It finds everything by data attributes inside that section:
+//   script[data-share-data]       JSON from the server: link, caption and the CMS
+//                                 words for the status lines (linkCopied, captionCopied,
+//                                 captionCopiedShort)
+//   [data-share-status]           a live region for "Link copied" and the like
+//   [data-share-dialog]           one <dialog>, filled from a <template> per platform
+//   [data-share-copy]             Copy link (hidden until the Clipboard API is known)
+//   [data-share-flyer=<platform>] Instagram and TikTok links, swapped for buttons
+//   [data-share-note=<platform>]  Facebook and LinkedIn links, which first show a note
+// It sends nothing to SRCA's server except, where files can be shared, a same-origin
+// GET for each flyer image.
 
+// A platform name used to build a CSS selector: lower-case letters only, so a changed
+// data attribute can't inject selector syntax.
 const PLATFORM = /^[a-z]{1,20}$/;
 
+/**
+ * Wire one share section. Does nothing when the section has no data or the JSON is
+ * broken, so the plain links keep working.
+ * @param {HTMLElement} root a [data-share] element
+ */
 function setup(root) {
   const dataEl = root.querySelector('script[data-share-data]');
   if (!dataEl) return;
@@ -38,6 +59,7 @@ function setup(root) {
       el.textContent = words;
     });
   };
+  // Copy text; false when the browser refuses (no permission, or not a secure page).
   const copy = async (text) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -59,6 +81,9 @@ function setup(root) {
   }
 
   // The flyers, fetched before any click.
+  // files: flyer URL -> File once fetched; null while the fetch runs (so a second
+  // trigger doesn't fetch it again); the entry is removed if the fetch fails, so a
+  // later trigger can try again.
   const files = new Map();
   const prefetch = async (button) => {
     const src = button.dataset.flyerSrc;
@@ -75,6 +100,10 @@ function setup(root) {
   };
   const canShareFiles = typeof navigator.canShare === 'function' && typeof navigator.share === 'function';
 
+  // Show the platform's note in the modal dialog: its <template> is copied in, its
+  // buttons wired, focus moved to the dialog's heading, and on close focus returns to
+  // the button that opened it (WCAG 2.4.3). Returns false when there is no dialog or
+  // template, and the caller then follows the plain link instead.
   const openDialog = (platform, opener) => {
     if (!dialog || !PLATFORM.test(platform)) return false;
     const template = root.querySelector(`template[data-share-template="${platform}"]`);
@@ -90,6 +119,8 @@ function setup(root) {
     dialog.querySelector('h2')?.focus();
     return true;
   };
+  // A click on the backdrop lands on the <dialog> element itself: close it. Escape is
+  // handled by the browser's own modal dialog.
   dialog?.addEventListener('click', (e) => {
     if (e.target === dialog) dialog.close();
   });
@@ -105,6 +136,8 @@ function setup(root) {
     };
     root.addEventListener('focusin', fetchAll, { once: true });
     root.addEventListener('pointerdown', fetchAll, { once: true });
+    // The observer's callback runs after this function has finished, by which time the
+    // loop below has turned the flyer links into buttons for fetchAll to find.
     if ('IntersectionObserver' in window) {
       const seen = new IntersectionObserver(
         (entries) => {
@@ -116,6 +149,9 @@ function setup(root) {
       );
       seen.observe(root);
     } else {
+      // Without IntersectionObserver this runs before the links below become buttons,
+      // so it finds none and marks the work done; such a browser then fetches no flyer
+      // and its buttons use the dialog instead of the share sheet.
       fetchAll();
     }
   }
@@ -129,6 +165,9 @@ function setup(root) {
     button.append(...link.childNodes);
     const fallback = link.href;
     link.replaceWith(button);
+    // On click: the share sheet when the flyer is ready and shareable; else the dialog;
+    // else the share page's steps. AbortError means the visitor closed the sheet, which
+    // is not a failure.
     button.addEventListener('click', async () => {
       const file = files.get(button.dataset.flyerSrc);
       if (file && canShareFiles && navigator.canShare({ files: [file] })) {
@@ -150,6 +189,8 @@ function setup(root) {
     });
   }
 
+  // Facebook and LinkedIn: the note first (they take no words), with Copy caption and
+  // the platform's own link inside; without the dialog the link opens the platform.
   for (const link of root.querySelectorAll('[data-share-note]')) {
     link.addEventListener('click', (e) => {
       if (openDialog(link.dataset.shareNote, link)) e.preventDefault();
