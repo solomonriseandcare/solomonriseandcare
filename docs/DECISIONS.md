@@ -8035,3 +8035,65 @@ stays as the section cited describes it.
    recorded the opt-in; capitalised words are removed from story text before Claude.
 10. The privacy page's words about Claude stay as built: story text is sent "without names"
     (`src/content/pages/privacy.js`, `docs/PRIVACY_POLICY.md`).
+
+## 151. Our impact shows 12 projects a page (Julian, 2026-12-03)
+
+Julian asked: "for the impact page, can we make it so that it shows max 12 projects per
+page and then they have to click like a a next page and have the page numbers near the
+bottom". Built as follows (`impactData()` and `pagerItems()` in `src/routes/public.js`,
+`src/views/public/impact.ejs`, the `.impact-pager` rules in `public/css/site.css`).
+
+- **12 cards a page, in the list's order** (`IMPACT_PAGE_SIZE`): the map tour's stops
+  first, in tour order, then by name, as before. Pages are `?page=N` (1-based) and combine
+  with the filter: `?tag=<slug>&page=N#our-work`. Page 1's links carry no page parameter,
+  so Home's "See all projects" (`/about/impact#our-work`), the Accessibility page's link
+  and every old link still open page 1. A chip never carries a page: changing the tag
+  starts at page 1.
+- **A malformed page is page 1, a page past the end is the last page.** A page that is not
+  a plain whole number from 1 (0, -1, 2.5, 02, a word, more than nine digits, repeated) is
+  dropped by zod `.catch`, as a malformed `?tag=` already was. A well-formed page past the
+  end shows the last page with 200, not a 404 or an empty grid: a link shared before some
+  projects were unpublished, or a filter's list got shorter, still lands on projects, the
+  way an unknown tag lands on "All". With no published project the page shows
+  `impact.projects.empty` as before.
+- **The pager** sits under the cards, inside `#our-work`, only when the filter's projects
+  take more than one page: a `nav` named by `impact.projects.pages_label` ("Project
+  pages") holding Previous, the page numbers and Next, in reading order (so the Tab order
+  is the order on screen, and the row wraps in that order on a narrow phone). Previous is
+  left out on page 1 and Next on the last page (no link that goes nowhere; the GOV.UK
+  pager does the same). The current page is a `span` with `aria-current="page"`, not a
+  link. Each number is named "Page N" (`impact.projects.page`, read by screen readers)
+  while the number shown is `aria-hidden`, so the name contains what is seen (2.5.3).
+  The numbers shown are the first, the last and the current page ± 1, with an ellipsis
+  for the rest; a gap of one page shows that page instead, because an ellipsis standing
+  for a single number takes as much room and hides it for nothing. The ellipsis is drawn
+  by CSS and hidden from screen readers. Every link lands on `#our-work`, the list's top.
+  Numbers are 44 × 44 px pills like the filter chips (the current one Deep Ocean like the
+  chosen chip); Previous and Next are the site's secondary button.
+- **The count line states the filter's total.** All on one page: `impact.projects.count`
+  ("Projects shown: 8"), unchanged. Several pages: the new `impact.projects.range`
+  ("Showing 13–24 of 30 projects"), so the line never says "shown: 30" over 12 cards.
+  The `role="status"` came off it: it was there for the script's in-place count, and a
+  status present at load announces nothing.
+- **The server alone filters and pages; `public/js/site/impact.js` is removed.** It
+  filtered in place by toggling `hidden` on every card. Paging in the browser as well
+  would have meant drawing every card on every page and keeping a copy of the pager
+  (numbers, ellipses, the two ends) in JavaScript that must always agree with the
+  server's. Plain links answered by the server are the simplest way for the two paths to
+  agree, since there is only one: with JavaScript on or off the same address gives the
+  same cards, count and page numbers. A chip now reloads the page, which costs little:
+  the page draws 12 cards instead of all of them, and the photos are cached.
+  `impact.projects.no_match` stays declared (existing keys are kept) but is no longer
+  drawn: only tags that some shown project carries are offered, so the server's filter
+  never comes up empty, and its only use was the script's.
+- **Search and page views.** The site emits no `<link rel="prev/next">` or canonical tags,
+  so none were added; Previous and Next carry `rel="prev"` and `rel="next"` on the links,
+  as the admin's review pages do. Every page keeps Our impact's tab title and
+  description, and `og:url` is the path without the query. Page views count
+  `/about/impact` once per view whatever the query (`countablePath` drops it), as before.
+- **Tests:** `tests/api/impact-pagination.test.js` (61 projects made through the projects
+  service: every page, the ends, out of range, malformed, with a tag, the pager's markup,
+  no pager at 12, page views) and `tests/e2e/impact-pagination.spec.js` (phone and
+  desktop, a number and Next, a tag then Next, keyboard only, JavaScript off, 320 px,
+  axe). Tests that looked for a project's card on the one Our impact page now look on its
+  pages.
