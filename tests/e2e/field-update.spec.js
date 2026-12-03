@@ -1,22 +1,26 @@
-// Field app 2.2.0 reaching a phone that runs 2.1.0 (R47, D11; house rule 15): the
-// phone holds a Photos post queued by 2.1.0 (no signal when it was made) and a Photos
-// draft. The server now has 2.2.0: the phone shows "Update ready", the tap reloads into
-// 2.2.0 (one shell cache left), the queued Photos post is sent unchanged and accepted
-// as before (linked as an Entry), and the draft opens in the Entry form, photo kept.
+// The current field app (APP_VERSION) reaching a phone that runs 2.1.0 (R47, D11; house
+// rule 15): the phone holds a Photos post queued by 2.1.0 (no signal when it was made)
+// and a Photos draft. The server now has the current shell: the phone shows "Update
+// ready", the tap reloads into it (one shell cache left), the queued Photos post is sent
+// unchanged and accepted as before (linked as an Entry: 2.2.0 removed the Photos form),
+// and the draft opens in the Entry form, photo kept.
 //
 // "A 2.1.0 shell": in the first browser session every /field/ file (the page, sw.js,
 // sync.js, idb.js, version.js and the rest) is the one 2.1.0 shipped, read from git at
 // 904271c (OLD_REF), so the worker installed, its import graph and the page are really
-// 2.1.0's. The second session gets what the server has (2.2.0): the update check sees a
-// new sw.js graph and version.js, exactly as a phone sees a deploy. A persistent profile
-// keeps the service worker, IndexedDB and the session cookie between the two sessions.
-// FIELD_OLD_REF=<commit> runs the same test from another old shell.
+// 2.1.0's. The second session gets what the server has (the current shell): the update
+// check sees a new sw.js graph and version.js, exactly as a phone sees a deploy. A
+// persistent profile keeps the service worker, IndexedDB and the session cookie between
+// the two sessions. FIELD_OLD_REF=<commit> runs the same test from another old shell.
+// The test compares with APP_VERSION rather than naming a release, so it keeps testing
+// "2.1.0 to whatever ships" without an edit each release; it only insists that the
+// current shell is a new version (a phone keeps its shell unless the version changes).
 //
 // Why it matters: phones in the field update whenever they next reach signal, often
 // with work queued from the old version. An update that dropped or rejected that work
 // would lose real visits. The test needs the git history (it reads OLD_REF with
-// `git show`), so a shallow clone that lacks 904271c serves 2.2.0's files instead and
-// the "served" check below fails with a clear message.
+// `git show`), so a shallow clone that lacks 904271c serves the current files instead
+// and the "served" check below fails with a clear message.
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -71,7 +75,8 @@ async function serveOldShell(ctx) {
 
 test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its Photos draft opens as an Entry', async ({ baseURL }) => {
   test.setTimeout(4 * 60_000);
-  expect(APP_VERSION).toBe('2.2.0');
+  // An update needs a new version: the shell cache is named after it (sw.js).
+  expect(APP_VERSION, 'the current shell is a newer version than the old one').not.toBe(OLD_VERSION);
   const worker = addAccount('fieldupdate', { roles: ['field'], displayName: 'Test Field Update' });
   // A project of the demo account's with no required number: a Photos post fits it.
   const [project] = await query(
@@ -112,7 +117,7 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
       await expect(page.locator('html')).toHaveAttribute('data-sw-ready', '1', { timeout: 30_000 });
       await expect(page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`)).toBeVisible({ timeout: 30_000 });
       expect(await page.evaluate(() => caches.keys())).toContain(`srca-field-shell-v${OLD_VERSION}`);
-      // The worker and the page are 2.1.0's own files, not 2.2.0's with an old version.js.
+      // The worker and the page are 2.1.0's own files, not the current ones with an old version.js.
       for (const f of ['/field/', '/field/sw.js', '/field/sync.js', '/field/idb.js', '/field/version.js', '/field/app.js']) expect(served, f).toContain(f);
       expect(await page.evaluate(() => import('/field/version.js').then((m) => m.APP_VERSION))).toBe(OLD_VERSION);
       expect(await page.evaluate(() => fetch('/field/sw.js').then((r) => r.text()))).not.toContain('/field/places.js');
@@ -165,11 +170,11 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
       await ctx.close();
     });
 
-    await test.step('the server has 2.2.0: "Update ready", and the tap reloads into it', async () => {
+    await test.step('the server has the current shell: "Update ready", and the tap reloads into it', async () => {
       const ctx = await launch();
       const page = ctx.pages()[0] ?? (await ctx.newPage());
       watch(page);
-      // Hold the old shell's own sync back, so the post is sent by 2.2.0.
+      // Hold the old shell's own sync back, so the post is sent by the current shell.
       await page.route('**/api/field/**', (route) => route.abort());
       await page.goto('/field/');
       await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
@@ -182,8 +187,8 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
       await page.unroute('**/api/field/**');
       await Promise.all([page.waitForEvent('load'), page.getByTestId('update-ready').click()]);
       await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
-      expect(await page.evaluate(() => import('/field/version.js').then((m) => m.APP_VERSION))).toBe('2.2.0');
-      await expect.poll(() => page.evaluate(() => caches.keys().then((k) => k.filter((n) => n.startsWith('srca-field-shell-'))))).toEqual(['srca-field-shell-v2.2.0']);
+      expect(await page.evaluate(() => import('/field/version.js').then((m) => m.APP_VERSION))).toBe(APP_VERSION);
+      await expect.poll(() => page.evaluate(() => caches.keys().then((k) => k.filter((n) => n.startsWith('srca-field-shell-'))))).toEqual([`srca-field-shell-v${APP_VERSION}`]);
 
       // The queued Photos post goes, unchanged, and SRCA takes it as before.
       await expect.poll(() => outboxCounts(page), { timeout: 60_000, message: 'the 2.1.0 post and its photo are sent' }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
