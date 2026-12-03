@@ -5,6 +5,10 @@
 // Templates call cms.text(...) synchronously, so the content snapshot is loaded here,
 // before any view renders: from the 30 s cache for visitors, straight from the
 // database in edit and preview so editors never look at stale text (§8.2).
+//
+// Mounted in app.js after loadUser and csrf, for every request. Which mode a request is
+// in (public, edit or preview, and who may use the last two) is decided by cmsMode in
+// services/cms.js; a visitor adding ?edit=1 or ?preview=1 still gets the public mode.
 
 import { cmsMode, helpersFor, loadContent } from '../services/cms.js';
 

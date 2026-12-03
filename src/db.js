@@ -1,6 +1,12 @@
 // The single Knex instance (pg driver) used by every service. The app connects only as
 // srca_app (§5.4): it can read and write app tables but cannot change the schema or
 // rewrite the audit log, so a bug or injection cannot escalate to DDL.
+//
+// Every query goes through Knex's builder or db.raw with ? placeholders, so values are
+// sent as bound parameters, never pasted into SQL text. Sessions (connect-pg-simple)
+// share the same pool through pgPoolAdapter below. Pool size: DB_POOL_MAX (10 by
+// default) per app server; routes/media.js caps file reads at 3 of them so pages and
+// the field sync always have a connection.
 
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';

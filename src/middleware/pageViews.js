@@ -6,7 +6,14 @@
 
 import { recordPageView, countablePath, isLikelyBot } from '../services/pageViews.js';
 
-/** @type {import('express').RequestHandler} */
+/**
+ * Decide now whether this request could be a counted view (a visitor's GET of a public
+ * page, not an editor preview, a prefetch or a bot), and if so count it once the answer
+ * has gone out and shows it was a page. Counting happens in memory (recordPageView);
+ * services/pageViews.js writes the totals to page_view_counts later, so the page itself
+ * never waits on a database write.
+ * @type {import('express').RequestHandler}
+ */
 export function countPageViews(req, res, next) {
   if (req.method !== 'GET') return next(); // HEAD, POST… never
   if (req.user) return next(); // signed-in people: staff, field staff, the editor's preview

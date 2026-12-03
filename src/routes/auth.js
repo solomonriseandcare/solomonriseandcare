@@ -15,6 +15,19 @@
 // holds only { pending: { userId, … } }, which grants nothing; loadUser ignores it.
 // Passing MFA completes it: the id is regenerated again and userId is set. Accounts
 // that need no MFA (field-only, with require_mfa_for_field off) complete at once.
+//
+// Session keys this file writes (all in the `session` table via express-session):
+//   pending   { userId, email, next, via: 'login'|'invite', at }  password done, code not yet
+//   mfaEnrol  { userId, secretEnc }  the code app being set up (ciphertext only)
+//   userId, signedInAt, mfaAt          a completed sign-in (read by middleware/auth.js)
+//   flash                              one-time notice on the next page
+//
+// Every secret check (password, code, recovery code, invite password) sits behind the
+// signIn rate limiter (middleware/rateLimits.js), and the account and address locks live
+// in services/users.js. Every answer to a wrong credential is the same generic message,
+// so the page never says whether an email has an account. Words come from the CMS
+// (src/content/pages/auth.js); the views are src/views/public/auth/*.ejs in the bare
+// layout. Tables: through services/users.js and services/audit.js only.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -96,6 +109,11 @@ function destinationFor(user, next, req) {
 // ---------------------------------------------------------------------------------
 // Session steps
 
+/**
+ * Swap the session for a new, empty one under a new id (the old row is deleted). Run at
+ * each step of sign-in so an id that existed before (planted by someone else, or seen
+ * on a shared computer) never becomes a signed-in session.
+ */
 function regenerate(req) {
   return new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
 }
@@ -109,6 +127,7 @@ function save(req) {
   return new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
 }
 
+/** Delete the session row (sign-out). Never rejects: a store error must not keep someone signed in on screen. */
 function destroy(req) {
   return new Promise((resolve) => {
     if (!req.session) return resolve();
@@ -142,6 +161,10 @@ async function completeSignIn(req, user, method, { mfa, next }) {
   return destination;
 }
 
+/**
+ * The pending sign-in in this session, or null. One older than PENDING_MS is dropped
+ * here (with any half-done code-app set-up), so the person starts again at /login.
+ */
 function pendingOf(req) {
   const p = req.session?.pending;
   if (!p) return null;
@@ -180,6 +203,7 @@ async function mfaContext(req) {
   return { mode: 'signin', user, stage: user.mfaEnabled ? 'verify' : 'enrol', next: p.next, via: p.via };
 }
 
+// A path with ?next= when there is one (encoded, so it can never break out of the query).
 const withNext = (path, next) => (next ? `${path}?next=${encodeURIComponent(next)}` : path);
 
 /**
@@ -206,6 +230,10 @@ function reauthHome(req, res) {
 // ---------------------------------------------------------------------------------
 // Rendering (every visible word comes from src/content/pages/auth.js)
 
+/**
+ * Render one sign-in screen in the bare layout (no site header or footer). `error` is a
+ * CMS key, never text, so every message an attacker could provoke is editable wording.
+ */
 function render(res, view, titleKey, locals, status = 200) {
   res.status(status);
   return res.renderPage(`${VIEWS}/${view}`, { title: res.locals.cms.value(titleKey), error: null, ...locals }, { layout: 'bare' });
@@ -237,12 +265,18 @@ const renderInviteInvalid = (res) => render(res, 'invite-invalid', 'auth.invite_
 // ---------------------------------------------------------------------------------
 // Sign in
 
+// Lengths are generous caps, not rules: a 1,024-character password is refused by
+// bcrypt's 72-byte limit at sign-up anyway, and a failed parse is treated as empty.
 const loginSchema = z.object({
   email: z.string().max(320).default(''),
   password: z.string().max(1024).default(''),
   next: z.string().max(1000).optional(),
 });
 
+/**
+ * GET /login: the sign-in form. Someone already signed in is sent on to where they
+ * would land after signing in (their home, or a safe ?next=).
+ */
 router.get('/login', async (req, res) => {
   if (req.user) {
     const destination = destinationFor(req.user, req.query.next, req);
@@ -252,6 +286,12 @@ router.get('/login', async (req, res) => {
   return renderLogin(res, { next: safeNext(req.query.next) ?? '', signedOut: req.query.signed_out === '1' });
 });
 
+/**
+ * POST /login: check the email and password (users.authenticate applies every lock and
+ * audits the outcome). Missing fields → 400; any wrong credential, unknown email,
+ * disabled account or lock → 401 with the same generic message. A right password starts
+ * a pending sign-in and goes to /mfa, or (no MFA needed) signs in at once.
+ */
 router.post('/login', signInLimit, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body ?? {});
   const { email, password, next } = parsed.success ? parsed.data : { email: '', password: '' };
@@ -274,6 +314,10 @@ router.post('/login', signInLimit, async (req, res) => {
 
 const codeSchema = z.object({ code: z.string().max(40).default(''), next: z.string().max(1000).optional() });
 
+/**
+ * GET /mfa: the code screen for whoever mfaContext finds. A pending sign-in without a
+ * code app gets the set-up screen (QR code and key); everyone else the 6-digit prompt.
+ */
 router.get('/mfa', async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
@@ -281,6 +325,16 @@ router.get('/mfa', async (req, res) => {
   return ctx.stage === 'enrol' ? renderEnrol(req, res, ctx) : renderVerify(res, ctx);
 });
 
+/**
+ * POST /mfa: three cases, in this order.
+ *   1. Set-up (pending sign-in, no code app yet): a right code turns MFA on, finishes
+ *      the sign-in and shows the ten recovery codes once, in this response.
+ *   2. Re-check (signed in, sent here by requireRecentMfa): counted per session; five
+ *      wrong codes end the session. A right one stamps mfaAt and goes back to ?next=.
+ *   3. Sign-in (pending, code app enrolled): counted against the account-wide code lock
+ *      (startAttempt/failAttempt); a right code completes the sign-in.
+ * Wrong codes answer 401 so the per-IP sign-in limiter counts them.
+ */
 router.post('/mfa', signInLimit, async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
@@ -336,6 +390,10 @@ router.post('/mfa', signInLimit, async (req, res) => {
   return res.redirect(303, await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next }));
 });
 
+/**
+ * GET /mfa/recovery: "Lost your phone? Use a recovery code". Someone still setting up a
+ * code app has no recovery codes yet, so they are sent back to /mfa.
+ */
 router.get('/mfa/recovery', async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
@@ -344,6 +402,11 @@ router.get('/mfa/recovery', async (req, res) => {
   return renderRecovery(res, ctx);
 });
 
+/**
+ * POST /mfa/recovery: spend one recovery code instead of a 6-digit code. Same counting
+ * as /mfa (account lock at sign-in, per-session count on a re-check). Success says how
+ * many codes are left in a flash message, so the person knows to make new ones.
+ */
 router.post('/mfa/recovery', signInLimit, async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
@@ -387,8 +450,12 @@ router.post('/mfa/recovery', signInLimit, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Invites
 
+// GET /invite: "Have an invite?" for someone who has the code but not a clickable link
+// (the sign-in page links here: CMS link auth.login.invite_link; §10.10).
 router.get('/invite', (req, res) => renderInviteStart(res));
 
+// POST /invite: pull the token out of whatever was pasted and go to its page. Nothing
+// is looked up here, so it needs no sign-in limit; the token page itself is limited.
 router.post('/invite', (req, res) => {
   const { link } = z.object({ link: z.string().max(2000).default('') }).parse(req.body ?? {});
   const token = users.extractInviteToken(link);
@@ -406,12 +473,21 @@ function renderInvite(res, invite, token, locals = {}, status = 200) {
   return render(res, 'invite', 'auth.invite.title', { email: invite.email, token, displayName: '', ...locals }, status);
 }
 
+// GET /invite/:token: the sign-up form (name, password twice) for an open link; any
+// other state (unknown, used, expired, account disabled) gets one 410 page that does
+// not say which.
 router.get('/invite/:token', async (req, res) => {
   const found = await users.findInvite(req.params.token);
   if (found.state !== 'open') return renderInviteInvalid(res);
   return renderInvite(res, found.invite, req.params.token);
 });
 
+/**
+ * POST /invite/:token: accept the invite. The form is checked here first (name, the
+ * two passwords match, §15 password rules) so the person sees which field to fix (400);
+ * users.acceptInvite then re-checks the link under row locks and activates the account
+ * (audited user.invite_accept). Staff then set up their code app straight away.
+ */
 router.post('/invite/:token', signInLimit, async (req, res) => {
   const { token } = req.params;
   const found = await users.findInvite(token);
@@ -450,6 +526,12 @@ router.post('/invite/:token', signInLimit, async (req, res) => {
 
 const logoutSchema = z.object({ everywhere: z.enum(['1', 'true']).optional() });
 
+/**
+ * POST /logout (a POST with the CSRF token, so another site cannot sign people out).
+ * Audits auth.logout, or with everywhere=1 deletes every session of the account
+ * (users.signOutEverywhere, audited user.sign_out_everywhere). Then this session is
+ * destroyed and its cookie cleared. Signed-out callers just get the same answer.
+ */
 router.post('/logout', async (req, res) => {
   const { everywhere } = logoutSchema.safeParse(req.body ?? {}).data ?? {};
   if (req.user) {

@@ -6,6 +6,7 @@
 %>
 <%- include('_header', { tabs, back: { href: '/admin/settings', label: 'Your account' } }) %>
 
+<%# The QR image is a data: URL made on the server (the secret never travels in a request of its own); the key below it is the same secret for typing by hand. The alt text says what to do if scanning fails. -%>
 <section class="card set-card" aria-labelledby="set-code-title">
   <h2 id="set-code-title" class="card__title">Move your sign-in code app to a new phone</h2>
   <ol class="set-steps">

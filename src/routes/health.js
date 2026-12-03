@@ -12,6 +12,7 @@ import db from '../db.js';
 import { requireRole } from '../middleware/auth.js';
 import { ROLES } from '../middleware/roles.js';
 
+// A health answer must never come from a cache: it is only true at the moment it is made.
 const noStore = (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();

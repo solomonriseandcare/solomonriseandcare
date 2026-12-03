@@ -2,6 +2,13 @@
 // JSON `{"error":{"code","message"}}` for the APIs (the field app's sync engine
 // branches on `code`), a rendered page for everything else. Internal details never
 // reach the client; they go to the log with the request id the page shows.
+//
+// app.js mounts notFound and errorHandler last, and refuseOtherMethods early. Routes
+// throw HttpError (or let a ZodError, a multer error or a database error escape);
+// Express 5 passes rejected promises from async handlers here, so no route needs its
+// own try/catch just to answer 500. How each kind becomes a status: classify() below.
+// Page text comes from the CMS (errors.* keys, src/content/pages/errors.js) so an admin
+// can reword it; the view is src/views/public/error.ejs (or admin/forbidden.ejs).
 
 import { ZodError } from 'zod';
 import config from '../config.js';
@@ -49,6 +56,7 @@ export class HttpError extends Error {
 /** Shorthand: next(httpError(404, 'not_found')). */
 export const httpError = (status, code, message, details) => new HttpError(status, code, message, details);
 
+// Plain words per status, for JSON answers and the plain-text fallback (pages use CMS text).
 const DEFAULT_MESSAGES = {
   400: 'That request could not be understood.',
   401: 'Please sign in.',
@@ -64,6 +72,7 @@ const DEFAULT_MESSAGES = {
   503: 'The service is temporarily unavailable. Please try again shortly.',
 };
 
+// The stable `code` for a status when the error did not bring its own.
 const CODES = {
   400: 'bad_request', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found', 405: 'method_not_allowed', 409: 'conflict',
   413: 'too_large', 415: 'unsupported_type', 422: 'invalid_input', 429: 'rate_limited', 500: 'server_error', 503: 'unavailable',
@@ -87,6 +96,7 @@ const LIBRARY_CODES = {
 // long for the column, 22003 number out of range, 22007 / 22008 bad date or time.
 const PG_CLIENT_ERRORS = new Set(['22P05', '22021', '22P02', '22001', '22003', '22007', '22008']);
 
+/** JSON for the APIs, /.well-known and XHR callers; a rendered page for everyone else. */
 function wantsJson(req) {
   return req.originalUrl.startsWith('/api/') || req.originalUrl.startsWith('/.well-known/') || (req.xhr ?? false);
 }
@@ -249,6 +259,7 @@ export function errorHandler(err, req, res, next) {
   }
   return plain();
 
+  // The last resort: plain text with the reference, when no page can be rendered.
   function plain() {
     if (!res.headersSent) res.type('text').send(`${message}\n\nReference: ${req.id ?? '-'}`);
   }

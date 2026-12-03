@@ -1,7 +1,36 @@
 // Staff accounts (§4, §9.11, §15): passwords, lockout, MFA (TOTP + recovery codes),
 // invites, roles, disabling and "sign out everywhere". Routes and the Team screen call
-// these functions; nothing else writes to users, user_roles, invites, invite_roles or
-// mfa_recovery_codes, so every rule below holds no matter which screen made the change.
+// these functions; account changes (credentials, roles, status, invites) go only through
+// here, so every rule below holds no matter which screen made the change. Two narrow
+// exceptions write these tables directly: the field app's Contact us fills in a missing
+// users.phone (services/field-help-intake.js), and Data → Tables can end or shorten an
+// invite's expires_at (services/data.js).
+//
+// Who calls it:
+//   routes/auth.js          sign-in, MFA, recovery codes, invites, sign-out
+//   middleware/auth.js      getSessionUser, isFieldOnly, mfaRequired, touchLastSeen (every request)
+//   routes/admin/team.js    invite, roles, disable/enable, reset MFA, Unlock now, sign out devices
+//   routes/admin/settings.js  Your account: details, password, code app, recovery codes
+//   services/data.js        Data → Tables → Staff accounts (roles and status, same rules)
+//   services/team.js        mfaRequired and normalizeEmail (the Team list's "Sign-in" column)
+//   services/crm.js, crm-contacts.js, portal.js  normalizeEmail only (same address rules)
+//   middleware/rateLimits.js  normalizeEmail, for the per-email limiter keys
+//   jobs/auth.js            the hourly expireInvites record
+//   scripts/create-admin.mjs  the very first admin's invite (createInvite, allowExisting)
+//
+// Tables: users (password_hash, mfa_*, failed_logins, locked_until, status, last_*),
+// user_roles + roles, invites + invite_roles, mfa_recovery_codes, session (deleted rows
+// end sign-ins), audit_log (every auth event; also read back to count wrong passwords
+// and earlier lockouts), email_log (read to cap security alerts), settings (read).
+//
+// The three locks, in one place (details at each section below):
+//   1. per account AND address, in memory: 5 wrong passwords lock that address only
+//      (signInThrottle.js), doubling each time. A stranger cannot lock the owner out.
+//   2. per account, in the database: 5 wrong sign-in or recovery codes lock the
+//      account (users.failed_logins / locked_until), escalating 15 min → 1 h → 24 h.
+//      Only someone who already has the password can reach this step.
+//   3. account-wide ceiling: 30 wrong passwords in 24 hours (counted from audit_log)
+//      refuse every address the account has never signed in from, and alert admins.
 //
 // Secrets kept by this module and how:
 //   password       bcrypt hash (cost 12), computed on a worker thread (passwordHash.js)
@@ -55,6 +84,7 @@ const TOTP_TOLERANCE_SECONDS = 30;
 
 export const ROLE_KEYS = Object.freeze(Object.values(ROLES));
 
+// 254 is the longest address SMTP can deliver to (RFC 5321 path limit less the brackets).
 const emailSchema = z.email().max(254);
 
 /** Lower-cased, trimmed email (citext compares case-insensitively; this keeps logs and keys consistent too). */
@@ -65,6 +95,8 @@ export function normalizeEmail(email) {
 // ---------------------------------------------------------------------------------
 // Passwords
 
+// The common-passwords list (src/data/common-passwords.txt: SecLists top-1000 plus long
+// breach-common ones, DECISIONS §5), read once at start-up. Lines starting with # are notes.
 const COMMON = new Set(
   readFileSync(path.join(ROOT_DIR, 'src', 'data', 'common-passwords.txt'), 'utf8')
     .split('\n')
@@ -111,6 +143,7 @@ export function passwordProblem(password, { email } = {}) {
 // Every hash and compare runs on a worker thread (services/passwordHash.js), so a burst
 // of sign-in attempts cannot stall the pages everyone else is loading. When the pool is
 // full the check is refused at once with 503 rather than queued without end.
+/** The pool's 'busy' refusal as the 503 a person sees; any other error passes through. */
 function busy(err) {
   if (err?.code !== 'busy') return err;
   const out = new HttpError(503, 'busy', 'Signing in is busy right now. Please try again in a moment.');
@@ -118,6 +151,7 @@ function busy(err) {
   return out;
 }
 
+/** Run one pool call, turning a full pool into the 503 above. */
 async function runHash(fn) {
   try {
     return await fn();
@@ -126,6 +160,11 @@ async function runHash(fn) {
   }
 }
 
+/**
+ * bcrypt hash of a new password at BCRYPT_COST (worker thread; 503 when busy). Callers
+ * check passwordProblem first: this hashes whatever it is given.
+ * @returns {Promise<string>} a 60-character $2a$/$2b$ hash for users.password_hash
+ */
 export function hashPassword(password) {
   return runHash(() => passwordPool.hash(String(password), BCRYPT_COST));
 }
@@ -150,6 +189,11 @@ async function burnPasswordCheck(password) {
 // ---------------------------------------------------------------------------------
 // Reading users
 
+/**
+ * A users row (with its aggregated role keys) in the shape the app passes around.
+ * Deliberately leaves out password_hash, mfa_secret_enc and the other secrets, so a user
+ * object can be logged, rendered or audited without leaking them.
+ */
 function toUser(row) {
   if (!row) return null;
   return {
@@ -165,6 +209,11 @@ function toUser(row) {
   };
 }
 
+/**
+ * One row per user with every role key gathered into an array. Left joins, so a user
+ * with no role yet (an invited person: their roles wait on the invite) still appears,
+ * with roles '{}'. `q` may be a transaction so a caller reads its own uncommitted change.
+ */
 function userQuery(q = db) {
   return q('users as u')
     .leftJoin('user_roles as ur', 'ur.user_id', 'u.id')
@@ -376,6 +425,8 @@ async function wrongPasswords(userId, conn = db) {
 // A held alert (every admin's email over the sign_in_alert cap) is retried after the
 // cap's own window.
 const HELD_ALERT_HOURS = EMAIL_CAPS.sign_in_alert.perAddress.hours;
+// Note on the SQL in this section: audit_log.entity_id is text (it holds ids of every
+// kind), so user ids are compared as strings; `after` is jsonb, read with ->>.
 
 /**
  * Has this run of failures been announced: an auth.lockout row (scope 'account') since
@@ -402,6 +453,10 @@ async function knownAddress(userId, req) {
   const exact = req?.ip ? hashIp(req.ip) : null;
   const network = networkHash(req);
   if (!exact && !network) return false;
+  // Either the exact address (audit_log.ip_hash, written for every row) or its network
+  // (after.ipHash, written by recordLogin with the IPv6 /56 grouping). Both are non-null
+  // here: req.ip is set whenever either is, so knex never turns where(col, null) into
+  // "ip_hash is null".
   const row = await db('audit_log')
     .where({ entity_type: 'user', entity_id: String(userId) })
     .where('action', 'auth.login_success')
@@ -421,6 +476,8 @@ export async function alertPasswordCeiling(userId, req) {
     if ((await wrongPasswords(userId)) < ACCOUNT_PASSWORD_CEILING) return;
     if (await ceilingAnnounced(userId)) return; // the usual answer on a refused try, without the lock
     const recipients = await db.transaction(async (trx) => {
+      // A transaction-scoped advisory lock keyed on (this feature, this account): every
+      // instance's parallel tries queue here, and it is released at commit.
       await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-password-ceiling', Number(userId)]);
       // Again under the lock: a parallel try may have announced it, or a sign-in cleared it.
       if (await ceilingAnnounced(userId, trx)) return null;
@@ -452,6 +509,9 @@ export async function alertPasswordCeiling(userId, req) {
     });
     if (!recipients?.length) return;
     const user = await getUser(userId);
+    // Sent after the transaction commits, so the lockout row exists even if an email
+    // fails. sendEmail applies the sign_in_alert cap itself (a capped email answers
+    // 'capped' and writes no email_log row) and logs every other outcome.
     for (const email of recipients) {
       await sendEmail({
         to: email,
@@ -518,6 +578,10 @@ export async function codeLockMinutes(userId) {
  */
 export async function startAttempt(userId) {
   const minutes = await codeLockMinutes(userId);
+  // One statement claims the try. The WHERE refuses a row whose lock is still running
+  // (no row back → not allowed). The CASEs restart the run at 1 when an old lock has
+  // expired, and set locked_until on the try that reaches MAX_FAILED_LOGINS. While
+  // locked_until is NULL, `locked_until <= now()` is NULL, so the ELSE branches apply.
   const { rows } = await db.raw(
     `update users set
        failed_logins = case when locked_until <= now() then 1 else failed_logins + 1 end,
@@ -533,7 +597,11 @@ export async function startAttempt(userId) {
   return { allowed: true, lastTry: Boolean(rows[0].last_try) };
 }
 
-/** A try that turned out right gives its slot back, and lifts the lock if it was the one that set it. */
+/**
+ * A try that turned out right gives its slot back, and lifts the lock if it was the one
+ * that set it. Nothing calls it at present: a right code at sign-in completes the
+ * sign-in, and recordLogin clears the whole count (a re-check uses clearFailures).
+ */
 export async function refundAttempt(userId) {
   await db.raw(
     `update users set
@@ -607,8 +675,12 @@ export async function recentSignInAlerts(userId) {
 }
 
 /**
+ * Queue one security alert about an account (R27): to the owner, then to every other
+ * active admin. Called, never awaited, by authenticate and changePassword (password
+ * lockout) and failAttempt (code lockout, or a wrong code after a right password).
  * @param {number} userId
  * @param {{kind: 'lockout'|'wrong_code', reason?: 'password'|'code', until?: Date|number}} alert
+ * @returns {Promise<void>} settles when this alert is done; never rejects
  */
 export function sendSignInAlert(userId, alert) {
   // One at a time per account on this instance, so a burst of tries counts the cap right.
@@ -631,6 +703,16 @@ export async function settleSignInAlerts() {
   while (alertQueue.size) await Promise.all([...alertQueue.values()]);
 }
 
+/**
+ * The work behind sendSignInAlert. Checks the hourly cap, then sends the owner's email
+ * and one per other active admin. Times are written in the staff time zone (the
+ * staff_time_zone setting, Pacific/Guadalcanal in production). The lockout's reason
+ * words ("wrong passwords", "wrong sign-in codes") come from the live CMS text of the
+ * email templates, so an editor's wording is used. Links: the owner of a staff account
+ * who got a wrong code is sent to Change password (someone may know it); everyone else to
+ * /login; admins to the person's panel in Team, where Unlock now is.
+ * @returns {Promise<{sent: boolean, capped?: boolean}>}
+ */
 async function deliverSignInAlert(userId, { kind, reason = 'password', until = null }) {
   try {
     if ((await recentSignInAlerts(userId)) >= ALERTS_PER_HOUR) {
@@ -902,6 +984,10 @@ export async function verifyUserTotp(userId, code) {
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 const CODE_LENGTH = 16;
 
+/**
+ * One code: 16 characters drawn with crypto.randomInt (no modulo bias) from the
+ * 30-letter alphabet, about 78 bits, shown as XXXX-XXXX-XXXX-XXXX.
+ */
 function newRecoveryCode() {
   let s = '';
   for (let i = 0; i < CODE_LENGTH; i += 1) s += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
@@ -915,8 +1001,13 @@ export function normalizeRecoveryCode(input) {
   return s;
 }
 
+// Stored form of a recovery code: SHA-256 of the normalised code (no dashes, upper case).
 const hashCode = (normalized) => createHash('sha256').update(normalized).digest('hex');
 
+/**
+ * Delete the user's recovery codes (used or not) and insert ten new hashed ones, inside
+ * the caller's transaction. Returns the plain codes: the only time they exist unhashed.
+ */
 async function replaceRecoveryCodes(trx, userId) {
   const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
   await trx('mfa_recovery_codes').where('user_id', userId).delete();
@@ -965,6 +1056,7 @@ export async function useRecoveryCode(userId, input, req) {
   return { ok: used.length > 0, remaining };
 }
 
+/** How many of the user's recovery codes are still unused (Settings shows "N of 10 left"). */
 export async function remainingRecoveryCodes(userId) {
   const row = await db('mfa_recovery_codes').where('user_id', userId).whereNull('used_at').count({ n: '*' }).first();
   return Number(row?.n ?? 0);
@@ -1010,6 +1102,8 @@ export async function resetMfa(userId, req) {
  * a phone's next sync gets 401 (§10.10).
  */
 async function deleteSessions(q, userId, { exceptSid } = {}) {
+  // The session table (connect-pg-simple) stores each session as json in `sess`;
+  // userId is compared as text. exceptSid keeps the caller's own session (Change password).
   const id = String(userId);
   const { rowCount } = exceptSid
     ? await q.raw(`delete from "session" where (sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?) and sid <> ?`, [id, id, String(exceptSid)])
@@ -1032,6 +1126,7 @@ export async function signOutEverywhere(userId, req) {
 // ---------------------------------------------------------------------------------
 // Roles and status (Team screen, §9.11)
 
+/** The roles rows for these keys; 400 unknown_role if any key has no row. */
 async function roleIds(q, keys) {
   const rows = await q('roles').whereIn('key', keys).select('id', 'key');
   if (rows.length !== new Set(keys).size) throw new HttpError(400, 'unknown_role', 'One of those roles does not exist.');
@@ -1041,6 +1136,11 @@ async function roleIds(q, keys) {
 // The owner runs the site alone (§1.3): removing or disabling the last admin would
 // leave nobody able to invite, reset MFA or change settings, and the only way back
 // would be the command line.
+// Called inside the caller's transaction, before it revokes Admin or disables. It only
+// matters when the target is an active admin; then at least one other active admin must
+// exist, or 409 last_admin. Its callers (setUserRoles, setUserStatus) first take
+// lockLastAdmin, so two transactions removing two different admins at the same instant
+// run one after the other: the second counts after the first has committed and is refused.
 async function assertAnotherAdmin(trx, userId) {
   const target = await getUser(userId, trx);
   if (!target?.roles.includes(ROLES.ADMIN) || target.status !== 'active') return;
@@ -1054,6 +1154,17 @@ async function assertAnotherAdmin(trx, userId) {
   if (Number(row.n) === 0) throw new HttpError(409, 'last_admin', 'At least one active admin must remain.');
 }
 
+// One transaction-scoped advisory lock serializes every role and status change, taken as
+// the transaction's first statement, before any users row lock. Locking only the
+// target's row let two removals of two different admins each count the other and both
+// commit (no admin left), and two admins removing each other deadlocked (40P01): each
+// audit row and user_roles.granted_by needs a key-share lock on the other actor's users
+// row, which the other transaction held FOR UPDATE. Role and status changes are rare, so
+// waiting on one lock costs nothing that matters.
+const lockLastAdmin = (trx) => trx.raw("select pg_advisory_xact_lock(hashtextextended('srca.users.last_admin', 0))");
+
+// A role list from a form or invite: one to four known keys. A repeated key is harmless:
+// setUserRoles de-duplicates, and roleIds returns one roles row per distinct key.
 const rolesSchema = z.array(z.enum(ROLE_KEYS)).min(1).max(ROLE_KEYS.length);
 
 /**
@@ -1069,6 +1180,7 @@ const rolesSchema = z.array(z.enum(ROLE_KEYS)).min(1).max(ROLE_KEYS.length);
 export async function setUserRoles(userId, roles, req) {
   const wanted = [...new Set(rolesSchema.parse(roles))];
   return db.transaction(async (trx) => {
+    await lockLastAdmin(trx);
     // Lock the account row so a role change and an invite acceptance for the same
     // person happen one after the other, never interleaved.
     const locked = await trx('users').where('id', userId).forUpdate().first('id');
@@ -1105,9 +1217,15 @@ export async function setUserRoles(userId, roles, req) {
 export async function setUserStatus(userId, status, req) {
   if (!['active', 'disabled'].includes(status)) throw new HttpError(400, 'invalid_status');
   return db.transaction(async (trx) => {
+    await lockLastAdmin(trx);
     const row = await trx('users').where('id', userId).forUpdate().first('id', 'email', 'status', 'password_hash');
     if (!row) throw new HttpError(404, 'not_found', 'That person was not found.');
     if (row.status === status) return getUser(userId, trx);
+    // No password yet means they never accepted an invite: there is nothing to sign in
+    // with, so "active" would be a lie. Disabling such an account is refused by the
+    // database instead (CHECK users_active_needs_name_and_password: only an 'invited' row
+    // may lack a name and password); Data → Tables turns that into a form message, and
+    // Team offers Withdraw invite rather than Deactivate for invited people.
     if (status === 'active' && !row.password_hash) {
       throw new HttpError(409, 'invite_pending', 'This person has not accepted their invite yet. Send them a new invite instead.');
     }
@@ -1125,6 +1243,8 @@ export async function setUserStatus(userId, status, req) {
 // ---------------------------------------------------------------------------------
 // Invites (§9.11, §10.10)
 
+// Stored form of an invite token (invites.token_hash). 256 random bits need no salt or
+// slow hash: nobody can guess one, and a leaked table row cannot be turned back into a link.
 const hashToken = (token) => createHash('sha256').update(String(token)).digest('hex');
 
 /**
@@ -1161,6 +1281,8 @@ export function inviteUrl(token) {
  */
 export function extractInviteToken(input) {
   const s = String(input ?? '').trim();
+  // A base64url token of 40-64 characters, either alone at the start or straight after
+  // "/invite/", and ending at a slash, query, fragment, space or the end of the text.
   const m = /(?:^|\/invite\/)([A-Za-z0-9_-]{40,64})(?:[/?#\s]|$)/.exec(s);
   return m ? m[1] : null;
 }
@@ -1249,6 +1371,8 @@ export async function withdrawInvite(userId, req) {
  */
 export async function expireInvites() {
   return db.transaction(async (trx) => {
+    // Unaccepted links past their expiry that lived their full seven days, with no
+    // user.invite_expire row yet for that invite id.
     const lapsed = await trx('invites as i')
       .join('users as u', 'u.email', 'i.email')
       .whereNull('i.accepted_at')
@@ -1284,6 +1408,9 @@ export async function expireInvites() {
  */
 export async function findInvite(token, q = db) {
   if (!/^[A-Za-z0-9_-]{40,64}$/.test(String(token ?? ''))) return { state: 'unknown' };
+  // The invite row, its role keys gathered into an array, and the status of the account
+  // with that email (if any). expired is decided by the database's clock, like every
+  // other expiry, so app servers with drifting clocks agree.
   const row = await q('invites as i')
     .leftJoin('invite_roles as ir', 'ir.invite_id', 'i.id')
     .leftJoin('roles as r', 'r.id', 'ir.role_id')
@@ -1349,6 +1476,8 @@ export async function acceptInvite(token, { displayName, password }, req) {
       mfa_last_step: null,
     });
     await trx('mfa_recovery_codes').where('user_id', user.id).delete();
+    // The invite's roles become the account's (kept ones stay). granted_by is the
+    // inviter, or NULL for the command-line bootstrap invite that names its own invitee.
     await trx.raw(
       `insert into user_roles (user_id, role_id, granted_by)
        select ?, ir.role_id, ? from invite_roles ir where ir.invite_id = ?
@@ -1398,6 +1527,7 @@ export function lastSeenAppFor(path) {
   return null;
 }
 
+// "Last active" is written at most this often per session and app (touchLastSeen).
 const SEEN_EVERY_MS = 5 * 60_000;
 
 /** passwordProblem's codes in words (the same rules as choosing a password at sign-up). */
@@ -1510,6 +1640,9 @@ export async function changePassword(userId, { current, next }, req) {
   if (right !== true) {
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'wrong current password (change password)', actorLabel: 'sign-in attempt' });
     if (attempt.lastTry && throttle.lockedUntil(key)) {
+      // The same sign-in lock as five wrong passwords at /login, so it is audited and
+      // alerted the same way (§127: the owner and every other admin hear of any lockout).
+      // Not awaited, as in authenticate: the answer must not wait on email.
       await audit(req, {
         action: 'auth.lockout',
         entityType: 'user',
@@ -1518,6 +1651,7 @@ export async function changePassword(userId, { current, next }, req) {
         reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
         actorLabel: 'system',
       });
+      void sendSignInAlert(userId, { kind: 'lockout', reason: 'password', until: throttle.lockedUntil(key) });
       throw lockedError();
     }
     throw new HttpError(400, 'password_wrong', 'That isn’t your current password.', { field: 'current' });
