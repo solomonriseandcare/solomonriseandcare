@@ -6,6 +6,20 @@
 // It talks to Postgres with plain `pg` and a superuser URL (DB_ADMIN_URL). It must not
 // import src/config.js: the test helper calls it before the app's configuration is
 // allowed to load (DB_NAME has to be set first).
+//
+// Who uses it:
+//   scripts/db-reset.mjs        resetDatabase (db:reset) and runFileOn (seed:demo)
+//   scripts/db-migrate.mjs      envValue, loadLocalEnv, DB_DIR, ROOT_DIR
+//   scripts/db-init.mjs         readSql, stripPsqlMeta, describeSqlError, lockKey,
+//                               OWNER_ROLE, ROOT_DIR (and so it travels in the
+//                               CloudShell bundle; it must stay free of other imports)
+//   tests/helpers/testDb.js and tests/e2e/helpers/*   a fresh database per test file
+//                               or end-to-end run, dropped afterwards (dropDatabase,
+//                               listDatabases sweeps the ones a crashed run left)
+//
+// Safety: only databases named srca or srca_<something> can be dropped or written
+// (SAFE_DB_NAME), so a wrong DB_NAME can never reach postgres, a template or another
+// project's database on the same server.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -42,7 +56,12 @@ export function envValue(name, fallback = undefined) {
   return v === undefined || v.trim() === '' ? fallback : v.trim();
 }
 
-/** 64-bit advisory-lock key from a name, as a string pg can cast to bigint. */
+/**
+ * 64-bit advisory-lock key from a name, as a string pg can cast to bigint. Hashing a
+ * readable name (first 8 bytes of its SHA-256) keeps keys stable across runs and
+ * machines without a registry of numbers. Returned as text because a JavaScript number
+ * cannot hold every 64-bit value exactly.
+ */
 export function lockKey(name) {
   return createHash('sha256').update(name).digest().readBigInt64BE(0).toString();
 }
@@ -53,12 +72,18 @@ export function lockKey(name) {
 // Advisory locks are per database, so the lock is always taken in the maintenance DB.
 const CLUSTER_LOCK = lockKey('srca.dbsetup.cluster');
 
+/** The admin URL with its database swapped for `database` (same host, user, password). */
 function urlFor(adminUrl, database) {
   const url = new URL(adminUrl);
   url.pathname = `/${database}`;
   return url.toString();
 }
 
+/**
+ * A connected superuser client: to `database`, or to the URL's own (maintenance)
+ * database when none is given. application_name makes these sessions easy to spot in
+ * pg_stat_activity. The caller must end() it.
+ */
 async function connect(adminUrl, database) {
   const client = new pg.Client({
     connectionString: database ? urlFor(adminUrl, database) : adminUrl,
@@ -95,6 +120,16 @@ export function stripPsqlMeta(sql, file) {
     .join('\n');
 }
 
+/**
+ * Turn a Postgres error into one that names db/<file>:line:col. Postgres reports
+ * err.position as a 1-based character offset into the text it was sent; because
+ * stripPsqlMeta and sqltx.mjs blank lines rather than delete them, that offset still
+ * points at the right line of the file on disk. detail, hint and where are appended.
+ * @param {Error & {position?: string, detail?: string, hint?: string, where?: string}} err
+ * @param {string} sql the text that was sent
+ * @param {string} file e.g. 'schema.sql' or 'migrations/<name>'
+ * @returns {Error} a new error, with the original as `cause`
+ */
 export function describeSqlError(err, sql, file) {
   let where = `db/${file}`;
   if (err.position) {
@@ -118,6 +153,9 @@ export function describeSqlError(err, sql, file) {
  */
 export async function runSqlFile(client, file, { asRole } = {}) {
   const sql = stripPsqlMeta(readSql(file), file);
+  // Unlike db-init, the file's own BEGIN/COMMIT are kept: each file is its own
+  // transaction here, so a failure rolls back that file only, and db:reset simply
+  // drops the half-built database on the next run.
   if (asRole) await client.query(`SET ROLE ${client.escapeIdentifier(asRole)}`);
   try {
     await client.query(sql);
@@ -128,12 +166,14 @@ export async function runSqlFile(client, file, { asRole } = {}) {
   }
 }
 
+/** Throw unless dbName matches SAFE_DB_NAME (see the header). Called before any DROP or write. */
 function assertSafeName(dbName) {
   if (!SAFE_DB_NAME.test(dbName)) {
     throw new Error(`Refusing to touch database "${dbName}": names must look like srca or srca_<something>.`);
   }
 }
 
+/** Whether a cluster-wide role exists (pg_roles is visible from every database). */
 async function roleExists(client, role) {
   const { rows } = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role]);
   return rows.length > 0;
@@ -191,6 +231,9 @@ export async function resetDatabase({ adminUrl, dbName, appUser, appPassword, fi
       await maint.query('SELECT pg_advisory_unlock($1::bigint)', [CLUSTER_LOCK]).catch(() => {});
     }
 
+    // The cluster lock is released before schema.sql runs: building tables inside one
+    // database cannot clash with another test file building its own, so parallel test
+    // files only queue for the short role steps above.
     const asRole = (await roleExists(target, OWNER_ROLE)) ? OWNER_ROLE : undefined;
     if (!asRole) log(`Warning: role ${OWNER_ROLE} not found; running schema as the superuser`);
     for (const f of files) {
@@ -203,7 +246,19 @@ export async function resetDatabase({ adminUrl, dbName, appUser, appPassword, fi
   }
 }
 
-/** Run one more file (e.g. seed-demo.sql) against an existing database as srca_owner. */
+/**
+ * Run one more file (e.g. seed-demo.sql) against an existing database as srca_owner.
+ * Used by `npm run seed:demo` and by test helpers that want the demo rows.
+ * @param {object} o
+ * @param {string} o.adminUrl       superuser URL (DB_ADMIN_URL)
+ * @param {string} o.dbName         an existing srca / srca_<name> database
+ * @param {string} o.file           a file in db/
+ * @param {(msg: string) => void} [o.log]
+ * @param {boolean} [o.allowRealData]  --i-mean-it: load seed-demo.sql even when the
+ *   database holds real projects
+ * @throws {Error} when seed-demo.sql meets a real project without allowRealData
+ *   (nothing is changed), or when the file fails
+ */
 export async function runFileOn({ adminUrl, dbName, file, log = () => {}, allowRealData = false }) {
   if (!adminUrl) throw new Error('DB_ADMIN_URL is not set (see .env.example, "local scripts only").');
   assertSafeName(dbName);
@@ -214,6 +269,8 @@ export async function runFileOn({ adminUrl, dbName, file, log = () => {}, allowR
     // publishes example text on real indicators (phase 9), so it is never loaded into a
     // database holding real projects unless the person says so (--i-mean-it).
     if (file === 'seed-demo.sql' && !allowRealData) {
+      // A database without a projects table yet counts as holding none; the seed itself
+      // then fails with Postgres's own message.
       const { rows } = await client.query('select count(*)::int as n from projects where not is_example').catch(() => ({ rows: [{ n: 0 }] }));
       if (rows[0].n > 0) {
         throw new Error(

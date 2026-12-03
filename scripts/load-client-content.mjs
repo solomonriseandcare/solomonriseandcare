@@ -48,6 +48,18 @@
 // Runs against whatever database the app's configuration points at: .env locally, or
 // DB_* variables with NODE_ENV unset in a CloudShell VPC environment, like
 // create-admin (infra/README.md step (j2)).
+//
+// Tables, all through the app's services (never raw writes):
+//   reads   content_blocks, content_versions (who wrote the live text), content_lists
+//           and its items, media (sha256, deleted_at) to find photos already loaded
+//   writes  content_versions and content_blocks (saveBlock, publishChanges), the board
+//           list's items (addItem; none at present), media and media_blobs
+//           (uploadLibraryFile), media's alt text and caption (updateLibraryItem), and
+//           audit_log rows under ACTOR_LABEL
+// Then cms.clearCache() so this process's cache is fresh; the running app's own cache
+// refreshes within 30 seconds, which is when visitors see the new text.
+//
+// Tested by tests/api/client-content.test.js (main() is exported for it).
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -79,8 +91,13 @@ Usage: npm run content:client -- [--dry-run | --apply] [--content-dir DIR]
                      per line, for zip -@), and stop. Needs no database.
   --verbose          Also print each block's full new text.`;
 
+// A bad command line: the CLI prints the message and the usage text (exit status 1).
 class UsageError extends Error {}
 
+/**
+ * Parse the options (strict: an unknown option is a UsageError) and refuse the
+ * combinations that make no sense. Dry run is the default; only --apply writes.
+ */
 function parse(argv) {
   let values;
   try {
@@ -124,7 +141,12 @@ function parse(argv) {
 // ---------------------------------------------------------------------------------
 // Text helpers
 
-/** Formatted text as a reader sees it, for summaries and comparisons. */
+/**
+ * Formatted text as a reader sees it, for summaries and comparisons. Not a sanitiser:
+ * it only strips tags and decodes the five entities the CMS writes, so two HTML
+ * versions of the same words compare equal (used to prove sanitising kept every word,
+ * and to search for HELD_BACK markers).
+ */
 function plain(html) {
   return String(html ?? '')
     .replace(/<\/(p|li)>|<br\s*\/?>/g, ' ')
@@ -148,6 +170,7 @@ const time = (d) => (d ? new Date(d).getTime() : null);
 // ---------------------------------------------------------------------------------
 // Photos manifest (files only: no database)
 
+/** The folder holding photos.json: <dir>/photos, or <dir> itself. */
 function photosDirOf(contentDir) {
   if (existsSync(path.join(contentDir, 'photos', 'photos.json'))) return path.join(contentDir, 'photos');
   if (existsSync(path.join(contentDir, 'photos.json'))) return contentDir;
@@ -164,6 +187,11 @@ function skipReason(entry) {
   return null;
 }
 
+/**
+ * Read and check photos.json: a list whose every entry names a plain .jpg file in the
+ * same folder (the name pattern rules out "../" and other paths), with no name twice.
+ * @returns {{dir: string, file: string, list: object[]}}
+ */
 function readManifest(contentDir) {
   const dir = photosDirOf(contentDir);
   const file = path.join(dir, 'photos.json');
@@ -206,6 +234,10 @@ function filesToRead(contentDir, manifest) {
   return out;
 }
 
+// photos.json's people_in_photo, as the library's choices. Anything else (missing, or
+// "maybe") becomes 'unknown', the library's "not said". For a website image this is a
+// record only: v_media_public_usable hides a site_image only when a linked consent was
+// withdrawn or does not allow photos (SRCA's consent for this pack: DECISIONS §46).
 const PEOPLE = { yes: 'yes', none: 'none' };
 
 /** Read and check one photo to load (the library's own checks, before any write). */
@@ -254,6 +286,8 @@ function preparePhoto(dir, entry, media) {
 // ---------------------------------------------------------------------------------
 // Main
 
+// Set once the app's database module is imported, so the CLI knows whether there is a
+// pool to close (--help and --list-files never open one).
 let dbLoaded = false;
 
 const EDITED_NOTE = 'someone published other text in the editor since; left alone (--overwrite-edits replaces it)';
@@ -294,6 +328,10 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
   const { scriptRequest } = await import('../src/services/audit.js');
 
   // --- The text: checked against the registry before the database is read ---------
+  // Every problem is collected first and reported together, so one run shows all that
+  // needs fixing in content.js. Rich text is sanitised here exactly as the CMS will
+  // sanitise it on save, so the length check and the "same" comparison below use the
+  // stored form.
   const problems = [];
   const prepared = (withText ? BLOCKS : []).map((b) => {
     const decl = REGISTRY_BY_KEY.get(b.key);
@@ -350,6 +388,12 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
       updatedAt: block.updatedAt,
     };
     const liveText = b.type === 'rich_text' ? plain(live) : String(live ?? '').trim();
+    // The decision ladder, first match wins:
+    //   same      the live text already is the target
+    //   conflict  a draft with other text waits in the editor (never touched)
+    //   kept      keepOwnerText and a person wrote non-empty live text (none marked now)
+    //   edited    a person published other text, and no --overwrite-edits
+    //   publish   save:false when the target is already the draft, else save then publish
     if (live === b.value) blocks.push({ ...entry, action: 'same' });
     else if (block.draft && block.draft.textValue !== b.value) {
       blocks.push({ ...entry, action: 'conflict', note: `unpublished changes are waiting in the editor${block.approval ? ' for approval' : ''}; publish or discard them, then run this again` });
@@ -362,6 +406,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
 
   // --- Plan the board and leadership list -----------------------------------------------
   const listDecl = LISTS_BY_KEY.get(BOARD.listKey);
+  // A list item's field as text: 'live' is what visitors see, 'current' is the newest
+  // (the draft when there is one, else live).
   const textOf = (blk, which) => String(blk?.[which]?.textValue ?? '').trim();
   const board = [];
   let adding = 0;
@@ -409,6 +455,9 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
         continue;
       }
       bySha.set(ph.sha256, ph.file);
+      // Every library row with these exact bytes, deleted ones included (a deleted row
+      // means staff removed it: never add it back). BOARD_FILE_SQL leaves out files
+      // attached to the university project board, which share the media table.
       const rows = await db('media as m')
         .where({ 'm.sha256': ph.sha256, 'm.kind': 'site_image' })
         .whereRaw(`not ${media.BOARD_FILE_SQL}`)
@@ -581,6 +630,9 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
     for (const m of board.filter((x) => x.action === 'add' || x.action === 'publish')) m.action = 'published';
   }
 
+  // Photos come after the text transaction, one upload at a time, each in its own
+  // transaction inside media.js. A failure part-way leaves the earlier photos loaded;
+  // a second run finds them by SHA-256 ('same') and carries on with the rest.
   let loaded = 0;
   for (const p of photos.filter((x) => x.action === 'add')) {
     const { item, duplicate } = await media.uploadLibraryFile({ data: p.data, thumb: p.thumb, fields: p.fields }, { req });

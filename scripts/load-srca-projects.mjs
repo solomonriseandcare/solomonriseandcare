@@ -39,6 +39,29 @@
 // DB_* variables with NODE_ENV unset in a CloudShell VPC environment, like
 // create-admin (infra/README.md step (j2)). The actor is an active admin: the one
 // named by --as, or the only active admin when there is exactly one.
+//
+// Why a real admin account here, when load-client-content acts as "command line": the
+// project, metric and pin services check capabilities (for example website.publish to
+// show a project on the website) and record created_by, so they need a user. Every
+// change then shows in Activity history under that admin's name.
+//
+// Tables (most through the services; the exceptions are marked "direct"):
+//   settings              show_example_data (setSetting)
+//   metric_definitions and metric_definition_versions   text, settings, approval
+//   projects, project_versions, project_tags links, project_checkin_rules, checkins,
+//     business_profiles (createProject; the slug and the planned-to-active switch are
+//     direct updates, audited by hand)
+//   field_reports, field_metric_values   the baseline entries (direct inserts, audited
+//     as 'entry.baseline'; client_app_version 'srca-program-data' marks them as this
+//     loader's, which is how a re-run knows a figure is already recorded)
+//   map_pins, map_pin_versions   createPin, updatePin
+//   content_blocks, content_versions   saveBlock, publishChanges
+//   audit_log             every step
+// Reads media and v_media_public_usable to find usable cover photos by SHA-256.
+//
+// Not one transaction: each step commits on its own, so a failure part-way leaves the
+// earlier steps done. Re-running is the recovery, because every step checks what is
+// already there first. Tested by tests/api/srca-projects.test.js.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -67,6 +90,7 @@ const PLACEHOLDER_METRIC_TEXT = /^\s*(needs srca definition|example text for the
 /** The change note metrics.createMetric gives a new number's first version. */
 const CREATED_NOTE = 'First version';
 
+/** Parse the options; dry run is the default and only --apply writes. */
 function parse(argv) {
   const { values } = parseArgs({
     args: argv,
@@ -82,7 +106,11 @@ function parse(argv) {
   return { apply: values.apply, as: values.as ?? null, contentDir: values['content-dir'] ?? DEFAULT_CONTENT_DIR, help: values.help };
 }
 
-/** sha256 of each client photo that exists on disk, by file name. */
+/**
+ * sha256 of each client photo that exists on disk, by file name. The photo is matched
+ * in the media library by these bytes, never by file name, so a cover is only ever a
+ * photo the client-content loader (or a person) actually put in the library.
+ */
 function photoHashes(contentDir) {
   const out = new Map();
   for (const name of new Set(PROJECTS.map((p) => p.photo).filter(Boolean))) {
@@ -97,6 +125,9 @@ function photoHashes(contentDir) {
 }
 
 /**
+ * Plan (and with --apply, make) every change, printing one line per item: the step
+ * (settings, number, project, figures, map, text), the outcome, and the item.
+ * Exported for tests/api/srca-projects.test.js, which runs it on a test database.
  * @param {string[]} [argv]
  * @param {{log?: (line: string) => void}} [io]
  * @returns {Promise<{applied: boolean, steps: Array<{step: string, item: string, outcome: string}>}>}
@@ -124,6 +155,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
   };
 
   // --- The actor -----------------------------------------------------------------
+  // Active admins only (a disabled or still-invited account cannot act). distinct
+  // because a user with several roles joins once per role row.
   const admins = await db('users as u')
     .join('user_roles as ur', 'ur.user_id', 'u.id')
     .join('roles as r', 'r.id', 'ur.role_id')
@@ -153,6 +186,9 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
   const pillarIds = new Map((await db('pillars').select('id', 'key')).map((p) => [p.key, p.id]));
   /** metric id by data.js name (key for seed metrics, label for created ones) */
   const metricIds = new Map();
+  // Seed numbers are found by their fixed key. Numbers this loader creates have no key,
+  // so they are found by their published label (case-insensitive). If staff rename one
+  // in the admin, a later run no longer finds it and would create the number again.
   for (const m of METRICS) {
     const name = m.key ?? m.label;
     let row = m.key
@@ -179,6 +215,9 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
         !m.key &&
         live?.change_note === CREATED_NOTE &&
         Number((await db('metric_definition_versions').where({ metric_definition_id: row.id }).count('* as n').first()).n) === 1;
+      // "Ours" means nobody has written this number's text yet: still the seed's
+      // placeholder, this loader's own earlier words, or our untouched first version.
+      // Only then is the text replaced; a waiting draft is never written over.
       const ours = live && (PLACEHOLDER_METRIC_TEXT.test(live.definition_text ?? '') || isLoaderNote(live.change_note) || untouchedCreated);
       const same = live && live.label === m.label && live.definition_text === m.definitionText && (live.dedupe_rule_text ?? null) === (m.dedupeRuleText ?? null);
       const draft = row.draft_version_id && row.draft_version_id !== row.published_version_id;
@@ -193,6 +232,9 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       }
     }
     metricIds.set(name, row?.id ?? null);
+    // Approved numbers go on Our impact. updateMetricSettings is sent every current
+    // setting unchanged except isPublic and publicOrder, so nothing else moves (and the
+    // approval is not cleared, which happens only when the counting rule changes).
     if (m.approve && row) {
       // Public, and placed on Our impact's table unless staff have set a position.
       const order = row.public_order === 0 && m.order ? m.order : row.public_order;
@@ -220,6 +262,7 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
   const provinces = new Map((await db('provinces').select('id', 'name')).map((p) => [p.name, p.id]));
   const tagIds = new Map((await db('project_tags').select('id', 'slug')).map((t) => [t.slug, t.id]));
 
+  // A programme is known by its slug (its web address), fixed in data.js.
   for (const p of PROJECTS) {
     const existing = await db('projects').where({ slug: p.slug }).first();
     // A cover only from the media library, and only while the website may show it.
@@ -293,8 +336,14 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
         );
         projectId = out.project.id;
         // createProject made the slug from the name; this programme's address is fixed.
+        // This runs after createProject has committed: if the run stops between the two,
+        // the project keeps its name-based slug, and the next run (which looks up
+        // p.slug) does not find it and creates the programme a second time.
         await db('projects').where({ id: projectId }).update({ slug: p.slug });
         if (p.status === 'active') {
+          // generateForProject skips projects that are not active, so the planned
+          // project above got no check-ins. backfill: false writes only due dates from
+          // today (STAFF_TZ, srca_today()) on, so nothing starts out overdue.
           await db.transaction(async (trx) => {
             await trx('projects').where({ id: projectId }).update({ status: 'active' });
             const generated = await generateForProject(projectId, { trx, backfill: false });
@@ -306,7 +355,12 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       }
     }
 
-    // The deck's figures, as one approved baseline entry (once per project).
+    // The deck's figures, as one approved baseline entry (once per project). Inserted
+    // directly, not through the field-entry services: there is no phone, no GPS
+    // (gps_status 'skipped') and no review step, because the user approved these
+    // figures for public use (DECISIONS §47). visit_date AS_OF dates the figures; the
+    // note and review comment name the source, so "Where does this number come from?"
+    // leads to it. Staff can withdraw or correct it like any entry.
     if (p.figures.length) {
       const already = projectId
         ? await db('field_reports').where({ project_id: projectId, client_app_version: CLIENT_APP_VERSION }).first('id')
@@ -354,6 +408,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
         // The card's words, brought up to date while they are still this loader's.
         const live = pin.published_version_id ? await db('map_pin_versions').where({ id: pin.published_version_id }).first() : null;
         const draft = pin.draft_version_id && pin.draft_version_id !== pin.published_version_id;
+        // Rewritten only while the card is this loader's own, published, with no draft:
+        // a card a person edited, unpublished or has a draft on is reported and left.
         const changed = live && ((live.card_title ?? null) !== p.pin.title || (live.card_text ?? '') !== p.pin.text);
         if (!changed) note('map', p.name, 'pinned');
         else if (!isLoaderNote(live.change_note) || draft || pin.status !== 'published') note('map', p.name, 'kept (edited)');
@@ -366,6 +422,9 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       } else {
         note('map', p.name, 'feature');
         if (opts.apply) {
+          // The pin sits on the project's area-level point (2 decimals, about 1 km),
+          // never an exact location. photoConsentConfirmed is true only with a cover
+          // photo, which v_media_public_usable has already cleared for public use.
           await pins.createPin(
             {
               projectId,
@@ -402,6 +461,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
     const block = await website.getBlock(b.key);
     const liveText = block.live?.textValue ?? null;
     const liveNote = block.live ? (await db('content_versions').where({ id: block.live.versionId }).first('change_note'))?.change_note : null;
+    // Same rule as the client-content loader: replace only a placeholder or this
+    // loader's own text, and never a block with unpublished changes.
     const ours = block.isPlaceholder || isLoaderNote(liveNote);
     if (block.hasDraft) note('text', b.key, 'conflict (unpublished changes)');
     else if (liveText === b.value) note('text', b.key, 'same');
@@ -411,6 +472,9 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       toPublish.push(b);
     }
   }
+  // Saved one by one, then published together. Unlike the client-content loader there is
+  // no lock or expectedUpdatedAt here: an editor's save landing between the check above
+  // and this save would be replaced.
   if (opts.apply && toPublish.length) {
     for (const b of toPublish) await website.saveBlock(b.key, { textValue: b.value, changeNote: CHANGE_NOTE }, { user });
     await website.publishChanges({ keys: toPublish.map((b) => b.key) }, { user });
@@ -421,6 +485,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
   return { applied: opts.apply, steps };
 }
 
+// Run from the command line (not when a test imports main). The pool is closed either
+// way so the process can exit; only the error's message is printed.
 const isCli = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isCli) {
   main()

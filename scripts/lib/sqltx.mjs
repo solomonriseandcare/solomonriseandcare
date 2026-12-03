@@ -15,10 +15,20 @@
 // Postgres error position still points at the right line of the original file.
 //
 // No dependencies: this file ships in the CloudShell bundle (scripts/cloudshell-bundle.mjs).
+//
+// Used by db-init.mjs for every file it runs (prepareFiles, the --phase section and
+// --migrate). tests/api cover it through the migration and initialiser tests. It never
+// talks to a database: it only rewrites text.
 
+// A character that can be part of an identifier (letters, digits, _, $ and anything
+// beyond ASCII, as Postgres allows). Used to tell E'...' from a column named "e" followed
+// by a string, and a $tag$ from the "$" inside an identifier such as a$b.
 const IDENT_CHAR = /[A-Za-z0-9_$\u0080-￿]/;
+// A dollar-quote opener: $$ or $tag$, where tag starts with a letter or _ (so $1, a
+// parameter, never matches).
 const DOLLAR_TAG = /^\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/;
 
+/** An "unterminated ..." error naming the line where the string or comment began. */
 function scanError(file, sql, index, what) {
   const line = sql.slice(0, index).split('\n').length;
   return new Error(`db/${file}:${line}: unterminated ${what}`);
@@ -36,6 +46,9 @@ export function topLevelStatements(sql, file = 'sql') {
   const n = sql.length;
   let start = 0;
   let i = 0;
+  // One pass, left to right. Each branch skips a whole construct a semicolon may hide
+  // in (comment, string, quoted identifier, dollar body); only a semicolon met outside
+  // all of them ends a statement.
   while (i < n) {
     const c = sql[i];
     const next = sql[i + 1];
@@ -43,6 +56,7 @@ export function topLevelStatements(sql, file = 'sql') {
       const nl = sql.indexOf('\n', i);
       i = nl === -1 ? n : nl + 1;
     } else if (c === '/' && next === '*') {
+      // Postgres block comments nest (unlike C's), so depth is counted.
       const from = i;
       let depth = 1;
       i += 2;
@@ -90,6 +104,8 @@ export function topLevelStatements(sql, file = 'sql') {
       }
       i += 1;
     } else if (c === '$' && !IDENT_CHAR.test(sql[i - 1] ?? ' ')) {
+      // A function or DO body: skip straight to the matching closing tag, so the BEGIN,
+      // END and semicolons inside PL/pgSQL are never seen as top-level statements.
       const m = DOLLAR_TAG.exec(sql.slice(i, i + 128));
       if (m) {
         const close = sql.indexOf(m[0], i + m[0].length);
@@ -132,13 +148,19 @@ function statementHead(text) {
   }
 }
 
+// Statement heads (from statementHead: lower case, single spaces) that may be blanked:
+// exactly BEGIN [WORK|TRANSACTION] or START TRANSACTION, and COMMIT/END [WORK|TRANSACTION].
+// Anything longer (BEGIN ISOLATION LEVEL ..., COMMIT AND CHAIN) falls through to OTHER_TX
+// and is refused, because blanking it would silently change its meaning.
 const OPEN = /^(?:begin(?: (?:work|transaction))?|start transaction)$/;
 const CLOSE = /^(?:commit|end)(?: (?:work|transaction))?$/;
-const OTHER_TX = /^(?:begin|start transaction|commit|end|rollback|abort|savepoint|release|prepare transaction)\b/;
+const OTHER_TX =/^(?:begin|start transaction|commit|end|rollback|abort|savepoint|release|prepare transaction)\b/;
 
 /**
  * Blank out a script's own top-level BEGIN/COMMIT so it can run inside the caller's
- * transaction.
+ * transaction. The result has exactly the same length and line breaks as the input.
+ * `opened` and `closed` let the caller check the file's shape (db-init requires a
+ * --phase section to hold exactly one BEGIN ... COMMIT).
  * @param {string} sql
  * @param {string} file e.g. 'schema.sql', for error messages
  * @returns {{sql: string, opened: number, closed: number}}
@@ -164,7 +186,8 @@ export function withoutOwnTransaction(sql, file) {
     }
     if (isOpen) opened += 1;
     else closed += 1;
-    // Only the statement itself; comments before it stay as they were.
+    // Only the statement itself; comments before it stay as they were. The semicolon at
+    // `end` is kept, leaving an empty statement, which Postgres accepts and ignores.
     for (let k = start + offset; k < end; k += 1) if (chars[k] !== '\n') chars[k] = ' ';
   }
   if (opened !== closed) {
