@@ -2,7 +2,9 @@
 //   - the contact's one Save: numbers moved between a contact's phone rows (a swap, or
 //     a→b while b→c) are kept, not a 500 from the per-contact digits index, and each
 //     person row follows its own row's number; a number the contact already holds on
-//     a row the form did not post is a 422, not a 500.
+//     a row the form did not post is a 422, not a 500;
+//   - Messages and Contacts: a page past the last one shows the last one, with its
+//     pager (Select more returns to the page it was on, which it may have emptied).
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -129,5 +131,50 @@ describe('the contact Save: numbers moved between phone rows', () => {
       return true;
     });
     assert.deepEqual((await phonesOf(c.recordId)).map((p) => p.phone), ['555 1000', '555 2000'], 'nothing changed');
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// A page past the last one
+
+describe('Messages and Contacts: a page past the last one shows the last one', () => {
+  before(async () => {
+    // 51 New "Other" messages: two pages of that kind (no other test here uses it).
+    for (let i = 0; i < 51; i += 1) await crm.receiveInquiry(inquiry({ type: 'other', organization: null, givingRangeId: null, pillarKeys: [], supportKeys: [] }));
+  });
+
+  test('listMessages clamps the page and draws the pager back', async () => {
+    const list = await crm.listMessages(crm.parseMessageFilters({ show: 'new', kind: 'other', page: '3' }));
+    assert.equal(list.pageCount, 2);
+    assert.equal(list.page, 2, 'the last page');
+    assert.equal(list.rows.length, 1);
+
+    const res = await page(admin, '/admin/inquiries?show=new&kind=other&page=3').expect(200);
+    const doc = parse(res.text);
+    assert.doesNotMatch(doc.querySelector('.inq-list-col').text, /No new messages\./);
+    assert.equal(doc.querySelectorAll('#inq-rows .inq-list__item').length, 1);
+    const pager = doc.querySelector('.inq-pages');
+    assert.ok(pager, 'the pager is drawn');
+    assert.match(pager.text, /Page 2 of 2/);
+    const newer = pager.querySelectorAll('a').find((a) => a.text.includes('Newer messages'));
+    assert.ok(newer, 'a link back to the newer page');
+    assert.match(newer.getAttribute('href'), /page=1\b|^\/admin\/inquiries\?show=new&kind=other$/);
+  });
+
+  test('after Select more empties the last page, its redirect still shows messages', async () => {
+    const last = await crm.listMessages(crm.parseMessageFilters({ show: 'new', kind: 'other', page: '2' }));
+    assert.equal(last.rows.length, 1);
+    await crm.moveMessage(last.rows[0].id, 'replied', { user: { id: admin.id } });
+    const res = await page(admin, '/admin/inquiries?show=new&kind=other&page=2').expect(200);
+    const doc = parse(res.text);
+    assert.doesNotMatch(doc.querySelector('.inq-list-col').text, /No new messages\./);
+    assert.equal(doc.querySelectorAll('#inq-rows .inq-list__item').length, 50);
+  });
+
+  test('listContacts clamps the page too', async () => {
+    const list = await contacts.listContacts({ page: 9999 });
+    assert.ok(list.total > 0);
+    assert.equal(list.page, list.pageCount);
+    assert.ok(list.rows.length > 0, 'the last page has its contacts');
   });
 });

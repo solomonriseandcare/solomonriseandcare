@@ -754,7 +754,9 @@ const preview = (text) => {
  * within the chosen Message type, so every number matches the list it would show.
  * Read-only (GET /admin/inquiries, crm.view). Unlike inquiryCounts, the list and its
  * dropdown counts include example inquiries (marked "Example" on screen), so staff can
- * always see what is stored. 50 a page; `now` is for tests of the Late flag.
+ * always see what is stored. 50 a page; a page past the last one shows the last one
+ * (after Select more empties the last page, its redirect still lands on messages and a
+ * pager); `now` is for tests of the Late flag.
  * @param {{show: string, kind: string|null, page: number}} f
  */
 export async function listMessages(f, { now } = {}) {
@@ -779,6 +781,9 @@ export async function listMessages(f, { now } = {}) {
     db('inquiry_types').whereIn('key', INQUIRY_TYPE_KEYS).orderBy([{ column: 'sort_order' }, { column: 'key' }]).select('key', 'label'),
   ]);
   const perKind = new Map(kindCounts.map((k) => [k.key, k.count]));
+  const total = counts?.[show] ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / MESSAGES_PAGE_SIZE));
+  const page = Math.min(pageNo, pageCount);
 
   // The page of rows. contactName is the contact (often the organization), personName
   // the person who wrote; the project is a left join because most messages name none.
@@ -791,7 +796,7 @@ export async function listMessages(f, { now } = {}) {
     .modify(byKind)
     .orderBy([{ column: 'i.submitted_at', order: 'desc' }, { column: 'i.id', order: 'desc' }])
     .limit(MESSAGES_PAGE_SIZE)
-    .offset((pageNo - 1) * MESSAGES_PAGE_SIZE)
+    .offset((page - 1) * MESSAGES_PAGE_SIZE)
     .select(
       'i.id',
       'i.record_id',
@@ -807,7 +812,6 @@ export async function listMessages(f, { now } = {}) {
       'c.name as person_name',
       'p.name as project_name',
     );
-  const total = counts?.[show] ?? 0;
   return {
     rows: rows.map((i) => {
       const archived = Boolean(i.archived_at);
@@ -833,8 +837,8 @@ export async function listMessages(f, { now } = {}) {
       };
     }),
     total,
-    page: pageNo,
-    pageCount: Math.max(1, Math.ceil(total / MESSAGES_PAGE_SIZE)),
+    page,
+    pageCount,
     counts: Object.fromEntries(MESSAGE_SHOWS.map((key) => [key, counts?.[key] ?? 0])),
     kinds: types.map((t) => ({ key: t.key, label: t.label, count: perKind.get(t.key) ?? 0 })),
     kindTotal: kindCounts.reduce((n, k) => n + k.count, 0),

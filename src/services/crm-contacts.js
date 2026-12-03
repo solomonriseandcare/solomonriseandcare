@@ -298,6 +298,11 @@ export async function listContacts({ q = '', page = 1, archived = false } = {}) 
   // (a contact may have none); the counts and dates are correlated subqueries, which
   // stay cheap because only one page of 50 rows is read.
   const [{ total }] = await base.clone().count({ total: '*' });
+  const count = Number(total);
+  // A page past the last one shows the last one (Select more returns to the page it was
+  // on, which an archive or delete may just have emptied).
+  const pageCount = Math.max(1, Math.ceil(count / CONTACTS_PAGE_SIZE));
+  const shownPage = Math.min(pageNo, pageCount);
   const labels = await kindLabels();
   const rows = await base
     .clone()
@@ -320,8 +325,7 @@ export async function listContacts({ q = '', page = 1, archived = false } = {}) 
     )
     .orderByRaw('last_heard_at desc nulls last, r.created_at desc, r.id desc')
     .limit(CONTACTS_PAGE_SIZE)
-    .offset((pageNo - 1) * CONTACTS_PAGE_SIZE);
-  const count = Number(total);
+    .offset((shownPage - 1) * CONTACTS_PAGE_SIZE);
   return {
     rows: rows.map((r) => ({
       id: r.id,
@@ -337,8 +341,8 @@ export async function listContacts({ q = '', page = 1, archived = false } = {}) 
       isArchived: Boolean(r.archived_at),
     })),
     total: count,
-    page: pageNo,
-    pageCount: Math.max(1, Math.ceil(count / CONTACTS_PAGE_SIZE)),
+    page: shownPage,
+    pageCount,
     q: term,
     archived: withArchived,
   };
