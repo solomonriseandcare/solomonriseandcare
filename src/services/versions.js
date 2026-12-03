@@ -21,6 +21,17 @@
 // the database boundary (docs/CONVENTIONS.md §7). A caller with checks of its own (the
 // pin editor's public gate, a story's consent check) passes its transaction as `trx`
 // so its checks, status changes and the version write commit together.
+//
+// Callers: services/approvals-website.js (website blocks, through saveBlock and
+// publishChanges), services/website-undo.js (restore + publish in one transaction),
+// the project, business, metric, story and pin services, and the Data screen (KINDS).
+// This module does not check roles: every caller checks the capability first (for
+// website blocks, website.edit to save and website.publish to publish).
+//
+// Tables: for each kind, the record table (content_blocks, projects, business_profiles,
+// metric_definitions, stories, map_pins) and its *_versions table; v_media_public_usable
+// at publish; audit_log through audit() (publish and restore are audited; a draft save
+// is not, because the version row itself records who saved it and when).
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -33,6 +44,7 @@ import { REGISTRY_BY_KEY } from '../content/registry.js';
 // Field schemas (limits mirror the CHECK constraints in db/schema.sql, so a bad value
 // is a plain-language 400 instead of a database error)
 
+// An optional text: an empty box is stored as null, so "cleared" and "never set" agree.
 const nullableText = (max) =>
   z.preprocess((v) => (v === '' ? null : v), z.string().max(max, `Use at most ${max} characters.`).nullable());
 const requiredText = (max) => z.string().trim().min(1, 'This can’t be empty.').max(max, `Use at most ${max} characters.`);
@@ -149,6 +161,11 @@ const KIND_CONFIG = {
 
 const camel = (s) => s.replace(/_([a-z])/g, (m, c) => c.toUpperCase());
 
+// Runs once at import: derive each kind's column list, camelCase names and zod schemas
+// from its `fields`, then freeze the config so no caller can change it at run time.
+//   inputSchema  a save: every field optional (a partial update), unknown keys refused
+//   fullSchema   the merged version about to be written: every field present
+//   idSchema     the record id (bigint, or uuid for stories)
 for (const [kind, cfg] of Object.entries(KIND_CONFIG)) {
   cfg.kind = kind;
   cfg.columns = Object.keys(cfg.fields);
@@ -173,6 +190,7 @@ export const KINDS = Object.freeze(
   ),
 );
 
+// A kind name is always written in code, so an unknown one is a programming error (500).
 function configFor(kind) {
   const cfg = KIND_CONFIG[kind];
   if (!cfg) throw new Error(`Unknown publishable kind "${kind}" (one of ${Object.keys(KIND_CONFIG).join(', ')})`);
@@ -182,6 +200,13 @@ function configFor(kind) {
 // ---------------------------------------------------------------------------------
 // Content-block rules (§8.7 guardrails)
 
+/**
+ * Shape a website block's version before it is written (KIND_CONFIG.content_block.prepare):
+ * clear the columns its type does not use, sanitize formatted text, and refuse (422) a
+ * text over the block's max_length or a link whose destination is not safe. Runs on
+ * every save and restore, so a draft can never hold what a publish would refuse for
+ * length or link safety. `block` is the locked content_blocks row.
+ */
 function prepareContentBlock(block, f) {
   const out = { ...f };
   // Only the columns that mean something for the block's type are kept, so a version
@@ -203,6 +228,12 @@ function prepareContentBlock(block, f) {
   return out;
 }
 
+/**
+ * The publish-time guardrails for a website block (§8.7): a required text may not be
+ * empty, and a shown picture needs a description unless it is marked decorative. Only
+ * at publish, so an editor can save a half-finished draft. Throws HttpError 422.
+ * approvals-website.js problemsFor() repeats these checks to list every problem at once.
+ */
 function checkContentBlock(block, f) {
   if (block.required) {
     const empty =
@@ -262,16 +293,22 @@ export function auditRequest(req, user) {
   return { user, id: null, ip: null, headers: {}, get: () => undefined };
 }
 
+// Who is acting: the explicit user, else the request's user, else null (a script).
 function actorId(opts) {
   return opts.user?.id ?? opts.req?.user?.id ?? null;
 }
 
+// A malformed id answers 404 like a missing record, not 400 or 500: from the outside
+// both mean "there is no such thing here".
 function parseId(cfg, id) {
   const r = cfg.idSchema.safeParse(id);
   if (!r.success) throw new HttpError(404, 'not_found', cfg.notFoundMessage);
   return r.data;
 }
 
+// SELECT … FOR UPDATE on the record row: every write below runs under this lock, so
+// saves and publishes of one record happen one after another (see the header). A
+// soft-deleted pin counts as missing.
 async function lockRecord(trx, cfg, id) {
   const record = await trx(cfg.table).where({ id }).forUpdate().first();
   if (!record || (cfg.softDelete && record[cfg.softDelete])) throw new HttpError(404, 'not_found', cfg.notFoundMessage);
@@ -288,12 +325,14 @@ function checkExpected(cfg, record, expectedUpdatedAt) {
   }
 }
 
+// A versions row's editable columns as camelCase fields (span: pg returns numeric as text).
 function fieldsOf(cfg, row) {
   const out = {};
   for (const c of cfg.columns) out[cfg.camel[c]] = c === 'span' && row[c] != null ? Number(row[c]) : row[c];
   return out;
 }
 
+// The API shape of one version (what routes send to the editor).
 function toVersion(cfg, row, extra = {}) {
   if (!row) return null;
   return {
@@ -308,6 +347,8 @@ function toVersion(cfg, row, extra = {}) {
   };
 }
 
+// The API shape of a record's publishing state; updatedAt is what the form sends back
+// as expectedUpdatedAt for the optimistic-locking check.
 function toState(record) {
   return {
     id: record.id,
@@ -325,6 +366,7 @@ async function loadVersionRow(trx, cfg, versionId) {
   return trx(cfg.versionsTable).where({ id: versionId }).first();
 }
 
+// Strict equality per field (null and undefined count as the same).
 function sameFields(cfg, a, b) {
   return cfg.columns.every((c) => {
     const k = cfg.camel[c];
@@ -340,6 +382,9 @@ function inTransaction(trx, fn) {
 // The public content cache must be cleared only once the publish is visible to other
 // connections, i.e. after the commit; clearing earlier lets a concurrent page view
 // re-cache the old text for another 30 s.
+// A knex transaction's executionPromise settles when it commits or rolls back; on a
+// rollback nothing changed, so fn is skipped. With no outer transaction, publish() has
+// already committed its own by the time this runs.
 function afterCommit(trx, fn) {
   if (trx?.executionPromise) trx.executionPromise.then(fn, () => {});
   else fn();
@@ -350,14 +395,19 @@ function afterCommit(trx, fn) {
  * saveDraft and restore.
  */
 async function writeDraft(trx, cfg, record, fields, { userId, changeNote }) {
+  // `live` is what visitors see; `working` is the editor's current copy (the pending
+  // draft, or the live version when there is none).
   const live = await loadVersionRow(trx, cfg, record.published_version_id);
   const workingId = hasPendingDraft(record) ? record.draft_version_id : record.published_version_id;
   const working = workingId === record.published_version_id ? live : await loadVersionRow(trx, cfg, workingId);
 
+  // A zod error here becomes a 400 with the field messages (middleware/errors.js).
   let next = cfg.fullSchema.parse(fields);
   if (cfg.prepare) next = cfg.prepare(record, next);
 
   // Autosave (§8.3, every 2 s) would otherwise fill the history with identical rows.
+  // A change note (a restore's "Restored version N") always makes a row, so the
+  // history shows the restore even when it changed nothing.
   // Typing back exactly what is live simply drops the pending draft.
   if (live && sameFields(cfg, fieldsOf(cfg, live), next) && !changeNote) {
     const [rec] = await trx(cfg.table).where({ id: record.id }).update({ draft_version_id: live.id }).returning('*');
@@ -398,6 +448,8 @@ export async function saveDraft(kind, recordId, fields, opts = {}) {
   return inTransaction(opts.trx, async (trx) => {
     const record = await lockRecord(trx, cfg, id);
     checkExpected(cfg, record, opts.expectedUpdatedAt);
+    // Fields the caller did not send keep the working copy's values; a record that has
+    // never had a version starts from each field's `empty` value.
     const baseId = hasPendingDraft(record) ? record.draft_version_id : record.published_version_id;
     const base = await loadVersionRow(trx, cfg, baseId);
     const start = base ? fieldsOf(cfg, base) : Object.fromEntries(cfg.columns.map((c) => [cfg.camel[c], cfg.fields[c].empty]));
@@ -428,6 +480,8 @@ export async function publish(kind, recordId, opts = {}) {
     const draft = await loadVersionRow(trx, cfg, record.draft_version_id);
     const fields = fieldsOf(cfg, draft);
     if (cfg.checkPublish) cfg.checkPublish(record, fields);
+    // Every photo the version points at must be publicly usable right now (consent
+    // recorded and not withdrawn, not deleted): the last gate before the public sees it.
     const media = cfg.mediaFields.map((c) => draft[c]).filter(Boolean);
     if (media.length) {
       const usable = await trx('v_media_public_usable').whereIn('media_id', media).pluck('media_id');
@@ -437,6 +491,8 @@ export async function publish(kind, recordId, opts = {}) {
       }
     }
 
+    // The publish itself: move the pointer, record who and when, and clear the old
+    // approval-request columns (no approval queue any more; they stay in the schema).
     const [rec] = await trx(cfg.table)
       .where({ id })
       .update({
@@ -479,6 +535,7 @@ export async function publish(kind, recordId, opts = {}) {
 export async function discardDraft(kind, recordId, opts = {}) {
   const cfg = configFor(kind);
   const id = parseId(cfg, recordId);
+  // Not audited and no cache clear: the public page never showed the draft.
   return inTransaction(opts.trx, async (trx) => {
     const record = await lockRecord(trx, cfg, id);
     checkExpected(cfg, record, opts.expectedUpdatedAt);
@@ -511,6 +568,9 @@ export async function restore(kind, versionId, opts = {}) {
   const vid = z.coerce.number().int().positive().safeParse(versionId);
   if (!vid.success) throw new HttpError(404, 'not_found', 'That version no longer exists.');
   return inTransaction(opts.trx, async (trx) => {
+    // The record is found from the version, so this function cannot tell whether the
+    // version belongs to the record the caller had in mind; restoreBlock in
+    // approvals-website.js checks that ownership before calling it.
     const old = await trx(cfg.versionsTable).where({ id: vid.data }).first();
     if (!old) throw new HttpError(404, 'not_found', 'That version no longer exists.');
     const record = await lockRecord(trx, cfg, old[cfg.fk]);
@@ -546,6 +606,7 @@ export async function listVersions(kind, recordId, { limit = 50, offset = 0 } = 
   const record = await db(cfg.table).where({ id }).first('id', 'published_version_id', 'draft_version_id');
   if (!record) throw new HttpError(404, 'not_found', cfg.notFoundMessage);
   const pending = hasPendingDraft(record);
+  // Page size clamped to 1-200 whatever the caller asks for.
   const rows = await db(`${cfg.versionsTable} as v`)
     .leftJoin('users as u', 'u.id', 'v.created_by')
     .where(`v.${cfg.fk}`, id)
