@@ -11,6 +11,8 @@ import { stopServer } from './helpers/server.js';
 
 export default async function globalTeardown() {
   await stopServer();
+  // .env gives DB_ADMIN_URL here; the run's database name comes from the environment
+  // playwright.config.js set (helpers/target.js).
   loadLocalEnv();
   const { dbName } = readTarget();
   if (process.env.E2E_KEEP_DB === '1') {

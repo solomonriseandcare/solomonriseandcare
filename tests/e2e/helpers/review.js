@@ -7,6 +7,10 @@ import { expect } from '@playwright/test';
 
 const SAVE_TIMEOUT_MS = 15_000;
 
+// Click a submit button and wait for the page the POST leads to (the same wait as
+// helpers/admin.js: on the navigation itself, since some forms redirect back to the
+// address they were posted from), then fail if the address or an error toast says the
+// server refused.
 async function submitAndArrive(page, button, arrived, what) {
   const navigated = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: SAVE_TIMEOUT_MS });
   await button.click();

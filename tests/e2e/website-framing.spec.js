@@ -6,6 +6,11 @@
 //
 // The draft the tap makes is thrown away at the end (Undo my changes), so the page is
 // "Up to date" again for the specs after this one.
+//
+// Set-up: the editor test account on the phone project (Pixel 7, touch). Real touch
+// input is sent through a Chrome DevTools Protocol session (Input.dispatchTouchEvent),
+// because only real touch events let the browser decide between scrolling and tapping
+// the way a phone does; Playwright's mouse would always count as a drag.
 
 import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
@@ -32,8 +37,11 @@ async function swipe(page, cdp, x, y, dy) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
+// The CMS block's draft version id: unchanged means no draft was saved.
 const draftOf = async () => (await query('select draft_version_id from content_blocks where key = $1', [KEY]))[0]?.draft_version_id ?? null;
 
+// The bug this pins down: the picture filled most of a phone's width, so a worker
+// scrolling past it moved the framing point and saved a draft without meaning to.
 test('on a phone, a swipe over the picture scrolls the page and frames nothing; a tap sets the point', async ({ page }) => {
   test.setTimeout(90_000);
   const errors = [];

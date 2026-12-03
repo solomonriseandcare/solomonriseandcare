@@ -136,6 +136,8 @@ export async function addToFieldTeam(page, projectId, person) {
   await expect(page.locator('[data-team-list]')).toContainText(person.displayName);
 }
 
+// The old plan editor's schedule names mapped to the "How often" options of today's
+// project page (used by the addCheckin shim below).
 const SCHEDULE_EVERY = { weekly: 'week', monthly: 'month', quarterly: 'three_months', once: 'once' };
 
 /**

@@ -14,8 +14,16 @@
 // The two settings (AI drafting, Send news) are switched on Settings → Organization,
 // which the inbox lane builds; until that screen exists this spec writes the setting
 // row directly (the app reads settings with a 10-second cache, so it waits for it).
-// Run the server with AI_MODE=mock to cover step 3 (the e2e helper passes AI_MODE
-// through); with AI off the spec checks the "isn't set up yet" words instead.
+// The e2e helper runs the server with AI_MODE=mock, which covers step 3, whatever .env
+// says (never live); it passes AI_MODE=off through, and with AI off the spec checks the
+// "isn't set up yet" words instead.
+// (Settings → Organization now exists and is opened by team-settings.spec.js; this spec
+// still writes the rows directly, which keeps it independent of that screen's layout.)
+//
+// Set-up: the admin test account, the demo seed, and the run's server with AI_MODE=mock
+// (helpers/server.js), so no request ever reaches the real Claude API. EMAIL_MODE=log
+// means "Send a test to me" only writes an email_log row and a log line. The real Send
+// is never pressed: news sending stays off, which is exactly what step 4 checks.
 
 import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
@@ -47,6 +55,7 @@ test.afterAll(async () => {
 const LIST = '/admin/inquiries/reports';
 const EXAMPLE = 'Q4 2026 (October to December)';
 
+// Upsert one settings row (JSON value), the way Settings → Organization saves it.
 async function setSetting(key, value) {
   await query('insert into settings (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value', [key, JSON.stringify(value)]);
 }
@@ -97,6 +106,9 @@ test('the example report, Draft with AI, a test send, and Send waiting for the n
   const ready = await reloadUntil(page, page.locator('#ai-draft').getByRole('button', { name: 'Draft with AI' }).or(notSetUp));
   expect(ready, 'the switch reached the page').toBe(true);
 
+  // With the mock the draft arrives at once: the page shows "Claude is writing a draft",
+  // polls the request's status and reloads when it is done. The ai_requests row records
+  // the call, as it would for a real one (for cost and audit).
   if (await aiButton.count()) {
     await aiButton.click();
     // The shared confirmation dialog (partials/admin/confirm.ejs).
@@ -130,6 +142,8 @@ test('the example report, Draft with AI, a test send, and Send waiting for the n
   expect(tests.length).toBeGreaterThan(0);
   expect(tests.at(-1).subject).toMatch(/^\[Test\] News from SRCA this quarter \(edited\)/);
 
+  // A blocker is shown as a sentence, not a greyed-out button, so the admin knows what to
+  // change; the Send now button is not drawn at all while news sending is off.
   // Send waits for the news switch, and the Send page says why.
   await expect(page.locator('[data-blocker="news_off"]')).toBeVisible();
   await page.goto(`${LIST}/${id}/send`);

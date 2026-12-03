@@ -5,9 +5,11 @@
 //     and Fix; the entry in full;
 //   - Fix: the Entry form filled in with the reason on top; sending it replaces the entry
 //     (version 2, waiting again) and the "!" goes;
-//   - Add entry offers Photos, Entry and Story, in that order (brief §1.4);
-//   - Entry: required numbers are checked on the phone with no signal; Photos and Story
-//     send what they ask for and nothing else;
+//   - Add entry offers Entry and Story (field app 2.2.0 dropped the Photos choice; an
+//     old #p/<id>/photos address opens the Entry form); Entry: required numbers are
+//     checked on the phone with no signal, a photo-only Entry needs none, and a Story
+//     sends who, its text and one photo; Your entries' three groups, Send again and
+//     Delete (R45);
 //   - Settings: Pijin switches every word (and the <html lang>), shows the draft note,
 //     survives a reload and is kept with the account; text size and high contrast;
 //   - Contact us offline: saved on the phone, sent with the next sync;
@@ -19,6 +21,12 @@
 // a demo project, and one of its entries sent back): the admin screens that make these
 // states belong to other parts of the redesign. Documented exception to "the database
 // is only read" (docs/CONVENTIONS.md, field app test hooks).
+//
+// Two more tests follow the main one: a phone that has not synced for 30 days forgets
+// exact places (R46), and a phone over the day's photo allowance holds its photos back
+// while the entry and the download still go (SC-2, BB-2). Each makes its own field
+// account with addAccount, so their phones start empty and their rows are easy to find.
+// The `test.use` line grants geolocation (a fixed fix near Honiara) and the clipboard.
 
 import { createHash, randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -36,6 +44,9 @@ test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, pe
 // server's auto-link), and this spec posts on a project of the shared demo field
 // account. Unlinking its own entries afterwards gives those check-ins back, so
 // offline.spec.js (which needs 10 of them, later in the same run) still finds them.
+// Note: only the main test's account is unlinked here. The R46 and quota tests also
+// post Entries on the same demo project (as 'fieldwipe' and 'fieldquota'), and the
+// server may link those to due check-ins as well, which are then not given back.
 let workerId = null;
 test.afterAll(async () => {
   if (workerId != null) {
@@ -80,6 +91,8 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
   let plainId = null;
   const row = page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${projectId}"]`);
 
+  // Search ignores case (the name is typed in capitals) and also matches the place; the
+  // count of results is announced for screen readers.
   await test.step('Projects: search by name and by place; the "!" for an entry sent back', async () => {
     await expect(row.getByTestId('project-flag')).toBeVisible();
     const search = page.getByTestId('project-search');
@@ -110,6 +123,8 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect(page.getByTestId('detail-fix')).toBeVisible();
   });
 
+  // A fix is a revision of the same entry, not a new one: the server keeps its id, raises
+  // its version to 2 and puts it back in To review.
   await test.step('Fix: the form filled in with the reason on top; Send replaces the entry', async () => {
     await page.getByTestId('detail-fix').click();
     const form = currentScreen(page);
@@ -179,6 +194,8 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect(sheet).toBeHidden();
   });
 
+  // The same rules run on the phone (form-rules.js) as on the server, so a missing number
+  // is caught with no signal instead of failing hours later at sync.
   await test.step('Entry: required numbers are checked on the phone, offline', async () => {
     await openForm(page, projectId, 'entry');
     await context.setOffline(true);
@@ -280,6 +297,9 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect(page.getByTestId('title')).toHaveText('Story');
   });
 
+  // Two refused posts are written straight into the phone's outbox (state 'error'), the
+  // way the sync engine leaves a post the server answered 422 or "not assigned". The
+  // step checks the worker can see why, send a fresh copy, or delete it after a question.
   await test.step('Your entries: three groups, a rejected entry in Fix\'s "Not used", collapse kept on reload, Send again and Delete (R45)', async () => {
     // A rejected entry on the server, and two posts SRCA refused ("Couldn't send") on the
     // phone: one it can take now, one for a project the worker left.
@@ -368,6 +388,8 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await openMenuItem(page, 'home');
   });
 
+  // `force: true` because the radio buttons are visually hidden behind their styled
+  // labels; the check is still a real click on the input.
   await test.step('Settings: Pijin, kept on the phone and with the account; text size; high contrast', async () => {
     await openMenuItem(page, 'settings');
     await page.getByTestId('lang-pis').check({ force: true });
@@ -402,6 +424,8 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect(page.getByTestId('title')).toHaveText('Settings');
   });
 
+  // The phone number is checked on the phone with the server's own rule, so a message
+  // the server would refuse never waits in the outbox.
   await test.step('Contact us offline: saved on the phone, sent with the next sync', async () => {
     await openMenuItem(page, 'contact');
     await expect(page.getByTestId('contact-name')).toHaveValue('Test Field App');
@@ -449,12 +473,18 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
   expect(pageErrors).toEqual([]);
 });
 
+// A test that changes shared demo data sets restorePlace; afterEach undoes it even when
+// the test fails half-way, so later specs see the seed as it was.
 let restorePlace = null;
 test.afterEach(async () => {
   if (restorePlace) await restorePlace();
   restorePlace = null;
 });
 
+// R46 (privacy on a lost phone): after 30 days without a sync the app wipes exact project
+// places, addresses and the GPS of its sent posts from IndexedDB, keeping only the
+// status. Time passing is simulated by writing an old lastSyncedAt into the meta store.
+// The next sync brings the places back with a full (not ETag-cached) download.
 test('a phone that has not synced for 30 days forgets exact places and where its posts were sent from (R46)', async ({ page, context }) => {
   test.setTimeout(3 * 60_000);
   const w = addAccount('fieldwipe', { roles: ['field'], displayName: 'Test Field Wipe' });
@@ -546,6 +576,10 @@ function metaValue(page, key, set) {
   );
 }
 
+// The server caps each account's photo uploads per day (src/services/field-quota.js). A
+// photo over the cap must wait on the phone ('upload_quota', held for an hour) without
+// blocking the entry or the rest of the sync, and without the "can't reach SRCA" banner.
+// The day's usage is faked with one 500 MB media row, deleted again before the photo goes.
 test('over the day\'s photo allowance the photo waits on the phone while the entry and the download still go (final sweep SC-2, BB-2)', async ({ page }) => {
   test.setTimeout(3 * 60_000);
   const busy = addAccount('fieldquota', { roles: ['field'], displayName: 'Test Field Quota' });

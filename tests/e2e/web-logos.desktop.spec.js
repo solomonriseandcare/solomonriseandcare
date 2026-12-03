@@ -14,6 +14,13 @@
 //     (their SVG asks for live Noto Sans text the renderer did not have), the repo outlines
 //     it from Noto Sans Bold and SemiBold at the team's sizes and positions, so the shapes
 //     of the letters differ but their places must not.
+//
+// Set-up: no account and no database. Each test opens any page of the run's own server
+// (so the SVG is fetched from /brand/v1/ exactly as visitors get it, with its real
+// headers) and the team's PNG is passed in as a data: URL; all the drawing and pixel
+// counting happens on canvases inside the page. Why it matters: the logo is the
+// association's identity, and the repo's SVGs were redrawn by hand, so this guards
+// against a stretched mark or a misplaced line of the name slipping in.
 
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -21,8 +28,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The team's reference PNG as a data: URL, so the page can draw it without a request.
 const ref = (name) => `data:image/png;base64,${readFileSync(path.join(ROOT, 'brand', 'team-reference', name)).toString('base64')}`;
 
+// [repo SVG, team PNG, 'icon' or 'full']: three colour versions of the icon and of the
+// full logo.
 const PAIRS = [
   ['logo-icon.svg', 'srca-icon-color.png', 'icon'],
   ['logo-icon-black.svg', 'srca-icon-black.png', 'icon'],
@@ -128,6 +138,7 @@ async function measure(page, ours, theirs, kind) {
   );
 }
 
+// One test per pair, so a failure names the file.
 for (const [svg, png, kind] of PAIRS) {
   test(`${svg} matches the team's ${png} within tolerance`, async ({ page }) => {
     await page.goto('/about');

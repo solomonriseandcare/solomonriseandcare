@@ -6,6 +6,12 @@
 // it is gone. The same flow runs with JavaScript off and keyboard only. A wrong-type
 // upload shows its error with focus on the summary. Axe (WCAG 2.0/2.1/2.2 A and AA) on
 // the list, the form with errors and the public page at 390 and 1440 px.
+//
+// Set-up: the editor test account in its own desktop context (any width), and a
+// separate signed-out visitor context for every public check, so "not on the website"
+// is tested from the outside. The PDFs come from tests/helpers/pdf-fixtures.js (a clean
+// PDF and a PNG to disguise as one). Each run's titles carry a tag (js / nojs and the
+// time) so the two passes and earlier runs never match each other's documents.
 
 import { test, expect, devices } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -16,6 +22,7 @@ const WIDTHS = [
   { name: 'phone', viewport: { width: 390, height: 844 } },
   { name: 'desktop', viewport: { width: 1440, height: 900 } },
 ];
+// The same WCAG rule sets as helpers/axe.js, but here every impact fails the test.
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 async function staff(browser, baseURL, { javaScriptEnabled = true, viewport = { width: 1440, height: 900 } } = {}) {
@@ -30,6 +37,7 @@ async function visitorContext(browser, baseURL) {
   return { context, page: await context.newPage() };
 }
 
+// Unlike seriousViolations(), this fails on any axe violation, minor ones included.
 async function axe(page, what) {
   const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   const found = result.violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(' ')}`));
@@ -39,6 +47,9 @@ async function axe(page, what) {
 const pdfFile = (name) => ({ name, mimeType: 'application/pdf', buffer: cleanPdf() });
 
 /** Fill and send the Add form (mouse-free: focus and keys only). */
+// The keyboard is used for every field (focus + type) because the JavaScript-off pass
+// must prove the form needs no mouse; only the file and the date box are set directly,
+// since a file chooser and a native date picker cannot be driven by typing.
 async function addDocument(page, { title, year = '2025', date = '2025-06-30', description }) {
   await page.locator('#doc-file').setInputFiles(pdfFile(`${title}.pdf`));
   await page.locator('#doc-title').focus();
@@ -64,6 +75,7 @@ async function rowButton(page, id, name) {
   expect(page.url()).toMatch(new RegExp(`#doc-${id}$`));
 }
 
+// Open /about/reports as a signed-out visitor, run `fn` there, then close the context.
 async function publicReports(browser, baseURL, fn) {
   const { context, page } = await visitorContext(browser, baseURL);
   try {
@@ -74,6 +86,8 @@ async function publicReports(browser, baseURL, fn) {
   }
 }
 
+// The same flow twice: with the screen's script, and with JavaScript off, where every
+// button is a plain form POST that redirects back to the row (#doc-N).
 for (const mode of [
   { name: 'with JavaScript', javaScriptEnabled: true },
   { name: 'with JavaScript off, keyboard only', javaScriptEnabled: false },
@@ -96,6 +110,8 @@ for (const mode of [
       await expect(page.locator(`#doc-${id}`)).toContainText('Not on the website');
       const mediaHref = await page.locator(`#doc-${id} .web-docs__name a`).getAttribute('href');
 
+      // The file's own address must also be closed, not only the listing: a draft document
+      // is not public even to someone who guesses its link.
       // Before publishing: not on the page, and the PDF answers 404 to a visitor.
       await publicReports(browser, baseURL, async (visitor) => {
         await expect(visitor.locator('main')).not.toContainText(first);
@@ -137,6 +153,9 @@ for (const mode of [
   });
 }
 
+// The server checks the file's bytes, not its name or MIME type: a PNG named .pdf is
+// refused. A refused form comes back with an error summary that takes focus (WCAG 3.3.1)
+// and asks for the file again, because a browser never re-fills a file input.
 test('a wrong-type upload shows its error with focus on the summary (JavaScript off)', async ({ browser, baseURL }) => {
   const { context, page } = await staff(browser, baseURL, { javaScriptEnabled: false });
   try {

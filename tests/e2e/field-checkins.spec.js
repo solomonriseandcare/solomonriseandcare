@@ -24,6 +24,14 @@
 // The check-ins are written into the database (helpers/field-checkins.js, stored as the
 // project page stores each type) on a demo project, for an account of this spec's own
 // on its field team, and taken away again afterwards.
+//
+// Why it matters: To do is how a field worker knows what is owed, and each post must
+// count for the right check-in, once. A post linked to the wrong check-in clears the
+// wrong To do row and makes the admin's reporting wrong. Each test uses its own field
+// account (addAccount) on the field account's second demo project, so its phone holds
+// only what the test puts there. Dates come from srca_today() (the server's day in
+// Solomon Islands time), and the browser runs in the same zone (playwright.config.js),
+// so "Due today" means the same day on both sides.
 
 import { test, expect } from '@playwright/test';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
@@ -36,6 +44,8 @@ import { addPhoto, fillIndicator, fillRequired, postAndSend } from './helpers/fi
 
 test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, permissions: ['geolocation'] });
 
+// Every check-in rule a test adds, removed in afterAll (with any links posts made to
+// them) so later specs, offline.spec.js above all, see the demo plan unchanged.
 const ruleIds = [];
 test.afterAll(async () => {
   await removeCheckins(ruleIds);
@@ -101,6 +111,9 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     await expect(currentScreen(page).getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(entryId));
   });
 
+  // The × ("not for this check-in") must take away everything the check-in added to the
+  // form (its photo rule, its own number box and what was typed in it), and mark the
+  // draft noAutoLink so the server does not link it to the check-in anyway.
   await test.step('an Entry for a check-in that asks for a photo is refused on the phone without one; × unlinks it, with its own number', async () => {
     const form = currentScreen(page);
     await expect(form.getByTestId('form-checkin-text')).toHaveText('Monthly update (test) · Due today');
@@ -185,6 +198,9 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
   expect(pageErrors).toEqual([]);
 });
 
+// An upgrade test: a phone still holding a 1.0 draft must not lose it or send it linked
+// to the wrong check-in. The 2.1.0 bug this pins down sent such a draft unlinked, and
+// the server's auto-link then gave it to the oldest Entry check-in instead.
 test('a draft the 1.0 app left for a Photos check-in becomes an Entry draft that keeps its link, and is sent linked to it', async ({ page }) => {
   test.setTimeout(3 * 60_000);
   const pageErrors = [];
@@ -215,6 +231,8 @@ test('a draft the 1.0 app left for a Photos check-in becomes an Entry draft that
   // Puts a draft shaped as the 1.0 app (5bd0a58) saved it and undoes the one-time
   // migration. 2.2.0 turns every 1.0 draft of a project but a Story into its one Entry
   // draft, so the two drafts this test needs are left one after the other.
+  // Writes the draft straight into IndexedDB in the 1.0 shape and deletes the
+  // 'draftsV2' marker, so the next load runs the one-time draft migration again.
   const putOldDraft = (draft, { fromEntryDraft = false } = {}) =>
     page.evaluate(
       ({ projectId: pid, draft: old, fromEntryDraft: takePhotos }) =>
@@ -324,6 +342,10 @@ test('a draft the 1.0 app left for a Photos check-in becomes an Entry draft that
   expect(pageErrors).toEqual([]);
 });
 
+// Two edge cases of the ×: with nothing typed there is no draft to remember it, so the
+// form's address (#p/<id>/entry/unlinked) carries it across a reload (Android may kill
+// the browser while the camera is open); and planAsOf, the download the form was drawn
+// from, is sent with the post so the server judges it by the plan the worker saw.
 test('the × on a form with nothing in it yet survives a reload, and a sync while the form is open keeps its plan', async ({ page }) => {
   test.setTimeout(3 * 60_000);
   const pageErrors = [];
@@ -339,6 +361,8 @@ test('the × on a form with nothing in it yet survives a reload, and a sync whil
   const quarterly = await addCheckin(projectId, { name: 'Quarterly photos (unlink test)', form: 'photos', schedule: 'once', dueDates: [today] });
   ruleIds.push(quarterly.ruleId);
   const quarterlyId = quarterly.checkinIds[0];
+  // The time of the phone's last download, read from the meta store; it changes only
+  // when the server sent a new plan.
   const lastSyncAt = () =>
     page.evaluate(
       () =>

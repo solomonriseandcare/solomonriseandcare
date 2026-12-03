@@ -109,6 +109,8 @@ export async function readStore(page, store) {
   return page.evaluate(
     (name) =>
       new Promise((resolve, reject) => {
+        // Opened without a version number, so the app's current schema is used and the test
+        // can never trigger an upgrade of its own.
         const open = indexedDB.open('srca-field');
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {

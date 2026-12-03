@@ -14,6 +14,7 @@ import { expect } from '@playwright/test';
 import { generateSync } from 'otplib';
 import { query } from './db.js';
 
+// The length of one TOTP time step in seconds (RFC 6238's default, as the server uses).
 const STEP_S = 30;
 // A sign-in that works moves on within a second or two; anything slower is a refusal
 // (wrong account, lockout, rate limit) or the wrong server answering, and should fail

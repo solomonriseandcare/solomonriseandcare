@@ -27,6 +27,7 @@ export function jpegSegments(buf) {
       i += 1; // fill byte
       continue;
     }
+    // The two-byte segment length counts itself but not the two marker bytes.
     const length = buf.readUInt16BE(i + 2);
     segments.push({ marker, payload: buf.subarray(i + 4, i + 2 + length) });
     if (marker === SOS) break;

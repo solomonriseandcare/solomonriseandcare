@@ -3,11 +3,16 @@
 // targets big enough, no sideways scroll, and the same with every "Show the numbers"
 // table open. The demo seed's rows are example data, so this checks structure, not
 // figures (tests/api/insights.test.js checks the figures).
+//
+// Set-up: signed in as the admin test account before each test, in the phone project
+// (Pixel 7). One test per screen in SCREENS, so a failure names the address.
 
 import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
 import { seriousViolations, smallTargets } from './helpers/axe.js';
 
+// Every period chip, a custom range (good and bad), the filtered Indicators, two
+// download confirmation pages, Spending & traffic and Tables.
 const SCREENS = [
   '/admin/data?range=30d',
   '/admin/data?range=3m',
@@ -30,6 +35,9 @@ test.describe('Data and Spending & traffic on a phone', () => {
   });
 
   for (const path of SCREENS) {
+    // Each screen is checked twice: as drawn, and with every "Show the numbers" table
+    // open, because a wide table is the most likely thing to push the page sideways
+    // (WCAG 1.4.10 reflow). smallTargets uses the 24 px minimum of WCAG 2.5.8.
     test(`${path}: axe, targets, no sideways scroll`, async ({ page }) => {
       await page.goto(path);
       await expect(page.locator('main h1')).toBeVisible();

@@ -14,6 +14,10 @@
 // dates, so no other spec lists them as open); the seeded example problems (which the
 // university spec applies to) are only read, and the run's own problems end archived,
 // so no other spec sees their pages on the website.
+//
+// Set-up: the admin test account; RUN tags this run's problem titles. Archive is a
+// reversible status ('archived'), not a delete, which is why the test can unarchive
+// and check the problems come back exactly as they were (closed).
 
 import { test, expect } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
@@ -39,6 +43,9 @@ async function newClosed(page, title) {
   return Number(/\/problems\/(\d+)/.exec(page.url())[1]);
 }
 
+// Old bookmarks and email links still work: /admin/board with ?problem= or ?app=
+// redirects to the new pages, so a link in an old notification email is never a dead
+// end. Skipped when the seed has no application to follow.
 test('the board opens on Open problems; each problem lists its applications; old addresses land on the new pages', async ({ page }) => {
   await signIn(page, 'admin');
   await page.goto('/admin/board');
@@ -63,6 +70,8 @@ test('the board opens on Open problems; each problem lists its applications; old
   await expect(page).toHaveURL(new RegExp(`/admin/board/applications/${app.id}$`));
 });
 
+// A brand-new problem cannot be created archived (only an existing one can be archived),
+// so the new form offers three statuses and the edit form four.
 test('a new problem has no Archived choice; Edit opens the form; Select more archives and unarchives with the keyboard', async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, 'admin');
@@ -113,6 +122,9 @@ test('a new problem has no Archived choice; Edit opens the form; Select more arc
   expect(await selectMoreAxe(page, '/admin/board/problems?show=archived')).toEqual([]);
   expect(await selectMoreAxe(page, '/admin/board/problems')).toEqual([]);
 
+  // The shared keyboard helper ticks the first boxes it reaches, which is only safe when
+  // this run's two problems are the only archived ones (a fresh database). On a kept
+  // database (E2E_KEEP_DB) the step is skipped rather than unarchiving someone else's.
   if (archivedCount === 2) {
     // The shared keyboard helper: Space on the toggle, two boxes, Enter on Unarchive.
     const done = await selectMoreKeyboard(page, { path: '/admin/board/problems?show=archived', action: 'unarchive', ticks: 2 });

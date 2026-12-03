@@ -11,6 +11,12 @@
 // new sw.js graph and version.js, exactly as a phone sees a deploy. A persistent profile
 // keeps the service worker, IndexedDB and the session cookie between the two sessions.
 // FIELD_OLD_REF=<commit> runs the same test from another old shell.
+//
+// Why it matters: phones in the field update whenever they next reach signal, often
+// with work queued from the old version. An update that dropped or rejected that work
+// would lose real visits. The test needs the git history (it reads OLD_REF with
+// `git show`), so a shallow clone that lacks 904271c serves 2.2.0's files instead and
+// the "served" check below fails with a clear message.
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -29,6 +35,7 @@ test.afterAll(closeDb);
 
 const OLD_REF = process.env.FIELD_OLD_REF || '904271c';
 const OLD_VERSION = '2.1.0';
+// Content types for the files served from git, by file extension.
 const TYPES = { js: 'text/javascript', css: 'text/css', json: 'application/json', html: 'text/html; charset=utf-8', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' };
 
 /** One file of the field app as OLD_REF shipped it, or null when it had none. */
@@ -43,6 +50,9 @@ function oldFile(pathname) {
 }
 
 /** Serve every /field/ file from OLD_REF in this browser context (the 2.1.0 shell). */
+// Files the old commit did not have fall through to the real server (route.fallback).
+// `served` records which paths were answered from git, so the test can prove the page
+// and worker really were 2.1.0's.
 async function serveOldShell(ctx) {
   const served = new Set();
   await ctx.route(
@@ -72,6 +82,9 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
   );
   await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [project.id, worker.id]);
 
+  // A persistent Chromium profile in a temp folder: closing and relaunching the context
+  // keeps the service worker, its caches, IndexedDB and the cookie, like a phone that was
+  // switched off and on. It is deleted in `finally`.
   const profile = mkdtempSync(path.join(tmpdir(), 'srca-field-update-'));
   const { defaultBrowserType: _type, ...pixel } = devices['Pixel 7'];
   const launch = () => chromium.launchPersistentContext(profile, { ...pixel, baseURL, timezoneId: 'Pacific/Guadalcanal' });
@@ -162,6 +175,8 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
       await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
       expect(await page.evaluate(() => import('/field/version.js').then((m) => m.APP_VERSION))).toBe(OLD_VERSION);
       expect((await outboxCounts(page)).reports).toBe(1);
+      // Ask the browser to check for a new worker now (a phone does this on its own when the
+      // app opens); the new sw.js makes the app show "Update ready".
       await page.evaluate(() => navigator.serviceWorker.getRegistration('/field/').then((r) => r.update()));
       await expect(page.getByTestId('update-ready')).toBeVisible({ timeout: 30_000 });
       await page.unroute('**/api/field/**');

@@ -42,6 +42,7 @@ export async function fillOwnerContent({ db, cms, versions, userId }) {
       kind: 'document',
       mime_type: 'application/pdf',
       byte_size: 1234,
+      // A made-up hash of the right shape: no file bytes are stored for this test document.
       sha256: createHash('sha256').update(`owner-content-${Date.now()}-${Math.random()}`).digest('hex'),
       review_status: 'approved',
       is_example: true,

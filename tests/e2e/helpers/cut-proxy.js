@@ -66,6 +66,7 @@ export async function startCutProxy(appOrigin) {
       return;
     }
 
+    // Matching requests are counted from the moment cutOnce() was called; the nth is cut.
     const armed = plan && plan.match(req, url) && ++plan.seen === plan.nth ? plan : null;
     if (armed) plan = null; // one cut per cutOnce()
 

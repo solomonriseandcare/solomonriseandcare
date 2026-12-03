@@ -5,6 +5,13 @@
 // to the row, Escape, a click outside and Back close it, the outcome said inside it),
 // Display applies at once, and without JavaScript the tabs, panels and Save buttons
 // still work.
+//
+// Set-up: the run's shared server and database. Most tests sign in as the admin test
+// account through /login and /mfa; the Display test uses the editor so its text-size and
+// contrast choices land on a different person. The demo seed's field app help message
+// (HELP_ID) is the one message every help test opens. Tests that change shared state
+// (Pin, Display) put it back before they end, because later specs read the same rows.
+// One test writes an audit_log row directly (see its own comment).
 
 import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
@@ -13,11 +20,14 @@ import { query } from './helpers/db.js';
 
 const HELP_ID = 'f4e10000-0000-4000-8000-000000000001'; // db/seed-demo.sql
 
+// WCAG 1.4.10 (reflow): at 412 px no screen may need sideways scrolling.
 async function expectNoSidewaysScroll(page) {
   const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: window.innerWidth }));
   expect(scroll, 'page wider than the screen').toBeLessThanOrEqual(width);
 }
 
+// One screen: it opens (200), has finished its animations, has no serious or critical
+// axe finding and fits the phone's width.
 async function check(page, url) {
   const res = await page.goto(url);
   expect(res.status(), url).toBe(200);
@@ -26,6 +36,8 @@ async function check(page, url) {
   await expectNoSidewaysScroll(page);
 }
 
+// The rows to open (an application, an activity entry, a person) are read from the
+// database so the check covers a screen with its detail panel open, not only the list.
 test('every screen of the four areas passes axe and fits a phone', async ({ page }) => {
   await signIn(page, 'admin');
   await page.goto('/admin/team');
@@ -49,6 +61,8 @@ test('every screen of the four areas passes axe and fits a phone', async ({ page
   }
 });
 
+// A refused invite comes back with the message next to the field it is about, and the
+// field is marked aria-invalid so a screen reader announces it (WCAG 3.3.1).
 test('the invite card shows its errors beside the fields', async ({ page }) => {
   await signIn(page, 'admin');
   await page.goto('/admin/team');
@@ -80,6 +94,9 @@ test('a person opens in the dialog from the keyboard; focus lands on the name; E
   await expect(page).toHaveURL(/\/admin\/team$/);
 });
 
+// The dialog script listens to address changes. A same-page #fragment (the skip link, an
+// in-page anchor) must not make it reload the list, and Back must close an open dialog
+// without a reload either. `window.__stillHere` disappears if the page reloads.
 test('a jump within the page (the skip link) does not reload a list page; Back closes the person', async ({ page }) => {
   await signIn(page, 'admin');
   await page.goto('/admin/team');
@@ -100,6 +117,8 @@ test('a jump within the page (the skip link) does not reload a list page; Back c
   expect(await page.evaluate(() => window.__stillHere === true), 'Back closed the dialog without a reload').toBe(true);
 });
 
+// At laptop width the dialog leaves room around it, so a click on the backdrop is
+// possible and must close it.
 test.describe('on a laptop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -147,6 +166,9 @@ test('a field app help message opens full screen from anywhere on its row and by
   await expect(page).toHaveURL(/\/admin\/team\/help$/);
 });
 
+// Two things about the help dialog: an action (Pin) answers inside the dialog instead of
+// closing it, and a reply typed in the box is autosaved as a draft that survives a
+// reload and is deleted once the box is emptied (field_help_reply_drafts).
 test('Pin comes back to the message with the outcome said inside the dialog; a typed reply is kept as a draft', async ({ page }) => {
   await signIn(page, 'admin');
   await page.goto(`/admin/team/help?message=${HELP_ID}`);
@@ -178,6 +200,8 @@ test('Pin comes back to the message with the outcome said inside the dialog; a t
   await expect.poll(async () => (await query('select count(*)::int as n from field_help_reply_drafts where message_id = $1', [HELP_ID]))[0].n).toBe(0);
 });
 
+// Opening a message marks it read. Mark as unread must close it, so that the act of
+// looking does not mark it read again straight away.
 test('Mark as unread goes back to the list, where the message stays unread', async ({ page }) => {
   await signIn(page, 'admin');
   await page.goto(`/admin/team/help?message=${HELP_ID}`);
@@ -188,6 +212,8 @@ test('Mark as unread goes back to the list, where the message stays unread', asy
   await expect(page.locator('dialog#help-dialog')).not.toHaveAttribute('open', '');
 });
 
+// Text size and high contrast change the page without a reload and are saved to the
+// account, so the next page load (or another device) uses them.
 test('Display applies at once and is remembered', async ({ page }) => {
   await signIn(page, 'editor');
   await page.goto('/admin/settings/display');
@@ -205,6 +231,8 @@ test('Display applies at once and is remembered', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-text-size', 'normal');
 });
 
+// Every admin screen must work with scripts off (§9): tabs are links, the detail panel
+// is drawn by the server from ?message=, and Save is an ordinary form POST.
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 

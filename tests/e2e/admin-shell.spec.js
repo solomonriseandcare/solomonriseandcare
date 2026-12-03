@@ -3,11 +3,18 @@
 // behind is inert, Escape and the scrim close it and focus returns to Menu), the page
 // reflows with no sideways scroll, axe passes closed and open, and without JavaScript
 // the Menu link still shows the sidebar.
+//
+// Set-up: the phone project (Pixel 7), the run's shared server, and the admin and field
+// test accounts signed in through /login and /mfa. Nothing is written to the database.
 
 import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
 import { seriousViolations } from './helpers/axe.js';
 
+// The drawer is a modal: while it is open the page behind is inert (keyboard and screen
+// reader cannot reach it, WCAG 2.4.3), focus starts on Close, and every way of closing
+// it (Escape, a tap on the scrim) returns focus to Menu. The scrim is tapped at x 380,
+// right of the drawer, so the tap lands on the scrim and not on the sidebar.
 test('Menu opens the sidebar as a drawer; Escape and the scrim close it', async ({ page }) => {
   await signIn(page, 'admin');
   await expect(page).toHaveURL(/\/admin$/);
@@ -44,6 +51,8 @@ test('Menu opens the sidebar as a drawer; Escape and the scrim close it', async 
   await expect(page.locator('main#main h1')).toHaveText('Admin guide');
 });
 
+// A field worker who types /admin gets a 403 page, but not a dead end: it links to the
+// field app and offers Sign out (§4: field staff see only the field app).
 test('a field-only account that opens the admin sees its way out: the field app link and Sign out', async ({ page }) => {
   // No area to open, so no Menu bar: the sidebar must not be a drawer here.
   await signIn(page, 'field');
@@ -57,6 +66,9 @@ test('a field-only account that opens the admin sees its way out: the field app 
   expect(await seriousViolations(page)).toEqual([]);
 });
 
+// With scripts off, Menu is a link to #admin-sidebar and the CSS :target rule shows the
+// sidebar; Close is a link to #main. The account is signed in in a JavaScript context
+// and its cookies are copied over, since only the admin pages are under test here.
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
   test('the Menu link shows the sidebar, Close goes back to the page', async ({ page, context }) => {

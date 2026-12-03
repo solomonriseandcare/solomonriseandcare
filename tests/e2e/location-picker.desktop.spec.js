@@ -9,6 +9,11 @@
 // coordinates are typed (the map's own click, arrows and zoom with tiles are
 // satmap.spec.js). The project is this spec's own, built through the admin, and so are
 // the field and viewer accounts: nothing the other specs count on moves.
+//
+// Why it matters (§2.7, privacy): the exact spot of a project is often a family's home
+// or a school. Only staff and the project's own field team may see it; the public site
+// gets a point rounded to two decimals (about 1 km), computed by the database itself so
+// no code path can publish the exact one by mistake.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
@@ -20,6 +25,8 @@ import { openFieldApp, openProject, currentScreen } from './helpers/field.js';
 
 test.afterAll(closeDb);
 
+// Six decimals, as the phone's GPS or the picker gives them; the rounded public point
+// is -9.43, 159.96.
 const SPOT = { lat: '-9.431234', lon: '159.955678' };
 const ADDRESS = 'Behind the example market, blue gate (test address)';
 
@@ -52,6 +59,9 @@ test('the exact spot: typed on the project page, rough on the website, exact on 
     const section = admin.page.locator('#location');
     const save = admin.page.locator('.proj-savebar button[type="submit"]');
 
+    // A spot in London is refused by the server (422) with the message tied to the field,
+    // and nothing is stored: a mistyped sign or swapped coordinates must not send a field
+    // worker to the wrong country.
     await test.step('a spot outside the Solomon Islands is refused, with the reason at the field', async () => {
       await admin.page.goto(`/admin/projects/${id}#location`);
       await expect(section.locator('[data-location-picker][data-readonly="false"]')).toBeVisible();
@@ -81,6 +91,8 @@ test('the exact spot: typed on the project page, rough on the website, exact on 
       await expect(section.locator('#loc-public')).toHaveText('The website shows only a rough point: -9.43, 159.96.');
     });
 
+    // A View only account may read the exact place (it is staff), but every box is
+    // readonly and the picker is drawn in its read-only mode.
     await test.step('a view-only account sees the spot and the address, read-only', async () => {
       const viewer = await browser.newContext({ baseURL });
       const vp = await viewer.newPage();
@@ -95,6 +107,8 @@ test('the exact spot: typed on the project page, rough on the website, exact on 
       await viewer.close();
     });
 
+    // On the phone the worker gets the address, the exact coordinates and a Directions link
+    // that carries them (opened in the phone's own maps app).
     await test.step('the project’s field worker sees the address, the coordinates and Directions to the spot', async () => {
       watch(page);
       await signIn(page, `locfield${tag}`, { next: '/field/' });
