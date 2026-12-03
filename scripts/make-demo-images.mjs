@@ -35,6 +35,12 @@
 // Deep Ocean, Forest Green, Sunrise Gold as a fill only, Mist) with earth and plant
 // tones. Run with --phase 10 to redraw only those, so phase 3's bytes stay as they are
 // (a newer Chromium encodes the same picture slightly differently).
+//
+// Every row it writes is is_example = true and review_status 'pending' (the seed's
+// later statements attach and approve them), so the pictures follow the "Show example
+// data" setting like every other example row. Production loads only phase 10 of the
+// demo seed (scripts/db-init.mjs --seed-demo-only --phase 10). db/seed-demo.sql is
+// frozen for the launch: running this script rewrites it, so do not run it casually.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -79,6 +85,8 @@ const C = {
   steel: '#6f8a90',
 };
 
+// Scene helpers: svg() wraps a body in a full-size picture with a background colour;
+// palm() and cloud() are reusable props placed with translate and scale.
 const svg = (body, bg) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${bg}"/>${body}</svg>`;
 
@@ -287,6 +295,7 @@ const B = {
   tank: '#2f6f86',
 };
 
+// Phase 10 helpers: a gold sun, and a band of rolling hills whose top edge is near y.
 const sun = (x, y, r = 56) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${B.gold}"/>`;
 const hills = (y, fill) => `<path d="M0 ${y} C 220 ${y - 50} 420 ${y - 30} 600 ${y - 10} C 760 ${y + 5} 860 ${y - 30} 960 ${y - 20} V640 H0z" fill="${fill}"/>`;
 
@@ -514,7 +523,12 @@ const IMAGES_10 = [
   },
 ];
 
-/** Paint every SVG at both sizes and return JPEG bytes. */
+/**
+ * Paint every SVG at both sizes and return JPEG bytes. Each scene is loaded as an
+ * <img> from a data: URL (btoa is safe: the scenes are ASCII), drawn onto a canvas at
+ * 960 x 640 and at 240 x 160, and encoded with toDataURL('image/jpeg', 0.72).
+ * @returns {Promise<Array<{key: string, id: string, svg: string, data: Buffer, thumb: Buffer}>>}
+ */
 async function render(images) {
   const browser = await chromium.launch();
   try {
@@ -554,6 +568,8 @@ async function render(images) {
  */
 function assertCleanJpeg(buf, label) {
   if (buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error(`${label}: not a JPEG`);
+  // Walk the segments after SOI (FF D8): each is FF, a marker byte, and a 2-byte length
+  // that counts itself and the payload. APPn markers are E0-EF.
   let i = 2;
   while (i < buf.length) {
     if (buf[i] !== 0xff) throw new Error(`${label}: broken marker at ${i}`);
@@ -573,6 +589,12 @@ function assertCleanJpeg(buf, label) {
 // it ignores the newlines, and the file stays diffable and editor-friendly.
 const base64Lines = (buf) => buf.toString('base64').replace(/.{76}/g, '$&\n');
 
+/**
+ * The SQL block for one phase: an INSERT into media (fixed ids, field_photo, nobody in
+ * the picture, pending review, example) and one into media_blobs (picture and
+ * thumbnail as base64 literals). ON CONFLICT DO NOTHING on the ids makes a second run of
+ * the seed change nothing.
+ */
 function sqlFor(rendered, block) {
   const media = rendered
     .map(
@@ -600,6 +622,9 @@ function sqlFor(rendered, block) {
   ].join('\n');
 }
 
+// Main: draw each chosen phase, check the JPEGs, splice the new block over the old one
+// (from the start of its BEGIN line to the end of its own END line), and write the file
+// once at the end, so a failure leaves db/seed-demo.sql untouched.
 const only = process.argv.includes('--phase') ? Number(process.argv[process.argv.indexOf('--phase') + 1]) : null;
 const PHASES = [
   { phase: 3, images: IMAGES },

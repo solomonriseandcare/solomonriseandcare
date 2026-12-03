@@ -43,6 +43,18 @@
 // No new dependencies: WOFF tables are inflated with node:zlib and the TrueType outlines
 // and GPOS kerning are read by the small reader below; Playwright (already a dev
 // dependency for the end-to-end tests) does the rendering, as §3 says.
+//
+// The file in five parts: (1) the artwork's shapes and colours; (2) a minimal font
+// reader (WOFF tables, cmap, glyf outlines, GPOS pair kerning); (3) laying out and
+// outlining the wordmark into SVG paths; (4) rendering PNGs, PDFs and icon tiles in
+// Chromium; (5) writing the seed section. It is a developer tool: the running app only
+// serves the files it wrote. tests/api/brand-files.test.js checks the published files
+// (it imports BRAND_VERSION from here).
+//
+// After launch: public/brand/v1/* is cached for a year by browsers and Cloudflare, so
+// --republish must not be used on the live site; bump BRAND_VERSION instead.
+// docs/REDESIGN_HANDOVER.md item 16 asks for a Cloudflare purge of /brand/v1/* after
+// the first deploy, because the v1 files were replaced in place before launch.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -131,6 +143,13 @@ const FULL = {
 // ---------------------------------------------------------------------------------
 // 2. Reading Noto Sans: WOFF 1.0 → TrueType outlines, advances and kerning
 
+/**
+ * The tables of a WOFF 1.0 font by tag ('head', 'glyf', ...). WOFF is a TrueType font
+ * whose tables may each be zlib-compressed: a table directory of 20-byte entries
+ * starting at byte 44 gives each table's offset, compressed and original length.
+ * @param {Buffer} buf
+ * @returns {Map<string, Buffer>}
+ */
 function readWoff(buf) {
   if (buf.toString('ascii', 0, 4) !== 'wOFF') throw new Error('Expected a WOFF 1.0 font');
   const tables = new Map();
@@ -184,6 +203,9 @@ function readGlyph(font, gid, depth = 0) {
   if (end <= start) return []; // a space
   const nContours = glyf.readInt16BE(start);
   let p = start + 10;
+  // A simple glyph (nContours >= 0): contour end indexes, instructions to skip, then
+  // run-length-coded flags and delta-coded x and y coordinates. Flag bits: 1 on-curve,
+  // 2/4 x/y is one byte, 8 repeat this flag, 16/32 x/y "same" (or positive when short).
   if (nContours >= 0) {
     const ends = [];
     for (let i = 0; i < nContours; i += 1, p += 2) ends.push(glyf.readUInt16BE(p));
@@ -387,7 +409,12 @@ export function loadFont(weight) {
 
 const num = (v) => String(Math.round(v * 100) / 100);
 
-/** One TrueType contour (quadratic, with implied on-curve midpoints) as SVG path data. */
+/**
+ * One TrueType contour (quadratic, with implied on-curve midpoints) as SVG path data.
+ * Two off-curve points in a row imply an on-curve point half-way between them, so each
+ * off-curve point becomes a Q command ending at that midpoint or at the next on-curve
+ * point. `place` maps font units to the SVG's coordinates (scale, and y flipped).
+ */
 function contourPath(points, place) {
   if (points.length < 2) return '';
   const pt = (p) => {
@@ -449,6 +476,11 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 const TONE_LABEL = { colour: 'colour', black: 'black, one colour', white: 'white, one colour' };
 
+/**
+ * A standalone SVG file. role="img" with aria-labelledby on its own <title> and <desc>
+ * gives the logo an accessible name and description wherever it is opened or inlined;
+ * the comment records where the file came from.
+ */
 function svgDocument({ id, viewBox, width, height, title, desc, note, body }) {
   // "--" inside an XML comment makes the whole file unreadable to browsers.
   if (note.includes('--')) throw new Error('An SVG comment must not contain "--"');
@@ -573,6 +605,10 @@ const TILES = {
   appleTouch: { markShare: 0.72, radius: 0 },
 };
 
+/**
+ * Draw an SVG as a PNG at exactly width x height px, with a transparent background
+ * (omitBackground), by loading it as an <img> in a blank page and screenshotting it.
+ */
 async function renderPng(page, svg, width, height) {
   await page.setViewportSize({ width, height });
   // The page is a blank local document (not served by the app), so plain inline styles
@@ -595,10 +631,12 @@ async function renderPdf(page, svg) {
   return page.pdf({ width: `${w}px`, height: `${h}px`, printBackground: false, pageRanges: '1' });
 }
 
+/** A PDF with its creation and modification dates blanked, for comparing two exports. */
 function withoutPdfDates(pdf) {
   return Buffer.from(pdf.toString('latin1').replace(/\/(CreationDate|ModDate) \(D:[^)]*\)/g, '/$1 ()'), 'latin1');
 }
 
+/** The height that keeps the SVG's proportions at `width` (at least 1 px). */
 function heightFor(svg, width) {
   const { w, h } = viewBoxOf(svg);
   return Math.max(1, Math.round((width * h) / w));
@@ -623,6 +661,12 @@ const SEED_CAPTIONS = {
   'logo-icon-white.svg': 'Logo icon, white: for small spaces on dark backgrounds',
 };
 
+/**
+ * The marked seed.sql section: the six logo SVGs inserted into media and media_blobs
+ * once each, keyed on SHA-256 (see the SQL comment it writes). Captions are fixed text
+ * in SEED_CAPTIONS and contain no single quote, so they are written without escaping.
+ * @param {Record<string, string>} sources file name -> SVG text
+ */
 export function seedSection(sources) {
   const rows = VARIANTS.map(({ file }) => {
     const svg = sources[file];
@@ -682,6 +726,10 @@ function writeSeedSection(section) {
 // ---------------------------------------------------------------------------------
 // Main
 
+/**
+ * Optionally rebuild brand/*.svg (--outline), check each source, refuse to change a
+ * published file unless --republish, then write every export and the seed section.
+ */
 async function main() {
   const outline = process.argv.includes('--outline');
   if (outline) {

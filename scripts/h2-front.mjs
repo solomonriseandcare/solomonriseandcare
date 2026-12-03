@@ -115,6 +115,12 @@ export function selfSignedCertificate() {
 
 // ---------------------------------------------------------------------------------
 // The front
+//
+// For each browser request: copy its headers except HTTP/2 pseudo-headers (":path" and
+// so on) and hop-by-hop ones, set Host from :authority, append the peer to
+// X-Forwarded-For and set X-Forwarded-Proto to https (so the app, which trusts the
+// proxy, sees a secure request as it would behind the load balancer), then stream the
+// body both ways. A backend that does not answer gets a 502 with a short text reason.
 
 // Connection-specific headers HTTP/2 forbids (RFC 9113 §8.2.2), dropped from the
 // backend's answers; HTTP/1.1 clients get their own from Node.

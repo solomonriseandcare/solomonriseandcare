@@ -18,10 +18,17 @@
 // Against a TLS server (the deployed site, or the local HTTP/2 front in
 // scripts/h2-front.mjs) set BASE to its https:// address; certificate errors are
 // ignored so the front's throwaway certificate works.
+//
+// How it measures: Chrome DevTools Protocol (CDP) for the throttling and the network
+// log, the browser's own Performance API for the paint times. A local tool for the
+// team; the app never runs it, and it only sends GET requests.
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 
-/** DevTools' "3G" preset (formerly "Slow 3G") and its 4x CPU slowdown (§16). */
+/**
+ * DevTools' "3G" preset (formerly "Slow 3G") and its 4x CPU slowdown (§16). Throughput
+ * is in bytes per second: 50,000 B/s is 400 kbit/s.
+ */
 export const PRESET = Object.freeze({ latency: 2000, downloadThroughput: 50_000, uploadThroughput: 50_000, cpuSlowdown: 4 });
 export const VIEWPORT = Object.freeze({ width: 1440, height: 900 });
 
@@ -61,6 +68,9 @@ export async function measure(browser, url, { context } = {}) {
   const page = await ctx.newPage();
   try {
     const cdp = await throttle(ctx, page);
+    // The network log: every request by id with its start and end (CDP timestamps, in
+    // seconds), what is still in flight, and when anything last happened, for the
+    // "quiet for a second" wait at the end.
     const reqs = new Map();
     const inFlight = new Set();
     let lastActivity = Date.now();
@@ -73,6 +83,8 @@ export async function measure(browser, url, { context } = {}) {
       inFlight.add(e.requestId);
       lastActivity = Date.now();
     });
+    // encodedDataLength is the bytes on the wire (compressed, headers included), which
+    // is what DevTools' "transferred" column shows and what the 1 MB budget counts.
     cdp.on('Network.loadingFinished', (e) => {
       const r = reqs.get(e.requestId);
       if (r) Object.assign(r, { bytes: e.encodedDataLength, end: e.timestamp });
@@ -105,6 +117,9 @@ export async function measure(browser, url, { context } = {}) {
     const response = await page.goto(url, { waitUntil: 'load', timeout: 120_000 });
     await page.waitForTimeout(1500);
     if (leftAt !== null) throw new Error(`${url} moved to another page within 1.5 s of load; its paint times are lost`);
+    // Read inside the page: LCP through a buffered PerformanceObserver (the last entry is
+    // the final largest paint), FCP and the navigation timings from performance entries.
+    // All times are milliseconds from the start of navigation.
     const result = await page.evaluate(
       () =>
         new Promise((resolve) => {
@@ -154,7 +169,8 @@ export async function measure(browser, url, { context } = {}) {
   }
 }
 
-// Run as a script (not when imported by perf-all.mjs).
+// Run as a script (not when imported by perf-all.mjs). Each run is a fresh browser
+// context, so the cache is empty every time; results print as one JSON line per run.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const BASE = (process.env.BASE || 'http://localhost:8080').replace(/\/$/, '');
   const pagePath = process.argv[2] || '/';

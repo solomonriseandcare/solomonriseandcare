@@ -19,6 +19,11 @@
 // Canvas output carries no EXIF or other metadata.
 //
 // Run it again after adding or replacing a photo in public/img/heroes.
+//
+// Only files named like "about.jpg" (lower-case letters and hyphens) are read, so the
+// WebP copies it writes, and any other file, are never taken as sources. It checks each
+// output really is WebP (the RIFF....WEBP header) before writing, because a browser
+// that cannot encode WebP silently returns a PNG from toDataURL.
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -34,6 +39,8 @@ const photos = readdirSync(DIR)
   .filter((f) => /^[a-z-]+\.jpg$/.test(f))
   .map((f) => f.slice(0, -4))
   .sort();
+// The same path builder the pages use (heroVariantPath), so the files land exactly where
+// the <picture> srcset will ask for them.
 const variantFile = (name, width) => path.join(ROOT, 'public', heroVariantPath(`/img/heroes/${name}.jpg`, width));
 
 const browser = await chromium.launch();
@@ -44,6 +51,8 @@ try {
   let after = 0;
   for (const name of photos) {
     const jpeg = readFileSync(path.join(DIR, `${name}.jpg`));
+    // Inside the page: decode the JPEG once, then draw it at each width (height kept in
+    // proportion) with high-quality smoothing, and encode as WebP.
     const out = await page.evaluate(
       async ({ source, widths, quality }) => {
         const img = new Image();
