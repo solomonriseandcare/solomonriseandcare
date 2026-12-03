@@ -601,6 +601,29 @@ describe('indicators for each check-in', () => {
     assert.deepEqual((await activeRules(id)).map((r) => r.id), before);
   });
 
+  test('review F1: an older plan\'s people-served check-in shows its whole list, keeps it on an untouched Save, and saves a new pick', async () => {
+    const [att, served] = [await metric('attendance'), await metric('people_served')];
+    const id = await addViaPage(people.admin, [], { indicatorsSent: '1', ind: [String(att), String(served)] });
+    const { rule } = await createProjectRule(id, { name: 'Households helped', entryType: 'people_served', schedule: 'monthly', metricIds: [att] }, { user: people.adminUser });
+    const shown = await page(people.admin, `/admin/projects/${id}`).expect(200);
+    // Its own attendance plus its type's people served, as the phone asks.
+    assert.match(shown.text, new RegExp(`id="ckInd-1-${att}" name="ckInd-1" value="${att}" checked`));
+    assert.match(shown.text, new RegExp(`id="ckInd-1-${served}" name="ckInd-1" value="${served}" checked`));
+    const inds = { indicatorsSent: '1', ind: [String(att), String(served)] };
+    // Saved as shown: nothing changes.
+    const same = (await savedRows(id)).map((r) => ({ ...r, inds: [att, served] }));
+    assert.equal((await saveViaPage(people.admin, id, same, inds)).status, 303);
+    const [kept] = await activeRules(id);
+    assert.deepEqual([Number(kept.id), kept.entry_type], [Number(rule.id), 'people_served']);
+    // "Only these: people served" is saved (it was dropped before: the type's own number).
+    const pick = (await savedRows(id)).map((r) => ({ ...r, inds: [served] }));
+    assert.equal((await saveViaPage(people.admin, id, pick, inds)).status, 303);
+    const [now] = await activeRules(id);
+    assert.equal(now.entry_type, 'visit');
+    assert.deepEqual(await ownList(now.id), [served]);
+    assert.match((await page(people.admin, `/admin/projects/${id}`).expect(200)).text, /id="ckIndPick-1" name="ckIndMode-1" value="pick" checked/);
+  });
+
   test('"Only these" needs at least one, and only indicators ticked in What workers report', async () => {
     const [att, served] = [await metric('attendance'), await metric('people_served')];
     const start = daysFrom(today, -70);

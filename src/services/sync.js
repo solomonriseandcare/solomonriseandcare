@@ -388,7 +388,9 @@ const NUMBERLESS_TYPES = Object.freeze(Object.keys(ENTRY_TYPE_DEFAULT_METRIC_KEY
 async function photosUpdateWaives(conn, p, ticked, catalog, storedIds = []) {
   if (!isPhotosUpdate(p)) return false;
   const asks = (r) => requiredMetricIds({ entryType: r.entry_type, metricIds: (r.own_metric_ids ?? []).map(Number) }, catalog).length > 0;
-  if (ticked.ids.some((id) => asks(ticked.byId.get(id)))) return false;
+  // A check-in whose rule changed after the plan the phone showed (its numbers, say) is
+  // judged as the phone showed it: it does not make the phone's photos update wrong.
+  if (ticked.ids.some((id) => asks(ticked.byId.get(id)) && !ticked.changedSinceShown?.(ticked.byId.get(id)))) return false;
   if (!storedIds.length) return true;
   const stored = await conn('checkins as c')
     .join('project_checkin_rules as r', 'r.id', 'c.rule_id')
@@ -494,6 +496,11 @@ function checkinIndicatorScope(ticked, catalog) {
  * 422 `indicators_missing` { metrics: [{ metricId, label }] }.
  */
 async function assertIndicatorsMet(conn, projectId, p, catalog, ticked = null) {
+  // A ticked check-in whose rule changed after the plan the phone showed (planAsOf, else
+  // deviceCreatedAt): its list of indicators may have changed too, so the phone asked
+  // for another set. Like assertRequirementsMet, the post is kept rather than left on
+  // the phone with a 422 it can never fix (review M1, 2026-12-03).
+  if (ticked?.changedSinceShown && ticked.ids.some((id) => ticked.changedSinceShown(ticked.byId.get(id)))) return;
   const scope = checkinIndicatorScope(ticked, catalog);
   const rows = await conn('project_indicators as pi')
     .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
