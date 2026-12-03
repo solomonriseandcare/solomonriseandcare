@@ -150,7 +150,8 @@ function cardPhoto(ph, n, { names, timeZone }) {
  * back to the entry). The can* flags only decide what the card offers; the services
  * check the same rules again when the form is posted.
  * `timeZone` dates the consent labels on the card's photos; without it they are dated
- * in UTC (cardForEntry passes none, see there).
+ * in UTC. Both callers (cardsFor, cardForEntry) pass the staff zone whenever the card
+ * shows consent labels at all (consent.manage).
  * @param {object} e decorated entry
  * @param {{user: object, mode: 'waiting'|'readonly'|'detail', choices?: object[], timeZone?: string}} opts
  */
@@ -280,10 +281,10 @@ export async function reviewCardsForProject(projectId, { user, limit = 10, reado
 /**
  * The entry page's card (mode "detail"): the same controls, posting back to the entry.
  * Called by GET /admin/entries/:id (routes/admin/entries.js renderShow).
- * Unlike cardsFor, it passes no timeZone to toCard, so the dates in the labels of the
- * consents already linked to a photo are UTC days, while the picker's choices
- * (photoConsentChoices) use the staff zone: before 11:00 in Honiara the two can show
- * different days for the same record.
+ * Like cardsFor, it passes the staff time zone to toCard, so the labels of the consents
+ * already linked to a photo show the same day as the picker's choices
+ * (photoConsentChoices), not a UTC day (FP-2: before 11:00 in Honiara the UTC day is
+ * the day before).
  * @param {object} entry getEntry() result (decorated)
  * @param {{user: object}} opts
  */
@@ -291,8 +292,9 @@ export async function cardForEntry(entry, { user }) {
   const names = can(user, 'consent.manage');
   const include = entry.photos.flatMap((ph) => ph.consents.map((c) => c.id));
   const choices = names ? await photoConsentChoices(entry.projectId, { include }) : [];
+  const timeZone = names ? await staffTimeZoneSetting() : undefined;
   // R18: an entry of a project in Recently deleted is read-only until it is restored.
-  return toCard(entry, { user, mode: entry.projectDeleted ? 'readonly' : 'detail', choices });
+  return toCard(entry, { user, mode: entry.projectDeleted ? 'readonly' : 'detail', choices, timeZone });
 }
 
 /**

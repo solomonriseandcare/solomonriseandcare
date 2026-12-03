@@ -178,9 +178,9 @@
 </section>
 
 <%# Every photo, with who is in it, its review state, whether the website may use it
-    and, for consent.manage only, each person's consent (viewers see a count). The
-    sentence for viewers still says "admins and editors"; since DECISIONS §113 only
-    admins hold consent.manage. -%>
+    and, for consent.manage only, each person's consent (viewers see a count). Since
+    DECISIONS §113 only admins hold consent.manage, so the sentence for viewers names
+    admins alone. -%>
 <section class="admin-section panel" id="photos" aria-labelledby="entry-photos-title">
   <h2 id="entry-photos-title">Photos (<%= entry.photos.length %>)</h2>
   <% if (!entry.photos.length) { %>
@@ -203,7 +203,7 @@
       <% } %>
     </ul>
     <% } else if (ph.consentsHidden && ph.consentCount) { %>
-    <p><%= ph.consentCount === 1 ? 'Consent is recorded for 1 person in it.' : `Consent is recorded for ${ph.consentCount} people in it.` %> Only admins and editors see consent records.</p>
+    <p><%= ph.consentCount === 1 ? 'Consent is recorded for 1 person in it.' : `Consent is recorded for ${ph.consentCount} people in it.` %> Only admins see consent records.</p>
     <% } %>
   </article>
   <% }) %>
@@ -233,7 +233,7 @@
     <% for (const c of entry.consents) { %><li><%- include('_consent', { c }) %></li><% } %>
   </ul>
   <% } else if (entry.consentsHidden && entry.consentCount) { %>
-  <p><%= entry.consentCount === 1 ? '1 consent record is' : `${entry.consentCount} consent records are` %> linked to this entry. Only admins and editors can see who gave consent and what they agreed to.</p>
+  <p><%= entry.consentCount === 1 ? '1 consent record is' : `${entry.consentCount} consent records are` %> linked to this entry. Only admins can see who gave consent and what they agreed to.</p>
   <% } else { %>
   <p>No consent was recorded with this entry.</p>
   <% } %>

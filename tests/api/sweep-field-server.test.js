@@ -227,3 +227,100 @@ describe('Contact us email gap (§94)', () => {
     assert.ok((await staffMailsFor(b.id)) >= 1, 'staff are emailed about the follow-up');
   });
 });
+
+describe('the entry page', () => {
+  async function makeEntry() {
+    const [r] = await db('field_reports')
+      .insert({
+        project_id: projectId,
+        entry_type: 'visit',
+        submitted_by: fieldUser.id,
+        device_created_at: new Date(),
+        visit_date: addDays(today, -1),
+        gps_status: 'skipped',
+        status: 'pending_review',
+        note: 'An example visit.',
+        client_app_version: 'test',
+        is_example: true,
+      })
+      .returning('id');
+    return r.id;
+  }
+
+  async function makeConsentedPhoto(reportId, obtainedAt) {
+    const [c] = await db('consent_records')
+      .insert({
+        consenter_name: 'Zone Person',
+        relationship: 'self',
+        subject_kind: 'adult',
+        allows_photo: true,
+        allows_story: false,
+        allows_name: false,
+        method: 'signed_paper',
+        obtained_by: fieldUser.id,
+        obtained_at: obtainedAt,
+        is_example: true,
+      })
+      .returning('id');
+    const data = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64), Buffer.from([0xff, 0xd9])]);
+    const [m] = await db('media')
+      .insert({
+        kind: 'field_photo',
+        mime_type: 'image/jpeg',
+        width: 800,
+        height: 600,
+        byte_size: data.length,
+        sha256: sha256(data),
+        people_in_photo: 'yes',
+        review_status: 'pending',
+        report_id: reportId,
+        is_example: true,
+      })
+      .returning('id');
+    await db('media_blobs').insert({ media_id: m.id, data, thumb: data });
+    await db('media_consents').insert({ media_id: m.id, consent_record_id: c.id });
+    return { consentId: c.id, mediaId: m.id };
+  }
+
+  describe('linked consents are dated in the staff time zone (FP-2)', () => {
+    after(async () => {
+      await setSetting('staff_time_zone', config.staffTz);
+      clearSettingsCache();
+    });
+
+    test('a consent taken at 08:30 in Honiara on 3 December reads 2026-12-03, as in the picker', async () => {
+      await setSetting('staff_time_zone', 'Pacific/Guadalcanal');
+      clearSettingsCache();
+      const entryId = await makeEntry();
+      // 08:30 on 3 December in Honiara (UTC+11) is 21:30 UTC on 2 December.
+      const { consentId } = await makeConsentedPhoto(entryId, '2026-12-02T21:30:00Z');
+
+      const entry = await reports.getEntry(entryId, { consentDetails: true, user: admin });
+      const card = await review.cardForEntry(entry, { user: admin });
+      const linked = card.photos[0].consents.find((c) => c.id === consentId);
+      const choice = card.consentChoices.find((c) => c.id === consentId);
+      assert.match(linked.label, / · 2026-12-03$/);
+      assert.equal(linked.label, choice.label);
+
+      const adminSession = await signedInCookie(['admin']);
+      const page = await request.get(`/admin/entries/${entryId}`).set('Cookie', adminSession.cookie).expect(200);
+      const labels = [...page.text.matchAll(new RegExp(`href="/admin/consent/${consentId}">([^<]*)</a>`, 'g'))].map((m) => m[1]);
+      assert.ok(labels.length >= 1, 'the card links the consent');
+      for (const l of labels) {
+        assert.ok(l.includes('2026-12-03'), l);
+        assert.ok(!l.includes('2026-12-02'), l);
+      }
+    });
+  });
+
+  test('a viewer is told only admins see consent records (§113)', async () => {
+    const entryId = await makeEntry();
+    await makeConsentedPhoto(entryId, new Date(Date.now() - 86_400_000));
+    const viewer = await signedInCookie(['viewer']);
+    const page = await request.get(`/admin/entries/${entryId}`).set('Cookie', viewer.cookie).expect(200);
+    assert.ok(page.text.includes('Only admins see consent records.'));
+    assert.ok(page.text.includes('Only admins can see who gave consent and what they agreed to.'));
+    assert.ok(!page.text.includes('admins and editors'));
+    assert.ok(!page.text.includes('Zone Person'), 'names stay hidden from viewers');
+  });
+});
