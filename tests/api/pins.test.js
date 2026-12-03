@@ -8,6 +8,17 @@
 // went with Map & featured projects (brief 2.13); `send` below calls the same
 // services with the same inputs and answers in the API's shape, so these tests keep
 // pinning the rules the services own. There is no approval queue any more.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed
+// only). before() signs in an admin, a second admin (named `editor` for the tests'
+// wording), a viewer and a field worker with signedInCookie(). The public side is
+// checked through the real routes (/api/public/map-pins and Home's #pins-data); the
+// staff side through pinApi(), which maps the old API's addresses onto the pin
+// services. after() puts the example-data switch back to its seed value (tidy-up only:
+// the file's database is dropped when it ends).
+// Why it matters: the home page map is the most public thing SRCA shows. A pin must
+// never point at a draft, a deleted project, an unpublished photo or a project with
+// nothing approved to show, and its point is only ever the rounded public one.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +33,8 @@ const pinsService = await import('../../src/services/pins.js');
 const { HttpError } = await import('../../src/middleware/errors.js');
 
 const people = {};
+// A signed-in staff member with their CSRF token and the { id, roles } user object the
+// services take as the actor.
 
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
@@ -50,6 +63,11 @@ async function pinApi(who, method, url, body = {}) {
   throw new Error(`No pin service for ${method} ${url}`);
 }
 
+// send() is the tests' one way to make a request. Map-pin addresses go to pinApi() and
+// service errors are turned into the status and JSON body the API used to answer (an
+// HttpError keeps its status and code; a zod validation error is a 400); every other
+// address is a real HTTP request with the session cookie and, for writes, the CSRF
+// token. The returned promise also has .expect(status), like supertest's.
 const send = (who, method, url, body) => {
   if (url.startsWith('/api/admin/map-pins')) {
     const p = pinApi(who, method, url, body).catch((err) => {
@@ -120,6 +138,8 @@ async function entry(projectId, { status = 'approved', visitDate = '2026-03-02',
   return id;
 }
 
+// A library picture inserted directly, approved (usable on the website) by default,
+// with a description so it can be published on a card.
 async function siteImage({ reviewStatus = 'approved' } = {}) {
   const [m] = await db('media')
     .insert({
@@ -144,8 +164,11 @@ async function feature(who, project, fields = {}, expect = 201) {
   return res.body;
 }
 
+// A pin edit always carries the updatedAt the form was loaded with, so a stale form is
+// caught as a conflict (409) instead of silently overwriting someone's change.
 const patch = (who, pin, body) => send(who, 'patch', `/api/admin/map-pins/${pin.id}`, { updatedAt: pin.updatedAt, ...body });
 
+// The ids of the pins the public API shows right now.
 async function publicIds() {
   const res = await request.get('/api/public/map-pins').expect(200);
   return res.body.features.map((f) => f.properties.id);
@@ -165,6 +188,9 @@ after(async () => {
 
 // -------------------------------------------------------------------------------------
 
+// The public gate: a pin reaches the map only when it is published and live, its
+// project is published (not draft, not deleted) and has at least one approved entry, and
+// example pins only while example data is shown. This is the §21.1 #7 acceptance rule.
 describe('GET /api/public/map-pins: the public gate (§7.10, §21.1 #7)', () => {
   const ctx = {};
 
@@ -322,6 +348,9 @@ describe('GET /api/public/map-pins: the public gate (§7.10, §21.1 #7)', () => 
   });
 });
 
+// §2.7: the map shows a project's area, never its exact spot, so every point is rounded
+// to 2 decimals (about 1 km) on the server, and points outside the Solomon Islands are
+// refused.
 describe('coordinates: rounded to 2 decimals, out of bounds refused (§2.7, §7.12)', () => {
   let project;
   let pin;
@@ -377,6 +406,8 @@ describe('coordinates: rounded to 2 decimals, out of bounds refused (§2.7, §7.
   });
 });
 
+// The map script polls the pins API. A strong ETag lets the browser ask "has it
+// changed?" and get a 304 with no body, which matters on slow island connections.
 describe('ETag and 304 (§11.1)', () => {
   test('a strong ETag over the body; If-None-Match answers 304; a change gives a new tag', async () => {
     const first = await request.get('/api/public/map-pins').expect(200);
@@ -416,6 +447,9 @@ describe('ETag and 304 (§11.1)', () => {
   });
 });
 
+// The card photo must be one the public may see (approved, consented). When it stops
+// being usable the card falls back to another photo rather than showing a broken or
+// private one.
 describe('photo on the card (§7.10)', () => {
   test('the chosen photo while usable and consented; otherwise the next one', async () => {
     const project = await makeProject();
@@ -489,6 +523,8 @@ describe('a chosen photo needs a description to be published (§8.7)', () => {
   });
 });
 
+// The pin form's rules, checked in the order §9.5 lists them, so the first message a
+// person sees is the one they would fix first.
 describe('the pin form (§9.5)', () => {
   test('feature a project: defaults, one pin per project, validation in §9.5 order', async () => {
     const missing = await send(people.editor, 'post', '/api/admin/map-pins', { cardText: 'No project' }).expect(422);
@@ -558,6 +594,8 @@ describe('the pin form (§9.5)', () => {
   });
 });
 
+// Two people editing the same pin: the second save with a stale updatedAt gets 409, so
+// nobody's change is lost without them knowing.
 describe('conflicts (§9.5 "Conflicts")', () => {
   test('a stale updatedAt is refused with 409; a missing one with 400; a removed pin with 404', async () => {
     const project = await makeProject();
@@ -606,6 +644,8 @@ describe('a move made while the project moved elsewhere (§9.5 "Conflicts")', ()
   });
 });
 
+// Removing a pin is a soft delete: the row stays (audited) and the project itself is
+// untouched, so it can be featured again later.
 describe('removing a pin (§9.5 "Delete")', () => {
   test('a soft delete, audited; the project is untouched and can be featured again', async () => {
     const project = await makeProject();
@@ -621,6 +661,8 @@ describe('removing a pin (§9.5 "Delete")', () => {
   });
 });
 
+// Every save writes a version, and Restore copies an old version into a new draft
+// rather than rewriting history.
 describe('versions and restore (§5.1, §9.5 "History")', () => {
   test('every save is a version; Restore copies an earlier one into a new draft', async () => {
     const project = await makeProject();
@@ -649,6 +691,8 @@ describe('versions and restore (§5.1, §9.5 "History")', () => {
   });
 });
 
+// The order the home page tour visits the pins. A reorder sent from a stale list is
+// refused so two editors can't scramble each other's order.
 describe('tour order (§9.5 ↑/↓)', () => {
   test('swap with a neighbour, or send the whole order; a stale list is refused', async () => {
     const list = async () => (await send(people.admin, 'get', '/api/admin/map-pins').expect(200)).body.pins.map((p) => p.id);
@@ -673,6 +717,8 @@ describe('tour order (§9.5 ↑/↓)', () => {
   });
 });
 
+// Home embeds the first pins answer in the page (#pins-data) so the map draws without a
+// second request; it must match the API exactly, ETag included.
 describe('Home (§7.10 "First paint")', () => {
   test('#pins-data holds the public pins in tour order', async () => {
     const res = await request.get('/').expect(200);
@@ -697,6 +743,9 @@ describe('Home (§7.10 "First paint")', () => {
   });
 });
 
+// The project page's Featured switch is the way staff put a project on the home map
+// today. It publishes the pin at once, but the public gate above still hides it until
+// the project has an approved entry.
 describe('Featured on the home page map (the project page, brief 2.3.7)', () => {
   const featureFrom = (project, featured, cardText, who = people.editor) =>
     db.transaction((trx) => pinsService.setProjectFeature(trx, project.id, { featured, cardText }, { user: who.user }));
@@ -746,6 +795,8 @@ describe('Featured on the home page map (the project page, brief 2.3.7)', () => 
   });
 });
 
+// A project with an exact spot (brief 2.3.2): the public point is derived from it by
+// the database, so a pin drag can't move the project to somewhere else.
 describe('a project with its exact spot (brief 2.3.2)', () => {
   test('a pin cannot move it: the public point follows the exact one', async () => {
     const project = await makeProject();

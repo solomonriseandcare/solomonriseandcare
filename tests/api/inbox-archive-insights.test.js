@@ -20,6 +20,15 @@
 //   - the contact timeline leaves board_only notes out without board.view (R55);
 //   - Automatic emails: crm.view + website.publish to save (D4), account emails need
 //     settings.manage.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data) and the real app. The before() hook signs in an admin, a Website editor and
+// a viewer through the real sign-in flow (session() also reads each one's CSRF token),
+// and inserts nine projects covering every state the follow box must handle: five live,
+// one example, one draft, one deleted and one hidden. Messages are made through
+// crm.receiveInquiry(), the same service the public form calls, so each one has its
+// contact, record and notes exactly as production would. No email leaves the process:
+// the test environment logs email instead of sending it.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,11 +69,17 @@ const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie
 async function staleCode(who) {
   await db.raw(`update session set sess = jsonb_set(sess::jsonb, '{mfaAt}', to_jsonb(?::bigint))::json where sess ->> 'userId' = ?`, [Date.now() - 20 * 60 * 1000, String(who.id)]);
 }
+// The opposite of staleCode: a code entered just now, as if the person had passed the
+// "enter a fresh code" step that Delete asks for.
 async function freshCode(who) {
   await db.raw(`update session set sess = jsonb_set(sess::jsonb, '{mfaAt}', to_jsonb(?::bigint))::json where sess ->> 'userId' = ?`, [Date.now(), String(who.id)]);
 }
 
+// The first giving range, set in before(); inquiry() offers it as the funder's answer.
 let rangeId;
+// The answers the public form would send, as receiveInquiry() takes them. Each call gets
+// a new sender and a new message, so the duplicate and spam checks never fire by
+// accident.
 function inquiry(over = {}) {
   seq += 1;
   return {
@@ -114,11 +129,15 @@ before(async () => {
   await make('hidden', { is_published: false });
 });
 
+// The inquiry row as stored, for checks on its status, archive flag and dates.
 const row = (id) => db('inquiries').where({ id }).first();
 
 // ---------------------------------------------------------------------------------
 // R5
 
+// The two filters on Messages combine. Each pair must list exactly the matching rows,
+// and each count shown beside a filter must equal the number of rows in that list, or
+// staff would trust a badge that disagrees with the page.
 describe('Messages: Donor type and Message type (R5)', () => {
   test('each combination lists the right rows, and every count matches its list', async () => {
     const tag = unique('combo');
@@ -175,6 +194,9 @@ describe('Messages: Donor type and Message type (R5)', () => {
 // ---------------------------------------------------------------------------------
 // R6 Move
 
+// Moving a message changes several things at once: the inbox counts and badge, the Late
+// flag, the reply-speed figure on Data, a system note and an audit row. One test walks a
+// message through every move so they are checked together.
 describe('Move to New / Replied / Spam (R6)', () => {
   test('each move: counts, the New count, Late, a note, an audit row; Data’s reply speed follows', async () => {
     const out = await crm.receiveInquiry(inquiry());
@@ -238,6 +260,9 @@ describe('Move to New / Replied / Spam (R6)', () => {
 // ---------------------------------------------------------------------------------
 // R6 Archive
 
+// Archive hides a message from the working lists but keeps it in Data's counts (it was
+// a real inquiry). D2: a new message from the same sender brings the thread back, so a
+// returning person is never missed.
 describe('Archive and Unarchive (R6, D2)', () => {
   test('archived leaves All, New and the counts, shows under Archived; Unarchive brings it back', async () => {
     const out = await crm.receiveInquiry(inquiry());
@@ -299,6 +324,10 @@ describe('Archive and Unarchive (R6, D2)', () => {
 // ---------------------------------------------------------------------------------
 // R6 Delete
 
+// Delete is permanent, so it is guarded three ways: the data.manage capability (admins),
+// a sign-in code entered in the last 15 minutes, and a confirmation page. Spam, and a
+// message moved out of Spam within 30 days, can't be deleted, so a spam judgement can
+// always be reviewed.
 describe('Delete a message (R6, D1): admins, fresh code, never spam', () => {
   test('without a fresh code: the GET page and a direct POST both go to /mfa; nothing deleted', async () => {
     const out = await crm.receiveInquiry(inquiry());
@@ -418,6 +447,8 @@ function files(dir, re) {
   return out;
 }
 
+// Merging contacts was removed (R7). The source scan proves no route, view or script
+// still offers it; the other tests cover the bulk actions that replaced it.
 describe('Contacts: Merge removed; Select more (R7)', () => {
   test('no whole word "merge" in the CRM routes, views and script; no /contacts/merge or data-merge anywhere', () => {
     const crmFiles = [
@@ -491,6 +522,8 @@ describe('Contacts: Merge removed; Select more (R7)', () => {
 // ---------------------------------------------------------------------------------
 // R8
 
+// Settings → Organization holds the reply-time target that drives Late, plus three site
+// switches. Only admins (settings.manage) may change them, and every save is audited.
 describe('Settings → Organization: replies to forms and the three switches (R8)', () => {
   test('admins save the reply settings (audited); the value drives Late; out of range 422; viewers and editors refused', async () => {
     await form(admin, '/admin/settings/organization', { form: 'replies', autoReply: 'on', replyWithin: '7' }).expect(303);
@@ -541,6 +574,9 @@ describe('Settings → Organization: replies to forms and the three switches (R8
 // ---------------------------------------------------------------------------------
 // D4 and the account emails
 
+// D4: wording of public automatic emails is saved by anyone with crm.view and
+// website.publish; staff account emails (invites, password resets) also need
+// settings.manage, because they carry sign-in links.
 describe('Automatic emails: who may save (D4)', () => {
   test('saving needs crm.view and website.publish; staff account emails also need settings.manage', async () => {
     // R23: the Website editor no longer holds crm.view, so the Emails screen is closed to
@@ -585,6 +621,10 @@ describe('Automatic emails: who may save (D4)', () => {
 // ---------------------------------------------------------------------------------
 // R10
 
+// The "Email me updates on {project}" box on the public forms. Anyone can type any
+// address into that form, so the rules are defensive: no follow for spam or for a
+// project the public can't see, a daily cap per address, and a tick never undoes an
+// earlier unsubscribe or staff stop.
 describe('“Email me updates on {project}” at intake (R10)', () => {
   const follows = (contactId) => db('project_followers').where({ contact_id: contactId }).whereNull('stopped_at');
 
@@ -833,9 +873,9 @@ describe('“Email me updates on {project}” at intake (R10)', () => {
 // House rule 19 (call 32): a held reply is not "sent"
 
 describe('a staff reply held because mail is not ready', () => {
-  // sendEmail answers 'held' once the email lane's change is merged (MAIL_FROM blank, SES
-  // sandbox or paused; email-mail request 6). Before that merge there is no way to hold a
-  // send, so this runs at integration.
+  // sendEmail answers 'held' when mail is not ready (MAIL_FROM blank, SES sandbox or
+  // paused; email-mail request 6). The email lane is merged, so mailFromReady exists and
+  // the first test runs; the skip only guarded the time before that merge.
   const holds = typeof emailService.mailFromReady === 'function';
   test('the flash says it was not sent; the message stays unanswered and the contact New; the history keeps it', { skip: holds ? false : 'needs the email lane’s held status (runs once fp/email-mail is merged)' }, async () => {
     const out = await crm.receiveInquiry(inquiry());
@@ -874,6 +914,8 @@ describe('a staff reply held because mail is not ready', () => {
 // ---------------------------------------------------------------------------------
 // R55
 
+// board_only notes name University board applicants and their teams. Only people with
+// board.view (admins) may see them in a contact's timeline.
 describe('board_only notes in the contact timeline (R55)', () => {
   test('a viewer’s contact page shows no board_only note; an admin’s does', async () => {
     const out = await crm.receiveInquiry(inquiry());
@@ -892,6 +934,8 @@ describe('board_only notes in the contact timeline (R55)', () => {
 // ---------------------------------------------------------------------------------
 // R9 server side
 
+// R9: each automatic email is edited on its own screen. Save must come before Preview,
+// and a save answers with a redirect to the saved line so the focus lands on it.
 describe('an automatic email on its own screen (R9)', () => {
   test('the screen draws only the editor, Save before Preview; Save answers 303 to #email-saved and the line shows there', async () => {
     const url = '/admin/inquiries/emails/inquiry_auto_reply';

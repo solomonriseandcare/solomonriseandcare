@@ -5,6 +5,17 @@
 // several check-ins of different types per project, Julian 2026-12-02), the 60-photo cap, and
 // Fix revisions that keep the stored GPS and check-in links. Posts without `form` (older
 // shells) keep the old path: tests/api/field-reports.test.js.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data) and the real app. The field worker is signed in with signedInCookie(),
+// which writes a session row directly (MFA already passed), so each test can post as a
+// phone would without the sign-in pages. Every project, indicator list and check-in is
+// made by makeProject() below, so each test controls exactly which check-ins are due.
+// Posts go to the real /api/field/reports route with the X-SRCA-Client: field header the
+// app sends. The main groups prove: what each form (Entry, Story, an older phone's
+// Photos) must and may carry; required indicators and the offline leniency (planAsOf);
+// which due check-in a post covers on its own; Fix revisions; and that a number the
+// project does not count is refused.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,6 +27,9 @@ const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const checkinsSvc = await import('../../src/services/checkins.js');
 
+// "Today" comes from the database (srca_today(), the organization's own time zone), not
+// from the test machine's clock, so due and overdue days match what the server decides
+// even when the two clocks are on different dates.
 let seq = 0;
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -66,11 +80,16 @@ async function makeProject({ members = [], indicators = [], due = [], photosDue 
   return { id: project.id, checkins, photosCheckins, storyCheckins };
 }
 
+// Requests as the field app makes them. The field API refuses a request without
+// X-SRCA-Client: field; the custom header also stands in for a CSRF token, because a
+// cross-site page can't set it.
 const field = (cookie) => ({
   post: (url, body) => request.post(url).set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body),
   get: (url) => request.get(url).set('Cookie', cookie).set('X-SRCA-Client', 'field'),
 });
 
+// A valid Entry post as field app 2.x builds it. The id is the phone's own UUID, which
+// makes a resend of the same post idempotent; tests override fields to build each case.
 function post(projectId, overrides = {}) {
   return {
     id: randomUUID(),
@@ -90,6 +109,7 @@ function post(projectId, overrides = {}) {
   };
 }
 
+// The check-ins a stored entry covers, by id, in a stable order.
 const linksOf = (reportId) => db('field_report_checkins').where({ report_id: reportId }).orderBy('checkin_id').pluck('checkin_id');
 
 let worker;
@@ -102,6 +122,9 @@ before(async () => {
   served = await metricId('people_served');
 });
 
+// R43: field app 2.2.0 merged the Photos form into Entry. Phones still on an older
+// version may have Photos posts queued offline, so the server keeps accepting them and
+// treats them as Entries.
 describe('field app 2.2.0: an Entry with a number, a note or a photo; older phones\' Photos posts (R43)', () => {
   test('a numbers-only Entry and a photo-only Entry (no note, no number) are kept; an empty one is refused', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance' }] });
@@ -252,6 +275,8 @@ describe('field app 2.2.0: a photos update (photos and no number) on a project w
   });
 });
 
+// A Story is text about one person, with at most one photo. The first name of the person
+// it is about is stored for staff only, never shown publicly.
 describe('Story form', () => {
   test('text, an optional first name and one optional photo; the name is stored, staff only', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }] });
@@ -282,6 +307,10 @@ describe('Story form', () => {
   });
 });
 
+// Required indicators are checked on the server too, not only on the phone. A phone
+// that was offline when an admin made an indicator required is forgiven (it sends
+// planAsOf, the time of the plan it showed), so a worker never loses an entry made in
+// good faith.
 describe('Entry form: required indicators (brief §1.4)', () => {
   test('a required indicator without a value is refused, naming it; filled in, the entry is kept', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }, { key: 'people_served' }] });
@@ -344,6 +373,9 @@ describe('Entry form: required indicators (brief §1.4)', () => {
   });
 });
 
+// The worker does not have to tick a check-in: a post covers the earliest due one of its
+// own form on its own. These tests pin down which check-in that is, and that two posts
+// arriving together never cover the same one.
 describe('the due check-in is linked automatically', () => {
   test('an Entry covers the earliest uncovered due or overdue check-in at or before its visit date', async () => {
     const p = await makeProject({ members: [worker], due: [-40, -10, 0, 5] });
@@ -452,6 +484,9 @@ describe('the due check-in is linked automatically', () => {
   });
 });
 
+// field app 2.1.1 added an × on the form that means "this entry is not for the due
+// check-in". The post then carries noAutoLink: true and must stay unlinked, so the
+// check-in is still owed.
 describe('the form\'s × means "not for this check-in" (noAutoLink, field app 2.1.1)', () => {
   test('a post sent after the × is linked to no check-in; the next one without it takes the due one', async () => {
     const p = await makeProject({ members: [worker], due: [-5], photosDue: [-4], storyDue: [-3] });
@@ -520,6 +555,9 @@ describe('the form\'s × means "not for this check-in" (noAutoLink, field app 2.
   });
 });
 
+// Fix is the worker's answer to "sent back for changes". The revision replaces the
+// content but keeps the GPS reading and check-in link of the first post, and the entry
+// goes back to waiting for review.
 describe('Fix (a revision from the new app)', () => {
   test('replaces the content, keeps the stored GPS and check-in link, goes back to waiting', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-5] });
@@ -570,6 +608,8 @@ describe('Fix (a revision from the new app)', () => {
   });
 });
 
+// FP-6: a post may only carry numbers the project (or the ticked check-in) counts, so a
+// crafted or stale post can't add numbers to an indicator the project never tracks.
 describe('final sweep: numbers that belong to the project (FP-6)', () => {
   test('a number the project does not count is refused; a ticked check-in\'s, the entry\'s own on a Fix and one taken off since the plan was shown are kept', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance' }], due: [-3] });
@@ -623,6 +663,10 @@ describe('final sweep: numbers that belong to the project (FP-6)', () => {
   });
 });
 
+// The offline case for check-in numbers: the phone drew the form from a plan, then an
+// admin changed the check-in before the post arrived. The worker's numbers are kept when
+// the plan they saw asked for them, and refused only when no plan the phone could have
+// shown asked for them.
 describe('numbers of a check-in that changed while the phone was offline', () => {
   // planAsOf is the server's clock (bootstrap serverTime) and the changes are stamped by
   // the database's (created_at, audit_log.at). A database in Docker can run some
@@ -743,6 +787,8 @@ describe('numbers of a check-in that changed while the phone was offline', () =>
   });
 });
 
+// FP-4: a Fix may drop photos the worker took off the entry, but never ones already
+// approved, and an older shell (which only sends new photos) takes nothing off.
 describe('final sweep: Fix can take photos off an entry (FP-4)', () => {
   async function photoOf(reportId, { by = worker, review = 'pending', minutesAgo = 5 } = {}) {
     const [m] = await db('media')

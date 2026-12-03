@@ -15,12 +15,22 @@
 //     or a viewer's reach;
 //   - CRM matching: a new email makes a university record and contact, a known one
 //     (any case) adds the application to that contact's record, and a new email under
-//     a university name already in the CRM leaves staff the §9.4 suggestion;
+//     a university name already in the CRM makes a separate record with no automatic
+//     "another contact" suggestion (staff merge by hand);
 //   - the board page: open problems only, examples hidden with show_example_data off,
 //     funded teams only when published;
 //   - every word on these pages is CMS text or a record's (§8.1), in the states the
 //     shared content-coverage test can't reach: a working private link, a report with
 //     comments and files, and forms sent back with messages.
+//
+// How it sets up: createTestApp() gives this file its own throwaway database (schema and
+// seed only, no demo data) and the real Express app. Every problem, application and
+// milestone is made by the test itself, so each check is about rows it created. Email
+// goes to a stand-in SES client that records each message (sesCalls) instead of sending,
+// so a test can read the portal link out of the email body. Visitors are cookie-keeping
+// supertest agents that pick up a CSRF token from the sign-in page; staff use
+// signedInCookie(). Rate limits are reset before each test so tests do not trip each
+// other's counters.
 
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,6 +57,8 @@ const JPEG_CLEAN = await readFile(new URL('photo-clean.jpg', FIXTURES));
 const JPEG_EXIF = await readFile(new URL('photo-exif-gps.jpg', FIXTURES));
 const BOARD = '/get-involved/universities';
 
+// Shared state: seq makes every slug, team and email unique within this process;
+// sesCalls collects what the stand-in SES client was asked to send.
 let seq = 0;
 let pillarId;
 const sesCalls = [];
@@ -76,8 +88,12 @@ beforeEach(async () => {
 // ---------------------------------------------------------------------------------
 // Helpers
 
+// Applicants use a .edu address: reserved example domains are only logged by the email
+// service, never handed to the transport, so their messages would not reach sesCalls.
 const uniqueEmail = (label = 'lead') => `${label}-${process.pid}-${++seq}@uni-portal.edu`;
 
+// An open problem taking applications now (opened yesterday, closes in 30 days, with
+// funding). Tests override fields to make closed, draft, future or unfunded problems.
 async function makeProblem(over = {}) {
   seq += 1;
   const [p] = await db('open_problems')
@@ -105,6 +121,9 @@ async function visitor() {
   return { a, csrf: csrfFrom(page.text) };
 }
 
+// The answers a browser would post on the application form, valid by default. The
+// form_ts is a render time signed 5 s ago, so the "too fast" spam check passes, and
+// website is the empty honeypot.
 function answers(over = {}) {
   seq += 1;
   return {
@@ -250,6 +269,9 @@ async function setShowExamples(on) {
 
 // ---------------------------------------------------------------------------------
 
+// Portal links are bearer secrets: anyone with the link sees the application. These
+// tests prove the token is long and random, that the database keeps only its hash (so
+// a database leak gives no working links), and that a new link replaces the old one.
 describe('portal links (§9.10: 32 random bytes, SHA-256 stored, 90 days)', () => {
   test('a token is 32 random bytes; only its SHA-256 is stored, and it lasts 90 days', async () => {
     const problem = await makeProblem();
@@ -291,6 +313,9 @@ describe('portal links (§9.10: 32 random bytes, SHA-256 stored, 90 days)', () =
   });
 });
 
+// The private page an applicant opens from their email. It must never be cached by a
+// proxy or indexed by a search engine, and a dead link must say nothing about the
+// application it once belonged to.
 describe('the private page (§9.10 applicant portal)', () => {
   test('a working link shows the status, decision note and milestones, and is never cached or indexed', async () => {
     const problem = await makeProblem();
@@ -363,6 +388,10 @@ describe('the private page (§9.10 applicant portal)', () => {
   });
 });
 
+// "Email me a new link" can be used by anyone who types an address, so it must not
+// reveal whether the address belongs to an applicant (same answer either way), must not
+// let a stranger keep replacing someone's working link, and is rate limited per address
+// and per client.
 describe('"Email me a new link" (§9.10)', () => {
   test('a matching email (any case) gets a new link; the old one stops working', async () => {
     const problem = await makeProblem();
@@ -495,6 +524,10 @@ describe('"Email me a new link" (§9.10)', () => {
   });
 });
 
+// The public application form. It is multipart (it carries the proposal PDF), so these
+// tests cover the byte-level file checks, the inquiry form's spam rules reused here,
+// the duplicate-submission guard and the rate limits that must run before the upload
+// is read.
 describe('the application form (§9.10)', () => {
   test('a complete application is stored, its PDF kept private, and the lead contact emailed the portal link', async () => {
     const problem = await makeProblem();
@@ -724,6 +757,9 @@ describe('the application form (§9.10)', () => {
   });
 });
 
+// Each application lands in the CRM. A known email (any case, or a second address on a
+// contact) joins the existing contact; a new one makes a university record. Records are
+// never merged automatically: staff merge by hand.
 describe('CRM matching for applicants (§9.10 "creates or matches a CRM record and contact")', () => {
   test('a new email creates a university record named after the university, with the applicant as primary contact', async () => {
     const problem = await makeProblem();
@@ -822,6 +858,9 @@ describe('CRM matching for applicants (§9.10 "creates or matches a CRM record a
   });
 });
 
+// Funded teams report progress on each milestone from their private page. Files are
+// checked by their bytes, photos with EXIF (which can hold GPS) are refused, and every
+// file stays private to the board.
 describe('progress reports (§9.10: text plus up to 3 files, PDF, JPEG or PNG, ≤ 10 MB)', () => {
   test('a report with a PDF and photos is stored privately and moves the milestone to report_submitted', async () => {
     const problem = await makeProblem();
@@ -957,6 +996,10 @@ describe('progress reports (§9.10: text plus up to 3 files, PDF, JPEG or PNG, �
   });
 });
 
+// Files sent through the portal (proposals and report files) belong to the University
+// board, which only admins may open (§4, R23). They must never leak into the media
+// library, the Accountability document picker or a viewer's reach, even after the
+// application is deleted or its link row is removed by hand.
 describe('board files stay private (§4: the board is for admins; R23 took it from editors)', () => {
   async function staff(roles) {
     const { cookie } = await signedInCookie(roles);
@@ -1052,6 +1095,9 @@ describe('board files stay private (§4: the board is for admins; R23 took it fr
   });
 });
 
+// The public board page lists only problems open for applications now, hides example
+// problems when the site's example switch is off, and shows funded teams only once staff
+// publish them.
 describe('the board page (§6.3)', () => {
   test('lists problems taking applications, with pillar, skills, funding, closing date and Apply', async () => {
     const open = await makeProblem({ title: 'Board test: open problem' });
@@ -1095,6 +1141,9 @@ describe('the board page (§6.3)', () => {
   });
 });
 
+// §8.1: every visible word on a public page is CMS text (data-cms-key) or a record's own
+// text (data-cms-source). The shared content-coverage test can't reach these states (it
+// has no working portal link), so they are checked here with unmarkedWords().
 describe('every word is the owner’s (§8.1)', () => {
   test('the private page with milestones, a reviewed report and a sent-back form; the link page; the form with messages', async () => {
     const problem = await makeProblem();
