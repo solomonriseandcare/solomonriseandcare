@@ -8,10 +8,29 @@
  * public page, where only the "Overlay" rules at the end apply (they are scoped to
  * html.cms-editing, a class only the overlay sets). Admin text stays at 16 px or more
  * (§9.1); focus rings follow §6.4.
+ *
+ * Which admin pages link it: src/views/layouts/admin.ejs (needsEditorCss) adds it on
+ * every /admin/website address, on any page whose body holds a [data-media-framing]
+ * fieldset (a project's Website section) and where a route asks for the 'editor'
+ * extra style. Inside the framed public page the tokens come from tokens.css, which
+ * the public site loads too, so var(--bad), var(--deep) and the like resolve there.
+ *
+ * Order of this file: one block's controls; lists; dialogs; read-only values; the
+ * overlay inside the framed page; picture framing; the Website screen's three
+ * columns (page list, toolbar, canvas, panel, pictures, Everything, documents,
+ * Preview, Projects on the website and its Map order); the overlay's part boxes;
+ * folded fields and "Other parts"; the example-projects switch and impact figures;
+ * Share kit.
+ *
+ * CSP: no rule here depends on an inline style attribute. Sizes that depend on the
+ * page (the frame's width and scale, the framing ring, crop shapes) are set from
+ * script through the CSSOM, which the policy allows.
  */
 
 /* ---------------------------------------------------------------------------------
  * The controls for one block (in a part's panel, and in a list item)
+ * Drawn by editor.js BlockEditor: title, "where", badges, the controls for its type,
+ * the character counter, the status line and "More".
  */
 
 .editor-block__title {
@@ -23,6 +42,8 @@ h5.editor-block__title,
 h6.editor-block__title {
   font-size: 1.0625rem;
 }
+/* Titles take focus from script (tabindex -1) after a discard or restore; the ring
+   shows only for keyboard users (:focus-visible), not after a mouse click. */
 .editor-block__title:focus {
   outline: none;
 }
@@ -60,6 +81,8 @@ h6.editor-block__title {
   color: var(--error);
   font-weight: 700;
 }
+/* The status line keeps one line of height when empty, so "Saving…" appearing never
+   pushes the controls below it down. Its tone (data-tone) colours it. */
 .editor-status {
   min-height: 1.55em;
   margin: 0 0 0.75rem;
@@ -81,6 +104,8 @@ h6.editor-block__title {
 .editor-actions > [hidden] {
   display: none;
 }
+/* "How it reads" (a text with tokens) and a read-only value: a tinted box. pre-line
+   keeps the line breaks people typed; anywhere breaks a long web address. */
 .editor-preview-wrap {
   margin-top: 0.75rem;
 }
@@ -117,7 +142,9 @@ h6.editor-block__title {
   min-height: 2.75rem;
 }
 
-/* Formatted text */
+/* Formatted text: the Bold / Italic / Link / list toolbar and the contenteditable box
+   (editor.js richControls). The box scrolls past 24rem so the panel stays usable; a
+   read-only box (a viewer) is tinted like other read-only values. */
 .editor-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -162,7 +189,10 @@ h6.editor-block__title {
 }
 /* Only the chosen destination's control shows. The visually hidden labels ("Page",
    "Web address", "Email address") stay out of this rule: a display:none label gives its
-   control no accessible name (WCAG 4.1.2), and they take no room anyway. */
+   control no accessible name (WCAG 4.1.2), and they take no room anyway. Since the
+   foundation's a11y crawl the controls are named with aria-label instead (editor.js
+   linkControls), so the :not(.visually-hidden) part no longer matches anything; it is
+   harmless and kept in case a label comes back. */
 .editor-dest__choice > :not(.check):not(.visually-hidden) {
   display: none;
 }
@@ -170,7 +200,9 @@ h6.editor-block__title {
   display: block;
 }
 
-/* Image */
+/* Image: a logo's plain thumbnail (pictures the site crops get the framing control
+   instead). The checkerboard behind it shows where a PNG or WebP is see-through, so a
+   white logo on a transparent background is still visible. */
 .editor-image {
   margin: 0 0 0.75rem;
 }
@@ -195,15 +227,17 @@ h6.editor-block__title {
 .editor-control .check {
   margin: 0.75rem 0;
 }
-/* The file input is visually hidden; its label is the "Upload new" button, so focus
-   must show on the label instead. */
+/* The file input is visually hidden; its label is the "Upload a picture" button, so focus
+   must show on the label instead. In editor.js the label comes before the input, so
+   the :has() rule is the one that matches there; the sibling rule covers markup with
+   the input first. */
 input[type='file'].visually-hidden:focus-visible + label,
 label.button:has(+ input[type='file']:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
-/* Earlier versions */
+/* Earlier versions: the list under "More", newest first. */
 .editor-versions {
   margin-top: 0.5rem;
   padding-top: 1rem;
@@ -237,6 +271,9 @@ label.button:has(+ input[type='file']:focus-visible) {
 
 /* ---------------------------------------------------------------------------------
  * Lists
+ * editor.js ListEditor: one card per item with its handle, title, badges and buttons,
+ * and its fields under it when open. The handle is 44 px tall (2.75rem), the target
+ * size used for every control here (WCAG 2.5.8 asks 24 px; the admin uses 44).
  */
 
 .list-editor__items {
@@ -260,6 +297,7 @@ label.button:has(+ input[type='file']:focus-visible) {
   gap: 0.5rem 0.75rem;
   padding: 0.5rem 0.75rem;
 }
+/* The "⋮⋮" grip; negative letter-spacing pulls its two characters into one mark. */
 .list-editor__handle {
   display: inline-grid;
   place-items: center;
@@ -298,6 +336,8 @@ label.button:has(+ input[type='file']:focus-visible) {
 
 /* ---------------------------------------------------------------------------------
  * Dialogs: publish summary, link (the image library is media-picker.js's own)
+ * Also the Framing dialog of Projects on the website (.web-frame-dialog). Native
+ * <dialog> opened with showModal(): the browser keeps focus inside and Escape closes.
  */
 
 .editor-dialog {
@@ -311,6 +351,7 @@ label.button:has(+ input[type='file']:focus-visible) {
   font: 400 1rem/1.55 var(--font);
 }
 
+/* Deep Ocean (#123a52) at 55%, dimming the screen behind the dialog. */
 .editor-dialog::backdrop {
   background: rgb(18 58 82 / 0.55);
 }
@@ -336,6 +377,8 @@ label.button:has(+ input[type='file']:focus-visible) {
 .editor-dialog .field {
   margin-bottom: 1rem;
 }
+/* The publish summary (editor.js publishFlow): the headline, then a scrolling list of
+   changes so a long one never pushes Publish now off the screen. */
 .publish-summary__line {
   font-size: 1.25rem;
   font-weight: 700;
@@ -359,6 +402,8 @@ label.button:has(+ input[type='file']:focus-visible) {
 
 /* ---------------------------------------------------------------------------------
  * A value shown read-only (earlier versions, viewers)
+ * .block-value itself is no longer drawn (editor.js uses .editor-value); only
+ * .block-value__dest, a link's "→ address", is.
  */
 
 .block-value {
@@ -381,6 +426,9 @@ html.cms-editing [data-cms-key],
 html.cms-editing [data-cms-source] {
   cursor: pointer;
 }
+/* A part with keyboard focus: a dashed teal ring with a white halo, so it shows on the
+   light pages and on the dark top bar, footer and hero alike. (A solid version for
+   [data-cms-part] comes later in this file and wins where both match.) */
 html.cms-editing [data-cms-key]:focus-visible,
 html.cms-editing [data-cms-source]:focus-visible {
   outline: 2px dashed #0a6b8a;
@@ -402,14 +450,13 @@ html.cms-editing .cms-image-preview {
   height: auto;
   border-radius: inherit;
 }
+/* No smooth scrolling in the framed page for people who ask for reduced motion (a
+   scrollIntoView call that names its own behavior still overrides this). */
 @media (prefers-reduced-motion: reduce) {
   html.cms-editing {
     scroll-behavior: auto;
   }
 }
-/* A banner introduction is empty by default (visitors see the heading alone). In the
-   editor the empty line keeps a dashed, labelled outline so it can still be clicked
-   and filled in. */
 /* In the editor's canvas the page's "Draft" ribbon sat over the content (on Home, over
    the map hero). The toolbar's unpublished count, outside the canvas, says the same
    thing, so the canvas shows no ribbon (R-4). Preview keeps its own. */
@@ -417,6 +464,10 @@ html.cms-editing .draft-ribbon {
   display: none;
 }
 
+/* A banner introduction is empty by default (visitors see the heading alone). In the
+   editor the empty line keeps a dashed, labelled outline so it can still be clicked
+   and filled in. The label is CSS generated content (no markup added to the page);
+   the outline is light because the hero behind it is dark. */
 html.cms-editing .page-hero__intro:empty {
   min-height: 1.6em;
   min-width: 16rem;
@@ -434,7 +485,9 @@ html.cms-editing .page-hero__intro:empty::before {
  * Image framing (DECISIONS §62; framing.js, shared by the Website editor's picture
  * panel, a project's Website section and Projects on the website): the picture with
  * the point kept in view (click, drag or arrow keys), Across and Down, Centre, and
- * previews in the shapes the place uses. editor.css is linked on every admin page.
+ * previews in the shapes the place uses. editor.css is linked on the Website screens
+ * and on any admin page with a framing fieldset (layouts/admin.ejs needsEditorCss);
+ * admin-projects.css and admin.css leave these rules to this file.
  */
 
 .editor-framing {
@@ -475,6 +528,8 @@ html.cms-editing .page-hero__intro:empty::before {
   border-radius: 8px;
   pointer-events: none;
 }
+/* The ring: white with a dark edge and a shadow, so it shows on light and dark parts
+   of any photo. framing.js sets left/top in %; the transform centres it on the point. */
 .editor-framing__marker {
   position: absolute;
   width: 1.75rem;
@@ -534,6 +589,8 @@ html.cms-editing .page-hero__intro:empty::before {
 .editor-framing__crop--round .editor-framing__crop-box {
   border-radius: 50%;
 }
+/* object-fit: cover is how the public site crops, so each preview cuts the picture
+   exactly as the website will (framing.js sets object-position). */
 .editor-framing__crop-box img {
   display: block;
   width: 100%;
@@ -561,6 +618,8 @@ html.cms-editing .page-hero__intro:empty::before {
  * Below 64rem the page list is a disclosure above the page and the panel follows it.
  */
 
+/* The Website screen uses the full width of the admin's main area (other admin pages
+   keep their reading width). */
 .admin-main:has(.web-editor) {
   max-width: none;
   padding-top: 1rem;
@@ -660,6 +719,8 @@ html.cms-editing .page-hero__intro:empty::before {
   background: var(--white);
   box-shadow: 0 0 0 1px var(--line);
 }
+/* The dot after a page with unpublished changes. It is aria-hidden; a visually hidden
+   ", 2 unpublished changes" beside it says the same to screen readers (index.ejs). */
 .web-pages__dot {
   width: 0.5rem;
   height: 0.5rem;
@@ -694,6 +755,8 @@ html.cms-editing .page-hero__intro:empty::before {
     flex-basis: 16rem;
   }
 }
+/* The "3 unpublished changes" pill (amber), green as "Up to date" (.web-unpub--none),
+   in the admin's status token pairs (tokens.css). */
 .web-unpub {
   margin: 0;
   padding: 0.25rem 0.75rem;
@@ -709,6 +772,8 @@ html.cms-editing .page-hero__intro:empty::before {
 .web-unpub[hidden] {
   display: none;
 }
+/* A segmented pair of toggle buttons (Draft / Live, Laptop / Phone): aria-pressed
+   marks the chosen one, drawn filled in Deep Ocean. */
 .web-seg {
   display: inline-flex;
   border: 1px solid var(--control-line);
@@ -735,6 +800,8 @@ html.cms-editing .page-hero__intro:empty::before {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
+/* Publish with nothing to publish: dimmed but still focusable and clickable (it then
+   says "Nothing to publish"), so keyboard users can find it and hear why. */
 [data-editor-publish][aria-disabled='true'] {
   opacity: 0.6;
 }
@@ -751,6 +818,8 @@ html.cms-editing .page-hero__intro:empty::before {
 .web-canvas--chrome {
   height: max(28rem, calc(100vh - 11rem));
 }
+/* The frame is positioned from the top-left corner and scaled from there, so the
+   scaled page sits flush in the canvas (editor.js sets width, height and transform). */
 .web-frame {
   position: absolute;
   top: 0;
@@ -759,6 +828,7 @@ html.cms-editing .page-hero__intro:empty::before {
   transform-origin: 0 0;
   background: var(--white);
 }
+/* Live mode: a green ring round the canvas says "this is the public page". */
 .web-editor.is-live .web-canvas {
   box-shadow: 0 0 0 3px var(--ok);
 }
@@ -768,7 +838,9 @@ html.cms-editing .page-hero__intro:empty::before {
   overflow: visible;
 }
 
-/* Panel (prototype .panel.card) */
+/* Panel (prototype .panel.card). On wide screens it stays in view beside the page and
+   scrolls itself (editor.js scrolls it to the clicked field). It takes focus from
+   script only (tabindex -1), so it draws no ring of its own. */
 .web-panel {
   min-width: 0;
   padding: var(--card-pad, 1.25rem);
@@ -838,7 +910,8 @@ html.cms-editing .page-hero__intro:empty::before {
   cursor: pointer;
 }
 
-/* Pictures (prototype .imgs) */
+/* Pictures (prototype .imgs): Upload, the row of six recent pictures (square crops,
+   the one in use outlined) and See all pictures. */
 .editor-image__tools {
   display: grid;
   gap: 0.5rem;
@@ -928,7 +1001,9 @@ html.cms-editing .page-hero__intro:empty::before {
   color: var(--muted);
 }
 
-/* Accountability documents */
+/* Accountability documents: the summary in the editor's panel (editor-documents.js)
+   and, for the list, item and name/meta rules, the Reports & documents screen
+   (src/views/admin/website/documents/index.ejs). .web-docs__form is no longer drawn. */
 .section-documents {
   margin-top: 0.75rem;
   padding-top: 0.75rem;
@@ -969,7 +1044,10 @@ html.cms-editing .page-hero__intro:empty::before {
   width: 100%;
 }
 
-/* Preview (prototype #previewModal) */
+/* Preview (prototype #previewModal): almost the whole window; a bar with the width
+   toggle and the buttons, then the stage where editor-preview.js sizes and centres the
+   scaled page. The dialog is a flex column only while open ([open]), because a
+   display value on a closed <dialog> would show it. */
 .web-preview {
   width: calc(100vw - 2rem);
   max-width: none;
@@ -1021,7 +1099,10 @@ html.cms-editing .page-hero__intro:empty::before {
   transform-origin: 0 0;
 }
 
-/* Projects on the website */
+/* Projects on the website (src/views/admin/website/_projects.ejs and _map-order.ejs,
+   editor-projects.js): the table of projects with their switches, card text and
+   Framing, and the Map order panel. A row the server refused is tinted
+   (.is-invalid) as well as listed in the errors at the top. */
 .web-projects__title {
   margin: 0 0 0.25rem;
 }
@@ -1056,6 +1137,7 @@ html.cms-editing .page-hero__intro:empty::before {
 .web-projects__thumb--none {
   background: var(--sand);
 }
+/* width: 1% shrinks the picture column to its content in an auto-layout table. */
 .web-projects__pic {
   width: 1%;
 }
@@ -1116,6 +1198,9 @@ html.cms-editing .page-hero__intro:empty::before {
 .web-projects input.switch {
   margin: 0.5rem 0;
 }
+/* Map order: one card per stop (number, name, handle, then Move up / Move down on a
+   second row). touch-action: none on the handle lets a finger drag it instead of
+   scrolling the page. */
 .web-order {
   display: grid;
   gap: 0.5rem;
@@ -1163,6 +1248,10 @@ html.cms-editing .page-hero__intro:empty::before {
  * (html.cms-editing).
  */
 
+/* The layer is a zero-size box at the document's top-left with a z-index just under
+   the 32-bit maximum, so the boxes inside it (positioned in document coordinates)
+   sit above anything the page draws, and pointer-events: none lets every click
+   through to the page. */
 html.cms-editing .cms-part-layer {
   position: absolute;
   top: 0;
@@ -1183,6 +1272,8 @@ html.cms-editing .cms-part-box[hidden],
 html.cms-editing .cms-from-badge[hidden] {
   display: none;
 }
+/* Hover: dashed teal. Chosen: solid red, with its tag in red too.
+   A data-driven part (locked) is dotted grey: it opens a note, not an editor. */
 html.cms-editing .cms-part-box--selected {
   border: 3px solid var(--bad);
 }
@@ -1220,6 +1311,9 @@ html.cms-editing [data-cms-source]:focus-visible {
   outline: 2px solid #0a6b8a;
   outline-offset: 3px;
 }
+/* Header & footer view: the page body is dimmed, cut short and made unclickable; the
+   overlay also makes it inert, so it is out of the Tab order and the accessibility
+   tree. */
 html.cms-chrome-only main#main {
   opacity: 0.35;
   pointer-events: none;
@@ -1228,6 +1322,9 @@ html.cms-chrome-only main#main {
   max-height: 14rem;
   overflow: hidden;
 }
+/* The page's own "Hidden: …" and "Not on the website" notes (donate.ejs,
+   document-item.ejs), drawn by the server only in edit mode. Not scoped to
+   html.cms-editing, but this file reaches the public page only through the overlay. */
 .cms-badge--hidden {
   display: inline-block;
   margin-left: 0.5rem;
@@ -1238,6 +1335,8 @@ html.cms-chrome-only main#main {
   font-size: 1rem;
   font-weight: 700;
 }
+/* Back in the admin: an item marked for removal is struck through (its badge says it
+   in words too, so colour or line alone never carries the meaning). */
 .list-editor__title--removing {
   text-decoration: line-through;
 }
@@ -1247,6 +1346,8 @@ html.cms-chrome-only main#main {
 html.cms-editing .cms-from-badge {
   white-space: nowrap;
 }
+/* A long section's fields, each folded to its name (<details>), only the clicked one
+   open (editor.js SectionEditor). */
 .section-field__fold {
   border-top: 1px solid var(--line);
 }
@@ -1264,7 +1365,9 @@ html.cms-editing .cms-from-badge {
   border-top: 0;
   padding-top: 0;
 }
-/* Folded fields already show their name in the summary. */
+/* Folded fields already show their name in the summary. The heading is visually
+   hidden (not removed), so the panel's heading outline stays whole for screen
+   readers and the heading can still take focus. */
 .section-field__fold .editor-block__title {
   position: absolute;
   width: 1px;
@@ -1306,6 +1409,8 @@ html.cms-editing .cms-from-badge {
 .section-others__note {
   margin: 0;
 }
+/* The panel's foot: "Everything on this page" and, below 64rem only, "Back to the
+   page" (the page is above the panel there). */
 .web-panel__back {
   display: flex;
   flex-wrap: wrap;
@@ -1345,7 +1450,9 @@ html.cms-editing .cms-from-badge {
   min-height: 44px;
 }
 
-/* Website → Share kit (final polish R41). */
+/* Website → Share kit (final polish R41; src/views/admin/website/_share-kit.ejs,
+   flyers.js): the share caption with its X character count, the flyers, the upload
+   and the flyer maker with its photo choices and canvas previews. */
 .share-kit__part {
   margin-top: 1.5rem;
   padding-top: 1.25rem;

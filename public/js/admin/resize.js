@@ -9,9 +9,17 @@
 // every EXIF, XMP and IPTC block, so a photo's GPS location never leaves the
 // computer; the server still refuses any file that kept one (services/media.js).
 //
-// Shared by the picker dialog (media-picker.js), the website editor and Website → Brand's
-// logo upload (settings.js).
+// Shared by the picker dialog (media-picker.js) and the website editor's picture blocks
+// (editor.js). Website → Brand's logo upload (settings.js) used it too; that screen was
+// removed (LC-3), and the logo is now an ordinary picture block in Header & footer.
 // XMLHttpRequest rather than fetch, because fetch reports no upload progress.
+//
+// The server side is POST /api/admin/media (or /api/admin/media/:id/replace), both
+// website.edit (routes/api/admin/media.js). services/media.js checks the real bytes
+// (type, size, that the thumbnail matches, no GPS left in any metadata block), stores
+// the file and writes a media row (kind site_image, or document for a PDF) with a
+// media.upload audit row. A file whose bytes (SHA-256) are already in the library as
+// the same kind comes back as that item with duplicate: true. Nothing is cached here.
 
 import { csrfToken, plainMessage } from './shell.js';
 
@@ -23,6 +31,8 @@ export const MAX_INPUT_BYTES = 40 * 1024 * 1024;
 
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
+// An error from preparing a file in the browser (before anything is sent); `code`
+// says which kind, `message` is ready to show.
 export class PrepareError extends Error {
   /** @param {'too_big'|'not_supported'|'decode_failed'|'svg'} code @param {string} message */
   constructor(code, message) {
@@ -32,7 +42,11 @@ export class PrepareError extends Error {
   }
 }
 
-/** Is this a file the library takes, judged by the browser's type (the server checks bytes)? */
+/**
+ * Is this a file the library takes, judged by the browser's type (the server checks bytes)?
+ * 'image', 'pdf', 'svg' (always refused: an SVG can carry script) or null. The name's
+ * extension is a fallback for systems that give no type.
+ */
 export function kindOf(file) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return 'pdf';
   if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) return 'svg';
@@ -40,6 +54,7 @@ export function kindOf(file) {
   return null;
 }
 
+// A detached canvas of the given size (never added to the page).
 function canvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -47,6 +62,7 @@ function canvas(w, h) {
   return c;
 }
 
+// canvas.toBlob as a promise; resolves null when the browser cannot encode.
 const toBlob = (c, type, quality) => new Promise((resolve) => c.toBlob(resolve, type, quality));
 
 /**
@@ -71,6 +87,8 @@ async function encode(c, hasAlpha) {
   return jpeg;
 }
 
+// The size that fits within `max` on the long edge, keeping the proportions; never
+// enlarged (a small picture keeps its size), never below 1 px.
 function scaled(width, height, max) {
   const scale = Math.min(1, max / Math.max(width, height));
   return { w: Math.max(1, Math.round(width * scale)), h: Math.max(1, Math.round(height * scale)) };
@@ -91,6 +109,7 @@ export async function prepareImage(file) {
     throw new PrepareError('decode_failed', 'This image could not be read. Try saving it as a JPEG or PNG first.');
   }
   try {
+    // A JPEG has no transparency to keep; anything else might.
     const hasAlpha = file.type !== 'image/jpeg';
     const { w, h } = scaled(bitmap.width, bitmap.height, FULL_PX);
     const full = canvas(w, h);
@@ -107,6 +126,7 @@ export async function prepareImage(file) {
     const [out, thumb] = await Promise.all([encode(full, hasAlpha), encode(small, hasAlpha)]);
     return { file: out, thumb, width: w, height: h };
   } finally {
+    // Free the decoded pixels at once (a 12-megapixel photo is about 48 MB).
     bitmap.close();
   }
 }
@@ -132,6 +152,9 @@ export function send(url, form, onProgress) {
     xhr.addEventListener('load', () => {
       const body = xhr.response;
       if (xhr.status >= 200 && xhr.status < 300) return resolve(body);
+      // As adminFetch: the server's own sentence for a 4xx, except for session
+      // problems (signed out, CSRF, MFA), which get shell.js's standard words; a 5xx
+      // never shows server text.
       const code = body?.error?.code;
       const own = xhr.status < 500 && !['unauthenticated', 'csrf_failed', 'mfa_required'].includes(code) ? body?.error?.message : null;
       return reject(Object.assign(new Error(own || plainMessage(code, xhr.status)), { status: xhr.status, code }));
@@ -150,6 +173,8 @@ export function send(url, form, onProgress) {
  * @returns {Promise<{item: object, duplicate?: boolean, changed?: boolean}>}
  */
 export async function uploadToLibrary(file, { replaceId, fields = {}, onStage, onProgress } = {}) {
+  // A PDF is sent as it is (a document); only images are prepared. Callers that want
+  // pictures only must check kindOf themselves (media-picker.js does).
   const kind = kindOf(file);
   if (kind === 'svg') throw new PrepareError('svg', 'SVG files can’t be uploaded, because they can carry code. Save the picture as PNG or JPEG and upload that instead.');
   if (!kind) throw new PrepareError('not_supported', 'Only JPEG, PNG and WebP images and PDF documents can be uploaded.');
@@ -158,6 +183,7 @@ export async function uploadToLibrary(file, { replaceId, fields = {}, onStage, o
   if (kind === 'image') {
     onStage?.('preparing');
     const prepared = await prepareImage(file);
+    // The file name keeps its base and gets the extension of what is really sent.
     const base = file.name.replace(/\.[^.]+$/, '') || 'image';
     const ext = prepared.file.type === 'image/webp' ? 'webp' : 'jpg';
     form.append('file', prepared.file, `${base}.${ext}`);
