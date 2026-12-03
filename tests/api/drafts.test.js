@@ -178,7 +178,7 @@ describe('a draft reaches nobody outside the admin (D8)', () => {
 
   // Data's project progress list is the data lane's file (insights.js, D8); this turns
   // on at integration (NOTES/lanes/projects-requests.md).
-  test('not the Data page (data lane, insights.js)', { todo: 'data lane: insights applies LIVE_PROJECT_SQL' }, async () => {
+  test('not the Data page (data lane, insights.js)', async () => {
     const d = await saveDraft(people.admin, required({ status: 'active', startDate: daysFrom(today, -30) }));
     const data = JSON.stringify(await insightsData('30d'));
     assert.ok(!data.includes(d.name), 'not on the Data page');
@@ -186,7 +186,7 @@ describe('a draft reaches nobody outside the admin (D8)', () => {
 
   // The field lane applies the live rule in src/services/sync.js (D8, R19); this
   // assertion turns on at integration (NOTES/lanes/projects-requests.md).
-  test('not the field app bootstrap (field lane, sync.js)', { todo: 'field lane: bootstrap applies LIVE_PROJECT_SQL' }, async () => {
+  test('not the field app bootstrap (field lane, sync.js)', async () => {
     const d = await saveDraft(people.admin, required({ status: 'active' }));
     await db('project_assignments').insert({ project_id: d.id, user_id: people.field.id });
     const res = await request.get('/api/field/bootstrap').set('Cookie', people.field.cookie).set('X-SRCA-Client', 'field').expect(200);

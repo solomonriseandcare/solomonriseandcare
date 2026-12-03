@@ -580,8 +580,11 @@ describe('numbers of a check-in that changed while the phone was offline', () =>
     assert.deepEqual(stored.map((m) => [Number(m.metric_definition_id), Number(m.value)]), [[attendance, 25]]);
   });
 
-  test('its type changed (no number any more): the number is kept and so is the link', async () => {
-    const { upcoming, body } = await offlinePost(({ trx, p, rule }) => saveRow(trx, p, { id: rule.id, name: 'Weekly check-in', type: 'photos', every: 'week', startOn: addDays(today, -40), remove: false }));
+  // R21 (integration): the project page has no Photos type any more (an Entry check-in
+  // that asks for photos), so an Entry check-in keeps its numbers across a Save; the
+  // change that leaves it without the number is the check-in's own numbers being cleared.
+  test('it no longer asks for the number: the number is kept and so is the link', async () => {
+    const { upcoming, body } = await offlinePost(({ trx, rule }) => checkinsSvc.updateProjectRule(rule.id, { metricIds: [] }, { trx, user: { id: null } }));
     assert.ok(await db('checkins').where({ id: upcoming.id }).first('id'), 'the check-in is still there');
     await field(worker.cookie).post('/api/field/reports', body).expect(201);
     assert.deepEqual(await linksOf(body.id), [upcoming.id]);
