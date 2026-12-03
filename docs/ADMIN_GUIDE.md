@@ -202,6 +202,7 @@ Each project asks its field team for updates on a schedule. In **Check-ins**, ea
 
 - **Name**: what workers see on their To do list, for example "Monthly update" or "Quarterly photos". It fills itself in from the type and how often until you type your own.
 - **Type**: **Entry** (the numbers ticked in What workers report, a note and photos) or **Story**. An Entry has **Photos needed**: how many photos workers must add (0 for none).
+- **Indicators for this check-in** (Entry only): **All in What workers report**, or **Only these** to tick the numbers this check-in asks for. The list offers the indicators ticked in What workers report. On the phone, the form for that check-in shows only those numbers; an entry sent for no check-in still asks for all of them.
 - **How often**: once on a date, every week, every 2 weeks, every month or every 3 months.
 - **Starting**: the day of the first one (**On** for a one-time check-in). It can't be before the project starts. A one-time check-in you add or move must be today or later, since workers are asked from its day on. Earlier days are fine on a new project, or a planned one that hasn't been Active yet (they are asked when it becomes Active), and for a one-time check-in workers were already asked for that nobody has sent or skipped (it moves). A one-time check-in whose day passed before workers were asked says so on its row: move it to a later day (or today, on an Active project), or remove it.
 

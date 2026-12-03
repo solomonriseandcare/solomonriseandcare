@@ -1953,7 +1953,9 @@ export async function projectCheckins(projectId, { trx } = {}) {
         finished: finished.has(Number(rule.id)),
         neverAsked: mayAsk && rule.schedule === 'once' && day < today && !written.has(Number(rule.id)),
         beforeStart: day < project.start_date,
-        extras: extrasOf(rule, type, catalog),
+        // An Entry's own indicators are shown in its picker, not as words.
+        extras: extrasOf(type === 'entry' ? { ...rule, metricIds: [] } : rule, type, catalog),
+        metricIds: type === 'entry' ? (rule.metricIds ?? []).map(Number) : [],
       };
     }),
     asked: await askedNow(project, rules, { trx }),
@@ -2057,6 +2059,9 @@ function rowFields(row, rule, project) {
   const asks = keep
     ? { entryType: rule.entryType, photosRequired: row.type === 'entry' ? photosNeeded : rule.photosRequired, reportRequired: rule.reportRequired, metricIds: [...(rule.metricIds ?? [])] }
     : typeFields(row.type, photosNeeded);
+  // Per-check-in indicators (2026-12-03): the picker's choice, already checked by
+  // saveProjectCheckins (row.indicatorIds). No list = all of the project's indicators.
+  if (row.type === 'entry' && row.indicatorIds) asks.metricIds = [...row.indicatorIds];
   // An empty name takes the friendly one; so does a saved friendly name left as it was
   // when the type or how often changed (the page's script does the same as you choose).
   let name = String(row.name ?? '').trim();
@@ -2199,6 +2204,27 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
   }
   const kept = active.length - rows.filter((r) => r.id != null && r.remove).length + rows.filter((r) => r.id == null && !r.remove).length;
   if (kept > CHECKINS_MAX) throw rowError('checkins', `A project can have at most ${CHECKINS_MAX} check-ins.`);
+
+  // Step 1b (2026-12-03): each Entry row's indicator picker. "Only these" may name the
+  // project's indicators as this Save leaves them (What workers report is saved before
+  // the check-ins), or one the check-in already had; a retired one it had stays on it
+  // (the picker does not list it).
+  const onProject = new Set((await trx('project_indicators').where({ project_id: id }).pluck('metric_definition_id')).map(Number));
+  const retired = new Set((await trx('metric_definitions').whereNotNull('retired_at').pluck('id')).map(Number));
+  for (const row of rows) {
+    if (row.remove || row.type !== 'entry' || !row.indicators) continue;
+    const rule = row.id != null ? byId.get(Number(row.id)) : null;
+    const had = (rule?.metricIds ?? []).map(Number);
+    if (row.indicators.all) {
+      row.indicatorIds = [];
+      continue;
+    }
+    const ids = row.indicators.ids.map(Number);
+    const stray = ids.filter((m) => !onProject.has(m) && !had.includes(m));
+    if (stray.length) throw rowError(`ckInd-${row.n}`, 'Choose indicators ticked in What workers report.');
+    if (!ids.length) throw rowError(`ckInd-${row.n}`, 'Tick at least one indicator, or choose “All in What workers report”.');
+    row.indicatorIds = [...new Set([...ids, ...had.filter((m) => retired.has(m))])].sort((a, b) => a - b);
+  }
 
   // Step 2: what each row kept asks for, before anything is written. A one-time check-in field
   // staff already sent: only its name can change, whatever else the page carried (its

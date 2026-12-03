@@ -118,9 +118,13 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     const form = currentScreen(page);
     await expect(form.getByTestId('form-checkin-text')).toHaveText('Monthly update (test) · Due today');
     await expect(form.getByTestId('form-checkin-photos')).toHaveText('Needs a photo');
-    // The check-in's own number has a box while the form is linked to it.
+    // The check-in's own number has a box while the form is linked to it; it is the
+    // check-in's own list, so the project's other indicators are hidden (per-check-in
+    // indicators, field app 2.2.2).
     const ownBox = form.locator(`[data-testid="indicator"][data-metric-id="${own.id}"]`);
     await expect(ownBox).toHaveAttribute('data-required', '0');
+    const projectBoxes = form.locator('[data-testid="indicator"]:not([data-metric-id="' + own.id + '"])');
+    for (const box of await projectBoxes.all()) await expect(box).toBeHidden();
     await fillIndicator(page, own.id, 7);
     await fillRequired(page, 3);
     await form.getByTestId('notes').fill('Example entry for a check-in that needs a photo (test).');
@@ -132,6 +136,8 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     await form.getByTestId('form-unlink').click();
     await expect(form.getByTestId('form-checkin')).toHaveCount(0);
     await expect(ownBox).toHaveCount(0);
+    // The project's indicators are back, to be filled for a post for no check-in.
+    for (const box of await projectBoxes.all()) await expect(box).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`#p/${projectId}/entry/unlinked$`));
     await expect(page.getByTestId('toast')).toHaveText('Not for Monthly update (test) now. Its numbers are off the form.');
     await expect(page.getByTestId('title')).toBeFocused();
@@ -142,6 +148,7 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
   });
 
   await test.step('sent after the ×, it counts for no check-in: SRCA links none and To do keeps the row', async () => {
+    await fillRequired(page, 3);
     const declined = await postAndSend(page, projectId);
     expect(declined.payload.checkinIds).toEqual([]);
     expect(declined.payload.noAutoLink).toBe(true);

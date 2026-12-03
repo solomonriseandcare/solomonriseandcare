@@ -72,6 +72,11 @@ function ckFields(rows) {
     out[`ckStart-${n}`] = r.startOn;
     if (r.photos != null) out[`ckPhotos-${n}`] = String(r.photos);
     if (r.remove) out[`ckRemove-${n}`] = '1';
+    if (r.inds) {
+      out[`ckIndSent-${n}`] = '1';
+      out[`ckIndMode-${n}`] = r.inds === 'all' ? 'all' : 'pick';
+      if (Array.isArray(r.inds)) out[`ckInd-${n}`] = r.inds.map(String);
+    }
   });
   return out;
 }
@@ -348,7 +353,9 @@ describe('editing keeps the past', () => {
     const counted = await createProjectRule(id, { name: 'Households helped', entryType: 'people_served', schedule: 'quarterly' }, { user: people.adminUser });
     const shown = await page(people.editor, `/admin/projects/${id}`).expect(200);
     // R21: the photo is its Photos needed field now; the rest is named.
-    assert.match(shown.text, /Also asks for attendance\. Changing its type clears this\./);
+    // Its own numbers are its indicator picker's choice now (per-check-in indicators).
+    assert.match(shown.text, /id="ckIndPick-2" name="ckIndMode-2" value="pick" checked/);
+    assert.match(shown.text, new RegExp(`id="ckInd-2-${attendance.id}" name="ckInd-2" value="${attendance.id}" checked`));
     assert.match(shown.text, /id="ckPhotos-2" name="ckPhotos-2" type="number"[^>]*value="1"/);
     assert.match(shown.text, /Also asks for people served\./);
     const rows = await savedRows(id);
@@ -548,5 +555,66 @@ describe('what workers are asked now', () => {
     const id = await addViaPage(people.editor, [{ type: 'entry', every: 'month', startOn: today }], { status: 'planned', startDate: today });
     const shown = await page(people.editor, `/admin/projects/${id}`).expect(200);
     assert.match(shown.text, /workers are asked once the project is Active/);
+  });
+});
+
+// Per-check-in indicators (2026-12-03): an Entry check-in asks for all the indicators in
+// What workers report, or only the ones ticked on its row ("Only these"), saved as the
+// rule's own list (project_checkin_rule_metrics).
+describe('indicators for each check-in', () => {
+  const metric = async (key) => Number((await db('metric_definitions').where({ key }).first('id')).id);
+  const ownList = async (ruleId) => (await db('project_checkin_rule_metrics').where({ rule_id: ruleId }).orderBy('metric_definition_id').pluck('metric_definition_id')).map(Number);
+
+  test('each check-in keeps its own choice; All saves no list; the page shows the choice back', async () => {
+    const [att, served] = [await metric('attendance'), await metric('people_served')];
+    const start = daysFrom(today, -70);
+    const inds = { indicatorsSent: '1', ind: [String(att), String(served)] };
+    const id = await addViaPage(
+      people.admin,
+      [
+        { name: 'Attendance count', type: 'entry', every: 'month', startOn: start, inds: [att] },
+        { name: 'Full update', type: 'entry', every: 'three_months', startOn: start, inds: 'all' },
+      ],
+      inds,
+    );
+    const [a, b] = await activeRules(id);
+    assert.deepEqual(await ownList(a.id), [att]);
+    assert.deepEqual(await ownList(b.id), []);
+    const shown = await page(people.admin, `/admin/projects/${id}`).expect(200);
+    assert.match(shown.text, /id="ckIndPick-1" name="ckIndMode-1" value="pick" checked/);
+    assert.match(shown.text, new RegExp(`id="ckInd-1-${att}" name="ckInd-1" value="${att}" checked`));
+    assert.match(shown.text, /id="ckIndAll-2" name="ckIndMode-2" value="all" checked/);
+
+    // Switching the first to All and the second to people served only.
+    const rows = await savedRows(id);
+    rows[0].inds = 'all';
+    rows[1].inds = [served];
+    const res = await saveViaPage(people.admin, id, rows, inds);
+    assert.equal(res.status, 303);
+    const [a2, b2] = await activeRules(id);
+    assert.deepEqual(await ownList(a2.id), []);
+    assert.deepEqual(await ownList(b2.id), [served]);
+    // A Save that leaves the choices alone changes nothing.
+    const again = (await savedRows(id)).map((r, i) => ({ ...r, inds: i === 0 ? 'all' : [served] }));
+    const before = (await activeRules(id)).map((r) => r.id);
+    assert.equal((await saveViaPage(people.admin, id, again, inds)).status, 303);
+    assert.deepEqual((await activeRules(id)).map((r) => r.id), before);
+  });
+
+  test('"Only these" needs at least one, and only indicators ticked in What workers report', async () => {
+    const [att, served] = [await metric('attendance'), await metric('people_served')];
+    const start = daysFrom(today, -70);
+    const none = await form(people.admin, '/admin/projects', {
+      ...basics({ indicatorsSent: '1', ind: [String(att)] }),
+      ...ckFields([{ name: 'Empty pick', type: 'entry', every: 'month', startOn: start, inds: [] }]),
+    });
+    assert.equal(none.status, 422);
+    assert.match(none.text, /Tick at least one indicator/);
+    const stray = await form(people.admin, '/admin/projects', {
+      ...basics({ indicatorsSent: '1', ind: [String(att)] }),
+      ...ckFields([{ name: 'Stray pick', type: 'entry', every: 'month', startOn: start, inds: [served] }]),
+    });
+    assert.equal(stray.status, 422);
+    assert.match(stray.text, /Choose indicators ticked in What workers report/);
   });
 });

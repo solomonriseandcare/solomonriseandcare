@@ -35,7 +35,8 @@ export async function fillIndicator(page, metricId, value) {
  * @returns {Promise<number[]>}
  */
 export async function fillRequired(page, value) {
-  const boxes = currentScreen(page).locator('[data-testid="indicator"][data-required="1"] [data-testid="indicator-input"]');
+  // Only the boxes shown: a check-in that picked its own indicators hides the others.
+  const boxes = currentScreen(page).locator('[data-testid="indicator"][data-required="1"]:not([hidden]) [data-testid="indicator-input"]');
   const ids = [];
   for (const box of await boxes.all()) {
     await box.fill(String(value));

@@ -223,6 +223,27 @@ export function indicatorsOf(project, metricDefinitions = [], entryTypeDefaults 
     });
 }
 
+/**
+ * Per-check-in indicators (2026-12-03): an Entry check-in may ask for only some of
+ * its project's indicators (its own list, `metricIds`). The form for a check-in shows
+ * just those; a project indicator it did not pick is hidden, and comes back if the
+ * worker takes the check-in off with the ×. A check-in with no list asks for all
+ * of the project's indicators, as before; so does a form linked to several check-ins
+ * when any one of them has no list. The server applies the same rule to the required
+ * numbers (services/sync.js assertIndicatorsMet).
+ * @param {Array<{metricId:number|string, forCheckin?:boolean}>} indicators the form's boxes
+ * @param {Array<{indicatorIds?: Array<number|string>, metricIds?: Array<number|string>}>} checkins the check-ins the form is linked to
+ * @returns {{shown: object[], hidden: object[]}}
+ */
+export function narrowToCheckins(indicators = [], checkins = []) {
+  // indicatorIds: the check-in's own list (missing from an older server: all).
+  if (!checkins.length || checkins.some((c) => !(c.indicatorIds ?? []).length)) return { shown: indicators, hidden: [] };
+  // metricIds: its own list plus an older plan's entry-type numbers.
+  const want = new Set(checkins.flatMap((c) => [...(c.indicatorIds ?? []), ...(c.metricIds ?? [])]).map(String));
+  const keep = (i) => i.forCheckin || want.has(String(i.metricId));
+  return { shown: indicators.filter(keep), hidden: indicators.filter((i) => !keep(i)) };
+}
+
 /** True when a draft holds anything worth keeping. */
 // A Fix draft is kept even when empty (screens-forms.js saveDraft): it holds the photos
 // the entry keeps.

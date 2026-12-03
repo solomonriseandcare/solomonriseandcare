@@ -203,11 +203,15 @@ describe('check-ins sent (§10.2, §11.2)', () => {
       photosRequired: 1,
       reportRequired: false,
       metricIds: [await metricId('attendance')],
+      // Its own list (per-check-in indicators, DECISIONS §156): the form shows only it.
+      indicatorIds: [await metricId('attendance')],
       schedule: 'monthly',
       every: 1,
     });
-    // A people-served check-in asks for its entry type's default number (§5.2).
+    // A people-served check-in asks for its entry type's default number (§5.2), and has
+    // no list of its own, so its form shows every indicator of the project.
     assert.deepEqual(s.checkins.find((x) => x.id === c.wellCheck).metricIds, [await metricId('people_served')]);
+    assert.deepEqual(s.checkins.find((x) => x.id === c.wellCheck).indicatorIds, []);
     assert.deepEqual(s.nextDue, { id: c.overdue, name: 'Monthly check-in', dueDate: addDays(today, -20), state: 'overdue', form: 'entry' });
   });
 

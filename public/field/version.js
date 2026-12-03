@@ -11,4 +11,6 @@
 // it matches the "Shell" line in sw.js.
 // 2.2.1 (2026-12-03): the overnight sweep's field fixes over 2.2.0, which production
 // runs from 713445b; tests/e2e/field-update-2-2.spec.js updates 2.2.0 to it and back.
-export const APP_VERSION = '2.2.1';
+// 2.2.2 (2026-12-03): per-check-in indicators: an Entry check-in that picked its own
+// indicators shows only those (form-rules.js narrowToCheckins).
+export const APP_VERSION = '2.2.2';

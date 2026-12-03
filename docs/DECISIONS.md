@@ -8380,3 +8380,33 @@ change to the schema, the seeds or the settings.
   `{page}` and `{pages}` as numbers only. `tests/e2e/impact-pagination.spec.js` reads the line as
   "Page N of M" and finds no count line on a tag that fits on one page.
   `tests/api/docs.test.js` counts this section.
+
+## 156. Each check-in can ask for its own indicators (Julian, 2026-12-03)
+
+Julian asked on 2026-12-03 that, when setting up a check-in on a project, staff can choose
+which indicators that check-in asks for, instead of every check-in asking for all of the
+project's. Code only: no migration and no schema change. The rule's own list already existed
+(`project_checkin_rule_metrics`); its meaning changes from "numbers added on top of the
+project's" to "the project's numbers this check-in asks for".
+
+- **Project page.** Each Entry check-in row has **Indicators for this check-in**: **All in What
+  workers report** (the default: the check-in has no list of its own, as every check-in had
+  before) or **Only these**, with a box for each indicator ticked in What workers report
+  (`public/js/admin/project-page.js` `syncCheckinIndicators` follows the ticks there; a Story
+  hides the choice). "Only these" needs at least one box, and only indicators on the project
+  after this Save, or ones the check-in already had (`services/checkins.js`
+  `saveProjectCheckins` step 1b); a retired indicator the check-in had stays on it. A change
+  of list is a change of the rule, so it keeps the earlier version for past check-ins like any
+  other edit. An Entry's own numbers show in its picker instead of the "Also asks for …" line.
+- **Field app 2.2.2.** The bootstrap sends each check-in its own list (`indicatorIds`; empty =
+  all). The Entry form for a check-in with a list shows only those boxes (plus an older plan's
+  entry-type numbers); the others are drawn hidden and come back if the worker taps **×**
+  (`form-rules.js` `narrowToCheckins`). A form linked to several check-ins shows the union, or
+  everything if one of them has no list. A form for no check-in, and a Fix, show every
+  indicator, as before. Phones still on 2.2.1 keep showing every indicator, which the server
+  accepts.
+- **Server.** A post is held to the required indicators among its check-ins' lists
+  (`services/sync.js` `checkinIndicatorScope`): the ticked check-ins for a new post, and those
+  plus the ones the entry already covers for a Fix. A post for no check-in, or for one without
+  a list, needs every required indicator of the project, as before. Example projects whose
+  older plans gave a check-in numbers of its own now ask for just those on that check-in.

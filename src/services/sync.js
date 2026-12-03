@@ -470,13 +470,31 @@ function assertFormFits(p) {
 }
 
 /**
+ * Per-check-in indicators (2026-12-03): the indicators the post's check-ins ask for,
+ * or null for all of the project's. A check-in with its own list
+ * (project_checkin_rule_metrics) asks for only those; one without a list asks for all.
+ * So the scope is null when no check-in is ticked, or when any ticked one has no list.
+ * The phone does the same (public/field/form-rules.js narrowToCheckins).
+ * @param {{ids: number[], byId: Map<number, object>}|null} ticked
+ * @returns {Set<number>|null}
+ */
+function checkinIndicatorScope(ticked, catalog) {
+  if (!ticked?.ids?.length) return null;
+  const rules = ticked.ids.map((id) => ticked.byId.get(id) ?? {});
+  if (rules.some((r) => !(r.own_metric_ids ?? []).length)) return null;
+  // An older plan's entry type adds its own numbers (people served …) to the list.
+  return new Set(rules.flatMap((r) => requiredMetricIds({ entryType: r.entry_type, metricIds: r.own_metric_ids.map(Number) }, catalog).map(Number)));
+}
+
+/**
  * Brief §1.4: every required indicator of the project has a value (checked on the phone
  * and again here). Like the check-in leniency above, an indicator added or made required
  * after the plan the phone showed (planAsOf, else deviceCreatedAt) is forgiven, so an
  * offline phone is never stuck with a permanent 422. Retired indicators never count.
  * 422 `indicators_missing` { metrics: [{ metricId, label }] }.
  */
-async function assertIndicatorsMet(conn, projectId, p, catalog) {
+async function assertIndicatorsMet(conn, projectId, p, catalog, ticked = null) {
+  const scope = checkinIndicatorScope(ticked, catalog);
   const rows = await conn('project_indicators as pi')
     .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
     .where({ 'pi.project_id': projectId, 'pi.required': true })
@@ -486,6 +504,7 @@ async function assertIndicatorsMet(conn, projectId, p, catalog) {
   const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
   const given = givenMetricIds(p);
   const missing = rows
+    .filter((r) => !scope || scope.has(Number(r.metric_id)))
     .filter((r) => !given.has(Number(r.metric_id)))
     // Forgiven: the indicator row changed after the plan the phone showed (any change
     // counts, a new sort order included, which errs on the side of keeping the post).
@@ -888,7 +907,7 @@ export async function createReport(user, input) {
     await assertNumbersOnProject(db, p.projectId, p, catalog, { ticked });
     // Only the Entry form is held to the required indicators; a photos update (photos,
     // no number) is spared unless a check-in it ticks asks for numbers.
-    if (p.form === 'entry' && !(await photosUpdateWaives(db, p, ticked, catalog))) await assertIndicatorsMet(db, p.projectId, p, catalog);
+    if (p.form === 'entry' && !(await photosUpdateWaives(db, p, ticked, catalog))) await assertIndicatorsMet(db, p.projectId, p, catalog, ticked);
   } else {
     p.checkinIds = await assertRequirementsMet(db, p.projectId, p, catalog);
   }
@@ -1003,7 +1022,19 @@ export async function createRevision(user, reportId, input) {
     await assertNumbersOnProject(db, report.project_id, p, catalog, { ticked, reportId });
     if (p.form === 'entry') {
       const stored = await db('field_report_checkins').where({ report_id: reportId }).pluck('checkin_id');
-      if (!(await photosUpdateWaives(db, p, ticked, catalog, stored))) await assertIndicatorsMet(db, report.project_id, p, catalog);
+      if (!(await photosUpdateWaives(db, p, ticked, catalog, stored))) {
+        // A Fix is held to the indicators of the check-ins it covers: the ones it
+        // ticks now and the ones the entry already covers.
+        const ids = [...new Set([...ticked.ids, ...stored.map(Number)])];
+        const lists = ids.length
+          ? await db('checkins as c')
+              .join('project_checkin_rules as r', 'r.id', 'c.rule_id')
+              .whereIn('c.id', ids)
+              .select('c.id', 'r.entry_type', db.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as own_metric_ids'))
+          : [];
+        const covered = { ids: lists.map((r) => Number(r.id)), byId: new Map(lists.map((r) => [Number(r.id), r])) };
+        await assertIndicatorsMet(db, report.project_id, p, catalog, covered);
+      }
     }
   } else {
     if (!p.gps) throw new HttpError(400, 'invalid_input', 'The location status is missing.');
@@ -1475,6 +1506,10 @@ export async function getBootstrap(user, query = {}) {
       photosRequired: c.photos_required,
       reportRequired: c.report_required,
       metricIds: requiredMetricIds({ entryType: c.entry_type, metricIds: (c.metric_definition_ids ?? []).map(Number) }, data.catalog),
+      // Per-check-in indicators (2026-12-03): the check-in's own list. Empty = it asks
+      // for all of the project's indicators; otherwise the form shows only metricIds
+      // (public/field/form-rules.js narrowToCheckins).
+      indicatorIds: (c.metric_definition_ids ?? []).map(Number),
       schedule: c.schedule,
       every: c.interval_count,
     });

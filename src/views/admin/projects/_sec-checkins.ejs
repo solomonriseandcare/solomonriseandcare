@@ -37,11 +37,11 @@
   const asked = page.checkins?.asked ?? [];
   const status = page.checkins?.projectStatus ?? values.status;
   const KIND = { late: 'Late', due: 'Due now', next: 'Next' };
-  const rowLocals = (r, n, extra = {}) => ({ r, n, errors, choices, ro, blank: false, active: status === 'active', ...extra });
+  const rowLocals = (r, n, extra = {}) => ({ r, n, errors, choices, ro, blank: false, active: status === 'active', inds: page.indicators ?? [], onProject: values.indicatorIds ?? [], ...extra });
 %>
 <section class="card proj-sec" id="checkins" aria-labelledby="checkins-h" data-checkins data-names="<%= JSON.stringify(choices.names) %>" data-next-n="<%= nextN %>" data-today="<%= today %>">
   <h2 class="proj-sec__title" id="checkins-h" tabindex="-1">Check-ins</h2>
-  <p class="field__help proj-sec__help" id="proj-checkins-help">Each check-in shows on the field team’s To do list when it is due. <strong>Entry</strong> asks for the numbers in What workers report, a note and photos (Photos needed: how many, 0 for none required); <strong>Story</strong> asks for a story.<% if (!ro) { %> Remove stops a check-in; its past check-ins are kept, and the ones nobody sent are skipped.<% } %></p>
+  <p class="field__help proj-sec__help" id="proj-checkins-help">Each check-in shows on the field team’s To do list when it is due. <strong>Entry</strong> asks for the numbers in What workers report (all of them, or only the ones you tick for that check-in), a note and photos (Photos needed: how many, 0 for none required); <strong>Story</strong> asks for a story.<% if (!ro) { %> Remove stops a check-in; its past check-ins are kept, and the ones nobody sent are skipped.<% } %></p>
   <input type="hidden" name="checkinsSent" value="1">
   <% if (e('checkins')) { %><p class="field__error" id="proj-checkins-error"><%= e('checkins') %></p><% } %>
 <%# The check-ins, one <li> per row (_ck-row.ejs), numbered so each row's fields stay together. -%>
