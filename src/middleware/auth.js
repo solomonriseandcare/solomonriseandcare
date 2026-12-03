@@ -216,7 +216,7 @@ export function requireAuth(req, res, next) {
  */
 export const GUARD_INFO = Symbol.for('srca.guardInfo');
 // Attach that description to a guard (non-enumerable, frozen) and return the guard.
-const tagged =(handler, info) => Object.defineProperty(handler, GUARD_INFO, { value: Object.freeze(info) });
+const tagged = (handler, info) => Object.defineProperty(handler, GUARD_INFO, { value: Object.freeze(info) });
 
 /**
  * Requires at least one of the roles. Not signed in → as requireAuth; signed in
