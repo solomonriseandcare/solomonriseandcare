@@ -1,10 +1,22 @@
 // Background jobs (§12): every job that exists so far is registered with its §12
 // schedule; the advisory lock lets only one run happen at a time; "Expire invites"
-// (hourly), the 180-day email_log prune (weekly) and the 08:00 overdue digest are each
+// (hourly), the 180-day email_log prune (weekly) and the digest (digest.send, the Monday
+// 08:00 weekly summary since the 2026-12 redesign; it was a daily overdue digest) are each
 // run twice through the real job runner to prove a rerun after a restart, or a second
 // instance, changes nothing more. The digest's content is checked for what it must
 // say and for what it must never carry (§15 minimal data), its wording for coming from
 // the CMS (§8.1), and a rejected send for keeping the address out of the log.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data); only the database handle is used, because jobs run in the server process
+// without a request. before() calls loadJobs() to register every job the way server.js
+// does, but nothing is scheduled: each test runs a job on demand with runJobNow(), which
+// goes through the same runner (and its Postgres advisory lock) as the scheduler. Email
+// goes to a stand-in SES client (captureSes) that records each message, or throws for
+// one address to simulate a failure; no email is really sent.
+// Why it matters: production may run more than one app instance, and an instance may
+// restart in the middle of a run. Every job must be safe to run twice, and only one
+// instance may run a job at a time, or staff would get duplicate emails.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,6 +66,9 @@ test('every §12 job that exists so far is registered with its schedule', () => 
   assert.deepEqual(byName['costs.fetch'], { every: 'day', at: '06:00', tz: 'UTC' });
 });
 
+// nextRunAt() answers when a schedule next fires after a given moment. Staff-zone jobs
+// are computed in the organization's own time zone, so 08:00 means 08:00 in Honiara,
+// whatever the server's clock says.
 describe('schedules', () => {
   const at = (iso) => Date.parse(iso);
   const iso = async (schedule, now) => new Date(await nextRunAt(schedule, at(now))).toISOString();
@@ -91,6 +106,9 @@ describe('schedules', () => {
   });
 });
 
+// The advisory lock: one Postgres lock key per job. A run that finds the lock taken by
+// another instance is skipped (not queued), so two instances never send the same
+// emails, and shutdown must release a held lock at once so a rolling deploy can finish.
 describe('the job lock', () => {
   test('a run is skipped, not queued, while another instance holds the lock', async () => {
     const lastRun = () => listJobs().find((j) => j.name === 'digest.send').lastRun;
@@ -176,6 +194,8 @@ describe('the job lock', () => {
   });
 });
 
+// Hourly: invitations whose link ran out unused are recorded once, so the People screen
+// can say "expired" without touching links that are open, used or withdrawn.
 describe('invites.expire', () => {
   /** Move an invite into the past while keeping its lifetime, as if it had simply run out. */
   async function ageInvite(inviteId, days) {
@@ -238,6 +258,8 @@ describe('invites.expire', () => {
   });
 });
 
+// Weekly: email_log rows older than 180 days are deleted (data kept no longer than
+// needed).
 describe('email_log.prune', () => {
   test('deletes rows older than 180 days and keeps the rest', async () => {
     const row = (to, daysAgo) => ({
@@ -273,6 +295,7 @@ describe('digest.send', () => {
   let project;
   const ids = {};
 
+  // A CRM record with one primary contact, inserted directly, for the digest's inquiries.
   async function record({ name, type, ownerId = null, isExample = false }) {
     const t = await db('inquiry_types').where({ key: type }).first();
     const [r] = await db('crm_records')
@@ -284,6 +307,8 @@ describe('digest.send', () => {
     return { recordId: r.id, contactId: c.id, typeId: t.id };
   }
 
+  // An inquiry received daysAgo/hoursAgo, carrying private words (a phone number in the
+  // message, an organization) that the digest must never copy into an email.
   async function inquiry(rec, { daysAgo = 0, hoursAgo = 0, ...extra }) {
     const [row] = await db('inquiries')
       .insert({
@@ -355,6 +380,8 @@ describe('digest.send', () => {
     settings.clearSettingsCache();
   });
 
+  // Route email to a stand-in SES client and return the list of what it was asked to send.
+  // failFor makes the client throw a throttling error for that one address.
   function captureSes({ failFor } = {}) {
     const sent = [];
     email.setEmailTransportForTests({
@@ -371,6 +398,8 @@ describe('digest.send', () => {
     return sent;
   }
 
+  // The summary rows for this describe's two staff members only, keyed by address, so
+  // other accounts in the database don't affect the assertions.
   const mine = (summary) => Object.fromEntries(summary.recipients.filter((r) => [admin.email, owner.email].includes(r.to)).map((r) => [r.to, r]));
 
   test('each person gets what their role can act on, and nothing private about the visitors', async () => {
