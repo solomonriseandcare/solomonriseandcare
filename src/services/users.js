@@ -1138,9 +1138,9 @@ async function roleIds(q, keys) {
 // would be the command line.
 // Called inside the caller's transaction, before it revokes Admin or disables. It only
 // matters when the target is an active admin; then at least one other active admin must
-// exist, or 409 last_admin. Only the target's users row is locked (by the caller), not
-// the other admins' rows, so two transactions removing two different admins at the same
-// instant could each still count the other.
+// exist, or 409 last_admin. Its callers (setUserRoles, setUserStatus) first take
+// lockLastAdmin, so two transactions removing two different admins at the same instant
+// run one after the other: the second counts after the first has committed and is refused.
 async function assertAnotherAdmin(trx, userId) {
   const target = await getUser(userId, trx);
   if (!target?.roles.includes(ROLES.ADMIN) || target.status !== 'active') return;
@@ -1153,6 +1153,15 @@ async function assertAnotherAdmin(trx, userId) {
     .first();
   if (Number(row.n) === 0) throw new HttpError(409, 'last_admin', 'At least one active admin must remain.');
 }
+
+// One transaction-scoped advisory lock serializes every role and status change, taken as
+// the transaction's first statement, before any users row lock. Locking only the
+// target's row let two removals of two different admins each count the other and both
+// commit (no admin left), and two admins removing each other deadlocked (40P01): each
+// audit row and user_roles.granted_by needs a key-share lock on the other actor's users
+// row, which the other transaction held FOR UPDATE. Role and status changes are rare, so
+// waiting on one lock costs nothing that matters.
+const lockLastAdmin = (trx) => trx.raw("select pg_advisory_xact_lock(hashtextextended('srca.users.last_admin', 0))");
 
 // A role list from a form or invite: one to four known keys. A repeated key is harmless:
 // setUserRoles de-duplicates, and roleIds returns one roles row per distinct key.
@@ -1171,6 +1180,7 @@ const rolesSchema = z.array(z.enum(ROLE_KEYS)).min(1).max(ROLE_KEYS.length);
 export async function setUserRoles(userId, roles, req) {
   const wanted = [...new Set(rolesSchema.parse(roles))];
   return db.transaction(async (trx) => {
+    await lockLastAdmin(trx);
     // Lock the account row so a role change and an invite acceptance for the same
     // person happen one after the other, never interleaved.
     const locked = await trx('users').where('id', userId).forUpdate().first('id');
@@ -1207,6 +1217,7 @@ export async function setUserRoles(userId, roles, req) {
 export async function setUserStatus(userId, status, req) {
   if (!['active', 'disabled'].includes(status)) throw new HttpError(400, 'invalid_status');
   return db.transaction(async (trx) => {
+    await lockLastAdmin(trx);
     const row = await trx('users').where('id', userId).forUpdate().first('id', 'email', 'status', 'password_hash');
     if (!row) throw new HttpError(404, 'not_found', 'That person was not found.');
     if (row.status === status) return getUser(userId, trx);
