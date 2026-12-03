@@ -4,7 +4,8 @@
 // Our impact itself is three headline figures in the header (user decision, 2026-12-01:
 // the "Results so far" table was removed; since final polish R32 an admin chooses which
 // indicator each figure shows, so they are no longer fixed to one area each), every published
-// project with its tags and a filter by tag, then recent stories. The figures are
+// project with its tags and a filter by tag, 12 to a page with page numbers under them
+// (DECISIONS §151), then recent stories. The figures are
 // counted from data (v_public_results), never typed; staff change only their words.
 //
 // The shared figure wording is declared once here rather than per page so the owner
@@ -44,7 +45,35 @@ export const blocks = [
     default: 'Projects shown: {count}',
     maxLength: 60,
     required: true,
-    help: '{count} is replaced by the number of projects shown.',
+    help: '{count} is replaced by the number of projects shown. Used when they all fit on one page.',
+  },
+  // The list shows 12 projects a page (Julian, 2026-12-03; DECISIONS §151). When the
+  // filter's projects take more than one page, the count line says which of them this
+  // page shows, and a pager under the cards leads to the others.
+  {
+    key: 'impact.projects.range',
+    page: PAGE,
+    section: PROJECTS,
+    label: 'Line saying which projects this page shows, when they take more than one page',
+    type: 'text',
+    default: 'Showing {from}–{to} of {count} projects',
+    maxLength: 80,
+    required: true,
+    help: '{from} and {to} are replaced by the first and last project on this page, {count} by how many the filter shows in all.',
+  },
+  { key: 'impact.projects.pages_label', page: PAGE, section: PROJECTS, label: 'Name of the page numbers under the projects, for screen readers', type: 'text', default: 'Project pages', maxLength: 60, required: true },
+  { key: 'impact.projects.previous', page: PAGE, section: PROJECTS, label: 'Link to the previous page of projects', type: 'text', default: 'Previous', maxLength: 30, required: true },
+  { key: 'impact.projects.next', page: PAGE, section: PROJECTS, label: 'Link to the next page of projects', type: 'text', default: 'Next', maxLength: 30, required: true },
+  {
+    key: 'impact.projects.page',
+    page: PAGE,
+    section: PROJECTS,
+    label: 'Name of each page number, for screen readers',
+    type: 'text',
+    default: 'Page {page}',
+    maxLength: 40,
+    required: true,
+    help: '{page} is replaced by the page’s number, which is what the button shows.',
   },
   {
     key: 'impact.projects.no_match',

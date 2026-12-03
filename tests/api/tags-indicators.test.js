@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { createUser, signedInCookie } from '../helpers/auth.js';
+import { impactPages } from '../helpers/impact.js';
 
 const { request, db } = await createTestApp();
 const tagsService = await import('../../src/services/projectTags.js');
@@ -148,12 +149,13 @@ describe('tags', () => {
     assert.equal(await tag(unused.id), undefined, 'deleted');
     assert.match(await flashOf(editor), /Deleted the tag/);
 
-    // Off the public website: no pill on Our impact and no filter chip.
-    const impact = await request.get('/about/impact').expect(200);
-    assert.doesNotMatch(impact.text, new RegExp(used.name));
+    // Off the public website: no pill on Our impact and no filter chip, on any page of
+    // its list (12 cards a page, DECISIONS §151).
+    const impactText = async () => (await impactPages(request)).map((d) => d.raw).join('\n');
+    assert.doesNotMatch(await impactText(), new RegExp(used.name));
 
     await form(editor, `/admin/projects/tags/${used.id}/restore`).expect(303);
-    assert.match((await request.get('/about/impact').expect(200)).text, new RegExp(used.name), 'back on Our impact');
+    assert.match(await impactText(), new RegExp(used.name), 'back on Our impact');
     assert.equal((await tag(used.id)).retired_at, null);
     assert.ok(await db('audit_log').where({ action: 'project_tag.restore', entity_id: String(used.id) }).first());
   });

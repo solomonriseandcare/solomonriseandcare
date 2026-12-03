@@ -2534,6 +2534,94 @@ a.pill.impact-chip {
   }
 }
 
+/* Our impact's pages of 12 projects (DECISIONS §151): Previous, the page numbers and
+   Next under the cards, in one centred row that wraps in reading order on a narrow
+   phone. Every link is at least 44px each way (design spec 0.4). The numbers are
+   pills like the filter chips; the current page is Deep Ocean like the chosen chip;
+   Previous and Next are the site's secondary button. The focus ring is the page's
+   own (:focus-visible above). */
+.stack > .impact-pager {
+  margin-top: 32px;
+}
+
+.impact-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.impact-pager__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.impact-pager__page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+}
+
+a.impact-pager__page:hover {
+  text-decoration: underline;
+}
+
+.impact-pager__page--current {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* Stands for the page numbers left out. aria-hidden in the markup: screen readers hear
+   the numbers either side of it instead. */
+.impact-pager__gap {
+  min-width: 16px;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: center;
+}
+
+.impact-pager__gap::before {
+  content: '\2026';
+}
+
+.impact-pager__step {
+  padding-inline: 16px;
+}
+
+/* The arrows are decoration (the empty alternative text keeps screen readers to the
+   words); a browser without that syntax draws no arrow. */
+.impact-pager__step--prev::before {
+  content: '\2190' / '';
+}
+
+.impact-pager__step--next::after {
+  content: '\2192' / '';
+}
+
+@media (max-width: 380px) {
+  .impact-pager__step {
+    padding-inline: 12px;
+  }
+}
+
 /* The three headline figures (partials/public/data/key-figures.ejs): on Our impact a
    dark band the banner photo fades into (.page-hero--joined), on Home a light section
    (.impact-figures--light, below). */
