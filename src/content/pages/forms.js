@@ -13,6 +13,14 @@
 // The partial (src/views/partials/public/inquiry-form.ejs) and public/js/site/forms.js
 // read the error messages by field name: 'forms.inquiry.errors.<field>'. Keep the
 // names in step with FIELD_NAMES in src/routes/site/inquiries.js.
+//
+// How a declaration becomes words on the page: src/content/registry.js collects every
+// page file's `blocks`; the CMS (services/cms.js) serves the published value of each key,
+// or its `default` until someone edits it in the Website editor. Each entry says where
+// the editor files it (`page`, `section`), what the editor's box is called (`label`),
+// its `type`, length limit and whether it may be left empty (`required`). `help` is
+// guidance for the editor, never shown to visitors. Data only: nothing here runs on a
+// request.
 
 const PAGE = 'Message form (used on many pages)';
 const FORM = 'Form';
@@ -22,6 +30,9 @@ const CHOICES = 'Drop-down lists';
 const ERRORS = 'Messages when something is missing';
 const HIDDEN = 'Hidden from visitors';
 
+// Builders for the three repeated shapes: a field's label, the help line under a field,
+// and the message shown when a field needs fixing. Each makes the key from the field's
+// name, which is how the partial and forms.js find it.
 const label = (name, text, help) => ({
   key: `forms.inquiry.${name}`,
   page: PAGE,
@@ -200,6 +211,10 @@ export const blocks = [
   error('consent', 'You may contact me about this', 'Tick this box so we can reply to you.'),
   error('too_long', 'any text box (too long)', 'This answer is too long. Please shorten it.'),
 
+  // Visitors never see these two as part of the form: the honeypot box is hidden from
+  // sight and from screen readers, and the greeting word appears only in the emailed
+  // auto-reply.
+
   {
     key: 'forms.inquiry.honeypot',
     page: PAGE,
@@ -226,4 +241,5 @@ export const blocks = [
   },
 ];
 
+// The form has no editable lists of its own (its choices are database rows).
 export const lists = [];

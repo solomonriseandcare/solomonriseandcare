@@ -3,13 +3,21 @@
   main" (a radio: one main per list) and ✕ Remove (a checkbox: removed when saved).
   Also drawn inside a <template> with the key __KEY__ for "+ Add" (inquiries.js).
   Locals: kind ('email'|'phone'), rows [{key, value, isMain, remove}], errors.
+  Input names: "email.<key>" (the value), "mainEmail" (the radio, value = key) and
+  "removeEmail" (the checkbox, value = key); the same with phone. parseContactForm in
+  routes/admin/inquiries-contacts.js reads them back. A new row drawn by the server
+  (nN) has no ✕: leaving it empty is enough. Rows added by the script come from the
+  __KEY__ template, which has one. The radio and checkbox are visually hidden but stay focusable;
+  their labels are the visible pills, with hidden words that name the row's value.
+  The value's aria-label numbers the saved rows ("Email 1", "Email 2"); a new row, and
+  the __KEY__ template the script copies (it does not rewrite aria-label), is "(new)".
 %><%
   const isEmail = kind === 'email';
   const noun = isEmail ? 'Email' : 'Phone number';
   const Kind = isEmail ? 'Email' : 'Phone';
 %><% rows.forEach((r, i) => { const id = `${kind}-${r.key}`; const err = errors[`${kind}.${r.key}`]; %>
 <div class="inq-row<%= r.remove ? ' is-removed' : '' %>" data-row>
-  <input class="control field__input inq-row__value" type="<%= isEmail ? 'email' : 'tel' %>" id="<%= id %>" name="<%= kind %>.<%= r.key %>" value="<%= r.value %>" maxlength="<%= isEmail ? 254 : 40 %>" autocomplete="off" aria-label="<%= noun %> <%= r.key.startsWith('n') ? '(new)' : i + 1 %>"<% if (err) { %> aria-invalid="true" aria-describedby="<%= id %>-error"<% } %>>
+  <input class="control field__input inq-row__value" type="<%= isEmail ? 'email' : 'tel' %>" id="<%= id %>" name="<%= kind %>.<%= r.key %>" value="<%= r.value %>" maxlength="<%= isEmail ? 254 : 40 %>" autocomplete="off" aria-label="<%= noun %> <%= r.key.startsWith('n') || r.key === '__KEY__' ? '(new)' : i + 1 %>"<% if (err) { %> aria-invalid="true" aria-describedby="<%= id %>-error"<% } %>>
   <input class="inq-main" type="radio" name="main<%= Kind %>" value="<%= r.key %>" id="<%= id %>-main"<% if (r.isMain) { %> checked<% } %>>
   <label class="inq-main-label" for="<%= id %>-main"><span class="inq-main-label__on">Main</span><span class="inq-main-label__off">Make main</span><span class="visually-hidden"> <%= noun.toLowerCase() %><%= r.value ? `: ${r.value}` : '' %></span></label>
   <% if (!r.key.startsWith('n') || r.key === '__KEY__') { %>

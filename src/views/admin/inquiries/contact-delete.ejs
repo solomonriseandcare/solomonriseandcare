@@ -1,6 +1,11 @@
 <%#
   Delete a contact for good (privacy): what goes, "This can't be undone", an optional
   reason, or the reason it can't be deleted. Locals: tabs, preview, errors, values.
+  Rendered by GET /admin/inquiries/contacts/:id/delete and a refused POST (409, for
+  example applications added meanwhile). Both need data.manage and a sign-in code from
+  the last 15 minutes. `preview` comes from crm-contacts.js deletePreview; while it has
+  a blocker no Delete button is drawn. The reason is kept in the audit row for good,
+  hence the advice not to name the person.
 %><% const p = preview; const n = (count, one, many) => `${count} ${count === 1 ? one : many}`; %>
 <%- include('_header', { tabs }) %>
 <section class="card inq-form-card" aria-labelledby="delete-title">

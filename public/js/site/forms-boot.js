@@ -10,5 +10,10 @@
 // forms.js is asked for without ?v=: the server marks /js/** without it no-cache with an
 // ETag (src/app.js), so a repeat visit revalidates it and a deploy never pairs a new
 // form with an old script.
+//
+// Included by the inquiry form partial (views/partials/public/inquiry-form.ejs) on
+// Contact, Get involved, Donate and the University board. On a page without the form the
+// import never happens, so those pages download nothing more. The import path is
+// relative to this file, so it resolves under /js/site/.
 
 if (document.querySelector('form[data-inquiry-form]')) import('./forms.js');

@@ -17,6 +17,24 @@
 // code, see routes/admin/inquiries-contacts.js). "Archive" (final polish R7, D2) hides a
 // contact from the list until "Show archived" is ticked; it is kept whole and changes no
 // email the person asked for.
+//
+// Who calls this file: src/routes/admin/inquiries-contacts.js (the Contacts tab: list,
+// panel, Save, Add a contact, Archive, Delete), services/crm.js (the intake's address
+// lookup, person row and phone; applyStatus for replies and status changes),
+// services/portal.js (the University board's applicants, by the same address rules),
+// services/data.js (Data → Tables' delete of a contact) and server.js (the boot-time
+// syncLegacyContactDetails).
+//
+// Tables read: crm_records, crm_contacts, crm_contact_emails, crm_contact_phones,
+// inquiries, inquiry_types, crm_notes, users (note authors), applications and
+// open_problems (board history), email_log. Tables written: crm_records, crm_contacts,
+// crm_contact_emails, crm_contact_phones, crm_notes, inquiries (privacy delete),
+// email_log (privacy delete) and audit_log.
+//
+// Concurrency: every change locks the contact's crm_records row first (lockRecord), so
+// two people saving the same contact run one after the other; the contact form also
+// carries the updated_at it was drawn from (expectedUpdatedAt) and is refused with 409
+// when someone else saved in between, so neither silently overwrites the other.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -50,7 +68,11 @@ import {
   sourcePageLabel,
 } from './crm-model.js';
 
+// The seven relationship kinds (the same list as crm.js INQUIRY_TYPE_KEYS, repeated
+// here so this file does not import crm.js). crm_records.relationship_type has a CHECK
+// on exactly these.
 const KIND_KEYS = Object.freeze(['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor', 'other']);
+// 254 characters is the longest address SMTP can deliver.
 const isEmail = (v) => z.email().safeParse(v).success && v.length <= 254;
 
 /** The labels of the kinds (inquiry_types, editable on Data → Tables), by key. */
@@ -76,6 +98,7 @@ export async function kindChoices() {
  * @returns {Promise<{recordId: number, emailId: number}|null>}
  */
 export async function findContactByEmail(trx, email) {
+  // crm_contact_emails.email is case-insensitive and unique, so this finds at most one.
   const row = await trx('crm_contact_emails').where({ email }).forUpdate().first('id', 'record_id');
   if (row) return { recordId: row.record_id, emailId: row.id };
   // A person row the previous app version wrote during the roll-out: adopt its address.
@@ -93,11 +116,17 @@ export async function findContactByEmail(trx, email) {
  * The person row an inquiry or application points at (crm_contacts), made if needed.
  * A known person's details are filled where empty (staff may have corrected them); a
  * spam-made contact being taken over by its real owner (`claimed`) gets their answers.
+ * Callers: crm.js receiveInquiry and portal.js (applicants), inside the transaction
+ * that holds the address's intake lock.
+ * Newsletter: a genuine form's tick turns it on (source 'form'); spam never does, and a
+ * form never turns it off (stopping is the unsubscribe link or staff's Stop news).
  * @returns {Promise<{contactId: number, newPerson: boolean}>}
  */
 export async function personForIntake(trx, recordId, { name, email, phone = null, role = null, newsletter = false, isSpam = false, claimed = false }) {
   const person = await trx('crm_contacts').where({ email }).forUpdate().first('id', 'record_id', 'phone', 'role_title', 'newsletter_opt_in');
   if (person && person.record_id === recordId) {
+    // A known person: never overwrite what staff may have corrected, only fill gaps.
+    // Spam changes nothing at all on a known person.
     if (!isSpam) {
       const patch = claimed ? { name, phone, role_title: role } : {};
       if (!claimed && !person.phone && phone) patch.phone = phone;
@@ -118,6 +147,10 @@ export async function personForIntake(trx, recordId, { name, email, phone = null
     const main = await trx('crm_contacts').where({ record_id: recordId }).orderBy([{ column: 'is_primary', order: 'desc' }, { column: 'id' }]).first('id');
     if (main) return { contactId: main.id, newPerson: false };
   }
+  // A new person on this contact: the main person if the contact has none yet. When
+  // another contact's person row already holds this address (the roll-out case above
+  // with no person on this contact), the new row has no email, because
+  // crm_contacts.email is unique across the CRM.
   const hasMain = await trx('crm_contacts').where({ record_id: recordId, is_primary: true }).first('id');
   const optIn = newsletter && !isSpam;
   const [created] = await trx('crm_contacts')
@@ -135,7 +168,12 @@ export async function personForIntake(trx, recordId, { name, email, phone = null
   return { contactId: created.id, newPerson: true };
 }
 
-/** Add a number from a form to the contact's phones once (by digits); main when it has none. */
+/**
+ * Add a number from a form to the contact's phones once (by digits); main when it has none.
+ * "+677 756 6868" and "6777566868" are the same number, so the second is not added.
+ * Called by the intake for genuine messages only.
+ * @returns {Promise<boolean>} whether a row was added
+ */
 export async function addPhoneForIntake(trx, recordId, phone) {
   const value = String(phone ?? '').trim();
   const digits = phoneDigits(value);
@@ -154,7 +192,11 @@ export async function addPhoneForIntake(trx, recordId, phone) {
  */
 export async function syncLegacyContactDetails() {
   try {
+    // Four idempotent statements in one transaction. Running them on every boot is
+    // safe: each only adds what is missing, so on a settled database they change nothing.
     return await db.transaction(async (trx) => {
+      // 1. Every person's address that no contact lists yet joins its contact's list
+      //    (on conflict: an address already on another contact stays there).
       const emails = await trx.raw(`
         insert into crm_contact_emails (record_id, email, is_primary, created_at)
         select c.record_id, c.email, false, c.created_at
@@ -163,6 +205,8 @@ export async function syncLegacyContactDetails() {
            and not exists (select 1 from crm_contact_emails e where e.email = c.email)
          order by c.id
         on conflict (email) do nothing`);
+      // 2. A contact with addresses but no main one: the main person's address wins,
+      //    else the oldest (distinct on picks one row per contact).
       await trx.raw(`
         update crm_contact_emails e set is_primary = true
           from (select distinct on (e2.record_id) e2.id
@@ -171,6 +215,8 @@ export async function syncLegacyContactDetails() {
                  where not exists (select 1 from crm_contact_emails p where p.record_id = e2.record_id and p.is_primary)
                  order by e2.record_id, coalesce(c.is_primary, false) desc, e2.id) pick
          where e.id = pick.id`);
+      // 3. Every person's phone number (compared by digits) that the contact's list
+      //    lacks, once per contact.
       const phones = await trx.raw(`
         insert into crm_contact_phones (record_id, phone, is_primary, created_at)
         select distinct on (c.record_id, regexp_replace(c.phone, '[^0-9]', '', 'g'))
@@ -181,6 +227,7 @@ export async function syncLegacyContactDetails() {
                             where p.record_id = c.record_id
                               and regexp_replace(p.phone, '[^0-9]', '', 'g') = regexp_replace(c.phone, '[^0-9]', '', 'g'))
          order by c.record_id, regexp_replace(c.phone, '[^0-9]', '', 'g'), c.is_primary desc, c.id`);
+      // 4. A main phone for each contact that has numbers but no main one, as in 2.
       await trx.raw(`
         update crm_contact_phones f set is_primary = true
           from (select distinct on (f2.record_id) f2.id
@@ -195,6 +242,8 @@ export async function syncLegacyContactDetails() {
       return out;
     });
   } catch (err) {
+    // A failure here must not stop the server starting: the rows stay as they were and
+    // the intake's findContactByEmail still adopts a legacy address when it is used.
     logger.error({ err }, 'crm: could not adopt contact details written by the previous app version');
     return { emails: 0, phones: 0 };
   }
@@ -212,6 +261,13 @@ const SPAM_ONLY = `(coalesce(${MADE_BY_ITS_FIRST_INQUIRY}, false) and not exists
 /**
  * Contacts, newest heard from first. `q` finds a name, any email, any person's name or
  * a phone number (by its digits).
+ * GET /admin/inquiries/contacts (crm.view). Read-only. 50 a page. Leaves out contacts
+ * made only by spam and, unless `archived` is true, archived ones. "Inquiries" and
+ * "Last heard from" count genuine messages only (and University applications for the
+ * date); a contact never heard from (added by hand) sorts by when it was added.
+ * The search term is cut to 100 characters and always passed as a bound parameter.
+ * A phone search needs at least 3 digits, so a short number in a name does not match
+ * every phone.
  */
 export async function listContacts({ q = '', page = 1, archived = false } = {}) {
   const term = String(q ?? '').trim().slice(0, 100);
@@ -238,7 +294,15 @@ export async function listContacts({ q = '', page = 1, archived = false } = {}) 
         }
       });
     });
+  // One count for the pager, then the page itself. The main address is a left join
+  // (a contact may have none); the counts and dates are correlated subqueries, which
+  // stay cheap because only one page of 50 rows is read.
   const [{ total }] = await base.clone().count({ total: '*' });
+  const count = Number(total);
+  // A page past the last one shows the last one (Select more returns to the page it was
+  // on, which an archive or delete may just have emptied).
+  const pageCount = Math.max(1, Math.ceil(count / CONTACTS_PAGE_SIZE));
+  const shownPage = Math.min(pageNo, pageCount);
   const labels = await kindLabels();
   const rows = await base
     .clone()
@@ -261,8 +325,7 @@ export async function listContacts({ q = '', page = 1, archived = false } = {}) 
     )
     .orderByRaw('last_heard_at desc nulls last, r.created_at desc, r.id desc')
     .limit(CONTACTS_PAGE_SIZE)
-    .offset((pageNo - 1) * CONTACTS_PAGE_SIZE);
-  const count = Number(total);
+    .offset((shownPage - 1) * CONTACTS_PAGE_SIZE);
   return {
     rows: rows.map((r) => ({
       id: r.id,
@@ -278,8 +341,8 @@ export async function listContacts({ q = '', page = 1, archived = false } = {}) 
       isArchived: Boolean(r.archived_at),
     })),
     total: count,
-    page: pageNo,
-    pageCount: Math.max(1, Math.ceil(count / CONTACTS_PAGE_SIZE)),
+    page: shownPage,
+    pageCount,
     q: term,
     archived: withArchived,
   };
@@ -290,6 +353,10 @@ export async function listContacts({ q = '', page = 1, archived = false } = {}) 
  * @param {number|string} id
  * @param {{user?: object|null}} [opts] who is reading: University board lines are only
  *   for people with board.view (SC-5); with no user they are left out.
+ * GET /admin/inquiries/contacts/:id (crm.view). Read-only. Throws 404 when the contact
+ * is not there. `updatedAt` goes into the form as expectedUpdatedAt for the stale-save
+ * check. The message and application counts include spam (they are for the privacy
+ * delete's preview and the panel, not the list).
  */
 export async function getContactDetail(id, { user = null } = {}) {
   const rid = idOf(id);
@@ -328,6 +395,8 @@ export async function getContactDetail(id, { user = null } = {}) {
   };
 }
 
+// The history's title for each note kind (fuller than NOTE_KIND_LABELS, because here
+// the title is the only line above the note's text).
 const NOTE_TITLES = {
   note: 'Note',
   email_out: 'Reply sent',
@@ -349,6 +418,9 @@ const NOTE_TITLES = {
  */
 export async function contactHistory(recordId, { limit = 200, user = null } = {}) {
   const board = Boolean(user) && can(user, 'board.view');
+  // Three sources read in parallel, each capped at `limit`, merged and sorted by time
+  // below, then cut to `limit` again. Applications are not even queried for a user
+  // without board.view.
   const [labels, inquiries, allNotes, applications] = await Promise.all([
     kindLabels(),
     db('inquiries as i')
@@ -375,6 +447,9 @@ export async function contactHistory(recordId, { limit = 200, user = null } = {}
   // R55: a note the board marked board_only (its decisions) is for board.view only; the
   // wording rule (isBoardNote) still covers notes written before the flag.
   const notes = board ? allNotes : allNotes.filter((n) => !n.board_only && !isBoardNote(n.kind, n.body));
+  // Each item: when, a kind (the view's CSS modifier), a title, who, the text, and a
+  // link to the message or application it is about. A spam message is listed without
+  // its kind or page, so the history does not dress it up as a real enquiry.
   const items = [];
   for (const i of inquiries) {
     const kind = labels.get(i.type_key) ?? i.type_key;
@@ -406,7 +481,12 @@ export async function contactHistory(recordId, { limit = 200, user = null } = {}
 // ---------------------------------------------------------------------------------
 // Status (shared with the Messages tab, services/crm.js changeStatus)
 
-/** Change the status inside the caller's transaction: a timeline note and the audit row. */
+/**
+ * Change the status inside the caller's transaction: a timeline note and the audit row.
+ * `rec` is the locked crm_records row (lockRecord). Callers: changeStatus, the contact
+ * form's Save, and sendContactEmail (New → Contacted after a delivered reply).
+ * @returns {Promise<boolean>} false when the status was already that (nothing written)
+ */
 export async function applyStatus(trx, rec, status, actor, req) {
   if (rec.status === status) return false;
   await trx('crm_records').where({ id: rec.id }).update({ status, updated_at: trx.fn.now() });
@@ -418,6 +498,8 @@ export async function applyStatus(trx, rec, status, actor, req) {
 // ---------------------------------------------------------------------------------
 // "+ Add a contact"
 
+// "+ Add a contact": every message is the words shown beside the field. A region is
+// kept only for the United States (a state code); the address is normalized.
 const createSchema = z
   .object({
     name: requiredText(200, 'Enter the name of the person or organization.'),
@@ -433,7 +515,13 @@ const createSchema = z
   })
   .transform((v) => ({ ...v, region: v.countryCode === US_COUNTRY_CODE ? v.region : null, email: v.email ? normalizeEmail(v.email) : null }));
 
-/** An address already on another contact: a friendly 409 naming them. */
+/**
+ * An address already on another contact: a friendly 409 naming them.
+ * Checks both lists that hold addresses: crm_contact_emails and the person rows
+ * (crm_contacts.email), each unique across the CRM. details.otherId lets the page link
+ * to the other contact. This check reads without a lock, so a race can still hit the
+ * unique index: the callers catch that (isEmailClash) and try once more.
+ */
 async function assertEmailFree(conn, email, { exceptRecordId = null, field = 'email' } = {}) {
   const q = conn('crm_contact_emails as e').join('crm_records as r', 'r.id', 'e.record_id').where('e.email', email);
   if (exceptRecordId) q.whereNot('e.record_id', exceptRecordId);
@@ -451,9 +539,19 @@ async function assertEmailFree(conn, email, { exceptRecordId = null, field = 'em
   }
 }
 
+// 23505 is Postgres's unique_violation; the constraint name tells an address clash
+// from any other.
 const isEmailClash = (err) => err?.code === '23505' && /email/.test(err?.constraint ?? '');
 
-/** "+ Add a contact" (by hand). No person row is made until they write in. @returns {Promise<number>} */
+/**
+ * "+ Add a contact" (by hand). No person row is made until they write in.
+ * POST /admin/inquiries/contacts (crm.edit). Writes the contact (status New), its
+ * address and number as the main ones, a system note "Contact added by …" and an audit
+ * row that says only whether an address and a number were given. A race on the address
+ * (two people adding it at once) is retried once, and the retry then answers the
+ * friendly 409. Throws a ZodError for a field that needs fixing.
+ * @returns {Promise<number>} the new contact's id
+ */
 export async function createContact(input, opts = {}, retried = false) {
   const actor = actorOf(opts);
   const v = createSchema.parse(input ?? {});
@@ -490,8 +588,9 @@ export async function createContact(input, opts = {}, retried = false) {
 // ---------------------------------------------------------------------------------
 // The contact form's one Save
 
+// A row's key: an existing row's id, or n1…n99 for a row added on the page.
 const ROW_KEY = /^(\d{1,15}|n\d{1,2})$/;
-const rowSchema = z.object({ key: z.string().regex(ROW_KEY), value: z.string().max(400).default(''), remove: z.boolean().default(false) });
+const rowSchema =z.object({ key: z.string().regex(ROW_KEY), value: z.string().max(400).default(''), remove: z.boolean().default(false) });
 const updateSchema = z.object({
   name: requiredText(200, 'Enter the name of the person or organization.'),
   kind: z.enum(KIND_KEYS, { error: 'Choose what kind of contact this is.' }),
@@ -512,6 +611,14 @@ const formError = (status, code, message, field) => new HttpError(status, code, 
  * @param {number|string} id
  * @param {{name, kind, status, notes, expectedUpdatedAt?, emails: Array<{key, value, remove}>, mainEmail,
  *   phones: Array<{key, value, remove}>, mainPhone}} input  key = a row id, or n1..n20 for a new row
+ * POST /admin/inquiries/contacts/:id (crm.edit). One transaction: the contact is locked,
+ * the stale check runs, the email and phone lists are applied (with the person rows kept
+ * in step), then the name, kind and notes, then the status (its own note and audit row).
+ * The crm.record_update audit row names the changed columns, never their values.
+ * Throws 409 'stale_contact', 409 'email_taken', 422 for a row problem (with
+ * details.field = 'email.<key>' or 'phone.<key>' so the page marks that row), 422
+ * 'duplicate' on '_form' for a number the contact already holds on a row the form did
+ * not post, or a ZodError.
  * @returns {Promise<{changed: string[]}>}
  */
 export async function updateContact(id, input, opts = {}, retried = false) {
@@ -528,6 +635,7 @@ export async function updateContact(id, input, opts = {}, retried = false) {
       if (await saveEmails(trx, rid, v, changed)) changed.push('emails');
       if (await savePhones(trx, rid, v, changed)) changed.push('phones');
 
+      // Which of the three plain fields really changed (null and '' count as the same).
       const next = { display_name: v.name, relationship_type: v.kind, notes: v.notes };
       const fields = Object.keys(next).filter((k) => (rec[k] ?? null) !== (next[k] ?? null));
       changed.unshift(...fields);
@@ -547,13 +655,26 @@ export async function updateContact(id, input, opts = {}, retried = false) {
     });
   } catch (err) {
     if (isEmailClash(err) && !retried) return updateContact(id, input, opts, true);
+    // A backstop: a number this contact already holds on a row the form did not post
+    // (a crafted or partial post) still meets the per-contact digits index. It reads as
+    // a form problem, not a 500.
+    if (err?.code === '23505' && err?.constraint === 'ux_crm_contact_phones_record_digits') {
+      throw formError(422, 'duplicate', 'This contact already has that number.', '_form');
+    }
     throw err;
   }
 }
 
-/** Apply the email rows. Returns whether anything changed; pushes 'main_email' when the main one moved. */
+/**
+ * Apply the email rows. Returns whether anything changed; pushes 'main_email' when the main one moved.
+ * Steps: check every row (on this contact, a valid address, not listed twice, not on
+ * another contact), then remove, edit and add, then settle the one main address, then
+ * give any person row that lost its address another one of the contact's addresses.
+ * The person rows (crm_contacts.email) follow every change, so the board, the portal
+ * and replies keep reading the right address.
+ */
 async function saveEmails(trx, rid, v, changed) {
-  const existing = await trx('crm_contact_emails').where({ record_id: rid }).forUpdate().select('id', 'email', 'is_primary');
+  const existing =await trx('crm_contact_emails').where({ record_id: rid }).forUpdate().select('id', 'email', 'is_primary');
   const byId = new Map(existing.map((e) => [String(e.id), e]));
   const seen = new Map();
   const removals = [];
@@ -563,7 +684,10 @@ async function saveEmails(trx, rid, v, changed) {
     const value = normalizeEmail(row.value);
     const field = `email.${row.key}`;
     const isNew = row.key.startsWith('n');
+    // An id that is not this contact's (another tab removed it, or a crafted post naming
+    // another contact's row) is refused: rows are only ever changed on their own contact.
     if (!isNew && !byId.has(row.key)) throw formError(422, 'not_on_contact', 'That address is not on this contact any more. Reload the page.', field);
+    // Ticked ✕ or emptied: an existing row is removed; an empty new row is ignored.
     if (row.remove || !value) {
       if (!isNew) removals.push(byId.get(row.key));
       continue;
@@ -609,6 +733,9 @@ async function saveEmails(trx, rid, v, changed) {
     const [row] = await trx('crm_contact_emails').insert({ record_id: rid, email: a.email, is_primary: false }).returning(['id']);
     keyToId.set(a.key, row.id);
   }
+  // The main address: the one chosen, else the old main if it is still there, else the
+  // oldest left. Cleared and set in two statements, so the "one main per contact" index
+  // never sees two at once.
   const oldMain = existing.find((e) => e.is_primary && !removals.includes(e));
   const wanted = chosenEmail ? keyToId.get(chosenEmail) : (oldMain?.id ?? null);
   const remaining = await trx('crm_contact_emails').where({ record_id: rid }).orderBy('id').select('id', 'is_primary');
@@ -633,7 +760,16 @@ async function saveEmails(trx, rid, v, changed) {
   return removals.length + edits.length + additions.length > 0;
 }
 
-/** Apply the phone rows (compared by digits). */
+/**
+ * Apply the phone rows (compared by digits). The same steps as saveEmails, simpler:
+ * a number may be on several contacts, so there is no clash check with other contacts.
+ * Within one contact each number is unique by its digits (the index
+ * ux_crm_contact_phones_record_digits), and that index is checked row by row, so when
+ * more than one row is edited every edited row is first parked on a placeholder, as
+ * saveEmails does: a number can then move between rows in one Save (two swapped, or
+ * a→b while b→c) without meeting the index.
+ * The person rows' phone follows a removal or an edit (matched by digits).
+ */
 async function savePhones(trx, rid, v, changed) {
   const existing = await trx('crm_contact_phones').where({ record_id: rid }).forUpdate().select('id', 'phone', 'is_primary');
   const byId = new Map(existing.map((p) => [String(p.id), p]));
@@ -665,11 +801,27 @@ async function savePhones(trx, rid, v, changed) {
       .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(r.phone)])
       .update({ phone: null, updated_at: trx.fn.now() });
   }
+  // Numbers may move between this contact's rows in one Save. With more than one edit,
+  // every edited row (and the person rows holding its number) first takes a placeholder
+  // of its own: "moving " and twenty zeros before the row id, at most 40 characters,
+  // whose digits no real number has. The person rows are then matched on the
+  // placeholder, so a swap leaves each person with their own row's new number.
+  if (edits.length > 1) {
+    for (const e of edits) {
+      const parked = `moving ${'0'.repeat(20)}${e.row.id}`;
+      await trx('crm_contact_phones').where({ id: e.row.id }).update({ phone: parked });
+      await trx('crm_contacts')
+        .where({ record_id: rid })
+        .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(e.row.phone)])
+        .update({ phone: parked });
+      e.from = parked;
+    }
+  }
   for (const e of edits) {
     await trx('crm_contact_phones').where({ id: e.row.id }).update({ phone: e.phone });
     await trx('crm_contacts')
       .where({ record_id: rid })
-      .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(e.row.phone)])
+      .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(e.from ?? e.row.phone)])
       .update({ phone: e.phone, updated_at: trx.fn.now() });
   }
   const keyToId = new Map(existing.map((p) => [String(p.id), p.id]));
@@ -695,7 +847,12 @@ async function savePhones(trx, rid, v, changed) {
 // ---------------------------------------------------------------------------------
 // Archive (final polish R7, D2)
 
-/** Archive one contact: hidden from the list until "Show archived", kept whole, reversible. */
+/**
+ * Archive one contact: hidden from the list until "Show archived", kept whole, reversible.
+ * POST /admin/inquiries/contacts/:id/archive and Select more (crm.edit). The contact's
+ * messages are not archived with it and stay on Messages. A new genuine message un-archives
+ * it (crm.js unarchiveOnArrival). Refused (422 'skipped') when already archived.
+ */
 export async function archiveContact(id, opts = {}) {
   const rid = idOf(id);
   const actor = actorOf(opts);
@@ -708,7 +865,7 @@ export async function archiveContact(id, opts = {}) {
   });
 }
 
-/** Unarchive one contact: back in the list. */
+/** Unarchive one contact: back in the list. crm.edit; 422 'skipped' when not archived. */
 export async function unarchiveContact(id, opts = {}) {
   const rid = idOf(id);
   const actor = actorOf(opts);
@@ -724,7 +881,12 @@ export async function unarchiveContact(id, opts = {}) {
 // ---------------------------------------------------------------------------------
 // Delete for privacy
 
-/** What "Delete" would remove, or why it can't. */
+/**
+ * What "Delete" would remove, or why it can't. Read-only: the numbers on the
+ * confirmation page (GET /admin/inquiries/contacts/:id/delete, data.manage and a fresh
+ * sign-in code) and on Data → Tables. `blocker` is set while the contact has University
+ * applications, which the board keeps.
+ */
 export async function deletePreview(id) {
   const rid = idOf(id);
   const r = await db('crm_records').where({ id: rid }).first('id', 'display_name');
@@ -757,6 +919,7 @@ export async function deletePreview(id) {
   };
 }
 
+/** Every address the contact has or had on a person row, lower-cased, once each. */
 async function contactAddresses(conn, rid) {
   const rows = await conn
     .select(conn.raw('lower(email::text) as email'))
@@ -766,6 +929,11 @@ async function contactAddresses(conn, rid) {
   return [...new Set(rows.map((r) => r.email))];
 }
 
+/**
+ * The email_log rows about this contact, as a query (counted by the preview, deleted by
+ * deleteContact): emails tied to the contact, emails sent to any of its addresses (for
+ * any reason, project updates and news included), and emails tied to its messages.
+ */
 function emailLogFor(conn, rid, addresses, inquiryIds) {
   return conn('email_log').where((w) => {
     w.where((x) => x.where({ related_type: 'crm_record', related_id: String(rid) }));
@@ -778,6 +946,15 @@ function emailLogFor(conn, rid, addresses, inquiryIds) {
  * Delete a contact for good (privacy): the contact, its people, emails, phones,
  * inquiries, notes and the email records sent to them. Refused while they have
  * university applications. The audit row keeps counts and the reason only.
+ * Callers: POST /admin/inquiries/contacts/:id/delete, Select more → Delete (both
+ * data.manage plus a sign-in code from the last 15 minutes) and Data → Tables.
+ * What goes: crm_notes and inquiries (their areas and support types cascade), the
+ * email_log rows (emailLogFor), then the crm_records row, whose crm_contacts,
+ * crm_contact_emails and crm_contact_phones rows cascade, and with the people their
+ * project_followers rows. What stays: email_suppressions (an unsubscribe is kept as a
+ * hash, so the person stays unsubscribed) and audit rows (ids and counts only).
+ * Throws 409 'has_applications' while the board holds applications, 404 when gone.
+ * @returns {Promise<{name: string, counts: object}>}
  */
 export async function deleteContact(id, { reason = null } = {}, opts = {}) {
   const rid = idOf(id);
@@ -789,8 +966,12 @@ export async function deleteContact(id, { reason = null } = {}, opts = {}) {
     if (applications) {
       throw new HttpError(409, 'has_applications', `${rec.display_name} applied to the University board (${plural(applications, 'application')}). The board keeps those: delete them in Data → Tables → Applications first.`, { reason: 'has university applications' });
     }
+    // Collected before anything is deleted: once the person rows go, their addresses
+    // can no longer be found to clear the email log.
     const addresses = await contactAddresses(trx, rid);
     const inquiryIds = (await trx('inquiries').where({ record_id: rid }).select('id')).map((x) => x.id);
+    // Other contacts' messages that point here as a possible duplicate forget it (those
+    // foreign keys do not cascade).
     if (inquiryIds.length) {
       await trx('inquiries').whereIn('possible_duplicate_of', inquiryIds).update({ possible_duplicate_of: null });
     }
@@ -798,6 +979,7 @@ export async function deleteContact(id, { reason = null } = {}, opts = {}) {
     const notes = await trx('crm_notes').where({ record_id: rid }).delete();
     const inquiries = await trx('inquiries').where({ record_id: rid }).delete();
     const emailRecords = await emailLogFor(trx, rid, addresses, inquiryIds.map(String)).delete();
+    // Counted for the audit row, then removed by the cascade from crm_records.
     const emails = Number((await trx('crm_contact_emails').where({ record_id: rid }).count({ n: '*' }))[0].n);
     const phones = Number((await trx('crm_contact_phones').where({ record_id: rid }).count({ n: '*' }))[0].n);
     await trx('crm_records').where({ id: rid }).delete();

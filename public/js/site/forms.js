@@ -25,15 +25,30 @@
 // (INQUIRY_FIELD_RULES in services/crm.js) and every message as JSON, and the markup
 // carries data-show-for / data-required-for. Loaded as a module (deferred), so the
 // form is parsed when this runs; no inline code (CSP, §15).
+//
+// What it finds: the form by data-inquiry-form, its settings in the JSON block
+// #inquiry-form-config (mode, fixedType, rules, types, messages, fields, usCode,
+// maxMessage, projectUpdates), each field by name or by its id "inq-<field>", the
+// error list by data-error-summary and each field's message slot by data-error-for.
+// It sends nothing itself: a valid form is submitted normally and the server checks it
+// all again. Only one inquiry form per page is enhanced (the first one).
 
 const form = document.querySelector('form[data-inquiry-form]');
 const configEl = document.getElementById('inquiry-form-config');
 if (form && configEl) enhance(form, JSON.parse(configEl.textContent));
 
+/**
+ * Wire one inquiry form. Everything below is a closure over `form` and `config`.
+ * @param {HTMLFormElement} form
+ * @param {object} config  the parsed #inquiry-form-config
+ */
 function enhance(form, config) {
   const summary = form.querySelector('[data-error-summary]');
   const currentTypeLabel = form.querySelector('[data-type-current]');
+  // A quick shape check only (something@something.tld); the server's z.email() is the
+  // real test, and a send-back shows its message if the two disagree.
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  // The same pattern as the server's PHONE in src/routes/site/inquiries.js.
   const PHONE = /^(?=.*\d)[\d\s+().-]+$/;
   const GROUPS = new Set(['type', 'pillars', 'support', 'ways']);
   const donate = config.mode === 'donate';
@@ -58,6 +73,11 @@ function enhance(form, config) {
   const isRequired = (name, type) => Boolean(config.rules[name]?.requiredFor.includes(type));
   const listOf = (attr) => (attr ?? '').split(' ').filter(Boolean);
 
+  /**
+   * Show the fields the chosen kind asks for, hide (and disable) the rest, move the
+   * "(required)" markers, and put the kind's label in the "I'm getting in touch as:"
+   * line. Runs at start and on every change of the kind.
+   */
   function applyType() {
     const type = chosenType();
     for (const el of form.querySelectorAll('[data-show-for]')) {
@@ -76,6 +96,7 @@ function enhance(form, config) {
       const control = el.querySelector('input, select, textarea');
       if (control) control.required = needed;
     }
+    // data-cms-source lets the visual editor open the right inquiry_types row.
     const info = config.types[type];
     if (currentTypeLabel && info) {
       currentTypeLabel.textContent = info.label;
@@ -83,6 +104,7 @@ function enhance(form, config) {
     }
   }
 
+  /** The US state list shows (and is required) only while the country is the US. */
   function applyCountry() {
     const country = valueOf('country');
     for (const el of form.querySelectorAll('[data-show-when-country]')) {
@@ -93,7 +115,11 @@ function enhance(form, config) {
     }
   }
 
-  /** field name → message name, in the form's order; only fields that need fixing. */
+  /**
+   * field name → message name, in the form's order; only fields that need fixing.
+   * The same checks as the server's formSchema, in the same order (config.fields), so
+   * the list at the top reads the same whichever side found the problems.
+   */
   function problems() {
     const type = chosenType();
     const found = {};
@@ -137,6 +163,7 @@ function enhance(form, config) {
     return form.querySelector(`#inq-${name}`);
   }
 
+  /** Add or remove one id in aria-describedby, keeping the help text's id already there. */
   function setDescribedBy(el, id, on) {
     const ids = listOf(el.getAttribute('aria-describedby')).filter((x) => x !== id);
     if (on) ids.push(id);
@@ -144,6 +171,7 @@ function enhance(form, config) {
     else el.removeAttribute('aria-describedby');
   }
 
+  /** Write (or clear) the message under every field, with aria-describedby/-invalid. */
   function showFieldErrors(found) {
     for (const errorEl of form.querySelectorAll('[data-error-for]')) {
       const name = errorEl.dataset.errorFor;
@@ -163,6 +191,11 @@ function enhance(form, config) {
     }
   }
 
+  /**
+   * Rebuild the list at the top: a heading and one link per field to fix, each link
+   * pointing at the control it focuses. Built with createElement and textContent, so CMS
+   * words are never parsed as HTML. Hidden (and unlabelled) when there is nothing to fix.
+   */
   function showSummary(found, { focus }) {
     if (!summary) return;
     const names = Object.keys(found);
@@ -210,6 +243,7 @@ function enhance(form, config) {
     }
   }
 
+  /** After the first Send (or a send-back), keep the messages in step with the answers. */
   function recheck() {
     if (!checking) return;
     const found = problems();
@@ -232,6 +266,8 @@ function enhance(form, config) {
     if (!found[event.target.name]) recheck();
   });
 
+  // A link in the list: focus the field itself (a plain #anchor would only scroll), and
+  // open a closed <details> picker first so the control can take the focus.
   summary?.addEventListener('click', (event) => {
     const link = event.target.closest?.('a[data-error-link]');
     if (!link) return;
@@ -245,6 +281,9 @@ function enhance(form, config) {
     target.focus({ preventScroll: true });
   });
 
+  // Send: stop a second click while the first post is on its way (the intake would
+  // ignore the repeat anyway, but the visitor would see two loads), check everything,
+  // and either show the list and stay, or let the browser post the form.
   form.addEventListener('submit', (event) => {
     if (form.dataset.sending) {
       event.preventDefault();
@@ -268,7 +307,10 @@ function enhance(form, config) {
     delete form.dataset.sending;
   });
 
-  // R10: the project-updates box follows the chosen project.
+  // R10: the project-updates box follows the chosen project. config.projectUpdates
+  // lists only projects that can be followed (public, not examples) by slug → name, so
+  // "Where it's needed most", no project, or an example project hides and unticks it.
+  // The server applies the same rule again (projectUpdates needs a followable project).
   const follow = form.querySelector('[data-project-updates]');
   const followLabel = follow?.querySelector('[data-project-updates-label]');
   const followBox = follow?.querySelector('input[name="project_updates"]');
@@ -287,6 +329,7 @@ function enhance(form, config) {
     if (event.target?.name === 'project') applyProject();
   });
 
+  // Start state: the server drew every field (the no-JavaScript form); trim it now.
   applyType();
   applyCountry();
   applyProject();

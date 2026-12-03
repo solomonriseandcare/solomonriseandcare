@@ -7,6 +7,12 @@
 // A "contact" on screen is a crm_records row. Its email addresses and phone numbers live
 // in crm_contact_emails / crm_contact_phones; crm_contacts holds the people who wrote in
 // (each inquiry and application points at one of them).
+//
+// Also imported directly by: src/routes/admin/inquiries.js and inquiries-contacts.js (the
+// status words), src/admin/inquiries-screen.js (staffFormatter), and
+// src/services/quarterly-reports.js (MADE_BY_ITS_FIRST_INQUIRY). Nothing here writes to
+// the database except lockRecord (a row lock) and addTimelineNote (one crm_notes row and
+// the contact's last_activity_at).
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -29,6 +35,7 @@ export const STATUS_LABELS = Object.freeze({
 /** Kept for Data's downloads and older screens. */
 export const RECORD_KIND_LABELS = Object.freeze({ individual: 'Person', organization: 'Organization' });
 
+/** The words for each crm_notes.kind (the database CHECK allows exactly these six). */
 export const NOTE_KIND_LABELS = Object.freeze({
   note: 'Note',
   email_out: 'Email sent',
@@ -62,17 +69,24 @@ export const recordKindFor = (kind, hasOrganization = true) => (!PERSONAL_TYPES.
 export const isBoardNote = (kind, body) => kind === 'system' && (String(body).startsWith('University board:') || /\((application|submission) #[0-9]+\)\.$/.test(String(body)));
 
 export const NOT_FOUND = 'That contact was not found. It may have been deleted.';
+/** Longest staff reply, call note or plain note (the textareas say maxlength="4000"). */
 export const MESSAGE_MAX = 4000;
+/** Longest contact notes (crm_records.notes). */
 export const NOTES_MAX = 4000;
 
 // ---------------------------------------------------------------------------------
 // Form helpers (fields arrive as strings from urlencoded forms; a missing box is '')
 
+/** A trimmed string of at most `max` characters; a missing field becomes ''. */
 export const formText = (max) =>
   z.preprocess((v) => (v === undefined || v === null ? '' : typeof v === 'string' ? v.trim() : v), z.string().max(max, `Keep this under ${max} characters.`));
+/** formText, with an empty answer stored as null. */
 export const optionalText = (max) => formText(max).transform((v) => v || null);
+/** formText that must not be empty; `message` is the words shown beside the field. */
 export const requiredText = (max, message) => formText(max).pipe(z.string().min(1, message));
+/** A row id from a form or an address: a whole number from 1 to 2^53 - 1. */
 export const positiveId = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+/** For z.preprocess: an empty or blank value counts as "not given" (undefined). */
 export const blank = (v) => (v === undefined || v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v);
 
 /** A numeric id from an address, or a 404 with a plain message. */
@@ -82,7 +96,12 @@ export function idOf(value, message = NOT_FOUND) {
   return parsed.data;
 }
 
+/**
+ * Who is acting: an explicit `user` (scripts, tests, Data → Tables) or the signed-in
+ * user on `req`; null for the system (the intake).
+ */
 export const actorOf = ({ req, user } = {}) => user ?? req?.user ?? null;
+/** A person's name for a timeline note: display name, else address, else "Someone". */
 export const nameOf = (person) => person?.displayName?.trim() || person?.display_name?.trim() || person?.email || 'Someone';
 /** Who signs a reply ({name} in the signature): the person's display name, never an address. */
 export const signerName = (user) => user?.displayName?.trim() || user?.display_name?.trim() || null;
@@ -96,21 +115,34 @@ export function listing(parts) {
   return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 }
 
+/** "1 message", "3 messages" (or the given plural). */
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// ILIKE wildcards typed into a search box are matched literally.
+// ILIKE wildcards typed into a search box are matched literally. The value is still
+// passed as a bound parameter, so this is about meaning ("50%" finds "50%"), not about
+// SQL injection.
 export const likeTerm = (text) => `%${text.replace(/[\\%_]/g, '\\$&')}%`;
 
 // ---------------------------------------------------------------------------------
 // The record and its timeline
 
+/**
+ * Lock one contact (crm_records row) for the rest of the caller's transaction, and
+ * return the whole row as it is now. Every CRM change takes this lock first, so two
+ * changes to one contact run one after the other. Throws 404 when the contact is gone.
+ */
 export async function lockRecord(trx, id) {
   const row = await trx('crm_records').where({ id }).forUpdate().first();
   if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
   return row;
 }
 
-/** One timeline entry; every entry also counts as activity on the contact. */
+/**
+ * One timeline entry; every entry also counts as activity on the contact. The body is
+ * cut at 10,000 characters (the column's limit). `inquiryId` files the note under one
+ * message (shown with it on Messages); authorId null means the system wrote it.
+ * @returns {Promise<number>} the note id
+ */
 export async function addTimelineNote(trx, { recordId, inquiryId = null, authorId = null, kind, body }) {
   const [note] = await trx('crm_notes')
     .insert({ record_id: recordId, inquiry_id: inquiryId, author_id: authorId, kind, body: String(body).slice(0, 10000) })
@@ -121,7 +153,10 @@ export async function addTimelineNote(trx, { recordId, inquiryId = null, authorI
 
 // Was the record `r` made by its own first inquiry? Record and inquiry are inserted in
 // one transaction, so created_at equals that submitted_at; a contact staff added by hand
-// is older than any inquiry on it.
+// is older than any inquiry on it. (Both columns default to now(), which in Postgres is
+// the transaction's start time, so the two values are exactly equal.) A SQL fragment
+// that expects the alias `r`; a contact with no inquiry gives null, which callers treat
+// as "no".
 export const MADE_BY_ITS_FIRST_INQUIRY = 'r.created_at = (select min(fi.submitted_at) from inquiries as fi where fi.record_id = r.id)';
 
 /**
@@ -154,14 +189,25 @@ export function spamReasonForStaff(stored) {
  * The working-day clock for one request: the overdue cut-off (services/holidays.js) and
  * the calendar it came from. A message is Late when it was sent before `submittedBefore`
  * and nobody has answered it yet.
+ * The reply limit (inquiry_response_business_days) and the working days are settings,
+ * the public holidays a stored list; the calendar works in the staff time zone (the
+ * staff_time_zone setting, else STAFF_TZ: Pacific/Guadalcanal in production), so
+ * "2 working days" means Solomon Islands working days whatever the server's zone.
  * @param {Date} [now]
+ * @returns {Promise<{now: Date, days: number, submittedBefore: Date, calendar: object, today: string}>}
  */
 export async function crmClock(now = new Date()) {
   const cut = await responseOverdueCutoff({ now });
   return { now, days: cut.days, submittedBefore: cut.submittedBefore, calendar: cut.calendar, today: cut.calendar.today(now) };
 }
 
-/** Dates and times in the staff time zone, for the Inquiries screens. */
+/**
+ * Dates and times in the staff time zone, for the Inquiries screens (screenLocals puts
+ * it on every page as `fmt`). The zone is the staff_time_zone setting when set, else
+ * STAFF_TZ from the environment. Each formatter returns '' for a missing value, so a
+ * view can call fmt.date(x) without checking x first.
+ * @returns {Promise<{date: Function, dateTime: Function, short: Function}>}
+ */
 export async function staffFormatter() {
   let timeZone = config.staffTz;
   try {
@@ -256,6 +302,8 @@ export const AUDIT_VALUE_COLUMNS = Object.freeze({
  * that changed. Tables not listed come back as they are.
  */
 export function auditableChange(table, before, after) {
+  // `changed` lists the column names only (never values), so the history can say "the
+  // email changed" without keeping the address.
   const allowed = AUDIT_VALUE_COLUMNS[table];
   if (!allowed) return { before, after };
   const keep = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([k]) => allowed.includes(k))) : o);
@@ -270,7 +318,11 @@ export function auditableRow(table, row) {
   return Object.fromEntries(Object.entries(row).filter(([k]) => allowed.includes(k)));
 }
 
-/** "Get involved", "Donate", "Contact", "University board", "A project's page", "Home" or the path. */
+/**
+ * "Get involved", "Donate", "Contact", "University board", "A project's page", "Home" or the path.
+ * For the message's "Sent from" line and the contact's history. Matched by prefix, so a
+ * page's sub-pages (/get-involved/donate) take the first matching name.
+ */
 export function sourcePageLabel(path) {
   const p = String(path ?? '');
   if (!p) return '';
