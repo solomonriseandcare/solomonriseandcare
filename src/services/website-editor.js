@@ -19,8 +19,11 @@
 // Read-only: content_blocks and content_list_items (counts), pillars, projects and
 // business_profiles (addresses). It writes nothing.
 //
-// The per-pillar views are matched to registry pages by the pillar's name: a pillar
-// named "Education" edits the registry page "Our work – Education" (ourWork.js).
+// The per-pillar views are matched to registry pages by the pillar's key, which the
+// Data screen cannot change: the view of the pillar with key basic_needs edits the
+// registry page of our_work.basic_needs.meta.title ("Our work – Basic human needs" in
+// ourWork.js), whatever the pillar is called now. Only a pillar with no declarations
+// of its own (one added later on the Data screen) falls back to "Our work – <name>".
 
 import db from '../db.js';
 import { LIVE_PROJECT_SQL } from './project-state.js';
@@ -81,6 +84,17 @@ const PILLAR_SHARED = ['Our work (all three pages)', 'Project cards', FIGURES];
 
 const LIST_ITEM_KEY = /^(.+)\.(\d+)\.([a-z][a-z0-9_]*)$/;
 
+/**
+ * The registry page a pillar's own words are declared on, found by the pillar's key
+ * (fixed) rather than its name (editable on Data → Pillars), so renaming a pillar
+ * keeps its view's drafts, sections and Publish. A pillar with no declarations of its
+ * own falls back to "Our work – <name>".
+ * @param {{key: string, name: string}} pillar
+ */
+export function pillarRegistryPage(pillar) {
+  return REGISTRY_BY_KEY.get(`our_work.${pillar.key}.meta.title`)?.page ?? `${PILLAR_PREFIX}${pillar.name}`;
+}
+
 /** The registry page of a stored key (a list item's field follows its list). */
 function registryPageOf(key, storedPage) {
   const m = LIST_ITEM_KEY.exec(key);
@@ -93,7 +107,7 @@ function registryPageOf(key, storedPage) {
 // page in the frame. With none, those views fall back to kind 'words' (no frame).
 async function recordPaths() {
   const [pillars, project, business] = await Promise.all([
-    db('pillars').orderBy(['sort_order', 'id']).select('name', 'page_slug'),
+    db('pillars').orderBy(['sort_order', 'id']).select('key', 'name', 'page_slug'),
     // D8: a draft or a deleted project's page is not the one to preview.
     db('projects as p').where({ 'p.is_published': true }).whereRaw(LIVE_PROJECT_SQL).orderBy('p.id').first('p.slug'),
     db('business_profiles').where({ is_published: true }).orderBy('id').first('slug'),
@@ -116,7 +130,7 @@ export async function resolvedViews() {
         group: 'pages',
         kind: 'page',
         path: `/our-work/${p.page_slug}`,
-        registryPages: [`${PILLAR_PREFIX}${p.name}`, ...PILLAR_SHARED],
+        registryPages: [pillarRegistryPage(p), ...PILLAR_SHARED],
       }));
     }
     if (v.record) {

@@ -53,6 +53,7 @@ import {
 } from './cms.js';
 import { auditRequest, discardDraft, listVersions, publish, restore, saveDraft } from './versions.js';
 import { BOARD_FILE_SQL, isBoardFile } from './media.js';
+import { pillarRegistryPage } from './website-editor.js';
 // The same §6.4 colour rule /brand.css uses (public/js/admin/accent.js). The editor shows
 // the accent colour block (cms.js ACCENT_KEY) as a plain text box, so publishing checks it.
 import { checkAccent } from '../../public/js/admin/accent.js';
@@ -177,11 +178,13 @@ const name = (alias) => `coalesce(nullif(${alias}.display_name, ''), ${alias}.em
  */
 async function recordPages() {
   const [pillars, project, business] = await Promise.all([
-    db('pillars').orderBy(['sort_order', 'id']).select('name', 'page_slug'),
+    db('pillars').orderBy(['sort_order', 'id']).select('key', 'name', 'page_slug'),
     db('projects').where({ is_published: true }).orderBy('id').first('slug'),
     db('business_profiles').where({ is_published: true }).orderBy('id').first('slug'),
   ]);
-  const pillarPages = pillars.map((p) => ({ name: `Our work – ${p.name}`, path: `/our-work/${p.page_slug}` }));
+  // The registry page is found by the pillar's key (fixed), not its name (editable on
+  // Data → Pillars), so a renamed pillar keeps its words; the label shows today's name.
+  const pillarPages = pillars.map((p) => ({ name: pillarRegistryPage(p), label: `Our work – ${p.name}`, path: `/our-work/${p.page_slug}` }));
   return {
     pillars: pillarPages,
     firstPillar: pillarPages[0]?.path ?? null,
