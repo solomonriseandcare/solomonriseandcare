@@ -373,7 +373,9 @@ export async function getProject(projectId, { trx } = {}) {
  * caller says how often), the business profile for a business, and its check-ins
  * (back to the start date: the plan is new).
  * @param {object} input projectSchema fields
- * @param {{req?: object, user?: object}} opts
+ * @param {{req?: object, user?: object, trx?: import('knex').Knex.Transaction}} opts
+ *   trx: run inside the caller's transaction (as a savepoint), so the project and
+ *   what the caller does with it commit together (board.createProjectForApplication)
  * @returns {Promise<{project: object, scheduleRuleId: number, generatedCheckins: number, businessProfileId: number|null}>}
  */
 export async function createProject(input, opts = {}) {
@@ -381,7 +383,7 @@ export async function createProject(input, opts = {}) {
   const tagIds = sentTagIds(input);
   const user = actor(opts);
   await checkPublishFlag(null, data, user);
-  return db.transaction(async (trx) => {
+  return (opts.trx ?? db).transaction(async (trx) => {
     const type = await typeInfo(trx, data.projectTypeId);
     const focusAreaId = await checkReferences(trx, data, type);
     const slug = await uniqueSlug(trx, 'projects', slugify(data.name));

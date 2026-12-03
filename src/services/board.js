@@ -1713,23 +1713,23 @@ export async function createProjectForApplication(applicationId, input = {}, opt
   requireManager(opts);
   requireCapability(opts, 'projects.edit', 'You do not have permission to add projects.');
   const aid = idOf(applicationId, NO_APPLICATION);
-  // Read without a lock: createProject runs its own transaction, so the project and the
-  // link are two steps. The checks here are repeated by linkProject under its lock, but
-  // linkProject replaces an existing link, so two posts of this form at the same moment
-  // (a double click) each create a project and the later link wins: the first project
-  // is left live, planned and unlinked, with its own check-ins.
-  const app = await db('applications').where({ id: aid }).first('id', 'status', 'project_id', 'is_example');
-  if (!app) throw new HttpError(404, 'not_found', NO_APPLICATION);
-  if (!FUNDED.includes(app.status)) throw new HttpError(409, 'not_funded', 'Only an approved team can be linked to a project.');
-  if (app.project_id) throw new HttpError(409, 'already_linked', 'This team is already linked to a project. Remove that link first.');
-  const { project } = await createProject({ ...input, status: 'planned', isPublished: false, isExample: app.is_example }, opts);
-  try {
-    await linkProject(aid, { projectId: project.id }, opts);
-  } catch (err) {
-    // The project exists either way (its own audit row says so); say where it is.
-    throw new HttpError(409, 'link_failed', `The project “${project.name}” was added, but it could not be linked to this team: ${err.message} Link it from this page.`);
-  }
-  return { projectId: project.id };
+  // The check, the new project and the link are one transaction under the application's
+  // row lock (createProject runs inside it as a savepoint). Two posts of this form at
+  // the same moment (a double click) then run one after the other: the second waits,
+  // sees the link the first made and gets 409 already_linked, so no second project is
+  // left live, planned and unlinked with its own check-ins (sweep F2). A refusal after
+  // the project was made (a link that can't be written) rolls the project back too.
+  return db.transaction(async (trx) => {
+    const app = await lockApplication(trx, aid);
+    if (!FUNDED.includes(app.status)) throw new HttpError(409, 'not_funded', 'Only an approved team can be linked to a project.');
+    if (app.project_id) throw new HttpError(409, 'already_linked', 'This team is already linked to a project. Remove that link first.');
+    const { project } = await createProject({ ...input, status: 'planned', isPublished: false, isExample: app.is_example }, { ...opts, trx });
+    // linkProject's write and audit row, on this transaction (the project is new and
+    // live, and the application was unlinked, so its checks have nothing left to refuse).
+    await trx('applications').where({ id: aid }).update({ project_id: project.id, updated_at: trx.fn.now() });
+    await audit(opts.req ?? null, { action: 'board.application_link_project', entityType: 'application', entityId: aid, before: { projectId: null }, after: { projectId: project.id }, actorUserId: opts.user?.id }, trx);
+    return { projectId: project.id };
+  });
 }
 
 /** Approved → Completed, once no milestone is still open (§5.2 application statuses). */

@@ -154,3 +154,35 @@ describe('F1: an email to the team that did not go out leaves the team’s link 
     }
   });
 });
+
+// ---------------------------------------------------------------------------------
+
+describe('F2: "Add the project and link it" twice at once', () => {
+  test('one project is made and linked; the other post is refused with 409', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+    const [type] = await db('project_types').orderBy('sort_order').limit(1).select('id');
+    const [province] = await db('provinces').orderBy('name').limit(1).select('id');
+    const name = unique('Race project');
+    const input = { name, projectTypeId: String(type.id), provinceId: String(province.id), areaLabel: 'Auki area, Malaita', startDate: '2027-01-01', endDate: '' };
+    const results = await Promise.allSettled([
+      board.createProjectForApplication(app.id, { ...input }, { user: admin.user }),
+      board.createProjectForApplication(app.id, { ...input, name: `${name}-b` }, { user: admin.user }),
+    ]);
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    assert.equal(fulfilled.length, 1, `one post makes the project: ${results.map((r) => r.reason?.code ?? r.status).join(', ')}`);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.status, 409);
+    assert.equal(rejected[0].reason.code, 'already_linked');
+    const made = await db('projects').where('name', 'like', `${name}%`).select('id');
+    assert.equal(made.length, 1, 'no second, unlinked project');
+    const linked = (await db('applications').where({ id: app.id }).first('project_id')).project_id;
+    assert.equal(linked, fulfilled[0].value.projectId);
+    assert.equal(linked, made[0].id);
+    // The link is audited as before.
+    const rows = await db('audit_log').where({ action: 'board.application_link_project', entity_id: String(app.id) });
+    assert.equal(rows.length, 1);
+  });
+});
