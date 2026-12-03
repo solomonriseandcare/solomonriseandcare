@@ -152,6 +152,34 @@ function reviewOnlyFor(user, meta) {
   return meta.kind === 'field_photo' && meta.review_status !== 'approved' && !can(user, 'entries.view');
 }
 
+/**
+ * An ASCII-only slug of a document's title and year: lower case letters, digits and
+ * hyphens, at most 80 characters, so the quoted filename needs no escaping.
+ * @param {string} title
+ * @param {number|null} year
+ */
+export function documentFileSlug(title, year) {
+  const ascii = (t) => String(t ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  let slug = ascii(title).slice(0, 80).replace(/-+$/, '');
+  if (year != null && !new RegExp(`(^|-)${year}(-|$)`).test(slug)) slug = slug ? `${slug}-${year}` : String(year);
+  return slug;
+}
+
+/**
+ * The download name of a PDF: from its Reports and documents row when it has one (a
+ * public answer only ever names a published row; staff may get an unpublished one's),
+ * otherwise srca-<id>.pdf.
+ * @param {string} mediaId
+ * @param {'public'|'private'} visibility
+ */
+async function pdfFileName(mediaId, visibility) {
+  const q = db('public_documents').where({ media_id: mediaId });
+  if (visibility === 'public') q.where({ is_published: true });
+  const doc = await q.orderBy([{ column: 'is_published', order: 'desc' }, { column: 'id', order: 'asc' }]).first('title', 'period_year');
+  const slug = doc ? documentFileSlug(doc.title, doc.period_year ?? null) : '';
+  return slug ? `srca-${slug}.pdf` : `srca-${mediaId}.pdf`;
+}
+
 router.get('/media/:id', mediaLimit, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) throw notFound();
@@ -251,8 +279,10 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
   }
   res.set('Content-Type', type);
   res.set('Content-Length', String(blob.bytes.length));
-  // A PDF is always downloaded, never rendered inline on this origin (§11.4).
-  if (meta.mime_type === 'application/pdf') res.set('Content-Disposition', `attachment; filename="srca-${meta.id}.pdf"`);
+  // A PDF is always downloaded, never rendered inline on this origin (§11.4). One that a
+  // Reports and documents row uses is named after its title and year (final review:
+  // "srca-annual-report-2025.pdf", not a UUID); any other keeps srca-<id>.pdf.
+  if (meta.mime_type === 'application/pdf') res.set('Content-Disposition', `attachment; filename="${await pdfFileName(meta.id, visibility)}"`);
   return res.status(200).end(blob.bytes);
 });
 

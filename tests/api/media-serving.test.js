@@ -290,12 +290,13 @@ describe('PDFs', () => {
     const res = await request.get(`/media/${m.id}`).buffer(true).expect(200);
     assert.deepEqual(res.body, m.data);
     assert.equal(res.headers['content-type'], 'application/pdf');
-    assert.equal(res.headers['content-disposition'], `attachment; filename="srca-${m.id}.pdf"`);
+    // Named after its Reports and documents title (final review), not its UUID.
+    assert.equal(res.headers['content-disposition'], 'attachment; filename="srca-example-annual-report.pdf"');
     assert.equal(res.headers['cache-control'], 'public, max-age=300');
     assert.equal(res.headers.etag, `"${m.sha}"`);
     // There is no PDF thumbnail; the thumb address still downloads the file.
     const thumb = await request.get(`/media/${m.id}?size=thumb`).expect(200);
-    assert.equal(thumb.headers['content-disposition'], `attachment; filename="srca-${m.id}.pdf"`);
+    assert.equal(thumb.headers['content-disposition'], 'attachment; filename="srca-example-annual-report.pdf"');
   });
 
   test('an application file stays private: 404 publicly, an attachment for staff', async () => {

@@ -309,7 +309,7 @@ describe('Accept 5: serving', () => {
     assert.match(staff.headers['cache-control'], /no-store/);
     await publish(doc);
     const res = await request.get(`/media/${doc.mediaId}`).expect(200);
-    assert.match(res.headers['content-disposition'], /^attachment; filename="srca-[0-9a-f-]{36}\.pdf"$/);
+    assert.equal(res.headers['content-disposition'], 'attachment; filename="srca-served.pdf"');
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
     assert.match(res.headers['content-security-policy'], /default-src 'none'/);
     assert.match(res.headers['content-security-policy'], /sandbox/);
@@ -317,6 +317,24 @@ describe('Accept 5: serving', () => {
     assert.equal(res.headers['set-cookie'], undefined);
     await api(people.admin, 'post', `/api/admin/documents/${doc.id}/unpublish`).send({}).expect(200);
     await request.get(`/media/${doc.mediaId}`).expect(404);
+  });
+
+  test('a published report downloads as srca-<title>-<year>.pdf: ASCII only, quoted, no header injection; still an attachment with nosniff (final review)', async () => {
+    const doc = await add({ title: 'Annual Report — Ŝolomon "Islands"\r\nX-Evil: 1', category: 'annual_report', periodYear: '2025' });
+    await publish(doc);
+    const res = await request.get(`/media/${doc.mediaId}`).expect(200);
+    assert.equal(res.headers['content-disposition'], 'attachment; filename="srca-annual-report-solomon-islands-x-evil-1-2025.pdf"');
+    assert.equal(res.headers['x-evil'], undefined);
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    // A year already in the title is not added twice.
+    const ar = await add({ title: 'Annual report 2024', category: 'annual_report', periodYear: '2024' });
+    await publish(ar);
+    assert.equal((await request.get(`/media/${ar.mediaId}`).expect(200)).headers['content-disposition'], 'attachment; filename="srca-annual-report-2024.pdf"');
+    // An unpublished row's title is never named to the public (404), only to staff.
+    const draft = await add({ title: 'Draft budget', category: 'policy' });
+    await request.get(`/media/${draft.mediaId}`).expect(404);
+    const staff = await request.get(`/media/${draft.mediaId}`).set('Cookie', people.admin.cookie).expect(200);
+    assert.equal(staff.headers['content-disposition'], 'attachment; filename="srca-draft-budget.pdf"');
   });
 
   test('publish checks the stored bytes again: a row written straight to the database with a script cannot be published', async () => {
