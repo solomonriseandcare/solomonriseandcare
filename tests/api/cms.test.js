@@ -3,6 +3,20 @@
 // editor, the 30 s cache and its bypass in edit mode, lists, and the image fallback
 // after a consent withdrawal (§9.9).
 
+// How the CMS works, in brief. Every editable word on the public site is declared once
+// in src/content/registry.js (a key such as home.hero.kicker, its type, default and
+// length limit). At boot, syncRegistry() makes a content_blocks row per key, with a
+// published version 1 in content_versions. Editors save drafts and publish new
+// versions (services/versions.js); templates print words through the helpers
+// (text, rich, link, img, list), which escape them and mark the element with
+// data-cms-key so the visual editor can find it. Public content is cached for 30 s.
+//
+// Set-up: one database (plain seed) and the app. Most tests call the helpers directly
+// through helpers(), which builds the same request-like object a page would get;
+// a few go through HTTP to test caching and edit mode. The cache is cleared before
+// each test (beforeEach) so one test's reads never leak into the next. Some tests write
+// unsafe values straight into content_versions to prove rendering sanitises again
+// instead of trusting the database.
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -26,6 +40,7 @@ before(async () => {
 
 beforeEach(() => cms.clearCache());
 
+// The content_blocks id for a registry key.
 const blockId = async (key) => (await db('content_blocks').where({ key }).first('id')).id;
 
 /** Helpers as a page would get them, for a visitor (default) or a signed-in user. */
@@ -37,6 +52,7 @@ async function helpers({ user = null, query = {} } = {}) {
 }
 const asEditor = () => helpers({ user: { id: editor.id, roles: ['editor'] }, query: { edit: '1' } });
 
+// Save a draft and publish it, as an editor would with the Publish button.
 async function publishText(key, textValue, extra = {}) {
   const id = await blockId(key);
   await versions.saveDraft('content_block', id, { textValue, ...extra }, { user: editor });
@@ -60,6 +76,10 @@ async function makeMedia({ kind = 'site_image', peopleInPhoto = 'none', width = 
   return m.id;
 }
 
+// The boot-time sync. It must be idempotent, never overwrite the owner's words, still
+// follow a changed code default for blocks nobody has touched (audited as a system
+// publish), skip a block another transaction holds instead of waiting on it, and stay
+// correct when two app instances boot at the same moment.
 describe('syncRegistry (§8.1)', () => {
   test('the first run inserts every key as published version 1', async () => {
     assert.equal(firstSync.inserted, REGISTRY.length);
@@ -215,6 +235,11 @@ describe('syncRegistry (§8.1)', () => {
   });
 });
 
+// Stored XSS defences. Plain text is always escaped; formatted text keeps a small
+// allowlist of tags (p, strong, em, a[href], ul, ol, li, br); links pass safeHref,
+// which refuses javascript:, data:, protocol-relative and backslash tricks; links off
+// the site get rel="noopener". Tag and attribute names passed by templates are checked
+// too, so a template bug cannot inject markup.
 describe('rendering helpers (§8.2)', () => {
   test('text is escaped inside an element carrying data-cms-key', async () => {
     await publishText('home.hero.kicker', 'Rise & <care> "together" \'now\'');
@@ -362,6 +387,10 @@ describe('rendering helpers (§8.2)', () => {
   });
 });
 
+// Images are served from /media/{id} with their size and dimensions (no layout shift).
+// If the consent behind a photo of people is withdrawn, the block falls back to its
+// last version whose picture is still usable, so the person disappears from the site
+// at once without leaving a hole (§9.9).
 describe('images', () => {
   test('img() points at /media/{id} with size, dimensions, lazy loading and alt', async () => {
     const item = await cms.addListItem('about.board.members', { values: { name: 'Example', role: 'Example role' }, status: 'published', user: editor });
@@ -412,6 +441,9 @@ describe('images', () => {
   });
 });
 
+// A placeholder is a starting sentence that still needs SRCA's real words. Visitors see
+// a neutral sentence (never brackets or TODO); the editor and Admin Home's checklist
+// flag it as "Needs SRCA content" until the owner publishes their own text.
 describe('placeholders (§8.8)', () => {
   test('publicly a neutral sentence, never brackets; in the editor a "Needs SRCA content" badge', async () => {
     const pub = (await helpers()).rich('about.legal.body');
@@ -508,6 +540,11 @@ describe('placeholders (§8.8)', () => {
   });
 });
 
+// Three modes: public (visitors and signed-in staff without ?edit=1), edit (an editor
+// with ?edit=1: drafts plus editing markup) and preview (a viewer with ?edit=1: drafts,
+// no markup). A visitor cannot switch mode by query string. The 30 s cache serves
+// visitors; edit mode always reads the database. If the database is down, visitors get
+// the registry defaults instead of an error page.
 describe('drafts, modes and the cache', () => {
   test('drafts show only in edit and preview, marked as drafts', async () => {
     const id = await blockId('accessibility.hero.intro');
@@ -608,6 +645,7 @@ describe('drafts, modes and the cache', () => {
   });
 });
 
+// Retired keys must stay undeclared so the editor never offers words no page prints.
 describe('blocks no page shows (LC-1)', () => {
   // These 35 keys left the public pages (DECISIONS §49) and their declarations were
   // removed, so the Website editor no longer offers them. Their database rows are kept

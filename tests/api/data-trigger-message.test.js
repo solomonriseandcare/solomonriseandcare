@@ -5,6 +5,9 @@
 // Tables screen reads in words, never as SQL. The error here is the database's own.
 // Also R7: the Tables screen's contact wording no longer mentions merging.
 
+// Set-up: one database with seed-demo.sql (for a project to attach entries to). The rows
+// are written with the app's own pool (srca_app), so the trigger fires exactly as it
+// would for the Data screen; dbError() is then called directly with the real error.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +18,7 @@ const { db } = await createTestApp({ files: ['seed-demo.sql'] });
 const data = await import('../../src/services/data.js');
 const { TABLES_BY_NAME } = await import('../../src/admin/tables.js');
 
+// An entry waiting for review, sent by userId.
 async function ownEntry(userId) {
   const project = await db('projects').first('id');
   const id = randomUUID();

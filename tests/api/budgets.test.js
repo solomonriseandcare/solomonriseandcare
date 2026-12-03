@@ -18,6 +18,17 @@
 //
 // Runs on the demo seed so the pages carry their example projects, photos and pins.
 
+// Why budgets: SRCA's visitors and field staff are often on slow, metered mobile data
+// in the Solomon Islands, so page weight is an accessibility issue, not just speed.
+// These tests fail as soon as a change pushes a page over budget, long before anyone
+// runs the browser measurements.
+//
+// Set-up: one database with seed-demo.sql. Unlike the other files, the app listens on a
+// real local port (127.0.0.1, a random free port) so the test can count compressed
+// bytes exactly as they cross the wire; the after() hook closes the server. PAGES is
+// built at module load from the routers' own list plus a few pages found by following
+// links. A failing budget prints the total and a per-kind breakdown (html, css, font,
+// js, image) as a test diagnostic, which points at what grew.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -115,6 +126,7 @@ const PAGES = [
 
 // --- Reading a page's first load ---------------------------------------------------
 
+// Only files served by this app are counted; outside URLs would be a CSP violation anyway.
 const isLocal = (u) => typeof u === 'string' && u.startsWith('/') && !u.startsWith('//');
 
 /** [{url, width}] from a srcset attribute. */
@@ -165,6 +177,9 @@ function importsOf(js, { literal = true } = {}) {
  * Everything a page's first load fetches, by kind, with each file's bytes on the wire.
  * @param {string} page
  */
+// Follows the page the way a browser's first visit would: stylesheets and the fonts
+// they declare, preloads, every script and the modules it imports (transitively), and
+// the images above the fold at their largest size. Each file is counted once.
 async function firstLoad(page) {
   const html = await get(page);
   const doc = parse(html.body.toString());
@@ -211,6 +226,7 @@ const kB = (n) => `${(n / 1000).toFixed(1)} kB`;
 
 // --- Budgets -----------------------------------------------------------------------
 
+// One test per page, so a failure names the page.
 describe('§16: each public page’s first load is under 1 MB', () => {
   for (const page of PAGES) {
     test(page, async (t) => {
@@ -239,6 +255,8 @@ describe('the inquiry form’s script loads after the first paint (LE C.1 #16)',
   });
 });
 
+// The list is read from sw.js itself (its SHELL array), so a file added to the precache
+// counts against the budget automatically.
 describe('§10.12: the field app’s first load is at most 250 KB', () => {
   test('the shell the service worker precaches, and the worker itself', async (t) => {
     const sw = readFileSync(path.join(PUBLIC_DIR, 'field', 'sw.js'), 'utf8');
@@ -257,6 +275,8 @@ describe('§10.12: the field app’s first load is at most 250 KB', () => {
   });
 });
 
+// boot.js preloads tour.js's whole import graph in parallel; a module missing from its
+// IMPORTS list would only be discovered after tour.js arrived, costing a round trip.
 describe('§16 Home’s first stage', () => {
   test('boot.js preloads exactly the modules tour.js imports', () => {
     const read = (rel) => readFileSync(path.join(PUBLIC_DIR, 'js', 'map', rel), 'utf8');
@@ -351,6 +371,9 @@ function imageSize(buf) {
 
 // --- Caching -----------------------------------------------------------------------
 
+// Static files can be cached for a year only because their URLs change when their
+// content does (?v= is a content hash, or the folder is versioned). Pages themselves
+// are always revalidated, so a deploy reaches visitors at once.
 describe('§16 caching: versioned static URLs, cached for a year; pages no-cache', () => {
   // Files whose names are pinned to a version (src/app.js staticCacheControl).
   const PINNED = /^\/(vendor|fonts|brand)\//;

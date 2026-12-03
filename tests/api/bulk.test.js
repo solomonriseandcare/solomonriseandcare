@@ -5,6 +5,14 @@
 // per-item run and its status line. The lists' own routes are tested by their lanes;
 // this file drives the helpers through a small Express app, with no database.
 
+// What Select more is: on several admin lists, a person can tick rows and apply one
+// action to all of them. src/admin/bulk.js is the shared part: which actions each list
+// has, which capability each needs, when a fresh sign-in code is required, how the form
+// is read, how items run one by one, and the summary line shown afterwards.
+//
+// Set-up: no database and no app. The last groups build a tiny Express app wired the way
+// the real lists are, with the person's role and the age of their sign-in code passed
+// in test headers (X-Test-Role, X-Test-Mfa-Age), so each rule can be hit directly.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -16,6 +24,11 @@ const { BULK_LISTS, BULK_MAX, FRESH_CODE, parseBulk, needsFreshCode, safeBulkBac
 
 const u = (role) => ({ id: 1, email: `${role}@example.org`, displayName: role, roles: [role] });
 
+// The whole map is pinned in one deepEqual, so changing who may do what to a list is a
+// deliberate edit here as well as in bulk.js. The projects route adds its own rule on
+// top of needsFreshCode (every Delete but a draft's asks for a code; see
+// deleted-projects-review.test.js), so the count-of-one case below is the helper's
+// default, not the whole story for All projects.
 describe('the per-action capability and fresh-code map (D1)', () => {
   test('every list and action, with what it needs', () => {
     const map = Object.fromEntries(Object.entries(BULK_LISTS).map(([key, l]) => [key, Object.fromEntries(Object.entries(l.actions).map(([a, p]) => [a, [p.capability, p.freshCode]]))]));
@@ -52,6 +65,9 @@ describe('the per-action capability and fresh-code map (D1)', () => {
   });
 });
 
+// Everything in the form is untrusted: the action must be one the list offers (not a
+// prototype key), ids must be digits or UUIDs and at most 100, and `back` may only be the
+// list itself, never another site or screen (no open redirect).
 describe('reading the form', () => {
   const messages = BULK_LISTS.messages;
 
@@ -110,6 +126,9 @@ describe('reading the form', () => {
   });
 });
 
+// Each item runs on its own: a refusal from the item's service (an HttpError) skips just
+// that item and is counted with its reason; an unexpected error stops the run, is
+// logged, and the summary says how many were not tried.
 describe('running the items and the status line', () => {
   const spam = BULK_LISTS.messages.actions.move;
 
@@ -152,6 +171,8 @@ describe('running the items and the status line', () => {
   });
 });
 
+// The fresh-code flow end to end: a delete from the bar only goes to the confirmation
+// page; a direct POST with confirmed=1 still needs a code from the last 15 minutes.
 describe('a list’s POST /bulk and GET confirmation page (through the helpers)', () => {
   // A list wired the way the lanes wire theirs. X-Test-Role picks the person,
   // X-Test-Mfa-Age how many minutes ago they entered their sign-in code.
@@ -254,6 +275,8 @@ describe('a list’s POST /bulk and GET confirmation page (through the helpers)'
   });
 });
 
+// What the Select more bar is given to draw: the on and off links keep the list's
+// filters, and only the actions this person may use are offered.
 describe('the bar’s locals', () => {
   const req = (role, url) => ({ user: u(role), originalUrl: url });
 

@@ -2,10 +2,15 @@
 // no database. The pictures are drawn on the server, so these numbers are what a
 // browser draws; the summary and table are what a screen reader reads.
 
+// Why server-drawn charts: the CSP allows no inline script or style and the admin must
+// work without JavaScript, so charts are SVG built on the server from these numbers.
+// Each chart also gets a one-sentence summary and a data table, which is what a screen
+// reader user reads (WCAG 1.1.1). Nothing here needs a database or the app.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { niceMax, barPath, columnChart, barList, money, moneyTick, SERIES_CLASSES, dayLabel, monthLabel } from '../../src/admin/charts.js';
 
+// The top of the y-axis: the next "round" number, so tick labels stay readable.
 describe('niceMax', () => {
   test('rounds up to 1, 2, 2.5 or 5 × 10^k', () => {
     assert.equal(niceMax(0), 1);
@@ -19,6 +24,8 @@ describe('niceMax', () => {
   });
 });
 
+// The SVG path of one bar: square where it meets the axis, rounded at the top, and never
+// a radius larger than the bar itself.
 describe('barPath', () => {
   test('is square at the baseline and rounded at the top', () => {
     const d = barPath(10, 20, 30, 100);
@@ -31,6 +38,9 @@ describe('barPath', () => {
   });
 });
 
+// The three chart modes (single, stacked, grouped) and what each gives a screen reader:
+// the summary sentence, the table (with a Total column when stacked), and a tip per
+// bar. A zero draws nothing, but a small non-zero value is never invisible.
 describe('columnChart', () => {
   const labels = ['Nov 3', 'Nov 10', 'Nov 17'];
   test('a single series: summary, table, no legend, a tip per column', () => {
@@ -106,6 +116,8 @@ describe('columnChart', () => {
   });
 });
 
+// Horizontal bar lists (shares of the largest value) and the money and date labels;
+// axis ticks may round, but the table keeps the exact cents.
 describe('barList and formatters', () => {
   test('shares of the largest value', () => {
     const rows = barList([{ label: 'Home', value: 200 }, { label: 'About', value: 50 }, { label: 'None', value: 0 }]);

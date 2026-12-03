@@ -7,6 +7,13 @@
 // slipping in: the only blanks allowed are the marked "[TEAM RESEARCH: …]" and
 // "[TEAM TO FILL]" spaces.
 
+// Unlike the other files here, this one starts no app and makes no database: it only
+// reads files from the repository, so it runs in well under a second. A failure here
+// means a document drifted from its source (a cost, a subnet range, a security group
+// id, an email template's words) or lost a section the grading spec requires. Fix the
+// document, or, if the change was on purpose, update the test and record why in
+// docs/DECISIONS.md. Note that docs/RUNBOOK.md and infra/ are checked here, so an edit
+// to them can turn this file red.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -32,6 +39,8 @@ const DOCS = [
 ];
 
 /** Text of one `## Heading` section (up to the next heading of the same or higher level). */
+// Fails the test (through assert) when the heading is missing, so calling it alone is
+// enough to prove a section exists.
 function section(text, heading) {
   const lines = text.split('\n');
   const start = lines.findIndex((l) => /^#{2,3} /.test(l) && l.replace(/^#+ /, '').trim() === heading);
@@ -53,6 +62,7 @@ function mermaidBlocks(text) {
   return [...text.matchAll(/^```mermaid\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
 }
 
+// Each required document exists and is more than a stub.
 describe('every document exists', () => {
   for (const rel of [...DOCS, 'infra/iam/srca-eb-ec2-role-policy.json', 'infra/iam/ec2-trust-policy.json', 'infra/vpc.yaml']) {
     test(rel, () => {
@@ -68,6 +78,9 @@ describe('every document exists', () => {
   });
 });
 
+// Placeholders are allowed only in the two marked forms, so a reader (or grader) can
+// see at once what the team still has to research; stray TODOs are not. Relative
+// links between documents must point at files that exist.
 describe('no placeholders except the marked spaces', () => {
   // "[TEAM RESEARCH: what to find]" and "[TEAM TO FILL]" / "[TEAM TO FILL: hint]" are the
   // only blanks allowed. A marker may wrap onto the next line, but must close.
@@ -215,6 +228,9 @@ describe('docs/AI_USE_DISCLOSURE.md (§20)', () => {
   });
 });
 
+// The diagram and tables are checked against infra/vpc.yaml and docs/infrastructure.md,
+// so the address ranges and security group ids in the architecture can never quietly
+// differ from what was deployed.
 describe('docs/ARCHITECTURE.md (§18, §20)', () => {
   const text = read('docs/ARCHITECTURE.md');
   const [diagram] = mermaidBlocks(text);
@@ -274,6 +290,8 @@ describe('docs/ARCHITECTURE.md (§18, §20)', () => {
   });
 });
 
+// The operations guide: every topic §20 asks for, the IS 404 CloudShell commands
+// character for character, the launch checklist and the email-authentication record.
 describe('docs/RUNBOOK.md (§20, §18)', () => {
   const text = read('docs/RUNBOOK.md');
 
@@ -388,6 +406,9 @@ describe('infra/README.md "What is not verified"', () => {
 });
 
 // The final polish's docs (FINAL_POLISH_PROMPT R16, R36, R38, R50, R52; DECISIONS §101 on).
+// The final polish's documents. The DECISIONS test expects exactly §101 to §150: adding
+// §151 makes it fail on purpose, so whoever adds a decision also updates its count and
+// the comment above it.
 describe('the final polish documents', () => {
   const guide = read('docs/ADMIN_GUIDE.md');
   const decisions = read('docs/DECISIONS.md');

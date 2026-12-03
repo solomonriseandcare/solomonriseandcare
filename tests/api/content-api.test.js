@@ -7,6 +7,14 @@
 // Blocks are picked from the registry by their shape rather than by key, so a page
 // module rewording or renaming its keys does not break these tests.
 
+// Set-up: one database (plain seed, CMS registry synced) and four sessions from
+// signedInCookie(). send() adds the CSRF header to every change, as the editor's
+// browser script does. The tests share state: drafts saved in one test may be
+// published or discarded in a later one, so they are meant to run top to bottom.
+//
+// What a failure usually means: a 403 where 200 was expected is a capability change in
+// src/admin (who may edit); a 422 is a guardrail (length, required text, unsafe link,
+// missing alt text or consent) that a registry change tripped.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -25,6 +33,7 @@ async function session(roles) {
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
   return { id, cookie, csrf: res.body.csrfToken, roles };
 }
+// One request as a person; non-GET requests carry the CSRF header.
 const send = (who, method, url, body) => {
   const r = request[method](url).set('Cookie', who.cookie);
   if (method !== 'get') r.set('X-CSRF-Token', who.csrf);
@@ -35,6 +44,8 @@ const block = (key) => `/api/admin/content/blocks/${encodeURIComponent(key)}`;
 const people = {};
 
 // Shapes the tests need, found in the registry.
+// Blocks on the public pages, as opposed to emails, sign-in and error pages, which are
+// edited elsewhere and have no page to preview.
 const onPage = (b) => !['Emails', 'Staff sign-in', 'Error pages'].includes(b.page);
 const textBlock = REGISTRY.find((b) => b.type === 'text' && b.required && b.maxLength >= 40 && b.maxLength <= 200 && onPage(b) && !/\{/.test(b.default));
 const otherText = REGISTRY.find((b) => b.type === 'text' && b.page === textBlock.page && b.key !== textBlock.key && b.maxLength >= 20 && !/\{/.test(b.default));
@@ -72,6 +83,9 @@ before(async () => {
 
 after(() => cms.clearCache());
 
+// Viewers may look (and preview drafts) but not change; editors and admins change and
+// publish; field accounts and visitors get nothing. The approval queue was removed on
+// purpose (brief §2.4), so its routes must stay gone.
 describe('who may use the editor (§4)', () => {
   test('viewers read but cannot change; field accounts and visitors get nothing', async () => {
     await send(people.viewer, 'get', `/api/admin/content?page=${encodeURIComponent(textBlock.page)}`).expect(200);
@@ -119,6 +133,10 @@ describe('who may use the editor (§4)', () => {
   });
 });
 
+// The draft and publish cycle: a draft is invisible to visitors until published; each
+// publish records who and when, with the text before and after in the audit log; an
+// unchanged autosave adds no version; a save from a stale page is refused (409); and
+// Restore copies an earlier version into a new draft instead of rewriting history.
 describe('drafts, publishing and versions (§8.3, §8.5)', () => {
   test('a saved draft is not public until published; publishing records who and when', async () => {
     const draft = `Draft words ${process.pid}`;
@@ -210,6 +228,10 @@ describe('drafts, publishing and versions (§8.3, §8.5)', () => {
   });
 });
 
+// What stops a mistake from reaching the public site: required text cannot be published
+// empty, lengths are capped, formatted text is sanitised to the allowlist, the accent
+// colour must pass the contrast rule, links must be safe, and an image needs a
+// description (unless decorative) and, for a photo of people, usable consent.
 describe('guardrails (§8.7)', () => {
   test('a required text can be saved empty as a draft but not published', async () => {
     await send(people.editor, 'put', block(textBlock.key), { textValue: '   ' }).expect(200);
@@ -305,6 +327,8 @@ describe('guardrails (§8.7)', () => {
   });
 });
 
+// Repeating items (board members, ways to give...). New items, new order and removals
+// are all staged as drafts and go live together when the page is published.
 describe('lists (§8.3)', () => {
   let ids = [];
 
@@ -361,6 +385,8 @@ describe('lists (§8.3)', () => {
   });
 });
 
+// The retired require_publish_approval setting is switched on here on purpose, to prove
+// it no longer changes anything; the after() hook turns it off again.
 describe('no approval queue (brief §2.4)', () => {
   before(() => setSetting('require_publish_approval', true, { id: people.admin.id }));
   after(() => setSetting('require_publish_approval', false, { id: people.admin.id }));
@@ -413,6 +439,8 @@ describe('no approval queue (brief §2.4)', () => {
   });
 });
 
+// Words that come from records (a pillar, a document, a project) are not CMS blocks. The
+// visual editor asks this API where each kind is edited so it can link there instead.
 describe('dynamic content (§8.1 data-cms-source)', () => {
   test('a record says where it is edited', async () => {
     const pillar = await db('pillars').orderBy('id').first('id', 'name');

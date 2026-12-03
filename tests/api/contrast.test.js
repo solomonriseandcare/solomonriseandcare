@@ -28,6 +28,21 @@
 // browser there. (opacity: 0 is modelled for focus rings only: a control laid
 // invisibly over its label shows focus with the label's :focus-within ring.)
 
+// Set-up: one database for the file, built with seed-demo.sql on top of the usual
+// seed so the pages have projects, stories and businesses to print. Pages are fetched
+// with supertest (no browser), signed-in pages with signedInCookie(), which writes a
+// ready session row instead of walking /login. Every failure is collected into
+// `failures` and printed by summarise() as one line per distinct problem, so a red run
+// names the stylesheet rule, the colours, the ratio and a page where it shows.
+//
+// Reading a failure: "text: #aaa on #fff is 2.3:1, needs 4.5:1. Colour from
+// public/css/site.css:120 ..." means that rule's colour, on that background, is too
+// faint. Fix the colour in tokens.css or the rule; do not loosen the targets.
+//
+// The file is long because it carries its own small CSS engine. Its parts, in order:
+// colour parsing and the WCAG formula; a stylesheet parser; media queries; selector
+// specificity; a user-agent sheet; the Cascade class; checkPage(), which turns computed
+// styles into pairs to check; checkHtml(), which runs a page through it; then the tests.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -68,6 +83,8 @@ const TRANSPARENT = { r: 0, g: 0, b: 0, a: 0 };
 /** Every colour value the parser could not read; the test fails if any turn up. */
 const unreadable = new Set();
 
+// Split on `sep` (a character, or ' ' for any whitespace) only at the top level, so
+// commas inside rgb(...) or quoted strings do not split a value.
 function splitTop(value, sep) {
   const out = [];
   let depth = 0;
@@ -139,6 +156,8 @@ const over = (top, under) => ({
   a: 1,
 });
 
+// Relative luminance (WCAG 2.2 definition): each sRGB channel linearised, then
+// weighted for how bright the eye sees red, green and blue.
 function luminance({ r, g, b }) {
   const lin = (c) => {
     const s = c / 255;
@@ -247,6 +266,8 @@ function parseCss(text, file) {
 
 // --- Media queries ------------------------------------------------------------------
 
+// The three widths every page is checked at. Phone and tablet have no hover, so
+// (hover: hover) rules only apply on desktop, as in a real browser.
 const VIEWPORTS = [
   { name: 'phone', width: 412, height: 915, hover: false },
   { name: 'tablet', width: 820, height: 1180, hover: false },
@@ -255,6 +276,9 @@ const VIEWPORTS = [
 
 const unknownMedia = new Set();
 
+// One (feature: value) test against a viewport. A feature this function does not know
+// is recorded in unknownMedia, and the last test fails if any were seen, so a new kind
+// of media query cannot be silently skipped.
 function mediaFeature(feature, vp) {
   const m = /^\(\s*([a-z-]+)\s*(?::\s*([^)]+))?\)$/.exec(feature.trim());
   if (!m) {
@@ -377,6 +401,7 @@ function specificity(selector) {
   return a * 1e6 + b * 1e3 + c;
 }
 
+// The index just past an identifier (letters, digits, - and *) that starts at i.
 function skipIdent(s, i) {
   let j = i;
   while (j < s.length && /[\w-*]/.test(s[j])) j += 1;
@@ -411,6 +436,9 @@ function prepareSelector(selector) {
 
 // --- The user-agent stylesheet (Chromium's light scheme, the parts that colour text) --
 
+// Applied with the lowest priority, as a browser's own sheet is: it supplies the
+// colours a page gets when its own CSS says nothing (black text, blue links, grey
+// buttons), so a rule that forgets a colour is still checked against what shows.
 const UA_CSS = `
 html { color: canvastext; background-color: canvas; font-size: 16px; font-weight: 400 }
 head, script, style, template, title, meta, link, noscript { display: none }
@@ -438,6 +466,8 @@ progress::-webkit-progress-value { background-color: #1a73e8 }
 // ---------------------------------------------------------------------------------
 // The cascade over one rendered page
 
+// Inputs whose value is shown as text (and whose edge must be visible, WCAG 1.4.11).
+// NEVER_TEXT elements are skipped: their text is not drawn on the page.
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'email', 'tel', 'url', 'search', 'number', 'password', 'date', 'datetime-local', 'month', 'week', 'time']);
 const NEVER_TEXT = new Set(['head', 'script', 'style', 'template', 'option', 'optgroup', 'svg', 'title']);
 
@@ -633,6 +663,11 @@ const fourValues = (value) => {
 /**
  * Computed styles for one parsed page under a set of stylesheets.
  */
+// The cascade for one parsed page. The constructor matches every rule's selector
+// against the HTML once and remembers, per element, which rules apply and which states
+// (hover, focus...) and media conditions can change it. style() then computes an
+// element's style for one viewport and set of states, inheriting from its parent and
+// memoising, and backdrop() stacks the backgrounds behind it from the element upwards.
 class Cascade {
   /**
    * @param {import('node-html-parser').HTMLElement} doc
@@ -928,7 +963,10 @@ function stripNull(o) {
 // ---------------------------------------------------------------------------------
 // Checking one page
 
+// WCAG's "large text": 18 pt (24 px), or 14 pt (18.66 px) bold. Large text needs 3:1;
+// everything else needs 4.5:1.
 const largeText = (s) => s.fontSize >= 24 || (s.fontSize >= 18.66 && s.fontWeight >= 700);
+// Elements that can take keyboard focus and so must show a focus ring (WCAG 2.4.7).
 const focusable = (el) => {
   const tag = el.rawTagName.toLowerCase();
   const tabindex = el.getAttribute('tabindex');
@@ -937,6 +975,7 @@ const focusable = (el) => {
   if (tag === 'a') return el.hasAttribute('href');
   return ['button', 'input', 'select', 'textarea', 'summary'].includes(tag) && el.getAttribute('type') !== 'hidden';
 };
+// Disabled controls are exempt from contrast (WCAG 1.4.3 names them as an exception).
 const inactive = (el) => {
   for (let n = el; n?.rawTagName; n = n.parentNode) {
     if (n.hasAttribute('disabled') || n.getAttribute('aria-disabled') === 'true') return true;
@@ -944,6 +983,7 @@ const inactive = (el) => {
   return false;
 };
 
+// A short CSS-like path to an element for failure messages, e.g. "nav#site-menu > a".
 function pathOf(el) {
   const parts = [];
   for (let n = el; n?.rawTagName; n = n.parentNode) {
@@ -1144,6 +1184,8 @@ async function sheet(href) {
 
 const UA_RULES = parseCss(UA_CSS, 'user-agent');
 const prepared = new Map();
+// Turn parsed rules into one reference per comma-separated selector, prepared once and
+// cached, because the same stylesheets are applied to many pages.
 function refsFor(rules, origin, order) {
   const out = [];
   for (const rule of rules) {
@@ -1218,6 +1260,7 @@ function probe(cascade, selector, { vp = VIEWPORTS[0], states = new Set() } = {}
   return { fg: hex(s.color), bg: hex(cascade.backdrop(rec, ctx).colors[0]), px: Math.round(s.fontSize) };
 }
 
+// The CMS registry must be in the database before pages render their editable words.
 before(async () => {
   await cms.syncRegistry();
 });
@@ -1225,6 +1268,8 @@ before(async () => {
 // ---------------------------------------------------------------------------------
 // Tests
 
+// The palette itself. If a brand colour changes, this test fails first, with the exact
+// token, before the page-by-page tests report hundreds of pairs.
 test('the stylesheets carry the brand palette (D12): tokens.css for the site and the admin, field.css for the field app', async () => {
   // Since brand pass 2 (integration) the site and the admin take every colour from
   // tokens.css, linked after their own sheets; site.css and admin.css keep no palette.
@@ -1265,6 +1310,9 @@ test('the stylesheets carry the brand palette (D12): tokens.css for the site and
   assert.ok(c('#f2c14e', '#ffffff') < 3, 'Sunrise Gold on white really is too faint for any text (brand guide: 1.68:1)');
 });
 
+// A test of the test: a small fixture page with known good and bad pairs. If the engine
+// ever stopped seeing a class of problem, the page tests below would pass for the wrong
+// reason, so this proves each kind of failure is still detected.
 test('the checker itself catches faint text, coral small text, faint rings and field edges', async () => {
   const css = `
     :root { --paper: #fbfcfa; --ink: #0b2f38; --muted: #557079; --coral: #ff6b57; --deep: #041e26; --text2: #a7c3c1 }
@@ -1312,6 +1360,10 @@ test('the checker itself catches faint text, coral small text, faint rings and f
   assert.ok(has('no visible focus indicator', 'input#unringed') && !has('no visible focus indicator', 'input#ringed'), 'an invisible control needs a :focus-within ring on its label');
 });
 
+// Every public page the routers serve, found by following the site's own links
+// (discoverPages), one page per template. The probes check that the engine reads the
+// real stylesheets (known pairs land where expected), and totalPairs guards against a
+// silent run that checks almost nothing.
 test('every public page: every colour pair meets WCAG AA, and coral is never small text on a light background', async () => {
   // With the owner's own entries in place, so the templates that print them are checked
   // too, not only their empty-state sentences.
@@ -1373,6 +1425,8 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   assert.equal(summarise(publicFailures), '', 'every pair on the public site meets its target');
 });
 
+// A breadth-first crawl of the admin from the Dashboard, one screen per URL pattern
+// (numbers become :id), capped at 300 fetches.
 test('every admin screen reachable from the sidebar: every colour pair meets WCAG AA', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const get = (p) => request.get(p).set('Cookie', cookie);
@@ -1502,6 +1556,9 @@ test('the field app screens app.js draws: every colour pair, focus ring and fiel
   assert.equal(summarise(failures.slice(before)), '', 'every pair in the drawn field screens meets its target');
 });
 
+// The safety net for rules no rendered page uses (script-drawn toasts, dialogs, field
+// screens). It also fails if any colour, media query or selector could not be read,
+// so the engine cannot quietly skip CSS it does not understand.
 test('rules no rendered page uses are still checked when they carry both colours (or are field app text), and nothing went unread', async (t) => {
   const stateless = [...allAuthorRefs].filter((r) => !usedRefs.has(r) && /^(public\/)?(css\/(site|admin|admin-[a-z]+|editor)|field\/(field|satmap))\.css$/.test(r.rule.file));
   const own = [];
@@ -1567,6 +1624,8 @@ test('rules no rendered page uses are still checked when they carry both colours
   assert.deepEqual([...unmatchableRefs].filter((r) => !r.sel.pseudo?.startsWith('other:')).map((r) => `${r.rule.file}:${r.rule.line} ${r.selector}`), [], 'every selector could be matched');
 });
 
+// The :root custom properties of one parsed stylesheet (used to resolve var() in rules
+// checked outside any page).
 function rootVars(file) {
   const entry = [...sheetCache.values()].find((s) => s.file === file);
   return new Map((entry?.rules ?? []).filter((r) => r.selectorText === ':root' && !r.media.length).flatMap((r) => r.decls.filter((d) => d.prop.startsWith('--')).map((d) => [d.prop, d.value])));

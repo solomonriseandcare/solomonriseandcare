@@ -15,6 +15,17 @@
 // the event-loop check (AUTH-3) in password-hashing.test.js, and the __Host- cookie
 // names in production.test.js (they only apply with NODE_ENV=production).
 
+// Set-up: one database for the file. createUser() makes accounts and signIn() walks the
+// real pages; signedInCookie() is used where only a session is needed. Client addresses
+// are simulated with X-Forwarded-For (the app trusts its proxy hop), so one process can
+// play a bot on several networks and the owner at home. The in-memory throttle and the
+// rate limiters are reset before every test (beforeEach), and the throttle's clock can
+// be moved with setSignInThrottleClock to test lock lengths without waiting. Settings a
+// test changes (require_mfa_for_field) are restored with t.after(). Alert emails are
+// only logged (EMAIL_MODE=log), so tests count rows in email_log.
+//
+// The theme throughout: brute-force protection must stop the attacker without letting
+// the attacker lock the real owner out (a denial of service on a small team).
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -38,6 +49,7 @@ const cookieNamed = (res, name) => (res.headers['set-cookie'] ?? []).find((c) =>
 const wrongCode = (secret) => String((Number(totp(secret)) + 500000) % 1000000).padStart(6, '0');
 
 /** A sign-in attempt from one client address, through the real form. */
+// Returns the agent too, so a test can check whether that attempt left a session.
 async function loginFrom(ip, email, password, a = agent()) {
   const page = await a.get('/login').set('X-Forwarded-For', ip).expect(200);
   const res = await a.post('/login').set('X-Forwarded-For', ip).type('form').send({ _csrf: csrfFrom(page.text), email, password });
@@ -52,6 +64,10 @@ async function staleMfa(userId) {
   ]);
 }
 
+// Password locks are per account AND client address, so a bot's address is locked and
+// the owner's is not. Repeat locks from one address double (15, 30, 60 minutes) and
+// reset after a quiet day. MFA re-checks by a signed-in person count against that
+// session only: five wrong codes end the session, never lock the account.
 describe('lockout: a stranger cannot lock a staff member out (AUTH-2 / SB-1)', () => {
   test('wrong passwords from other addresses never refuse the owner’s right password', async () => {
     const admin = await createUser({ roles: ['admin'] });
@@ -147,6 +163,10 @@ describe('lockout: a stranger cannot lock a staff member out (AUTH-2 / SB-1)', (
   });
 });
 
+// If someone stole a password-only field session (require_mfa_for_field off), they
+// must not be able to enrol their own code app and so own the account. GET of the
+// MFA pages just sends the phone home (a link alone cannot sign it out); a POST ends
+// the session, and the person signs in with their password again.
 describe('a password-only field session cannot set up a code app (AUTH-5)', () => {
   async function passwordOnlyField(t) {
     const before = await getSetting('require_mfa_for_field');
@@ -186,6 +206,12 @@ describe('a password-only field session cannot set up a code app (AUTH-5)', () =
   });
 });
 
+// The backstop for a bot that spreads guesses over many addresses, staying under each
+// per-address lock. After 30 wrong passwords in 24 hours, a sign-in from an address
+// the account has never completed a sign-in from is refused before the password is
+// checked; known addresses (the owner's home or office) still work, and a completed
+// sign-in clears the count. Every active admin gets one alert email per run. Several
+// tests insert past failures straight into audit_log, which is where the count is read.
 describe('account-wide ceiling on wrong passwords (verification item 7)', () => {
   /** A password-only field account (DECISIONS §38) that has signed in once from `home`. */
   async function fieldAccount(t, home) {
@@ -395,6 +421,9 @@ describe('account-wide ceiling on wrong passwords (verification item 7)', () => 
   });
 });
 
+// Production renamed the cookie to __Host-srca.sid. The old name is still accepted until
+// every session signed in before the deploy has expired, so nobody is signed out by
+// the deploy itself; this pins that window to 90 days after the deploy day.
 describe('the old session cookie name is carried over for the deploy day plus the longest session', () => {
   test('LEGACY_COOKIE_UNTIL = the __Host- deploy day + 90 days, which covers the 30-day idle limit', async () => {
     const auth = await import('../../src/middleware/auth.js');
@@ -406,6 +435,9 @@ describe('the old session cookie name is carried over for the deploy day plus th
   });
 });
 
+// A rolling session could otherwise last for ever if used daily. signedInAt is stamped
+// at sign-in and the session ends after 7 days (staff) or 90 days (field-only)
+// however active it is. Tests age signedInAt in the stored session to simulate time.
 describe('absolute session lifetime (AUTH-H2)', () => {
   const ageSignIn = (userId, ms) =>
     db.raw(`update "session" set sess = jsonb_set(sess::jsonb, '{signedInAt}', to_jsonb(?::bigint))::json where sess ->> 'userId' = ?`, [Date.now() - ms, String(userId)]);
@@ -443,6 +475,10 @@ describe('absolute session lifetime (AUTH-H2)', () => {
   });
 });
 
+// A visitor's form token is a signed double-submit cookie (srca.csrf), not a session, so
+// bots fetching /contact cannot fill the session table. The token must match its own
+// cookie, so another visitor's cookie, a missing one or an altered token is refused,
+// and a visitor token is never accepted once the person has signed in.
 describe('anonymous form pages store no session row (AUTH-4 / SB-2)', () => {
   const FORM_PAGES = ['/login', '/invite', '/contact', '/get-involved', '/get-involved/donate'];
 
@@ -518,6 +554,9 @@ describe('anonymous form pages store no session row (AUTH-4 / SB-2)', () => {
   });
 });
 
+// Anything personal must never be stored by a shared cache or the browser's back-forward
+// cache: staff JSON, pages carrying a form token, and responses setting the session
+// cookie are private, no-store. Plain public pages stay no-cache (revalidated).
 describe('cache policy (ACC-3, ACC-4)', () => {
   test('staff JSON under /api/admin is private, no-store', async () => {
     const { cookie } = await signedInCookie(['admin']);
@@ -553,6 +592,8 @@ describe('cache policy (ACC-3, ACC-4)', () => {
   });
 });
 
+// Announcing the per-email limit would tell an attacker which addresses are being
+// limited; only the per-IP policy is advertised.
 describe('per-email limiters send no RateLimit headers (F6)', () => {
   test('an inquiry answer shows the per-IP policy only', async () => {
     const a = agent();

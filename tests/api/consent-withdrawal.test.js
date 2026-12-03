@@ -5,9 +5,22 @@
 // audit row, all in one transaction. Also: adding a record from a paper form (a child
 // needs a guardian), linking photos, the list's filters, and who may open the screen.
 //
-// Pins are inserted directly: the pin editor arrives in phase 5. The pin's public
+// Pins are inserted directly (the pin editor came later, in phase 5, and has its own
+// tests), so each test controls exactly which photo a pin chooses. The pin's public
 // photo is computed here with §7.10's "first match wins" rule over the same views the
-// pins API will read.
+// pins API reads.
+//
+// Why it matters: a person who asks to be taken off the website must disappear
+// everywhere at once, and nothing may be left half-done if one step fails. The service
+// (src/services/consent.js withdrawConsent) runs every step in one transaction, and the
+// public media route (/media/:id) only serves photos listed in v_media_public_usable,
+// which leaves out any photo of people whose consent is withdrawn or missing.
+//
+// Set-up: one database (plain seed, CMS registry synced). `editor` is an admin since
+// final polish R23 (the name is older), signed in through the real pages as `staff`;
+// adminCookie is a second admin session for checking that staff can still open hidden
+// media. Every row is built by the helpers below and marked is_example. Photos are a
+// few random bytes between JPEG start and end markers: enough for /media to serve.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -148,6 +161,8 @@ async function makeStory(projectId, reportId, consentId, status = 'published') {
 }
 
 /** A published website image block (a board member's photo) showing `pictures` in turn. */
+// Each picture is saved and published in turn, so the block's history holds every one;
+// the withdrawal must fall back to the newest earlier picture that is still usable.
 async function makeImageBlock(pictures) {
   const item = await cms.addListItem('about.board.members', { values: { name: 'Example member', role: 'Example role' }, status: 'published', user: editor });
   const key = `${item.key}.photo`;
@@ -190,6 +205,11 @@ async function withdrawViaAdmin(consentId, fields) {
 
 // ---------------------------------------------------------------------------------
 
+// The cascade and its edge cases: the main test checks every public effect and proves
+// they were written in one transaction; the others cover a pin or image with nothing
+// to fall back to, a pending draft kept intact, a record that cannot be rewritten (the
+// withdrawal still goes through and is reported), a photo wrongly marked "nobody
+// shown", a second withdrawal (refused, nothing changes) and the form's date rules.
 describe('the withdrawal cascade (§9.9, §21.1 #8)', () => {
   test('photo 404 publicly, story unpublished, pin to its next photo, CMS image back, audit row: one transaction', async () => {
     const project = await makeProject();
@@ -407,6 +427,10 @@ describe('the withdrawal cascade (§9.9, §21.1 #8)', () => {
   });
 });
 
+// Recording consent from a paper form and linking it to photos. A photo of people is
+// only public when everyone linked to it agreed to photos; linking someone who refused
+// takes it down at once, and unlinking a mistake brings it back. Dates are read as days
+// in the staff time zone, so a consent recorded in Honiara keeps its own day.
 describe('adding and linking (brief 2.3.6: recorded on the review card, linked by its photo choice)', () => {
   test('a child needs a parent or guardian; at least one permission; tied to the entry it was recorded from', async () => {
     const project = await makeProject();
@@ -522,6 +546,9 @@ describe('adding and linking (brief 2.3.6: recorded on the review card, linked b
   });
 });
 
+// The old People & consent list is gone (its addresses redirect to Stories); a record's
+// own page and its withdrawal form remain. The second test's title predates R23: it
+// checks admins get in and viewers, field staff and visitors are kept out.
 describe('a consent record’s page (People & consent went: brief 2.3.6)', () => {
   test('the detail and withdrawal stay; the old list and forms lead to Stories', async () => {
     const consent = await makeConsent({ relationship: 'parent_or_guardian', subject_kind: 'child', subject_name: 'Detail child example' });

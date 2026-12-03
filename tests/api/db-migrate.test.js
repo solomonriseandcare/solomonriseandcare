@@ -15,6 +15,20 @@
 // checked against a copy of that build (infra/DB_INIT.md, "How this was tested"); phase
 // 9's grants-only migration is also applied here to the grants that build had.
 
+// (At the time of writing the newest day is 2026-12-04, with one file,
+// 2026-12-04-final-polish.sql; the 2026-12-02 example above explains the rule.)
+//
+// Why this matters tonight: production is changed only by running these migration files
+// with scripts/db-init.mjs --migrate, while tests and new laptops build from
+// db/schema.sql. If the two ever disagree, production and every test database differ
+// silently. The catalog comparison is what proves they agree.
+//
+// Set-up: useTestDb() only (no app). The real scripts (db-init.mjs and db-migrate.mjs)
+// are run as child processes with only the variables they read, using the local
+// superuser in place of the RDS master user, and --no-tls, which db-init allows only
+// for a database on this machine (so these tests skip themselves otherwise). A separate
+// superuser client reads the catalog and is closed through registerTeardown. The tests
+// in the second group run in order and share the schema_migrations table.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -34,6 +48,8 @@ const NEWEST_DAY = MIGRATIONS.filter((f) => f.slice(0, 10) === NEWEST.slice(0, 1
 const esc = (f) => f.replace(/\./g, '\\.');
 const read = (f) => readFileSync(path.join(DIR, f), 'utf8');
 
+// Shape only, no database: a dated name, and exactly one BEGIN and one COMMIT with the
+// whole file running as srca_owner, so a failure part-way rolls everything back.
 describe('db/migrations files', () => {
   test('each is named by date and wrapped in one transaction as srca_owner', () => {
     assert.ok(MIGRATIONS.length >= 1, 'db/migrations has at least one file');
@@ -73,6 +89,8 @@ describe('db-init --migrate', () => {
 
   // Columns, constraints, column and relation grants, indexes, triggers, view and
   // function definitions (with their grants) of everything except the runner's own table.
+  // A sorted list of one-line descriptions of every column, constraint, grant, index,
+  // trigger, view and function. Two equal lists mean two equal schemas.
   async function catalog() {
     const { rows } = await client.query(`
       select 'col ' || table_name || '.' || column_name || ' ' || data_type || ' null=' || is_nullable || ' default=' || coalesce(column_default, '') as x
@@ -269,6 +287,8 @@ describe('db-init --migrate', () => {
     assert.deepEqual(rows, [{ sha256: createHash('sha256').update(read(FILE)).digest('hex') }]);
   });
 
+  // The runner refuses anything that is not a migration file, so a typo can never run
+  // db/schema.sql (which would try to create everything again) against production.
   test('accepts only files in db/migrations/', () => {
     const outside = run('--migrate', 'db/schema.sql');
     assert.equal(outside.status, 1);

@@ -3,6 +3,19 @@
 // token. /api/admin/anything and /api/field/anything have no handler, so a request
 // that gets past CSRF answers 404 (or 401) and one that doesn't answers 403.
 
+// How the defence works (src/middleware/csrf.js): a cross-site request can make a
+// browser send a signed-in person's cookie, but it cannot read the page to learn the
+// session's CSRF token, and it cannot fake the Origin header. So every request that
+// changes something must carry the token (header, form field, or for multipart
+// uploads the query string) and must come from this site's own origin. Visitors get
+// a signed double-submit cookie (srca.csrf) instead of a session. The field app sends
+// X-SRCA-Client: field with a JSON or multipart body; browsers cannot send that header
+// cross-site without a CORS preflight the server never grants, so it stands in for the
+// token on /api/field only.
+//
+// Set-up: one database; an admin and a field worker signed in through the real pages
+// (signIn), each in their own agent. Requests go to /api/admin/anything, which has no
+// handler: 404 (or 401) means CSRF let it through, 403 means CSRF stopped it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -21,6 +34,8 @@ const field = await createUser({ roles: ['field'] });
 const phone = agent();
 await signIn(phone, field);
 
+// Missing, wrong or foreign tokens and cross-site Origin or Referer are all refused with
+// the same answer, so an attacker learns nothing from which check failed.
 describe('admin requests (§21.1 #10)', () => {
   test('an admin POST without a token is refused with 403', async () => {
     const res = await adminAgent.post('/api/admin/anything').send({ a: 1 }).expect(403);
@@ -102,6 +117,9 @@ describe('admin requests (§21.1 #10)', () => {
   });
 });
 
+// Forms visitors use (sign-in, the inquiry form) are protected too. A form whose token
+// has expired gets a friendly "This form has expired" page with a way back, but only
+// back to a page on this site, never to the Referer's other site.
 describe('anonymous forms', () => {
   test('the sign-in form needs its token', async () => {
     const res = await request.post('/login').type('form').send({ email: 'a@example.org', password: 'whatever whatever' }).expect(403);
@@ -170,6 +188,8 @@ describe('anonymous forms', () => {
   });
 });
 
+// The field app's exemption is narrow: the header, a JSON or multipart body (a plain
+// HTML form cannot set either), a same-site or absent Origin, and /api/field only.
 describe('field sync APIs', () => {
   test('need no token with X-SRCA-Client: field and a JSON body', async () => {
     const res = await phone.post('/api/field/anything').set('X-SRCA-Client', 'field').send({ id: 'x' });
@@ -209,6 +229,10 @@ describe('field sync APIs', () => {
   });
 });
 
+// Mail providers post List-Unsubscribe=One-Click from their own servers, with no token
+// and any Origin; the signed link itself is the authorisation (RFC 8058). The exemption
+// matches that exact body on that exact address and nothing else: any extra field,
+// other value, JSON, query string or crafted multipart part is checked as usual.
 describe('the one-click unsubscribe (final polish D5, RFC 8058): the single other exemption, and narrow', () => {
   const ONE_CLICK = 'List-Unsubscribe=One-Click';
 

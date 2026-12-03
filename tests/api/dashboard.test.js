@@ -6,6 +6,16 @@
 // card is gone; Check-ins overdue is new (admins); archived messages and drafts or
 // deleted projects are left out (D2, D8).
 
+// How the Dashboard is built: src/services/dashboard.js has one loader per card
+// (inquiries, key figures, entries, check-ins, cost, visits, help, website changes).
+// loadDashboard() runs the loaders the person's role allows, each on its own, so one
+// failing card is drawn in its error state while the rest still load.
+//
+// Set-up: one database with seed-demo.sql; admin, editor and viewer sessions from
+// signedInCookie(). The tests compare each card's number with the sidebar badge or the
+// screen it links to (badgeCounts, Data's replySpeed, Spending's costSummary), because
+// the same figure must never read differently in two places. No AWS call is ever
+// made: the cost card only reads what the Cost Explorer job copied into aws_cost_cache.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -19,6 +29,7 @@ const { adminLinks } = await import('../../src/admin/nav.js');
 
 const people = {};
 const page = (who, url = '/admin') => request.get(url).set('Cookie', people[who].cookie);
+// One card's HTML, found by its data-dashboard-card key.
 const cardHtml = (html, key) => new RegExp(`<section class="card dash-card[^"]*" data-dashboard-card="${key}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? '';
 const decode = (s) => s.replaceAll('&amp;', '&').replaceAll('&#39;', "'").replaceAll('&#34;', '"');
 
@@ -29,6 +40,8 @@ before(async () => {
   }
 });
 
+// Which cards each role sees, where they link, and the page structure (one h1, a
+// labelled section and h2 per card, no inline style under the CSP).
 describe('cards per role', () => {
   test('each role sees the cards for what it can open, in order', async () => {
     const keys = async (who) => [...(await page(who).expect(200)).text.matchAll(/data-dashboard-card="([a-z]+)"/g)].map((m) => m[1]);
@@ -66,6 +79,8 @@ describe('cards per role', () => {
   });
 });
 
+// A card's count and the sidebar badge are two views of one query; if they ever
+// differed, staff would not know which to trust.
 describe('the list cards agree with the badges', () => {
   test('inquiries: newest first, at most four, an overdue one says so', async () => {
     const base = await db('inquiries').first('record_id', 'contact_id', 'inquiry_type_id', 'country_code');
@@ -98,6 +113,9 @@ describe('the list cards agree with the badges', () => {
   });
 });
 
+// The overdue card lists projects with the oldest missed check-in first, and leaves out
+// drafts, Recently deleted projects and (when examples are hidden) example projects,
+// exactly as the on-schedule key figure does.
 describe('check-ins overdue (R34, LE C.1 #6)', () => {
   async function aProject(name, { deleted = false, example = false, status = 'active' } = {}) {
     const base = await db('projects').first('project_type_id', 'focus_area_id', 'province_id');
@@ -205,6 +223,8 @@ describe('key figures (spec §9.2, IS 403)', () => {
   });
 });
 
+// "Connected" means a copy from AWS has succeeded at least once; until then the card
+// says so in words instead of showing $0.
 describe('hosting cost', () => {
   test('no figures from AWS: "Not connected yet", and no AWS call', async () => {
     await db('aws_cost_cache').del();
@@ -241,6 +261,9 @@ describe('hosting cost', () => {
   });
 });
 
+// Seven daily bars from page_view_counts (counts only, no visitor data), the weekly
+// total and the change on the week before. The chart's values are also in its
+// aria-label, so a screen reader user gets the same information.
 describe('website visits', () => {
   test('seven bars, the total and the change on the week before', async () => {
     const { days } = await dashboard.dashboardViews();
@@ -265,6 +288,8 @@ describe('website visits', () => {
   });
 });
 
+// Several rows written by one publish (same request id) read as one item; system
+// changes are left out. Only admins get a link into Activity history (R23).
 describe('latest website changes', () => {
   test('one item per publish, people only; linked to Activity history for admins', async () => {
     const req = `req-${randomUUID()}`;

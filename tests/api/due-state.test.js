@@ -3,6 +3,15 @@
 // its day in the staff time zone, so 12:59 UTC on 2 December is still 2 December in
 // Honiara (UTC+11) until 13:00 UTC, and Denver's day changes at 07:00 UTC in winter.
 
+// Why one rule: the admin's check-in lists and what the field app is sent
+// (src/services/checkins.js, sync.js, routes/api/field.js all use this module) must
+// agree on which check-ins are late, even near midnight. A day is always the day in
+// the staff_time_zone setting (Pacific/Guadalcanal, Honiara, in the seed), never the
+// server's clock or the phone's.
+//
+// Set-up: none (pure functions). NODE_ENV is set to test before the import so the
+// module loads as it does under the test runner.
+
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -29,6 +38,8 @@ describe('dueState with calendar days', () => {
   });
 });
 
+// Instants one minute either side of midnight in each zone, and the March daylight-
+// saving change in Denver, where a day is 23 hours long.
 describe('the time-zone edge', () => {
   test('Honiara (UTC+11): the staff day turns at 13:00 UTC', () => {
     const before = new Date('2026-12-02T12:59:00Z'); // 23:59 on 2 Dec in Honiara
