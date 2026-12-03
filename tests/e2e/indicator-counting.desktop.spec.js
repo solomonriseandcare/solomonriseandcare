@@ -49,11 +49,11 @@ test('+ New indicator: Active right now makes a latest indicator; its page shows
     await page.locator('#proj-new-ind summary').click();
     await expect(page.locator('#newIndCount-1')).toBeVisible();
     await page.locator('#newIndCount-1').selectOption('active_now');
-    await page.locator('[data-add-ind-row]').click();
-    const second = page.locator('#newIndCount-2');
-    await expect(second).toHaveAttribute('name', 'newIndCount-2');
-    await expect(second).toHaveValue('running_total');
-    await expect(page.locator('label[for="newIndCount-2"]')).toHaveText('How it counts');
+    await expect(page.locator('label[for="newIndCount-1"]')).toHaveText('How it counts');
+    // One at a time, with its own Save indicator / Cancel (2026-12-03).
+    await expect(page.locator('[data-add-ind-row]')).toBeHidden();
+    await expect(page.locator('#proj-new-ind').getByRole('button', { name: 'Save indicator' })).toBeVisible();
+    await expect(page.locator('#proj-new-ind').getByRole('button', { name: 'Cancel' })).toBeVisible();
     await page.locator('#proj-new-ind').screenshot({ path: testInfo.outputPath('project-new-indicator.png') });
   } finally {
     if (made) {

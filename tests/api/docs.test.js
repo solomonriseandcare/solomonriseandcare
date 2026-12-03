@@ -422,12 +422,13 @@ describe('the final polish documents', () => {
   // Reports and documents as a section of Accountability, §153 example projects without
   // their label, §154 Our impact's pages of 12, §155 its count line saying the page and
   // never a number of projects, §156 each check-in's own indicators, §157 how a new
-  // indicator counts, §158 each project's On website switch, Julian 2026-12-03):
+  // indicator counts, §158 each project's On website switch, §159 checkbox-only check-in
+  // indicators and the inline new indicator, Julian 2026-12-03):
   // one run, in order, no gap.
-  test('DECISIONS runs from §101 to §158 without a gap', () => {
+  test('DECISIONS runs from §101 to §159 without a gap', () => {
     const numbers = [...decisions.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
     const polish = numbers.filter((n) => n >= 101);
-    assert.deepEqual(polish, Array.from({ length: 58 }, (_, i) => 101 + i));
+    assert.deepEqual(polish, Array.from({ length: 59 }, (_, i) => 101 + i));
   });
 
   test('R16: the Admin guide says how bounces, complaints and unsubscribe replies are handled', () => {

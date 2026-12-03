@@ -2228,6 +2228,14 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     // What the check-in asks for now, as its picker shows it (projectCheckins): its own
     // list plus an older plan's entry-type numbers; nothing when it has no list.
     const had = rule && (rule.metricIds ?? []).length ? requiredMetricIds(rule, catalogNow).map(Number) : [];
+    // The checkbox-only picker (ckIndMode=auto, 2026-12-03): every indicator it offers
+    // (on the project, not retired) ticked, or none to tick, is "all", so one added to
+    // What workers report later is asked for too; fewer is that list.
+    if (row.indicators.auto) {
+      const offered = [...onProject].filter((m) => !retired.has(m));
+      const ticked = new Set(row.indicators.ids.map(Number));
+      if (offered.every((m) => ticked.has(m))) row.indicators = { ...row.indicators, all: true };
+    }
     if (row.indicators.all) {
       row.indicatorIds = [];
       continue;
@@ -2240,7 +2248,7 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     const ids = row.indicators.ids.map(Number);
     const stray = ids.filter((m) => !onProject.has(m) && !had.includes(m));
     if (stray.length) throw rowError(`ckInd-${row.n}`, 'Choose indicators ticked in What workers report.');
-    if (!ids.length) throw rowError(`ckInd-${row.n}`, 'Tick at least one indicator, or choose “All in What workers report”.');
+    if (!ids.length) throw rowError(`ckInd-${row.n}`, 'Tick at least one indicator for this check-in.');
     row.indicatorIds = [...new Set([...ids, ...had.filter((m) => retired.has(m))])].sort((a, b) => a - b);
   }
 

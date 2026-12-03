@@ -2,7 +2,9 @@
   Project page section 4, What workers report (brief 2.3.4): every indicator SRCA
   tracks (not removed), each with a checkbox (used on this project) and a Required
   switch; "+ Add a new indicator" (name and unit, admins only) saves it to the
-  database for every project. This is what the field app's Entry form asks for
+  database for every project. With JavaScript its own Save indicator / Cancel buttons
+  create it at once (POST /admin/projects/indicators/add) and add it to the list above,
+  ticked; without, it is created by the page's Save. This is what the field app's Entry form asks for
   (project_indicators). Ticked indicators are saved in the order shown.
   Locals: page, values, errors, ro, countingStyles (How it counts: running total or
   active right now, services/metrics.js countingChoices).
@@ -76,7 +78,12 @@
       </div>
       <% }) %>
     </div>
-    <p class="field__help">Saved for every project, and offered on new ones. It is added when you save. <b>Running total</b>: every entry is added up (workers report what is new, for example people served). <b>Active right now</b>: each project’s latest entry (workers report the current count, for example wash stations working).</p>
+    <p class="proj-newind__actions" data-new-ind-actions hidden>
+      <button type="button" class="button button--primary button--small" data-new-ind-save>Save indicator</button>
+      <button type="button" class="button button--secondary button--small" data-new-ind-cancel>Cancel</button>
+    </p>
+    <p class="field__error" data-new-ind-error hidden></p>
+    <p class="field__help">Saved for every project, and offered on new ones. <span data-new-ind-when>It is added when you save.</span> <b>Running total</b>: every entry is added up (workers report what is new, for example people served). <b>Active right now</b>: each project’s latest entry (workers report the current count, for example wash stations working).</p>
     <p><button type="button" class="button button--small" data-add-ind-row hidden>Add another</button></p>
     <% if (e('newIndicators')) { %><p class="field__error"><%= e('newIndicators') %></p><% } %>
   </details>
