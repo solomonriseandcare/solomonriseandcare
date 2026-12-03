@@ -4,12 +4,15 @@
 // 2.2.0 (one shell cache left), the queued Photos post is sent unchanged and accepted
 // as before (linked as an Entry), and the draft opens in the Entry form, photo kept.
 //
-// "A 2.1.0 shell": the server has only one version, so the phone's first visit gets
-// version.js saying 2.1.0 (a route in a first browser session, the same profile as the
-// second). The service worker names its cache from it and the update check later sees
-// a different version.js, exactly as a phone sees a deploy. A persistent profile keeps
-// the service worker, IndexedDB and the session cookie between the two sessions.
+// "A 2.1.0 shell": in the first browser session every /field/ file (the page, sw.js,
+// sync.js, idb.js, version.js and the rest) is the one 2.1.0 shipped, read from git at
+// 904271c (OLD_REF), so the worker installed, its import graph and the page are really
+// 2.1.0's. The second session gets what the server has (2.2.0): the update check sees a
+// new sw.js graph and version.js, exactly as a phone sees a deploy. A persistent profile
+// keeps the service worker, IndexedDB and the session cookie between the two sessions.
+// FIELD_OLD_REF=<commit> runs the same test from another old shell.
 
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -24,7 +27,37 @@ import { APP_VERSION } from '../../public/field/version.js';
 
 test.afterAll(closeDb);
 
+const OLD_REF = process.env.FIELD_OLD_REF || '904271c';
 const OLD_VERSION = '2.1.0';
+const TYPES = { js: 'text/javascript', css: 'text/css', json: 'application/json', html: 'text/html; charset=utf-8', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' };
+
+/** One file of the field app as OLD_REF shipped it, or null when it had none. */
+function oldFile(pathname) {
+  const rel = pathname === '/field/' ? 'index.html' : pathname.slice('/field/'.length);
+  if (!rel || rel.includes('..')) return null;
+  try {
+    return execFileSync('git', ['show', `${OLD_REF}:public/field/${rel}`], { maxBuffer: 16 * 1024 * 1024 });
+  } catch {
+    return null;
+  }
+}
+
+/** Serve every /field/ file from OLD_REF in this browser context (the 2.1.0 shell). */
+async function serveOldShell(ctx) {
+  const served = new Set();
+  await ctx.route(
+    (url) => url.pathname.startsWith('/field/'),
+    (route) => {
+      const { pathname } = new URL(route.request().url());
+      const body = oldFile(pathname);
+      if (!body) return route.fallback();
+      served.add(pathname);
+      const ext = pathname === '/field/' ? 'html' : pathname.split('.').pop();
+      return route.fulfill({ status: 200, body, headers: { 'Content-Type': TYPES[ext] ?? 'application/octet-stream', 'Cache-Control': 'no-store' } });
+    },
+  );
+  return served;
+}
 
 test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its Photos draft opens as an Entry', async ({ baseURL }) => {
   test.setTimeout(4 * 60_000);
@@ -51,15 +84,25 @@ test('a 2.1.0 phone: Update ready, then its queued Photos post is sent and its P
   try {
     await test.step('2.1.0: sign in; a Photos post waits in the outbox and a Photos draft on the phone', async () => {
       const ctx = await launch();
-      await ctx.route('**/field/version.js', (route) =>
-        route.fulfill({ contentType: 'text/javascript', headers: { 'Cache-Control': 'no-store' }, body: `export const APP_VERSION = '${OLD_VERSION}';\n` }),
-      );
+      const served = await serveOldShell(ctx);
       const page = ctx.pages()[0] ?? (await ctx.newPage());
       watch(page);
+      // The 2.1.0 page installs its worker first (the page needs no session; it then sends
+      // the browser to sign in). Sign-in ends in a redirect to /field/, which a route
+      // can't answer, so the 2.1.0 worker answers it from its shell, as on a phone.
+      await page.goto('/field/');
+      await page.waitForURL((url) => url.pathname === '/login');
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/field/'))?.active?.state ?? null), { timeout: 30_000, message: '2.1.0\'s worker is active' })
+        .toBe('activated');
       await signIn(page, 'fieldupdate', { next: '/field/' });
       await expect(page.locator('html')).toHaveAttribute('data-sw-ready', '1', { timeout: 30_000 });
       await expect(page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`)).toBeVisible({ timeout: 30_000 });
       expect(await page.evaluate(() => caches.keys())).toContain(`srca-field-shell-v${OLD_VERSION}`);
+      // The worker and the page are 2.1.0's own files, not 2.2.0's with an old version.js.
+      for (const f of ['/field/', '/field/sw.js', '/field/sync.js', '/field/idb.js', '/field/version.js', '/field/app.js']) expect(served, f).toContain(f);
+      expect(await page.evaluate(() => import('/field/version.js').then((m) => m.APP_VERSION))).toBe(OLD_VERSION);
+      expect(await page.evaluate(() => fetch('/field/sw.js').then((r) => r.text()))).not.toContain('/field/places.js');
       // Two photos prepared by the app itself (resized, no EXIF, fingerprinted).
       await openForm(page, project.id, 'entry');
       await addPhoto(page, cameraPhoto(701));

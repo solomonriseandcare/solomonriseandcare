@@ -635,6 +635,9 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     assert.match(html, /<input type="file" id="photo-camera" accept="image\/\*" capture="environment" data-testid="photo-camera" hidden>/);
     assert.match(html, /<input type="file" id="photo-input" accept="image\/\*" multiple data-testid="photo-input" hidden>/);
     assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.0'/);
+    // A release changes sw.js's own bytes too (field decision 10): it names the version.
+    const version = readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+    assert.ok(sw.includes(`// Shell ${version}.`), `sw.js says "Shell ${version}."`);
     // Take photo and Choose photos are wired to the one handler (R44).
     const app = readFileSync(path.join(FIELD_DIR, 'app.js'), 'utf8');
     for (const id of ['photo-camera', 'photo-input', 'photo-input-one']) assert.ok(app.includes(`$('#${id}').addEventListener('change', onPhotoFiles)`), id);

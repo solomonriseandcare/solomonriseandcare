@@ -16,6 +16,11 @@
 // "Update ready, tap to reload" (only while nothing is syncing) and posts
 // {type:'skip-waiting'} when tapped. Swapping the shell under a running sync or a
 // half-written post could mix old and new modules.
+//
+// Shell 2.2.0. Every release changes this line with version.js (a test keeps them in
+// step): Chromium refused to start an updated module worker whose sw.js was byte for
+// byte the same and only an imported module (version.js) had changed (field decision
+// 10), so a release never leaves this file as it was.
 
 import { APP_VERSION } from './version.js';
 import { runSync, SYNC_TAG, THUMB_CACHE } from './sync.js';

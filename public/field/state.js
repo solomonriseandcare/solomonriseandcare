@@ -6,9 +6,11 @@
 // call back into the shell without importing it.
 
 import { S, tx, getAll, meta } from './idb.js';
-// Page only, never imported by sync.js: a module added to the service worker's import
-// graph stopped Chromium from starting the updated worker ("ServiceWorker cannot be
-// started"), so the worker's graph stays sw.js → sync.js → idb.js, version.js.
+// Page only: the worker's graph stays sw.js → sync.js → idb.js, version.js, as 2.1 had
+// it. (An update whose sw.js was unchanged byte for byte and only version.js differed
+// failed to start the new worker while sync.js imported places.js; a real 2.1.0 phone,
+// whose sw.js differs, updated fine either way. sw.js now names the version, field
+// decision 10.)
 import { placesExpired, hasPlace, withoutPlace, withoutMapKey, hasGps, withoutGps } from './places.js';
 import { outboxFor, queueSummary } from './sync.js';
 import { mergeEntries, initialsOf } from './entries.js';
