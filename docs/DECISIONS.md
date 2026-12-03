@@ -8244,6 +8244,10 @@ with the labels off and on, and no example counts in them. Our impact's count li
 cards the list shows, so while example projects are shown it includes them; the switch does not
 change it.
 
+*Amended by §155 (Julian, 2026-12-03)*: the count line no longer states a number of projects. It
+says only the page ("Page 1 of 2", nothing on a list of one page), so with example projects shown
+Our impact states no total that includes them, and the invariants test now asserts that.
+
 ## 154. Our impact shows 12 projects a page (Julian, 2026-12-03)
 
 Julian asked: "for the impact page, can we make it so that it shows max 12 projects per
@@ -8316,3 +8320,63 @@ bottom". Built as follows (`impactData()` and `pagerItems()` in `src/routes/publ
   desktop, a number and Next, a tag then Next, keyboard only, JavaScript off, 320 px,
   axe). Tests that looked for a project's card on the one Our impact page now look on its
   pages.
+
+*Amended by §155 (Julian, 2026-12-03)*: the count line says only the page, "Page 2 of 3"
+(`impact.projects.position`), and is left out when the list fits on one page; it never states
+the filter's total. `impact.projects.count`, `.range` and `.range_one` are retired. The pager
+is unchanged.
+
+## 155. Our impact's count line says the page, never a number of projects (Julian, 2026-12-03)
+
+Julian chose on 2026-12-03: the line above Our impact's projects read "Showing 1 to 12 of 24
+projects", and 16 of the 24 are example projects (on the website through "Show example projects
+on the website", §122, with or without their label, §153), so a visitor reads 24 as the number of
+projects SRCA runs. The line now says where the visitor is in the list and states no number of
+projects. This amends §154's count line bullet and the note at the end of §153 that the count line
+includes the example projects; both carry a note pointing here. Code only: no migration, and no
+change to the schema, the seeds or the settings.
+
+- **"Page {page} of {pages}"** (`impact.projects.position`, "Page 1 of 2"), drawn only when the
+  filter's projects take more than one page, with or without a tag and whatever the example
+  settings. When they all fit on one page there is no count line at all: "Page 1 of 1" says
+  nothing, so the element is left out rather than drawn empty. The element and its class
+  (`.impact-projects__count`) are kept, so its styling holds, and it stays plain text, not a
+  live region (§154 took its `role="status"` off: the whole page loads with it). The page
+  numbers nav under the cards (§154) is unchanged.
+- **No total reaches the page.** `impactData()` no longer hands the view the filter's total or
+  the first and last card's place (`total`, `from`, `to`); the line fills only `{page}` and
+  `{pages}` from the pager. An editor's wording therefore can't bring a total back: a `{count}`
+  typed into it is left showing as "{count}", like any placeholder a page doesn't fill, and
+  never becomes a number. Both placeholders are in the default, so the Website editor's
+  "missing token" warning names either one a draft drops, and the help says to keep both.
+  The declaration also lists the two its page fills (`fills: ['page', 'pages']`, an optional
+  registry field), so Publish warns about any other placeholder a draft holds: "{count} is not
+  something this text can fill in, so visitors would see it exactly as typed." A text without
+  `fills` is not checked, because its page may fill more than its default shows (Home's
+  `{how_many}`); the check is per text, not site-wide. `TOKENS` names them for the editor ("this page’s number", "number of pages"); `{from}` and
+  `{to}`, used only by the retired words, are dropped from it.
+- **Retired** (§49: the declarations are removed, the rows and their history are kept):
+  `impact.projects.count` ("Projects shown: {count}"), `impact.projects.range` ("Showing {from}
+  to {to} of {count} projects") and `impact.projects.range_one` ("Showing project {from} of
+  {count}"). Nothing else printed them.
+- **Nothing else on Our impact states a number of projects**, checked: the tab title and
+  description (`impact.meta.*`: "The people SRCA reaches and the projects it runs across the
+  Solomon Islands."), the social tags, Home's "See all projects" button (`home.outro.see_projects`),
+  the tag chips, and the pager, which shows numbers of pages only. The three headline figures
+  count field data (SRCA's own entries only), never projects. The Admin guide's paragraph on Our
+  impact now names the "Page 2 of 3" line; the README names no count.
+- **Tests.** `tests/helpers/impact.js` gains `projectTotals(doc)`: every place a page states a
+  number of projects ("N projects", "N example projects", "Projects shown", "Showing …", in
+  its text, aria-labels, title, description and social tags). `tests/api/impact-pagination.test.js`:
+  "Page N of M" on every page with and without a tag, past the end and malformed; no count line
+  when the list fits on one page; no page states a number of projects; the line is plain text;
+  the retired keys are undeclared and unprinted; an editor's wording renders with both numbers in
+  either order and a typed `{count}` stays unfilled; the editor warns when either placeholder is
+  dropped, and about a `{count}` the line doesn't fill (never about Home's `{how_many}`); the
+  registry refuses a `fills` that leaves out a placeholder of the default. `tests/api/example-labels-invariants.test.js` (production's set-up: 18 cards, 16 of
+  them example projects) now asserts, with the labels off and on and for every tag, that each
+  page of Our impact says "Page N of M" (or nothing on one page) and states no number of
+  projects, and shows the check reports the old line. `tests/api/content-coverage.test.js` takes
+  `{page}` and `{pages}` as numbers only. `tests/e2e/impact-pagination.spec.js` reads the line as
+  "Page N of M" and finds no count line on a tag that fits on one page.
+  `tests/api/docs.test.js` counts this section.

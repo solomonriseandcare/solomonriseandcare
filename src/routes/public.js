@@ -1101,14 +1101,13 @@ async function impactData(req) {
         }
       : null;
 
+  // No number of projects goes to the page: the count line says only which page this is
+  // (pager.page of pager.pageCount), never the filter's total, which while example
+  // projects are shown would read as SRCA's number of projects (DECISIONS §155).
   return {
     figures,
     cards,
     chips,
-    // The count line: the filter's total, and which of them this page shows.
-    total,
-    from: start + 1,
-    to: start + cards.length,
     pager,
     stories,
   };

@@ -5,7 +5,8 @@
 // the "Results so far" table was removed; since final polish R32 an admin chooses which
 // indicator each figure shows, so they are no longer fixed to one area each), every published
 // project with its tags and a filter by tag, 12 to a page with page numbers under them
-// (DECISIONS §154), then recent stories. The figures are
+// (DECISIONS §154) and a line saying which page this is (never how many projects, §155),
+// then recent stories. The figures are
 // counted from data (v_public_results), never typed; staff change only their words.
 //
 // The shared figure wording is declared once here rather than per page so the owner
@@ -36,44 +37,26 @@ export const blocks = [
   heading({ key: 'impact.projects.heading', page: PAGE, section: PROJECTS, text: 'Our projects' }),
   { key: 'impact.projects.filter_label', page: PAGE, section: PROJECTS, label: 'Name of the tag filter for screen readers', type: 'text', default: 'Filter projects by tag', maxLength: 60, required: true },
   { key: 'impact.projects.all', page: PAGE, section: PROJECTS, label: 'Filter button that shows every project', type: 'text', default: 'All projects', maxLength: 30, required: true },
+  // The count line says where the visitor is in the list and never how many projects it
+  // holds (Julian, 2026-12-03; DECISIONS §155): while example projects are shown beside
+  // SRCA's own, "Showing 1 to 12 of 24 projects" read as SRCA's number of projects. It
+  // is drawn only when the list takes more than one page ("Page 1 of 1" says nothing).
+  // impact.projects.count ("Projects shown: {count}"), impact.projects.range ("Showing
+  // {from} to {to} of {count} projects") and impact.projects.range_one ("Showing project
+  // {from} of {count}") are retired with it: no page prints them, and their rows and
+  // history stay, as §49 keeps retired words.
   {
-    key: 'impact.projects.count',
+    key: 'impact.projects.position',
     page: PAGE,
     section: PROJECTS,
-    label: 'Line saying how many projects the filter shows',
+    label: 'Line above the projects saying which page this is, when they take more than one page',
     type: 'text',
-    default: 'Projects shown: {count}',
+    default: 'Page {page} of {pages}',
     maxLength: 60,
     required: true,
-    help: '{count} is replaced by the number of projects shown. Used when they all fit on one page.',
-  },
-  // The list shows 12 projects a page (Julian, 2026-12-03; DECISIONS §154). When the
-  // filter's projects take more than one page, the count line says which of them this
-  // page shows, and a pager under the cards leads to the others.
-  {
-    key: 'impact.projects.range',
-    page: PAGE,
-    section: PROJECTS,
-    label: 'Line saying which projects this page shows, when they take more than one page',
-    type: 'text',
-    // "to", not an en dash: screen readers at their usual punctuation level do not say
-    // the dash, so "13–24" would be heard as "13 24" (GOV.UK's pager says "to" too).
-    default: 'Showing {from} to {to} of {count} projects',
-    maxLength: 80,
-    required: true,
-    help: '{from} and {to} are replaced by the first and last project on this page, {count} by how many the filter shows in all.',
-  },
-  // The last page can hold a single project: "Showing project 13 of 13", not "13 to 13".
-  {
-    key: 'impact.projects.range_one',
-    page: PAGE,
-    section: PROJECTS,
-    label: 'Line saying which project this page shows, when it shows only one',
-    type: 'text',
-    default: 'Showing project {from} of {count}',
-    maxLength: 80,
-    required: true,
-    help: '{from} is replaced by the project’s place in the list, {count} by how many the filter shows in all.',
+    help: '{page} is replaced by the number of this page, {pages} by how many pages the projects take. Keep both. Not shown when the projects all fit on one page.',
+    // Only these two: a {count} typed here would show as typed, so Publish warns about it.
+    fills: ['page', 'pages'],
   },
   { key: 'impact.projects.pages_label', page: PAGE, section: PROJECTS, label: 'Name of the page numbers under the projects, for screen readers', type: 'text', default: 'Project pages', maxLength: 60, required: true },
   { key: 'impact.projects.previous', page: PAGE, section: PROJECTS, label: 'Link to the previous page of projects', type: 'text', default: 'Previous', maxLength: 30, required: true },

@@ -1,6 +1,7 @@
 // "Mark example projects with an Example label" changes labels and nothing else
 // (Julian, 2026-12-03; DECISIONS §153, with §122 for example projects on the live site,
-// §152 for Accountability's documents and §154 for Our impact's pages of 12).
+// §152 for Accountability's documents, §154 for Our impact's pages of 12 and §155 for
+// its count line, which says the page and never a number of projects).
 //
 // The build session asked for this before it verifies the release. The database is set
 // up as production is: "Show example projects on the website" on, "show example data"
@@ -11,8 +12,9 @@
 //
 // What is proven, labels off and on, against numbers this file writes itself
 // (REAL_TOTALS, REAL_FIGURES), so a check can't agree with a wrong answer by reading it:
-//   (i)   Our impact: the three figures are the real-only ones, and the count line states
-//         how many cards the list shows (every page, 12 a page);
+//   (i)   Our impact: the three figures are the real-only ones; the count line says only
+//         which page of the list this is ("Page 1 of 2"), and no page of the list
+//         states a number of projects anywhere (every page, 12 a page);
 //   (ii)  the headline figures on Home and Our impact are the real-only ones and
 //         Accountability shows none; Home's tour data (#pins-data) is the map API's body,
 //         with the same real and example stops either way; /api/public/results (the
@@ -34,13 +36,14 @@
 // every number a visitor reads, every social tag and the tour's JSON are the same with
 // the labels off and on.
 //
-// The count line (impact.projects.count / .range) counts the cards the list shows, so
-// while "Show example projects on the website" is on it includes the example projects
-// it lists: 18 cards here, "Showing 1 to 12 of 18 projects". That is a count of what the
-// list shows, not one of SRCA's figures, and the switch does not change it; with the
-// labels off it is the one number a visitor reads that includes example projects
-// (recorded for Julian with the integration notes). The tour's stop count works the
-// same way: it counts the stops the tour shows.
+// Our impact's count line used to state how many cards the list shows ("Showing 1 to
+// 12 of 18 projects" here, 16 of them example projects), the one number a visitor read
+// that included example projects. Julian chose on 2026-12-03 (DECISIONS §155) that it
+// says only the page ("Page 1 of 2", nothing when the list fits on one page), so with
+// example projects shown, labels off or on, Our impact states no number of projects at
+// all; countLineProblems below checks every page of the list for one, and "The checks
+// catch an example that counts" shows it reports the old line. The tour's stop count
+// still counts the stops the tour shows.
 //
 // Known caveat: with show_example_data TRUE (local seeds only, never production) the
 // Donate page's featured list includes example projects (donateProjects in
@@ -60,7 +63,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
-import { impactPages } from '../helpers/impact.js';
+import { impactPages, projectTotals } from '../helpers/impact.js';
 import { discoverPages, publicRoutes } from '../e2e/helpers/site-pages.js';
 
 const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
@@ -123,6 +126,24 @@ const withoutScripts = (html) => html.replace(/<script\b[\s\S]*?<\/script>/gi, '
 /** An object's entries in key order, as JSON: two totals compare equal when they hold the same numbers. */
 const sorted = (o) => JSON.stringify(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 const figureNumbers = (d) => d.querySelectorAll('.impact-figure .impact-figure__number').map((n) => n.text.trim());
+
+/**
+ * What is wrong with Our impact's count line, over every page of one filter's list
+ * (empty: all holds). With several pages each page says "Page N of M", in order; with
+ * one page there is no count line; and no page states a number of projects anywhere
+ * (projectTotals: its text, aria-labels, title, description and social tags).
+ * @param {Array<import('node-html-parser').HTMLElement & {path: string}>} pages page 1 first
+ */
+function countLineProblems(pages) {
+  const out = [];
+  for (const [i, p] of pages.entries()) {
+    const line = p.querySelector('.impact-projects__count')?.text.replace(/\s+/g, ' ').trim() ?? null;
+    const want = pages.length > 1 ? `Page ${i + 1} of ${pages.length}` : null;
+    if (line !== want) out.push(`${p.path} says ${line === null ? 'nothing' : `"${line}"`} where it should say ${want === null ? 'nothing' : `"${want}"`}`);
+    for (const t of projectTotals(p)) out.push(`${p.path} states a number of projects: "${t}"`);
+  }
+  return out;
+}
 
 /**
  * One address as a visitor can page through it: Our impact (with or without a tag) is
@@ -197,15 +218,15 @@ async function problems() {
   const accountability = doc((await request.get('/about/accountability').expect(200)).text);
   if (accountability.querySelectorAll('.impact-figure').length) say('figures', 'Accountability shows impact figures');
 
-  // (i) The count line states how many cards the list shows, on every page of it.
+  // (i) The count line says which page of the list this is and no page states a number
+  // of projects, though the list shows the example projects (DECISIONS §155), with
+  // every tag too; the list holds SRCA's own projects.
+  for (const problem of countLineProblems(impact)) say('count line', problem);
+  for (const tag of ctx.tags) for (const problem of countLineProblems(await impactPages(request, { tag }))) say('count line', problem);
   const cards = impact.flatMap((p) => p.querySelectorAll('[data-impact-card] .impact-card__link').map((a) => a.getAttribute('href').replace('/projects/', '')));
-  for (const p of impact) {
-    const line = p.querySelector('.impact-projects__count')?.text.replace(/\s+/g, ' ').trim() ?? '';
-    const total = Number(/(\d+)(?: projects)?$/.exec(line)?.[1]);
-    if (total !== cards.length) say('count line', `${p.path} says "${line}", the list shows ${cards.length} cards`);
-  }
+  if (impact.length !== Math.ceil(cards.length / 12)) say('list', `Our impact's ${cards.length} cards take ${impact.length} pages`);
   const realCards = cards.filter((s) => !ctx.exampleSlugs.includes(s)).sort();
-  if (realCards.join() !== REAL_SLUGS.join()) say('count line', `Our impact lists SRCA's ${realCards}, not ${REAL_SLUGS}`);
+  if (realCards.join() !== REAL_SLUGS.join()) say('list', `Our impact lists SRCA's ${realCards}, not ${REAL_SLUGS}`);
 
   // (ii) The map: Home's #pins-data is the API's body; the real and example stops.
   const pinsBody = (await request.get('/api/public/map-pins').expect(200)).text;
@@ -321,6 +342,12 @@ before(async () => {
     )[0].n,
   );
   assert.ok(ctx.exampleStops >= 10, 'the example projects are stops on the tour');
+  // Our impact's tag filter: the count line is checked on every tag's pages as well.
+  ctx.tags = doc((await request.get('/about/impact').expect(200)).text)
+    .querySelectorAll('.impact-chip[data-tag]')
+    .map((a) => a.getAttribute('data-tag'))
+    .filter(Boolean);
+  assert.ok(ctx.tags.length >= 3, 'Our impact offers the areas of work’s tags');
 
   // Every public page the site links to (the content-coverage crawl), each example
   // project's page, and the Donate and Get involved pages.
@@ -450,6 +477,28 @@ describe('(v) no sitemap; social tags and the share kit never present an example
 describe('the checks catch an example that counts', () => {
   before(() => store(LABELS, false));
 
+  test('the count line check reports a number of projects on Our impact: the old line, and any other', () => {
+    const page = (path, body) => Object.assign(doc(`<!doctype html><html><head><title>Our impact</title></head><body>${body}</body></html>`), { path });
+    const line = (text) => `<p class="impact-projects__count">${text}</p>`;
+    // What Our impact said before DECISIONS §155, with this file's 18 cards.
+    const before155 = countLineProblems([page('/about/impact', line('Showing 1 to 12 of 18 projects')), page('/about/impact?page=2', line('Showing 13 to 18 of 18 projects'))]);
+    assert.ok(before155.some((p) => p.includes('"18 projects"')), before155.join('\n'));
+    assert.ok(before155.some((p) => p.includes('should say "Page 1 of 2"')), before155.join('\n'));
+    for (const [pages, what] of [
+      [[page('/about/impact?tag=education', line('Projects shown: 8'))], 'Projects shown'],
+      [[page('/about/impact?tag=education', `${line('Showing project 8 of 8')}`)], 'Showing project 8'],
+      [[page('/about/impact', `${line('Page 1 of 2')}<p>16 example projects are shown.</p>`), page('/about/impact?page=2', line('Page 2 of 2'))], '16 example projects'],
+      [[page('/about/impact', `${line('Page 1 of 2')}<nav aria-label="24 projects"></nav>`), page('/about/impact?page=2', line('Page 2 of 2'))], '24 projects'],
+      [[page('/about/impact', line('Page 2 of 2')), page('/about/impact?page=2', line('Page 1 of 2'))], 'should say "Page 1 of 2"'],
+    ]) {
+      const found = countLineProblems(pages);
+      assert.ok(found.some((p) => p.includes(what)), `${what}: ${found.join('\n') || 'nothing reported'}`);
+    }
+    // And what the line says now is not reported.
+    assert.deepEqual(countLineProblems([page('/about/impact', line('Page 1 of 2')), page('/about/impact?page=2', line('Page 2 of 2'))]), []);
+    assert.deepEqual(countLineProblems([page('/about/impact?tag=education', '<div class="impact-projects"></div>')]), []);
+  });
+
   test('an example project counted as SRCA’s (its project and entries no longer marked): the totals, figures, offers, map and quarterly checks report it', async () => {
     // Phase 10's Choiseul Bay wash stations: a stop with approved wash station entries.
     const slug = 'hand-washing-stations-choiseul-bay';
@@ -470,14 +519,14 @@ describe('the checks catch an example that counts', () => {
     assert.deepEqual(await problems(), [], 'put back');
   });
 
-  test('SRCA’s real figure marked as an example: the totals, figures, count line, offers, map and quarterly checks report it', async () => {
+  test('SRCA’s real figure marked as an example: the totals, figures, list, offers, map and quarterly checks report it', async () => {
     const real = REAL[0];
     try {
       await db('projects').where({ id: real.id }).update({ is_example: true });
       ctx.exampleSlugs.push(real.slug);
       const found = await problems();
       const kinds = new Set(found.map((p) => p.split(':')[0]));
-      for (const kind of ['totals', 'figures', 'offers', 'map', 'quarterly', 'count line']) assert.ok(kinds.has(kind), `the ${kind} check reports it:\n${found.join('\n')}`);
+      for (const kind of ['totals', 'figures', 'offers', 'map', 'quarterly', 'list']) assert.ok(kinds.has(kind), `the ${kind} check reports it:\n${found.join('\n')}`);
       assert.ok(found.some((p) => /wash_stations_built/.test(p)), 'the 12 wash stations leave the totals');
     } finally {
       ctx.exampleSlugs.pop();

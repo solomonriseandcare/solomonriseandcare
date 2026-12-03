@@ -2,6 +2,9 @@
 // real browser, on a phone (Pixel 7, this file's project) and at desktop size:
 //   * a page number and Next show the next 12 cards and land on the list's top
 //     (#our-work), Previous goes back, the current page is marked;
+//   * the count line says only the page ("Page 2 of 3"; DECISIONS §155), with or
+//     without a tag, and is left out when a tag's projects fit on one page; no page
+//     states a number of projects;
 //   * a tag chip then Next pages through that tag only, and a chip starts at page 1;
 //   * the same with the keyboard alone (Tab and Enter), with a visible focus ring;
 //   * with JavaScript off the same links give the same cards (the server pages);
@@ -15,12 +18,14 @@
 // its area of work's tag, so no tag has more than 12). beforeAll adds 14 published
 // projects tagged Education, so "All" and Education both take more than one page,
 // and afterAll removes them (as sweep-public-views.spec.js does with its two). The
-// totals are read from the page, since other specs in a full run may publish more.
+// number of pages is read from the pager, since other specs in a full run may publish
+// more.
 
 import { test, expect } from '@playwright/test';
 import { parse } from 'node-html-parser';
 import { query, closeDb } from './helpers/db.js';
 import { seriousViolations } from './helpers/axe.js';
+import { projectTotals } from '../helpers/impact.js';
 
 const PREFIX = 'e2e-paging-';
 const ADDED = Array.from({ length: 14 }, (_, i) => ({ slug: `${PREFIX}${String(i + 1).padStart(2, '0')}`, name: `E2E paging ${String(i + 1).padStart(2, '0')}` }));
@@ -69,15 +74,18 @@ const cardNames = (page) => page.locator('#our-work [data-impact-card] .content-
 const pager = (page) => page.getByRole('navigation', { name: 'Project pages' });
 const countLine = (page) => page.locator('.impact-projects__count');
 
-/** The total the count line states ("Showing 1 to 12 of 30 projects" → 30). */
-async function totalOf(page) {
-  const m = /of (\d+)(?: projects)?$/.exec((await countLine(page).innerText()).trim());
-  expect(m, 'the count line states the total').toBeTruthy();
-  return Number(m[1]);
+/** How many pages the list takes: the last number in the pager. */
+async function pagesOf(page) {
+  const last = Number(await pager(page).locator('.impact-pager__pages [data-cms-data]').last().textContent());
+  expect(last, 'the pager ends with the last page').toBeGreaterThan(1);
+  return last;
 }
 
-/** What the count line says for cards `from` to `to` of `total` (one card: no range). */
-const rangeLine = (from, to, total) => (from === to ? `Showing project ${from} of ${total}` : `Showing ${from} to ${to} of ${total} projects`);
+/** What the count line says on page `n` of `pages` (Julian, 2026-12-03; DECISIONS §155). */
+const positionLine = (n, pages) => `Page ${n} of ${pages}`;
+
+/** Every number of projects the page states, as the API tests read it (tests/helpers/impact.js). */
+const totalsOn = async (page) => projectTotals(parse(await page.content()));
 
 /** The path, query and hash of the page now, e.g. "/about/impact?page=2#our-work". */
 const where = (page) => {
@@ -115,9 +123,9 @@ function pagingTests() {
   test('a page number and Next show the next 12 projects at the top of the list; Previous goes back', async ({ page }) => {
     await page.goto('/about/impact#our-work');
     await expect(cards(page)).toHaveCount(12);
-    const total = await totalOf(page);
-    expect(total).toBeGreaterThan(12);
-    await expect(countLine(page)).toHaveText(rangeLine(1, 12, total));
+    const pages = await pagesOf(page);
+    await expect(countLine(page)).toHaveText(positionLine(1, pages));
+    expect(await totalsOn(page), 'no number of projects on the page').toEqual([]);
     const first = await cardNames(page);
     await expect(pager(page)).toBeVisible();
     await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 1');
@@ -128,7 +136,8 @@ function pagingTests() {
     expect(second.length).toBeGreaterThan(0);
     expect(second.length).toBeLessThanOrEqual(12);
     expect(second.filter((n) => first.includes(n)), 'no card of page 1 again').toEqual([]);
-    await expect(countLine(page)).toHaveText(rangeLine(13, 12 + second.length, total));
+    await expect(countLine(page)).toHaveText(positionLine(2, pages));
+    expect(await totalsOn(page), 'no number of projects on page 2').toEqual([]);
     // The link landed on the list: its heading is on screen.
     await expect(page.locator('#impact-projects-heading')).toBeInViewport();
 
@@ -144,8 +153,8 @@ function pagingTests() {
     await page.goto('/about/impact?page=2#our-work');
     await follow(page, page.locator('.impact-chip[data-tag="education"]'), '/about/impact?tag=education#our-work', 1);
     await expect(cards(page)).toHaveCount(12);
-    const total = await totalOf(page);
-    expect(total).toBeGreaterThan(12);
+    const pages = await pagesOf(page);
+    await expect(countLine(page)).toHaveText(positionLine(1, pages));
     await expect(page.locator('.impact-chip[data-tag="education"]')).toHaveAttribute('aria-current', 'true');
     const first = await cardNames(page);
 
@@ -155,10 +164,23 @@ function pagingTests() {
     for (const tags of await cards(page).evaluateAll((els) => els.map((e) => e.dataset.tags))) {
       expect(tags.split(' ')).toContain('education');
     }
-    await expect(countLine(page)).toHaveText(rangeLine(13, 12 + second.length, total));
+    await expect(countLine(page)).toHaveText(positionLine(2, pages));
+    expect(await totalsOn(page), 'no number of projects on the tag’s page 2').toEqual([]);
 
     // "All projects" goes back to page 1 of everything.
     await follow(page, page.locator('.impact-chip[data-tag=""]'), '/about/impact#our-work', 1);
+  });
+
+  test('a tag whose projects fit on one page has no count line and no pager', async ({ page }) => {
+    // Job creation: a handful of the demo's example projects, well under 12.
+    await page.goto('/about/impact#our-work');
+    await follow(page, page.locator('.impact-chip[data-tag="job-creation"]'), '/about/impact?tag=job-creation#our-work');
+    const shown = await cards(page).count();
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThanOrEqual(12);
+    await expect(pager(page)).toHaveCount(0);
+    await expect(countLine(page)).toHaveCount(0);
+    expect(await totalsOn(page), 'no number of projects').toEqual([]);
   });
 }
 
