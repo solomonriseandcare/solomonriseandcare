@@ -5,7 +5,7 @@ Branch `admin-field-redesign` (pushed; not merged to `main` or `srca-v1`). Built
 sweep (design consistency, code and black-box security, bot resistance, functional tests, loose
 code), then the build session's verification fixes (`bfix/*`, merged 2026-12-02 morning), then
 Julian's 2026-12-02 request (several check-ins per project, picture framing; `feat/checkins` and
-`feat/framing`). Every decision is in `docs/DECISIONS.md` §64–§100 and §139; §65, §93, §94, §95, §96 and
+`feat/framing`). Every decision is in `docs/DECISIONS.md` §64–§139; §65, §93, §94, §95, §96 and
 §97 list the defaults chosen while Julian was asleep, and §100 those of his request (§139 its review fixes). Admin help: `docs/ADMIN_GUIDE.md`; old addresses:
 `docs/ADMIN_NAVIGATION.md`.
 

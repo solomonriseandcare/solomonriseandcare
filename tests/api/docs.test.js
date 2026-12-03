@@ -496,15 +496,11 @@ describe('the final polish documents', () => {
     assert.match(threat, /No social media scripts/);
   });
 
-  // <!-- verify at integration --> The privacy page's words are the email lane's
-  // (src/content/pages/privacy.js, R15) and docs/PRIVACY_POLICY.md's "Policy text" must equal
-  // them word for word (tests/api/public-pages.test.js), so both change together at
-  // integration. Until privacy.js names Anthropic this test is skipped; once it does, the
-  // policy draft must too. Integration removes the skip.
+  // The privacy page's words are the email lane's (src/content/pages/privacy.js, R15) and
+  // docs/PRIVACY_POLICY.md's "Policy text" must equal them word for word
+  // (tests/api/public-pages.test.js); both name Anthropic (checked at integration).
   const privacyPage = read('src/content/pages/privacy.js');
-  test('R52: the privacy policy and the privacy page name Anthropic', {
-    skip: !privacyPage.includes('Anthropic') && 'waits for the email lane’s privacy page (R15)',
-  }, () => {
+  test('R52: the privacy policy and the privacy page name Anthropic', () => {
     assert.match(privacyPage, /Anthropic/);
     assert.match(read('docs/PRIVACY_POLICY.md'), /Anthropic/);
   });
