@@ -613,6 +613,28 @@ describe('a sent one-time check-in when the project\'s start moves', () => {
     assert.deepEqual(await upcomingOf(rule2.id), weeklyFrom(first));
   });
 
+  test('a sent one-time check-in more than ten years after a start moved that far back can still be renamed, on the page and the Data screen', async () => {
+    const id = await addViaPage(people.editor, [
+      { name: 'Monthly update', type: 'entry', every: 'month', startOn: daysFrom(today, -70) },
+      { name: 'Opening', type: 'entry', every: 'once', startOn: daysFrom(today, -60) },
+    ]);
+    const rule = await ruleNamed(id, 'Opening');
+    const [c] = await checkinsOf(rule.id);
+    await sendEntry(id, c.id);
+    // A one-digit year typo: the start moves 3,700 days before the sent day.
+    await dataEdit(id, { startDate: daysFrom(today, -3760) });
+    const kept = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([kept.start_date, kept.first_due_offset_days], [daysFrom(today, -70), 10], 'past the ten-year offset limit: it keeps its own start');
+
+    const rows = await savedRows(id);
+    const res = await saveViaPage(people.editor, id, rows.map((r) => (r.name === 'Opening' ? { ...r, name: 'Opening day' } : r)));
+    assert.equal(res.status, 303, errorBox(res));
+    await checkins.updateProjectRule(rule.id, { name: 'Opening visit' }, { user: people.adminUser });
+    const after = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([after.name, after.start_date, after.first_due_offset_days], ['Opening visit', daysFrom(today, -70), 10]);
+    assert.deepEqual((await checkinsOf(rule.id)).map((x) => [x.id, x.due_date]), [[c.id, daysFrom(today, -60)]]);
+  });
+
   test('the Data screen says which check-ins keep their own "Counts from"', async () => {
     const { TABLES_BY_NAME } = await import('../../src/admin/tables.js');
     const col = TABLES_BY_NAME.get('project_checkin_rules').columns.find((x) => x.name === 'start_date');

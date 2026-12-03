@@ -1136,7 +1136,15 @@ function backOnProjectStart(current, fields, project) {
       field: 'firstDueOffsetDays',
     });
   }
-  return { start_date: project.start_date, first_due_offset_days: daysBetween(project.start_date, day) };
+  const offset = daysBetween(project.start_date, day);
+  // Offsets are 0..3650 (the column's check). A one-time check-in more than ten years
+  // after a start moved that far back keeps its own start, as followProjectStart left it,
+  // so a rename still saves; a repeating one there is refused like the page refuses it.
+  if (offset > 3650) {
+    if (fields.schedule === 'once') return {};
+    throw new HttpError(422, 'invalid_input', 'Choose a day within ten years of the project’s start.', { field: 'firstDueOffsetDays' });
+  }
+  return { start_date: project.start_date, first_due_offset_days: offset };
 }
 
 async function updateProjectRuleIn(t, ruleId, input, { expectedUpdatedAt } = {}) {

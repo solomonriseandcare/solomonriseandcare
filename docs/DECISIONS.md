@@ -6421,6 +6421,9 @@ review and was corrected, then merged into `verify-main-fixes`.
 - A repeating check-in made one-time for today keeps today's repeating check-in on its
   earlier version, so workers may see two due today.
 - Data → Tables has none of these refusals.
+- Offsets stop at 3,650 days, so a one-time check-in more than ten years after a start
+  moved that far back (a year typo) keeps its own start and can still be renamed; a
+  repeating one there is refused ("Choose a day within ten years of the project’s start.").
 - A skipped or never-asked one-time check-in carried to a moved start stays unasked, as
   on `13156e9`; moving a skipped one to today or later asks it again.
 
