@@ -13,7 +13,8 @@
 //   - Field entries: received in the period; "approved" is their status now, "sent
 //     back" means sent back at least once (report.needs_changes in the audit log, or
 //     waiting for changes now). The loader's baseline entries (client_app_version
-//     'srca-program-data') are not field work and are left out.
+//     'srca-program-data') are not field work and are left out, and nor are admins'
+//     adjustments (entry_type 'adjustment', DECISIONS §158: corrections, not entries).
 //   - On time: of a worker's entries that answered a To do item (a check-in), the share
 //     made on the phone on or before that check-in's last day (due date + window).
 //   - Project progress: today's goal or "ongoing" reading (v_project_goal_progress), not
@@ -188,7 +189,7 @@ export async function rangeWindow(period, { now = new Date(), clock: given } = {
       // examples are shown). With nothing at all, it is just today.
       `select least(
          (select min((submitted_at at time zone ?)::date) from inquiries where not is_spam and (srca_show_example_data() or not is_example)),
-         (select min((fr.received_at at time zone ?)::date) from field_reports fr where ${examples('fr')} and fr.client_app_version is distinct from 'srca-program-data' and ${onLiveProject('fr')}),
+         (select min((fr.received_at at time zone ?)::date) from field_reports fr where ${examples('fr')} and fr.client_app_version is distinct from 'srca-program-data' and fr.entry_type <> 'adjustment' and ${onLiveProject('fr')}),
          (select min(day) from page_view_counts))::text as first`,
       [tz, tz],
     );
@@ -401,6 +402,7 @@ const ENTRIES_CTE = `
        and fr.status <> 'withdrawn'
        and ${examples('fr')}
        and fr.client_app_version is distinct from 'srca-program-data'
+       and fr.entry_type <> 'adjustment'
        and ${onLiveProject('fr')}
   ),
   sb as (
@@ -484,6 +486,7 @@ export async function entriesTotal(since, until) {
     .andWhereNot('fr.status', 'withdrawn')
     .andWhereRaw(examples('fr'))
     .andWhereRaw("fr.client_app_version is distinct from 'srca-program-data'")
+    .andWhereNot('fr.entry_type', 'adjustment')
     .andWhereRaw(onLiveProject('fr'))
     .first(db.raw('count(*)::int as n'));
   return row?.n ?? 0;

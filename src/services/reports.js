@@ -79,6 +79,7 @@ import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
 import { ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
+import { checkAdjustmentChange } from './adjustments.js';
 import { dateTimeFormat } from '../admin/format.js';
 
 // ---------------------------------------------------------------------------------
@@ -987,6 +988,14 @@ export async function approveEntry(id, input, opts = {}) {
     assertVersion(r, p.expectedVersion);
     await assertNoOpenConflict(trx, reportId);
     await assertProjectNotDeleted(trx, r.project_id);
+    // An adjustment's take-off must not take the project below 0 once approved
+    // (DECISIONS §158), counted again here under the project lock.
+    if (r.entry_type === 'adjustment') {
+      const v = await trx('field_metric_values').where({ report_id: reportId }).first('metric_definition_id', 'value');
+      if (v) {
+        await checkAdjustmentChange(trx, { reportId, projectId: r.project_id, metricId: Number(v.metric_definition_id), value: Number(v.value), appliesTo: r.visit_date });
+      }
+    }
 
     // The same check-in covered by more than one entry (§9.7): the reviewer chooses
     // which entry completes it. Unless told otherwise, an approved entry that already
@@ -1438,8 +1447,9 @@ export async function removalMetricIds(ids, conn = db) {
  * @param {object} r the locked field_reports row
  * @param {Record<string, number>} metrics the edit's numbers (no empty ones)
  * @param {string|null} note the edit's note
+ * @param {string} visitDate the edit's date (an adjustment's "Applies to")
  */
-async function checkSigns(trx, r, metrics, note) {
+async function checkSigns(trx, r, metrics, note, visitDate) {
   const entries = Object.entries(metrics);
   const fail = (field, message) => {
     throw new HttpError(422, 'invalid_number', message, { field, fields: { [field]: message } });
@@ -1448,6 +1458,14 @@ async function checkSigns(trx, r, metrics, note) {
     if (entries.length !== 1) fail(entries[1] ? `metric-${entries[1][0]}` : 'note', 'An adjustment holds exactly one number.');
     if (entries[0][1] === 0) fail(`metric-${entries[0][0]}`, 'An adjustment cannot be 0. Withdraw it instead.');
     if (!note || note.trim().length < 10) fail('note', 'Write the reason for the adjustment (at least 10 characters).');
+    // The same rules as making one (services/adjustments.js): the same indicator, still
+    // adjustable, and the project not taken below 0 by the new number or date.
+    const [metricId, value] = [Number(entries[0][0]), entries[0][1]];
+    const stored = await trx('field_metric_values').where({ report_id: r.id }).first('metric_definition_id');
+    if (stored && Number(stored.metric_definition_id) !== metricId) {
+      fail(`metric-${metricId}`, 'An adjustment stays on its indicator. Withdraw it and make a new one instead.');
+    }
+    await checkAdjustmentChange(trx, { reportId: r.id, projectId: r.project_id, metricId, value, appliesTo: visitDate, editing: true });
     return;
   }
   const minus = entries.filter(([, v]) => v < 0).map(([id]) => Number(id));
@@ -1491,7 +1509,7 @@ export async function staffEdit(id, input, opts = {}) {
     const metrics = Object.fromEntries(Object.entries(p.metrics).filter(([, v]) => v != null).sort(([a], [b]) => Number(a) - Number(b)));
     const after = { ...before, visitDate: p.visitDate, note: p.note, metrics };
     if (sameSnapshot(before, after)) return { changed: false, version: r.version };
-    await checkSigns(trx, r, metrics, p.note);
+    await checkSigns(trx, r, metrics, p.note, p.visitDate);
 
     await keepOriginal(trx, r);
     const version = r.version + 1;

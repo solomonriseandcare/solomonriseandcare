@@ -30,7 +30,7 @@
 
 import { Router } from 'express';
 import { ZodError, z } from 'zod';
-import { requireCan } from '../../middleware/auth.js';
+import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import { STATUS_LABELS, getEntry, mayApproveOwn, rejectEntry, removalMetricIds, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
@@ -279,10 +279,24 @@ function editAllowed(req, entry) {
   return null;
 }
 
+// Correcting an adjustment changes a number like the Adjust screen does, so it needs a
+// recent sign-in code too (requireRecentMfa, as routes/admin/adjustments.js). True when
+// the request may go on; otherwise the guard has already answered (the /mfa redirect).
+const recentMfa = requireRecentMfa();
+function adjustmentMfaOk(req, res, entry) {
+  if (!entry.isAdjustment) return true;
+  let ok = false;
+  recentMfa(req, res, () => {
+    ok = true;
+  });
+  return ok;
+}
+
 // GET /entries/:id/edit (entries.review): the correction form, or back with the reason.
 router.get('/entries/:id/edit', canReview, async (req, res) => {
   const entry = await openEntry(req, res);
   if (!entry) return undefined;
+  if (!adjustmentMfaOk(req, res, entry)) return undefined;
   const refusal = editAllowed(req, entry);
   if (refusal) {
     flash(req, 'info', refusal);
@@ -296,6 +310,7 @@ router.get('/entries/:id/edit', canReview, async (req, res) => {
 router.post('/entries/:id/edit', canReview, async (req, res) => {
   const entry = await openEntry(req, res);
   if (!entry) return undefined;
+  if (!adjustmentMfaOk(req, res, entry)) return undefined;
   // The number boxes are named metric-<definition id>; empty strings mean "remove".
   const metrics = {};
   for (const [k, v] of Object.entries(req.body ?? {})) {

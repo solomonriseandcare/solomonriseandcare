@@ -18,10 +18,12 @@
 //
 // Below 0: the project's approved total for the indicator (all time, and within the
 // month, quarter or year of the "Applies to" date when the indicator has a period),
-// including approved adjustments and field removals, must not go below 0. The check runs
-// in the same transaction as the insert, under a lock on the project row (FOR NO KEY
-// UPDATE, the lock order of staffEdit: one project at a time), so two adjustments made
-// at once can't each pass on the same total.
+// including approved adjustments and field removals, must not go below 0. A take-off
+// still waiting for review (or sent back) already counts against the total, so two
+// waiting take-offs can't each pass on the same total. The check runs under a lock on
+// the project row (FOR NO KEY UPDATE, one project at a time) when an adjustment is made,
+// and again when one is approved (approveEntry) or corrected (staffEdit), through
+// checkAdjustmentChange below.
 //
 // Who calls it: src/routes/admin/adjustments.js (the "Adjust an indicator" form and its
 // live preview). Tables written: field_reports, field_metric_values, audit_log
@@ -140,9 +142,12 @@ async function liveProject(conn, projectId, { lock = false } = {}) {
  * The approved totals an adjustment changes: the project's and SRCA's (live projects,
  * example ones only while shown), all time and within the period of `appliesTo` when
  * the indicator has one. Approved adjustments and field removals are included, so the
- * figures are what the website adds up (before its floor at 0).
+ * figures are what the website adds up (before its floor at 0). The project's totals
+ * also take off every take-off still waiting (pending_review or needs_changes), so a
+ * waiting take-off reserves its amount; `excludeReportId` leaves out the adjustment
+ * being approved or corrected (its own old value).
  */
-async function approvedTotals(conn, { metric, projectId, appliesTo }) {
+async function approvedTotals(conn, { metric, projectId, appliesTo, excludeReportId = null }) {
   const step = PERIOD_STEP[metric.period];
   let from = null;
   let to = null;
@@ -161,13 +166,16 @@ async function approvedTotals(conn, { metric, projectId, appliesTo }) {
   const { rows } = await conn.raw(
     `select coalesce(sum(v.value) filter (where fr.project_id = ?), 0)::text as project_all,
             coalesce(sum(v.value) filter (where fr.project_id = ? and ${inPeriod}), 0)::text as project_period,
-            coalesce(sum(v.value) filter (where srca_show_example_data() or not (p.is_example or fr.is_example)), 0)::text as srca_all,
-            coalesce(sum(v.value) filter (where (srca_show_example_data() or not (p.is_example or fr.is_example)) and ${inPeriod}), 0)::text as srca_period
+            coalesce(sum(v.value) filter (where fr.status = 'approved' and (srca_show_example_data() or not (p.is_example or fr.is_example))), 0)::text as srca_all,
+            coalesce(sum(v.value) filter (where fr.status = 'approved' and (srca_show_example_data() or not (p.is_example or fr.is_example)) and ${inPeriod}), 0)::text as srca_period
        from field_metric_values v
        join field_reports fr on fr.id = v.report_id
        join projects p on p.id = fr.project_id
-      where v.metric_definition_id = ? and fr.status = 'approved' and ${liveProjectSql('p')}`,
-    [projectId, projectId, ...periodBindings, ...periodBindings, metric.id],
+      where v.metric_definition_id = ? and ${liveProjectSql('p')}
+        and fr.id is distinct from ?::uuid
+        and (fr.status = 'approved'
+             or (fr.entry_type = 'adjustment' and fr.status in ('pending_review', 'needs_changes') and v.value < 0 and fr.project_id = ?))`,
+    [projectId, projectId, ...periodBindings, ...periodBindings, metric.id, excludeReportId, projectId],
   );
   const r = rows[0];
   return {
@@ -293,4 +301,39 @@ export async function createAdjustment(input, opts = {}) {
     );
     return { id: report.id, value, projectId: Number(project.id), metricId: metric.id };
   });
+}
+
+/**
+ * The below-0 rule again for an adjustment that already exists, under a lock on its
+ * project: when it is approved (approveEntry: only a take-off can lower the total) and
+ * when it is corrected (staffEdit: the new number and "Applies to" date; the indicator
+ * must still be adjustable and must not change). Its own current value is left out of
+ * the totals. Throws the form's 422 refusal (field `metric-<id>`).
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {{reportId: string, projectId: number|string, metricId: number, value: number, appliesTo: string, editing?: boolean}} p
+ */
+export async function checkAdjustmentChange(trx, { reportId, projectId, metricId, value, appliesTo, editing = false }) {
+  const field = `metric-${metricId}`;
+  const relabel = (err) => {
+    if (err instanceof HttpError && err.status === 422) {
+      throw new HttpError(422, err.code, err.message, { field, fields: { [field]: err.message } });
+    }
+    throw err;
+  };
+  let metric;
+  if (editing) {
+    metric = await adjustableIndicator(metricId, trx).catch(relabel);
+  } else {
+    if (!(value < 0)) return;
+    metric = await metricBasics(metricId, trx);
+  }
+  await trx('projects').where({ id: projectId }).forNoKeyUpdate().first('id');
+  const project = await trx('projects as p')
+    .leftJoin('business_profiles as bp', 'bp.project_id', 'p.id')
+    .leftJoin('business_profile_versions as bpv', 'bpv.id', trx.raw('coalesce(bp.draft_version_id, bp.published_version_id)'))
+    .where('p.id', projectId)
+    .first('p.id', trx.raw('coalesce(bpv.name, p.name) as name'));
+  const totals = await approvedTotals(trx, { metric, projectId, appliesTo, excludeReportId: reportId });
+  const refusal = belowZero({ metric, project, value, totals });
+  if (refusal) relabel(refusal);
 }

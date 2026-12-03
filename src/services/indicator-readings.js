@@ -252,23 +252,27 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
     // With a project or area filter, an indicator none of those projects uses is not listed.
     if (narrowed && !rs.length && !gs.length && !ts.length) continue;
 
-    const now = floor0(combine(m, rs.map((r) => projectReading(m, r, 'now')), rs.flatMap((r) => (r.all_values ?? []).map(Number))));
-    const beforeRows = rs.filter((r) => r.before_count > 0);
-    const before = combine(m, beforeRows.map((r) => projectReading(m, r, 'before')), beforeRows.flatMap((r) => (r.before_values ?? []).map(Number)));
+    // Each project's reading is floored at 0 before the readings are combined, and a
+    // project with only adjustments (no entry) has no reading, as on the website
+    // (v_public_results, DECISIONS §158 R3): the total is the sum of what the projects show.
+    const counted = rs.filter((r) => r.entries > 0);
+    const now = combine(m, counted.map((r) => floor0(projectReading(m, r, 'now'))), counted.flatMap((r) => (r.all_values ?? []).map(Number)));
+    const beforeRows = counted.filter((r) => r.before_count > 0);
+    const before = combine(m, beforeRows.map((r) => floor0(projectReading(m, r, 'before'))), beforeRows.flatMap((r) => (r.before_values ?? []).map(Number)));
     const adds = d.aggregation === 'sum' && !m.percent;
     let inPeriod;
-    if (adds) inPeriod = round(rs.reduce((a, r) => a + (num(r.sum_period) ?? 0), 0));
+    if (adds) inPeriod = round(counted.reduce((a, r) => a + (num(r.sum_period) ?? 0), 0));
     else inPeriod = now === null ? null : round(now - (before ?? 0), m.percent ? 1 : 4);
     const targets = gs.map((g) => num(g.goal_target));
     const target = targets.length ? combine({ ...m, aggregation: d.aggregation === 'max' ? 'max' : 'sum' }, targets) : null;
     // How far the goal projects are: their own readings against their targets (a
     // project without this goal adds to Now but not to the goal).
     const goalIds = new Set(gs.map((g) => Number(g.id)));
-    const goalRows = rs.filter((r) => goalIds.has(Number(r.project_id)));
-    const goalNow = floor0(combine(m, goalRows.map((r) => projectReading(m, r, 'now')), goalRows.flatMap((r) => (r.all_values ?? []).map(Number))));
+    const goalRows = counted.filter((r) => goalIds.has(Number(r.project_id)));
+    const goalNow = combine(m, goalRows.map((r) => floor0(projectReading(m, r, 'now'))), goalRows.flatMap((r) => (r.all_values ?? []).map(Number)));
     const asOf = rs.reduce((a, r) => (r.as_of > a ? r.as_of : a), '') || null;
 
-    const perProject = new Map(rs.map((r) => [Number(r.project_id), { reading: floor0(projectReading(m, r, 'now')), asOf: r.as_of, entries: r.entries }]));
+    const perProject = new Map(rs.map((r) => [Number(r.project_id), { reading: r.entries > 0 ? floor0(projectReading(m, r, 'now')) : null, asOf: r.as_of, entries: r.entries }]));
     for (const pid of [...gs.map((g) => Number(g.id)), ...ts]) if (!perProject.has(pid)) perProject.set(pid, { reading: null, asOf: null, entries: 0 });
     const projectRows = [...perProject.entries()]
       .map(([pid, v]) => {

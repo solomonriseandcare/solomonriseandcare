@@ -326,6 +326,72 @@ describe('correcting an adjustment', () => {
   });
 });
 
+describe('review fixes: the below-0 rule holds for waiting take-offs, approval and corrections', () => {
+  test('a waiting take-off reserves its amount: a second take-off of the full total is refused', async () => {
+    const m = await indicator();
+    await approvedValue(m.id, 10);
+    const first = await adjustments.createAdjustment({ metricId: m.id, ...good({ amount: '10' }) }, { user: admin.user });
+    await assert.rejects(adjustments.createAdjustment({ metricId: m.id, ...good({ amount: '10' }) }, { user: admin2.user }), { status: 422, code: 'below_zero' });
+    // An Add still passes, and the first take-off can still be approved.
+    await adjustments.createAdjustment({ metricId: m.id, ...good({ direction: 'add', amount: '1' }) }, { user: admin2.user });
+    await reports.approveEntry(first.id, { expectedVersion: 1 }, { user: admin2.user });
+    assert.equal((await db('field_reports').where({ id: first.id }).first()).status, 'approved');
+  });
+
+  test('approving a take-off checks below 0 again', async () => {
+    const m = await indicator();
+    const entryId = await approvedValue(m.id, 10);
+    const { id } = await adjustments.createAdjustment({ metricId: m.id, ...good({ amount: '8' }) }, { user: admin.user });
+    // The field entry is corrected down after the take-off was made.
+    await reports.staffEdit(entryId, { expectedVersion: 1, visitDate: '2026-11-02', note: null, metrics: { [m.id]: '5' } }, { user: admin.user });
+    await assert.rejects(reports.approveEntry(id, { expectedVersion: 1 }, { user: admin2.user }), { status: 422, code: 'below_zero' });
+    assert.equal((await db('field_reports').where({ id }).first()).status, 'pending_review');
+  });
+
+  test('correcting an adjustment checks below 0, keeps its indicator and refuses a removed one', async () => {
+    const m = await indicator();
+    const other = await indicator();
+    await approvedValue(m.id, 6);
+    await approvedValue(other.id, 1000);
+    const { id } = await adjustments.createAdjustment({ metricId: m.id, ...good({ amount: '1' }) }, { user: admin.user });
+    await reports.approveEntry(id, { expectedVersion: 1 }, { user: admin.user });
+    const edit = (metricsIn, visitDate = '2026-11-15') => reports.staffEdit(id, { expectedVersion: 1, visitDate, note: good().reason, metrics: metricsIn }, { user: admin2.user });
+    await assert.rejects(edit({ [m.id]: '-600' }), { status: 422, code: 'below_zero', message: /below 0 \(it has 6\)/ });
+    await assert.rejects(edit({ [other.id]: '-600' }), { status: 422, message: /stays on its indicator/ });
+    // Its own old value is left out: taking off all 6 is allowed.
+    assert.equal((await edit({ [m.id]: '-6' })).changed, true);
+    await db('metric_definitions').where({ id: m.id }).update({ retired_at: new Date() });
+    await assert.rejects(reports.staffEdit(id, { expectedVersion: 2, visitDate: '2026-11-15', note: good().reason, metrics: { [m.id]: '-5' } }, { user: admin2.user }), {
+      status: 422,
+      message: /was removed/,
+    });
+  });
+
+  test('correcting an adjustment needs a recent sign-in code', async () => {
+    const m = await indicator();
+    await approvedValue(m.id, 6);
+    const { id } = await adjustments.createAdjustment({ metricId: m.id, ...good({ amount: '1' }) }, { user: admin.user });
+    const stale = await session(['admin']);
+    await db('session').whereRaw("sess->>'userId' = ?", [String(stale.id)]).update({ sess: db.raw("jsonb_set(sess::jsonb, '{mfaAt}', to_jsonb(?::bigint))::json", [Date.now() - 60 * 60 * 1000]) });
+    const res = await page(stale, `/admin/entries/${id}/edit`).expect(303);
+    assert.match(res.headers.location, /^\/mfa\?next=/);
+    const post = await form(stale, `/admin/entries/${id}/edit`, { expectedVersion: '1', visitDate: '2026-11-15', note: good().reason, [`metric-${m.id}`]: '-600' }).expect(303);
+    assert.match(post.headers.location, /^\/mfa\?next=/);
+    assert.equal(Number((await db('field_metric_values').where({ report_id: id }).first()).value), -1);
+  });
+
+  test('an indicator with removals below 0 must stay added up', async () => {
+    const m = await indicator();
+    await db('metric_definitions').where({ id: m.id }).update({ allows_removals: true });
+    await approvedValue(m.id, 10);
+    await approvedValue(m.id, -2);
+    await assert.rejects(
+      metrics.updateIndicator(m.id, { label: m.label, unit: 'people', definitionText: 'How many people SRCA counted, in SRCA’s own words.', aggregation: 'max' }, { user: admin.user }),
+      { status: 422, code: 'has_removals' },
+    );
+  });
+});
+
 describe('the "Field workers can record removals" switch', () => {
   test('offered for an added-up, non-percent indicator; turning it on keeps approval; leaving add up turns it off', async () => {
     const m = await indicator();

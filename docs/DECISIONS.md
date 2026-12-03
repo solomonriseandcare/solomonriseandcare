@@ -8465,17 +8465,24 @@ after it; `server.js` refuses to start without it), and field app 2.2.3.
   a live preview shows the project's figure and SRCA's total before and after. An adjustment
   that would take the project's approved total below 0 (all time, and in the indicator's
   month, quarter or year containing the date) is refused, checked under a lock on the
-  project. It is a `field_reports` row (`pending_review`, made by the admin) with one signed
+  project; a take-off still waiting or sent back already counts against that total, and the
+  check runs again when an adjustment is approved and when it is corrected ("Correct a field
+  entry" keeps it on its indicator, refuses a removed or example one and asks for a recent
+  sign-in code, as the Adjust screen does). It is a `field_reports` row (`pending_review`, made by the admin) with one signed
   number, audited as `report.adjust`, and goes through Review like any entry: badge
   "Adjustment", the signed number ("−6 people"), the reason and who made it. While an
   indicator has an adjustment waiting, sent back or approved it cannot stop being added up or
-  become a percent (422 `has_adjustments`).
+  become a percent (422 `has_adjustments`), nor while a minus number from the field is
+  (422 `has_removals`).
 - **How figures count them.** Approved adjustments add their signed value into Sum figures
   (public, project, pillar, goal progress, business figures, Data → Indicators, exports).
   They never set an "As of" date, the newest period, a project's "Last update" or its entry
   count, and are never picked as a Latest or Highest value; a monthly, quarterly or yearly
   figure counts one only when its date is in that period. A figure made only of adjustments
-  has no value, and every Sum is floored at 0. The website does not label them. The views
+  has no value, and every figure is floored at 0: each project's figure first, so a project
+  below 0 adds 0 (not its minus) to Our impact, the area of work and Data → Indicators, and
+  a project with only adjustments adds nothing. Insights does not count adjustments as
+  entries. The website does not label them. The views
   keep their columns and tell adjustments apart by `field_reports.entry_type`. Exports list
   them with Kind "Adjustment" and the reason in Notes.
 - **Field removals.** On an indicator's page, **Field workers can record removals (minus

@@ -21,7 +21,10 @@
 -- a column with a default, a CHECK every existing row satisfies, a widened CHECK, a
 -- trigger that refuses only what the old app already refuses (a number below 0), and
 -- views with the same columns. With no adjustment and no minus number in the database
--- every view returns exactly the rows it did.
+-- every view returns exactly the rows it did. Once an adjustment or a minus number
+-- exists, rolling the app back past this release is not data-safe: the older server
+-- sends adjustments (with their staff-only reason) to phones and refuses 2.2.3 phones'
+-- removals. docs/RUNBOOK.md, "Deploy and roll back", says what to do first.
 --
 -- What changes (every difference to db/schema.sql):
 --   1. metric_definitions.allows_removals boolean not null default false, and the
@@ -452,11 +455,15 @@ select
 from ranked;
 
 create or replace view v_public_results as
-with totals as (
+with per_project as (
+  -- Each project's share first (DECISIONS §158 R3): its signed sum is floored at 0
+  -- before it joins the total, as its own project figure is, and a project with only
+  -- adjustments (no entry) adds nothing, as it has no project figure.
   select
     e.metric_definition_id,
+    e.project_id,
     sum(e.value) as sum_value,
-    avg(e.value) as avg_value,
+    count(*) as value_count,
     max(e.value) as max_value,
     max(e.visit_date) filter (where r.entry_type <> 'adjustment') as as_of_date,
     min(e.result_period_start) as period_start,
@@ -467,8 +474,21 @@ with totals as (
   join field_reports r on r.id = e.report_id
   where e.counts_in_public_result
     and (srca_show_example_data() or not e.is_example)  -- real-only totals (final polish D7)
-  group by e.metric_definition_id
+  group by e.metric_definition_id, e.project_id
   having count(*) filter (where r.entry_type <> 'adjustment') > 0
+),
+totals as (
+  select
+    metric_definition_id,
+    sum(greatest(sum_value, 0)) as sum_value,
+    sum(sum_value) / sum(value_count) as avg_value,
+    max(max_value) as max_value,
+    max(as_of_date) as as_of_date,
+    min(period_start) as period_start,
+    sum(source_report_count)::int as source_report_count,
+    bool_or(includes_example) as includes_example
+  from per_project
+  group by metric_definition_id
 )
 select
   m.id as metric_definition_id,
@@ -484,7 +504,7 @@ select
   m.pillar_id,
   m.pillar_key,
   case
-    when m.aggregation = 'max' then t.max_value
+    when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
     when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
     else t.sum_value
@@ -528,7 +548,7 @@ select
   m.pillar_id,
   m.pillar_key,
   case
-    when m.aggregation = 'max' then t.max_value
+    when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
     when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
     else t.sum_value
@@ -588,12 +608,14 @@ from in_period
 where aggregation <> 'max' or (not is_adjustment and value = top_value);
 
 create or replace view v_pillar_results as
-with totals as (
+with per_project as (
+  -- Each project's share first, floored at 0, as in v_public_results (DECISIONS §158 R3).
   select
     e.pillar_id,
     e.metric_definition_id,
+    e.project_id,
     sum(e.value) as sum_value,
-    avg(e.value) as avg_value,
+    count(*) as value_count,
     max(e.value) as max_value,
     max(e.visit_date) filter (where r.entry_type <> 'adjustment') as as_of_date,
     min(e.period_start) as period_start,
@@ -602,8 +624,22 @@ with totals as (
   from v_pillar_metric_entries e
   join field_reports r on r.id = e.report_id
   where srca_show_example_data() or not e.is_example
-  group by e.pillar_id, e.metric_definition_id
+  group by e.pillar_id, e.metric_definition_id, e.project_id
   having count(*) filter (where r.entry_type <> 'adjustment') > 0
+),
+totals as (
+  select
+    pillar_id,
+    metric_definition_id,
+    sum(greatest(sum_value, 0)) as sum_value,
+    sum(sum_value) / sum(value_count) as avg_value,
+    max(max_value) as max_value,
+    max(as_of_date) as as_of_date,
+    min(period_start) as period_start,
+    sum(source_report_count)::int as source_report_count,
+    bool_or(includes_example) as includes_example
+  from per_project
+  group by pillar_id, metric_definition_id
 )
 select
   t.pillar_id,
@@ -619,7 +655,7 @@ select
   m.period,
   m.pillar_key,  -- null: these metrics have no pillar of their own
   case
-    when m.aggregation = 'max' then t.max_value
+    when m.aggregation = 'max' then greatest(t.max_value, 0)  -- never below 0 (R3)
     when m.is_percent          then trim_scale(round(t.avg_value, 1))
     when t.sum_value < 0       then 0  -- never below 0 (DECISIONS §158 R3)
     else t.sum_value

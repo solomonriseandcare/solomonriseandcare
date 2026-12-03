@@ -238,6 +238,35 @@ steps of its own:
   Then open Projects → Recently deleted and restore or review any project that
   received entries during the rollback before its 30 days run out.
 
+Rolling back past **indicator adjustments and field removals** (DECISIONS §158, the
+2026-12-05 migration) is safe only while no adjustment and no minus number exists. The
+older server knows neither: its field bootstrap sends adjustments to every field worker
+assigned to the project (with the staff-only reason in the note and the signed number),
+and its number rule (`min(0)`) refuses a 2.2.3 phone's queued "Removed / lost" post or
+"Fix and resend" with a minus number (422), which the phone then parks as an error.
+The migrated database itself needs no change. **Before rolling back**, in the new
+version's admin (if it is up):
+
+- Withdraw or reject every adjustment that is not already withdrawn or rejected. List
+  them from the VPC tab with `srca_ro`:
+
+  ```bash
+  srca_ro -c "select id, project_id, status, visit_date from field_reports
+               where entry_type = 'adjustment' and status not in ('withdrawn', 'rejected')"
+  ```
+
+  The figures they corrected go back to the uncorrected totals until the roll-forward;
+  make them again afterwards.
+- Untick **Field workers can record removals** on every indicator that has it
+  (`select id, key from metric_definitions where allows_removals`). Approved minus
+  numbers stay and still count; the old views add them like any number.
+- Tell field staff: a "Removed / lost" number waiting on a phone will be refused and
+  shown as an error until the new version is back. They should not delete it; after the
+  roll-forward, **Fix and resend** sends it.
+
+If the new admin is down, roll back anyway and do the first two steps in the database
+with an admin, or accept that phones see the adjustments until the roll-forward.
+
 **Restoring the database from the snapshot** is the last resort, only if a migration
 damaged data: `infra/README.md` step (k), "Database restore". It restores the snapshot
 taken before the migration to a new instance and points the app at it, after rolling
@@ -495,7 +524,9 @@ together, at a quiet hour.
       migration") **before** deploying: the new version refuses to start without
       `metric_definitions.allows_removals` and the trigger `field_metric_values_sign_rules`.
       It is one short transaction (2 s `lock_timeout`) and leaves every public view's rows as
-      they were, so the running version keeps working on it. Then deploy and run the
+      they were, so the running version keeps working on it (until the first adjustment or
+      removal: rolling back after that needs the steps in "Deploy and roll back" above,
+      "Rolling back past indicator adjustments"). Then deploy and run the
       post-deploy check above; phones move from field app 2.2.2 to 2.2.3 on their next open.
       No indicator allows removals until an admin ticks **Field workers can record removals**
       on its page. Afterwards set `DEPLOYED_REF` in `tests/e2e/field-update-2-2.spec.js` to

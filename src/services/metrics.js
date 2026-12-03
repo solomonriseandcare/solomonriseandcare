@@ -127,18 +127,23 @@ export const canTakeMinus = (m) => m.aggregation === 'sum' && !isPercentUnit(m.u
  * DECISIONS §158 / spec §5.5: an indicator with adjustments still in play (waiting,
  * sent back or approved) can't stop being added up or become a percentage, since an
  * adjustment only means something on a running total. Withdraw or reject them first.
+ * The same holds for a field worker's minus number ("Removed / lost") still in play: a
+ * latest or highest reading below 0 would mean nothing.
  */
 async function assertNoAdjustmentsIfLeavingSum(trx, row, next) {
   if (!canTakeMinus(row) || canTakeMinus({ aggregation: next.aggregation ?? row.aggregation, unit: next.unit ?? row.unit })) return;
-  const has = await trx('field_metric_values as v')
-    .join('field_reports as fr', 'fr.id', 'v.report_id')
-    .where('v.metric_definition_id', row.id)
-    .where('fr.entry_type', 'adjustment')
-    .whereIn('fr.status', ['pending_review', 'needs_changes', 'approved'])
-    .first('fr.id');
-  if (has) {
-    throw new HttpError(422, 'has_adjustments', 'This indicator has adjustments, so it must stay added up and not a percentage. Withdraw or reject them first.', {
-      field: next.aggregation !== row.aggregation ? 'aggregation' : 'unit',
+  const inPlay = () =>
+    trx('field_metric_values as v')
+      .join('field_reports as fr', 'fr.id', 'v.report_id')
+      .where('v.metric_definition_id', row.id)
+      .whereIn('fr.status', ['pending_review', 'needs_changes', 'approved']);
+  const field = next.aggregation !== row.aggregation ? 'aggregation' : 'unit';
+  if (await inPlay().where('fr.entry_type', 'adjustment').first('fr.id')) {
+    throw new HttpError(422, 'has_adjustments', 'This indicator has adjustments, so it must stay added up and not a percentage. Withdraw or reject them first.', { field });
+  }
+  if (await inPlay().where('v.value', '<', 0).first('fr.id')) {
+    throw new HttpError(422, 'has_removals', 'This indicator has entries with numbers removed (below 0), so it must stay added up and not a percentage. Correct, withdraw or reject them first.', {
+      field,
     });
   }
 }

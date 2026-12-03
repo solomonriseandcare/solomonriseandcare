@@ -37,6 +37,7 @@ const readings = await import('../../src/services/indicator-readings.js');
 const { goalProgressFor } = await import('../../src/services/progress.js');
 const exportsSvc = await import('../../src/services/exports.js');
 const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
+const insights = await import('../../src/services/insights.js');
 
 const su = new pg.Client({ connectionString: Object.assign(new URL(process.env.DB_ADMIN_URL), { pathname: `/${dbName}` }).toString() });
 await su.connect();
@@ -313,5 +314,67 @@ describe('goal progress (progress.js) and downloads (exports.js)', () => {
     assert.equal(a.approved_entries, 2);
     assert.equal(a.last_update, '2026-06-15');
     assert.equal(Number(out.find((row) => Number(row.id) === p.c).metric_totals[String(m.floor)]), 0);
+  });
+});
+
+describe('review fixes: every project floored before the total (R3), adjustments are not entries', () => {
+  test('a project below 0 adds 0 to Our impact and the area of work, not its minus', async () => {
+    m.split = await metric('split', { removals: true });
+    await entry(p.a, '2026-05-10', { split: 5 });
+    await entry(p.a, '2026-05-11', { split: -10 });
+    await entry(p.b, '2026-05-12', { split: 20 });
+    assert.equal((await projectResult(p.a, 'split')).value, 0);
+    assert.equal((await projectResult(p.b, 'split')).value, 20);
+    assert.equal((await publicResult('split')).value, 20);
+    assert.equal((await pillarResult('split')).value, 20);
+    const x = rowOf(await readings.indicatorReadings(ALL), 'split');
+    assert.equal(x.now, 20);
+    assert.equal(x.projects.find((pr) => pr.id === p.a).reading, 0);
+  });
+
+  test('a project with only adjustments adds nothing anywhere', async () => {
+    m.adjOnlyA = await metric('adjonlya');
+    await adjustment(p.a, '2026-05-01', 'adjOnlyA', -7);
+    await entry(p.b, '2026-05-12', { adjOnlyA: 20 });
+    assert.equal(await projectResult(p.a, 'adjOnlyA'), null);
+    assert.equal((await publicResult('adjOnlyA')).value, 20);
+    assert.equal((await pillarResult('adjOnlyA')).value, 20);
+    const x = rowOf(await readings.indicatorReadings(ALL), 'adjOnlyA');
+    assert.equal(x.now, 20);
+    assert.equal(x.projects.find((pr) => pr.id === p.a).reading, null);
+  });
+
+  test('a minus number left on a Latest or Highest indicator is floored at 0', async () => {
+    m.negLatest = await metric('neglatest', { aggregation: 'latest' });
+    m.negMax = await metric('negmax', { aggregation: 'max' });
+    await entry(p.b, '2026-05-12', { negLatest: 7 });
+    // Planted with the sign trigger off, as an old "Removed / lost" left behind would be.
+    await su.query('begin');
+    await su.query('alter table field_metric_values disable trigger field_metric_values_sign_rules');
+    const id = randomUUID();
+    await su.query(
+      `insert into field_reports (id, project_id, entry_type, submitted_by, device_created_at, visit_date, gps_status, client_app_version, status, reviewed_by, reviewed_at)
+       values ($1, $2, 'visit', $3, now(), '2026-05-15', 'skipped', 'test', 'approved', $4, now())`,
+      [id, p.a, field.id, admin.id],
+    );
+    await su.query('insert into field_metric_values (report_id, metric_definition_id, value) values ($1, $2, -2), ($1, $3, -2)', [id, m.negLatest, m.negMax]);
+    await su.query('alter table field_metric_values enable trigger field_metric_values_sign_rules');
+    await su.query('commit');
+    assert.equal((await projectResult(p.a, 'negLatest')).value, 0);
+    assert.equal((await publicResult('negLatest')).value, 7);
+    assert.equal((await projectResult(p.a, 'negMax')).value, 0);
+    assert.equal((await publicResult('negMax')).value, 0);
+  });
+
+  test('Insights counts no adjustment as an entry, nor its admin as a field worker', async () => {
+    const since = new Date(Date.now() - 60 * 60 * 1000);
+    const until = new Date(Date.now() + 60 * 60 * 1000);
+    const before = await insights.entriesTotal(since, until);
+    m.insight = await metric('insight');
+    await adjustment(p.a, '2026-05-01', 'insight', 3);
+    assert.equal(await insights.entriesTotal(since, until), before);
+    const win = { since, until, tz: 'Pacific/Guadalcanal', monthlyBucket: 'day', from: '2026-01-01', to: '2026-01-01' };
+    const workers = await insights.fieldWorkers(win);
+    assert.equal(workers.find((w) => w.userId === Number(admin.id)), undefined);
   });
 });
