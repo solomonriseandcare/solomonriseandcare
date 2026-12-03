@@ -74,7 +74,7 @@ function ckFields(rows) {
     if (r.remove) out[`ckRemove-${n}`] = '1';
     if (r.inds) {
       out[`ckIndSent-${n}`] = '1';
-      out[`ckIndMode-${n}`] = r.inds === 'all' ? 'all' : 'pick';
+      out[`ckIndMode-${n}`] = r.indMode ?? (r.inds === 'all' ? 'all' : 'pick');
       if (Array.isArray(r.inds)) out[`ckInd-${n}`] = r.inds.map(String);
     }
   });
@@ -354,7 +354,7 @@ describe('editing keeps the past', () => {
     const shown = await page(people.editor, `/admin/projects/${id}`).expect(200);
     // R21: the photo is its Photos needed field now; the rest is named.
     // Its own numbers are its indicator picker's choice now (per-check-in indicators).
-    assert.match(shown.text, /id="ckIndPick-2" name="ckIndMode-2" value="pick" checked/);
+    assert.match(shown.text, /name="ckIndMode-2" value="auto"/);
     assert.match(shown.text, new RegExp(`id="ckInd-2-${attendance.id}" name="ckInd-2" value="${attendance.id}" checked`));
     assert.match(shown.text, /id="ckPhotos-2" name="ckPhotos-2" type="number"[^>]*value="1"/);
     assert.match(shown.text, /Also asks for people served\./);
@@ -581,9 +581,12 @@ describe('indicators for each check-in', () => {
     assert.deepEqual(await ownList(a.id), [att]);
     assert.deepEqual(await ownList(b.id), []);
     const shown = await page(people.admin, `/admin/projects/${id}`).expect(200);
-    assert.match(shown.text, /id="ckIndPick-1" name="ckIndMode-1" value="pick" checked/);
+    // Checkboxes only (no All / Only these radios): an "all" check-in has every box ticked.
+    assert.doesNotMatch(shown.text, /type="radio"[^>]*name="ckIndMode-/);
     assert.match(shown.text, new RegExp(`id="ckInd-1-${att}" name="ckInd-1" value="${att}" checked`));
-    assert.match(shown.text, /id="ckIndAll-2" name="ckIndMode-2" value="all" checked/);
+    assert.match(shown.text, new RegExp(`id="ckInd-1-${served}" name="ckInd-1" value="${served}">`));
+    assert.match(shown.text, new RegExp(`id="ckInd-2-${att}" name="ckInd-2" value="${att}" checked`));
+    assert.match(shown.text, new RegExp(`id="ckInd-2-${served}" name="ckInd-2" value="${served}" checked`));
 
     // Switching the first to All and the second to people served only.
     const rows = await savedRows(id);
@@ -621,7 +624,9 @@ describe('indicators for each check-in', () => {
     const [now] = await activeRules(id);
     assert.equal(now.entry_type, 'visit');
     assert.deepEqual(await ownList(now.id), [served]);
-    assert.match((await page(people.admin, `/admin/projects/${id}`).expect(200)).text, /id="ckIndPick-1" name="ckIndMode-1" value="pick" checked/);
+    const back = (await page(people.admin, `/admin/projects/${id}`).expect(200)).text;
+    assert.match(back, new RegExp(`id="ckInd-1-${served}" name="ckInd-1" value="${served}" checked`));
+    assert.match(back, new RegExp(`id="ckInd-1-${att}" name="ckInd-1" value="${att}">`));
   });
 
   test('"Only these" needs at least one, and only indicators ticked in What workers report', async () => {
@@ -639,5 +644,32 @@ describe('indicators for each check-in', () => {
     });
     assert.equal(stray.status, 422);
     assert.match(stray.text, /Choose indicators ticked in What workers report/);
+  });
+
+  test('checkbox-only picker (auto): every box ticked saves as all, fewer as that list, none is refused', async () => {
+    const [att, served] = [await metric('attendance'), await metric('people_served')];
+    const start = daysFrom(today, -70);
+    const inds = { indicatorsSent: '1', ind: [String(att), String(served)] };
+    const id = await addViaPage(
+      people.admin,
+      [
+        { name: 'Everything', type: 'entry', every: 'month', startOn: start, inds: [att, served], indMode: 'auto' },
+        { name: 'Attendance only', type: 'entry', every: 'month', startOn: start, inds: [att], indMode: 'auto' },
+      ],
+      inds,
+    );
+    const [a, b] = await activeRules(id);
+    assert.deepEqual(await ownList(a.id), []);
+    assert.deepEqual(await ownList(b.id), [att]);
+    const none = await form(people.admin, '/admin/projects', {
+      ...basics(inds),
+      ...ckFields([{ name: 'Nothing ticked', type: 'entry', every: 'month', startOn: start, inds: [], indMode: 'auto' }]),
+    });
+    assert.equal(none.status, 422);
+    assert.match(none.text, /Tick at least one indicator for this check-in/);
+    // A project with no indicators yet: nothing to tick, so it is "all".
+    const bare = await addViaPage(people.admin, [{ name: 'No numbers yet', type: 'entry', every: 'month', startOn: start, inds: [], indMode: 'auto' }], { indicatorsSent: '1' });
+    const [c] = await activeRules(bare);
+    assert.deepEqual(await ownList(c.id), []);
   });
 });

@@ -8461,3 +8461,26 @@ every indicator the project tracks that is approved for the public site.
 - **Not changed:** organisation-wide totals (Our impact, Our work pillar results, the
   headline figures) still count every approved public indicator, and a project's goal
   progress still uses its goal indicator. Switching those too is a separate decision.
+
+## 159. Check-in indicators are just checkboxes; a new indicator saves inline (Julian, 2026-12-03)
+
+Julian asked on 2026-12-03 that the project page drop the All / Only these radio buttons
+for a check-in's indicators, and that "+ Add a new indicator" have its own Save and Cancel
+right in What workers report, updating the list without reloading the page.
+
+- **Check-in indicators:** each Entry check-in shows only checkboxes, the indicators
+  ticked in What workers report, all ticked by default. The page posts
+  `ckIndMode-<n>=auto`; `saveProjectCheckins` (services/checkins.js) treats every offered
+  (on the project, not retired) indicator ticked as "all" (no own list, so indicators added
+  later are asked for too) and fewer as that list. None ticked is refused ("Tick at least
+  one indicator for this check-in."), except while the project has no indicators at all.
+  While every box on a row is ticked, ticking another indicator in What workers report
+  ticks it on that row too. A page loaded before this still posts `all` / `pick`, which
+  work as before. No schema change; field app unchanged.
+- **Inline new indicator:** **Save indicator** posts JSON to
+  `POST /admin/projects/indicators/add` (metrics.edit; `createIndicator`, so a name that
+  exists gives that one back) and adds the row to the list, ticked, plus a box on every
+  check-in. The project keeps it once the page is saved, like any tick. **Cancel** clears
+  and closes the box. Enter in its fields saves the indicator, not the project. Without
+  JavaScript the old path stays: the fields go with the page's Save. "Add another" is
+  hidden with JavaScript (one at a time).

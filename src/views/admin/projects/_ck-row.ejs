@@ -101,7 +101,7 @@
       </div>
       <% } %>
     </div>
-<%# Per-check-in indicators (2026-12-03): an Entry check-in asks for all the numbers in What workers report, or only the ones ticked here. The page's script hides it for a Story, and lists only the indicators ticked in What workers report. -%>
+<%# Per-check-in indicators (2026-12-03): an Entry check-in asks for the numbers ticked here, from those ticked in What workers report. Just checkboxes, no All / Only these choice: every box ticked is saved as "all" (ckIndMode=auto; services/checkins.js), so an indicator added to What workers report later is asked for too. The page's script hides it for a Story, and lists only the indicators ticked in What workers report. -%>
     <% if (!r.finished && !blank) {
       const pick = r.indicators ? !r.indicators.all : (r.metricIds ?? []).length > 0;
       const chosen = new Set((r.indicators ? r.indicators.ids : r.metricIds ?? []).map(String));
@@ -110,13 +110,10 @@
     <fieldset class="proj-ck__inds" data-ck-inds-field<%= r.type === 'story' ? ' hidden' : '' %><%- err('ckInd') ? ` aria-describedby="ckInd-${n}-error"` : '' %>>
       <legend class="field__label">Indicators for this check-in</legend>
       <input type="hidden" name="ckIndSent-<%= n %>" value="1">
-      <div class="proj-ck__ind-modes">
-        <label class="proj-ck__ind-mode"><input type="radio" id="ckIndAll-<%= n %>" name="ckIndMode-<%= n %>" value="all"<%= pick ? '' : ' checked' %> data-ck-ind-mode> All in What workers report</label>
-        <label class="proj-ck__ind-mode"><input type="radio" id="ckIndPick-<%= n %>" name="ckIndMode-<%= n %>" value="pick"<%= pick ? ' checked' : '' %> data-ck-ind-mode> Only these</label>
-      </div>
+      <input type="hidden" name="ckIndMode-<%= n %>" value="auto">
       <div class="proj-ck__ind-list" id="ckInd-<%= n %>" data-ck-ind-list>
         <% for (const i of inds ?? []) { const id = String(i.id); %>
-        <label class="proj-ck__ind" data-ck-ind-opt data-metric-id="<%= id %>"<%= onProj.size && !onProj.has(id) && !chosen.has(id) ? ' hidden' : '' %>><input type="checkbox" id="ckInd-<%= n %>-<%= id %>" name="ckInd-<%= n %>" value="<%= id %>"<%= chosen.has(id) ? ' checked' : '' %>> <%= i.label %> <span class="muted">(<%= i.unit %>)</span></label>
+        <label class="proj-ck__ind" data-ck-ind-opt data-metric-id="<%= id %>"<%= onProj.size && !onProj.has(id) && !chosen.has(id) ? ' hidden' : '' %>><input type="checkbox" id="ckInd-<%= n %>-<%= id %>" name="ckInd-<%= n %>" value="<%= id %>"<%= !pick || chosen.has(id) ? ' checked' : '' %>> <%= i.label %> <span class="muted">(<%= i.unit %>)</span></label>
         <% } %>
         <p class="muted proj-ck__ind-none" data-ck-ind-none hidden>Tick indicators in What workers report first.</p>
       </div>

@@ -46,6 +46,7 @@
 // win over the area's display rules).
 
 import { wireFraming } from './framing.js';
+import { adminFetch } from './shell.js';
 
 /** querySelectorAll as a real array (so .map, .find and .filter work). */
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -314,7 +315,8 @@ function initTags(form) {
  */
 function initIndicators(form) {
   const goal = form.querySelector('[data-goal-metric]');
-  const rows = $$('[data-ind-row]', form);
+  const list = form.querySelector('[data-indicators]');
+  const rows = () => $$('[data-ind-row]', form);
   // Required follows "use it" (see above). check.disabled stays false on a read-only
   // page (the disabled fieldset does not set the property), so this only reacts to a
   // checkbox the page itself disabled.
@@ -331,47 +333,182 @@ function initIndicators(form) {
   const syncGoal = () => {
     if (!goal) return;
     const chosen = goal.value;
-    const ticked = rows.map((r) => r.querySelector('[data-ind-check]')).filter((c) => c?.checked);
+    const ticked = rows().map((r) => r.querySelector('[data-ind-check]')).filter((c) => c?.checked);
     const keep = goal.querySelector('option[value=""]');
     goal.replaceChildren(keep ?? Object.assign(document.createElement('option'), { value: '', textContent: 'Choose an indicator…' }));
     for (const c of ticked) {
       goal.append(Object.assign(document.createElement('option'), { value: c.value, textContent: `${c.dataset.label} (${c.dataset.unit})`, selected: c.value === chosen }));
     }
   };
-  for (const row of rows) {
+  const wireRow = (row) => {
     syncRow(row);
     row.querySelector('[data-ind-check]')?.addEventListener('change', () => {
       syncRow(row);
       syncGoal();
       syncCheckinIndicators(form);
     });
-  }
+  };
+  for (const row of rows()) wireRow(row);
 
+  // "+ Add a new indicator" (2026-12-03): its own Save indicator / Cancel. Save creates
+  // the indicator at once and adds it to the list above, ticked (the project keeps it
+  // when the page is saved); Cancel clears the fields and closes the box. Without
+  // JavaScript the fields go with the page's Save instead.
   const box = form.querySelector('[data-new-indicators]');
-  const addRow = box?.querySelector('[data-add-ind-row]');
   const holder = box?.querySelector('[data-new-ind-rows]');
-  if (addRow && holder) {
-    addRow.hidden = false;
-    addRow.addEventListener('click', () => {
-      const n = holder.querySelectorAll('[data-new-ind-row]').length + 1;
-      if (n > 10) return;
-      // A copy of the first row, renumbered: each input's name and id end in -n, and
-      // each label's for= follows, so labels stay tied to their fields.
-      const copy = holder.querySelector('[data-new-ind-row]').cloneNode(true);
-      for (const el of copy.querySelectorAll('input, select')) {
-        const base = el.name.replace(/-\d+$/, '');
-        el.name = `${base}-${n}`;
-        el.id = `${base}-${n}`;
-        if (el.type === 'checkbox') el.checked = false;
-        else if (el.tagName === 'SELECT') el.selectedIndex = 0;
-        else el.value = '';
-      }
-      for (const label of copy.querySelectorAll('label[for]')) label.htmlFor = label.htmlFor.replace(/-\d+$/, `-${n}`);
-      holder.append(copy);
-      copy.querySelector('input')?.focus();
-      if (n >= 10) addRow.hidden = true;
+  const actions = box?.querySelector('[data-new-ind-actions]');
+  if (!box || !holder || !actions || !list) return;
+  actions.hidden = false;
+  const addAnother = box.querySelector('[data-add-ind-row]');
+  if (addAnother) addAnother.hidden = true;
+  const when = box.querySelector('[data-new-ind-when]');
+  if (when) when.textContent = '';
+  const error = box.querySelector('[data-new-ind-error]');
+  const saveBtn = actions.querySelector('[data-new-ind-save]');
+  const cancelBtn = actions.querySelector('[data-new-ind-cancel]');
+  const summary = box.querySelector('summary');
+  const live = Object.assign(document.createElement('p'), { className: 'visually-hidden' });
+  live.setAttribute('role', 'status');
+  box.after(live);
+  const say = (text) => {
+    live.textContent = '';
+    requestAnimationFrame(() => {
+      live.textContent = text;
     });
-  }
+  };
+  const showError = (text) => {
+    if (!error) return;
+    error.textContent = text;
+    error.hidden = !text;
+  };
+  // Back to one empty row (extra rows come only from a refused no-JavaScript Save).
+  const clear = () => {
+    const all = $$('[data-new-ind-row]', holder);
+    for (const extra of all.slice(1)) holder.removeChild(extra);
+    for (const el of all[0]?.querySelectorAll('input, select') ?? []) {
+      if (el.type === 'checkbox') el.checked = false;
+      else if (el.tagName === 'SELECT') el.selectedIndex = 0;
+      else el.value = '';
+    }
+    showError('');
+  };
+
+  // A row like the server draws (_sec-indicators.ejs), text placed with textContent.
+  const drawRow = (ind, required) => {
+    const id = String(ind.id);
+    const row = Object.assign(document.createElement('div'), { className: 'proj-ind is-just-added' });
+    row.dataset.indRow = '';
+    const check = Object.assign(document.createElement('input'), { className: 'proj-ind__check', type: 'checkbox', id: `ind-${id}`, name: 'ind', value: id, checked: true });
+    check.dataset.indCheck = '';
+    check.dataset.label = ind.label;
+    check.dataset.unit = ind.unit;
+    const label = Object.assign(document.createElement('label'), { className: 'proj-ind__label', htmlFor: `ind-${id}` });
+    label.append(Object.assign(document.createElement('span'), { className: 'proj-ind__name', textContent: ind.label }), ' ', Object.assign(document.createElement('span'), { className: 'muted', textContent: `(${ind.unit})` }));
+    const sw = (name, text, on, data) => {
+      const wrap = Object.assign(document.createElement('span'), { className: 'switch-row proj-ind__req' });
+      const input = Object.assign(document.createElement('input'), { className: 'switch', type: 'checkbox', id: `${name}-${id}`, name, value: id, checked: on });
+      input.setAttribute('role', 'switch');
+      input.dataset[data] = '';
+      const lab = Object.assign(document.createElement('label'), { htmlFor: `${name}-${id}`, textContent: text });
+      lab.append(Object.assign(document.createElement('span'), { className: 'visually-hidden', textContent: `: ${ind.label}` }));
+      wrap.append(input, lab);
+      return { wrap, input };
+    };
+    const req = sw('req', 'Required', required, 'indRequired');
+    const web = sw('web', 'On website', true, 'indWebsite');
+    row.append(check, label, req.wrap, web.wrap);
+    if (!ind.publicOk) {
+      web.input.setAttribute('aria-describedby', `web-note-${id}`);
+      row.append(Object.assign(document.createElement('span'), { className: 'muted proj-ind__note', id: `web-note-${id}`, textContent: 'Not approved for the public site yet' }));
+    }
+    return row;
+  };
+
+  // The check-ins' indicator lists (and the template for new check-ins) offer it too.
+  const offerToCheckins = (ind) => {
+    const id = String(ind.id);
+    const lists = [...form.querySelectorAll('[data-ck-ind-list]')];
+    const tpl = form.querySelector('[data-ck-template]');
+    if (tpl) lists.push(...tpl.content.querySelectorAll('[data-ck-ind-list]'));
+    for (const l of lists) {
+      if (l.querySelector(`[data-ck-ind-opt][data-metric-id="${id}"]`)) continue;
+      const n = l.id.replace(/^ckInd-/, '');
+      const opt = Object.assign(document.createElement('label'), { className: 'proj-ck__ind', hidden: true });
+      opt.dataset.ckIndOpt = '';
+      opt.dataset.metricId = id;
+      const input = Object.assign(document.createElement('input'), { type: 'checkbox', id: `ckInd-${n}-${id}`, name: `ckInd-${n}`, value: id });
+      opt.append(input, ` ${ind.label} `, Object.assign(document.createElement('span'), { className: 'muted', textContent: `(${ind.unit})` }));
+      l.insertBefore(opt, l.querySelector('[data-ck-ind-none]'));
+    }
+  };
+
+  let busy = false;
+  const save = async () => {
+    if (busy) return;
+    const entries = $$('[data-new-ind-row]', holder)
+      .map((r) => ({
+        label: r.querySelector('[name^="newIndLabel-"]')?.value.trim() ?? '',
+        unit: r.querySelector('[name^="newIndUnit-"]')?.value.trim() ?? '',
+        counting: r.querySelector('[name^="newIndCount-"]')?.value ?? '',
+        required: Boolean(r.querySelector('[name^="newIndReq-"]')?.checked),
+      }))
+      .filter((x) => x.label || x.unit);
+    if (!entries.length) {
+      showError('Give the indicator a name.');
+      holder.querySelector('input')?.focus();
+      return;
+    }
+    busy = true;
+    saveBtn.disabled = true;
+    showError('');
+    const added = [];
+    try {
+      for (const entry of entries) {
+        const ind = await adminFetch('/admin/projects/indicators/add', { method: 'POST', body: { label: entry.label, unit: entry.unit, counting: entry.counting } });
+        let row = rows().find((r) => r.querySelector('[data-ind-check]')?.value === String(ind.id));
+        if (row) {
+          row.querySelector('[data-ind-check]').checked = true;
+          syncRow(row);
+          if (entry.required) row.querySelector('[data-ind-required]').checked = true;
+        } else {
+          row = drawRow(ind, entry.required);
+          const empty = list.querySelector(':scope > p.muted');
+          if (empty) empty.hidden = true;
+          list.append(row);
+          wireRow(row);
+          offerToCheckins(ind);
+        }
+        added.push({ ind, row });
+      }
+    } catch (err) {
+      showError(err?.message || 'That did not work. Please try again.');
+    } finally {
+      busy = false;
+      saveBtn.disabled = false;
+    }
+    if (!added.length) return;
+    syncGoal();
+    syncCheckinIndicators(form);
+    clear();
+    box.open = false;
+    added.at(-1).row.querySelector('[data-ind-check]')?.focus();
+    const names = added.map((a) => `“${a.ind.label}”`).join(', ');
+    say(`${names} added and ticked. Save the project to keep it on this project.`);
+    form.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  saveBtn?.addEventListener('click', save);
+  // Enter in the new indicator's fields saves it, not the whole project.
+  holder.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.matches('input:not([type="checkbox"])')) {
+      ev.preventDefault();
+      save();
+    }
+  });
+  cancelBtn?.addEventListener('click', () => {
+    clear();
+    box.open = false;
+    summary?.focus();
+  });
 }
 
 // ---------------------------------------------------------------------------------
@@ -499,16 +636,8 @@ function initCheckins(form) {
     const removedNote = row.querySelector('[data-ck-removed-note]');
     const photosField = row.querySelector('[data-ck-photos-field]');
     const indsField = row.querySelector('[data-ck-inds-field]');
-    // Per-check-in indicators (2026-12-03): the list shows for "Only these", and
-    // offers the indicators ticked in What workers report (syncCheckinIndicators).
-    const syncInds = () => {
-      if (!indsField) return;
-      const pick = indsField.querySelector('[data-ck-ind-mode][value="pick"]')?.checked;
-      const list = indsField.querySelector('[data-ck-ind-list]');
-      if (list) list.hidden = !pick;
-    };
-    for (const radio of indsField?.querySelectorAll('[data-ck-ind-mode]') ?? []) radio.addEventListener('change', syncInds);
-    syncInds();
+    // Per-check-in indicators (2026-12-03): just checkboxes, offering the indicators
+    // ticked in What workers report (syncCheckinIndicators).
     syncCheckinIndicators(form);
     const sync = () => {
       if (!type || !every) return;
@@ -769,9 +898,11 @@ if (form) {
 }
 
 /**
- * Per-check-in indicators (2026-12-03): each Entry check-in's "Only these" list offers
- * the indicators ticked in What workers report. One unticked there is hidden and its
- * box disabled (so it is not sent); "Tick indicators … first" shows when none is left.
+ * Per-check-in indicators (2026-12-03): each Entry check-in's checkboxes offer the
+ * indicators ticked in What workers report. One unticked there is hidden and its box
+ * disabled (so it is not sent); "Tick indicators … first" shows when none is left. A
+ * check-in whose offered boxes were all ticked ("all") gets a newly offered one ticked
+ * too, so adding an indicator to the project asks for it everywhere by default.
  * @param {HTMLFormElement} form the project form
  */
 function syncCheckinIndicators(form) {
@@ -779,10 +910,14 @@ function syncCheckinIndicators(form) {
   const ticked = new Set([...form.querySelectorAll('[data-ind-check]')].filter((c) => c.checked).map((c) => c.value));
   for (const list of form.querySelectorAll('[data-ck-ind-list]')) {
     let shown = 0;
-    for (const opt of list.querySelectorAll('[data-ck-ind-opt]')) {
+    const opts = [...list.querySelectorAll('[data-ck-ind-opt]')];
+    const offered = opts.filter((o) => !o.hidden).map((o) => o.querySelector('input'));
+    const wasAll = offered.every((b) => b?.checked);
+    for (const opt of opts) {
       const on = ticked.has(opt.dataset.metricId);
-      opt.hidden = !on;
       const box = opt.querySelector('input');
+      if (on && opt.hidden && wasAll && box) box.checked = true;
+      opt.hidden = !on;
       if (box) box.disabled = !on;
       if (on) shown += 1;
     }
