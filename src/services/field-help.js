@@ -282,16 +282,26 @@ const draftSchema = z.string().max(DRAFT_MAX, 'A reply is at most 5,000 characte
 /**
  * Keep `user`'s unsent reply to a message (R24: "If typed a reply and not sent, save
  * the draft"). Only its author ever reads it. An empty (or blank) body deletes it.
- * @returns {Promise<{saved: boolean, deleted: boolean}>}
+ * `afterReplyId` is the newest reply the author's page showed: if they have replied
+ * since, this save arrived late (an autosave in flight when Send reply was pressed) and
+ * is not kept, so a sent reply never comes back as a draft (`replied: true`).
+ * @param {{user: object, afterReplyId?: string|number|null}} opts
+ * @returns {Promise<{saved: boolean, deleted: boolean, replied?: boolean}>}
  */
-export async function saveHelpDraft(id, body, { user }) {
+export async function saveHelpDraft(id, body, { user, afterReplyId = null }) {
   const messageId = idOf(id);
   const text = draftSchema.parse(typeof body === 'string' ? body : '');
+  const after = /^\d{1,18}$/.test(String(afterReplyId ?? '')) ? String(afterReplyId) : null;
   return db.transaction(async (t) => {
+    // The same row lock as replyToHelpMessage's transaction, so a reply and a save
+    // never interleave: the save sees the reply, or the reply deletes the draft.
     await lockMessage(t, messageId);
     if (!text.trim()) {
       const n = await t('field_help_reply_drafts').where({ message_id: messageId, author_id: user.id }).del();
       return { saved: false, deleted: n > 0 };
+    }
+    if (after && (await t('field_help_replies').where({ message_id: messageId, author_id: user.id }).where('id', '>', after).first('id'))) {
+      return { saved: false, deleted: false, replied: true };
     }
     await t('field_help_reply_drafts')
       .insert({ message_id: messageId, author_id: user.id, body: text })

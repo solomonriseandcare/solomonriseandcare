@@ -11,7 +11,7 @@
 //   - Activity shows repeated tries with an unknown email once per place per day;
 //   - Activity reads an admin's decision on their own entry as such, and filters them.
 
-import { test, describe, before, beforeEach } from 'node:test';
+import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
@@ -22,6 +22,7 @@ const users = await import('../../src/services/users.js');
 const throttle = await import('../../src/services/signInThrottle.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const { hashIp } = await import('../../src/services/audit.js');
+const emailService = await import('../../src/services/email.js');
 
 async function person(roles, opts = {}) {
   const user = await createUser({ roles, ...opts });
@@ -46,6 +47,8 @@ async function lockWithCodes(userId) {
     out = await users.failAttempt(userId, fakeReq(), 'wrong sign-in code', attempt);
   }
   assert.equal(out.locked, true);
+  // The alerts go out after the answer (R27 review): let them finish before the next step.
+  await users.settleSignInAlerts();
 }
 /** Let the code lock run out (the lock's own end moves into the past). */
 const expireLock = (userId) => db('users').where({ id: userId }).update({ locked_until: db.raw("now() - interval '1 second'") });
@@ -175,6 +178,7 @@ describe('security alerts (R27)', () => {
       await a.post('/login').set('X-Forwarded-For', '203.0.113.41').type('form').send({ _csrf: csrfFrom(login.text), email: owner.email, password: `wrong ${i}` });
     }
     assert.ok(page.text);
+    await users.settleSignInAlerts();
     const sent = await alertsAbout(owner.id);
     const toOwner = sent.filter((s) => s.template_key === 'lockout_alert');
     assert.equal(toOwner.length, 1);
@@ -192,6 +196,7 @@ describe('security alerts (R27)', () => {
     // twice to the owner, who is an admin too).
     const attempt = await users.startAttempt(owner.id);
     await users.failAttempt(owner.id, fakeReq(), 'wrong sign-in code', attempt);
+    await users.settleSignInAlerts();
     let sent = await alertsAbout(owner.id);
     assert.deepEqual(sent.filter((s) => s.template_key === 'wrong_code_alert').map((s) => s.to_email), [owner.email]);
     const adminCopies = sent.filter((s) => s.template_key === 'wrong_code_alert_admin');
@@ -203,6 +208,7 @@ describe('security alerts (R27)', () => {
       const t = await users.startAttempt(owner.id);
       await users.failAttempt(owner.id, fakeReq(), 'wrong sign-in code', t);
     }
+    await users.settleSignInAlerts();
     sent = await alertsAbout(owner.id);
     const ownerAlerts = sent.filter((s) => ['wrong_code_alert', 'lockout_alert'].includes(s.template_key));
     // Three alerts an hour about one account: the first wrong code, then two more, then
@@ -219,11 +225,49 @@ describe('security alerts (R27)', () => {
     await db('users').where({ id: other.id }).update({ failed_logins: 4 });
     const last = await users.startAttempt(other.id);
     await users.failAttempt(other.id, fakeReq(), 'wrong sign-in code', last);
+    await users.settleSignInAlerts();
     const lockAlert = (await alertsAbout(other.id)).find((s) => s.template_key === 'lockout_alert');
     assert.ok(lockAlert, 'the lockout alert');
     const { renderEmail } = await import('../../src/services/email.js');
     const body = await renderEmail('lockout_alert', { name: 'Viv', reason: 'wrong sign-in codes', until: 'soon', link: 'x' });
     assert.match(body.text, /too many wrong sign-in codes/);
+  });
+});
+
+describe('security alerts never hold the sign-in answer (R27 review: timing)', () => {
+  after(() => emailService.setEmailTransportForTests());
+
+  test('the 5th wrong password answers at once while a slow email is still going out; the alert is sent all the same', async () => {
+    // A real address (not an example domain, which is only logged) so the owner's alert
+    // goes through the stand-in SES client, which takes 2 s, like SES on a bad day.
+    const tag = randomBytes(4).toString('hex');
+    const owner = await createUser({ roles: ['field'], displayName: 'Sam Slow', mfa: false, email: `slow-${tag}@srca-mail-check.org` });
+    const sends = [];
+    emailService.setEmailTransportForTests({
+      mode: 'ses',
+      sesClient: {
+        send: async (cmd) => {
+          sends.push(cmd.input.Destination.ToAddresses[0]);
+          await new Promise((r) => setTimeout(r, 2000));
+          return { MessageId: `slow-${sends.length}` };
+        },
+      },
+    });
+    const ip = '203.0.113.88';
+    const a = agent();
+    const login = await a.get('/login').set('X-Forwarded-For', ip).expect(200);
+    let last = 0;
+    for (let i = 0; i < throttle.MAX_FAILURES; i += 1) {
+      const started = Date.now();
+      await a.post('/login').set('X-Forwarded-For', ip).type('form').send({ _csrf: csrfFrom(login.text), email: owner.email, password: `wrong ${i}` });
+      last = Date.now() - started;
+    }
+    assert.ok(last < 1000, `the locking (5th) answer took ${last} ms: it must not wait for the alert`);
+    assert.equal((await alertsAbout(owner.id)).filter((s) => s.template_key === 'lockout_alert').length, 0, 'not yet written: the email is still on its way');
+    await users.settleSignInAlerts();
+    const toOwner = (await db('email_log').where({ related_type: 'user', related_id: String(owner.id), template_key: 'lockout_alert' }).select('to_email', 'status'));
+    assert.deepEqual(toOwner, [{ to_email: owner.email, status: 'sent' }], 'the alert still went out');
+    assert.ok(sends.includes(owner.email));
   });
 });
 
@@ -257,11 +301,13 @@ describe('Activity: unknown emails once per place per day (R27)', () => {
 
 describe('Activity: an admin’s decision on their own entry (R54)', () => {
   test('each row reads “… an entry they sent themselves”; the filter returns only those', async () => {
-    const own = (action) => ({ action, entity_type: 'field_report', entity_id: `${randomBytes(4).toString('hex')}-own`, actor_user_id: admin.user.id, after: { ownEntry: true, status: 'approved' } });
+    const own = (action, after = {}) => ({ action, entity_type: 'field_report', entity_id: `${randomBytes(4).toString('hex')}-own`, actor_user_id: admin.user.id, after: { ownEntry: true, status: 'approved', ...after } });
     await db('audit_log').insert([
-      own('report.approve'),
+      // As the projects lane writes them (reports.js): approveEntry carries storyId (null
+      // or a drafted story's), confirmFieldStory the story and its consent record.
+      own('report.approve', { storyId: null }),
       own('media.review'),
-      own('story.publish'),
+      own('report.approve', { storyId: 'b1a2c3d4-0000-4000-8000-000000000001', consentRecordId: 1 }),
       own('report.staff_edit'),
       { action: 'report.approve', entity_type: 'field_report', entity_id: 'someone-else', actor_user_id: admin.user.id, after: { status: 'approved' } },
     ]);
@@ -279,5 +325,56 @@ describe('Activity: an admin’s decision on their own entry (R54)', () => {
     assert.match(res.text, /<option value="flag:own-entry" selected>Approved their own entry<\/option>/);
     assert.match(res.text, /Approved their own entry/);
     for (const li of res.text.match(/<li class="activity-list__item[\s\S]*?<\/li>/g) ?? []) assert.match(li, /Their own entry/);
+  });
+});
+
+describe('Activity after a flood of unknown-email tries (R27 review: no subquery per row)', () => {
+  test('3,000 tries from one place and 3,000 from rotating places: listed in well under a second, the plan runs no subquery per row, one row per place and day', async () => {
+    const { listActivity } = await import('../../src/services/activity.js');
+    const tz = 'Pacific/Guadalcanal';
+    const place = hashIp(`192.0.2.${Math.floor(Math.random() * 200)}-flood`);
+    const n = 3000;
+    const unknownTry = `'auth.login_failure', 'user', null, 'unknown account', 'sign-in attempt'`;
+    // One network: a try a second before noon three days ago in that zone (all one day).
+    await db.raw(
+      `insert into audit_log (action, entity_type, entity_id, reason, actor_label, ip_hash, at)
+       select ${unknownTry}, ?, ((((now() at time zone ?)::date - 3) + time '12:00') at time zone ?) - make_interval(secs => g)
+         from generate_series(1, ?) g`,
+      [place, tz, tz, n],
+    );
+    // Bots rotating addresses: every try the newest (and only) one of its place.
+    await db.raw(
+      `insert into audit_log (action, entity_type, entity_id, reason, actor_label, ip_hash, at)
+       select ${unknownTry}, 'rotating-' || g || '-' || ?, now() - make_interval(secs => g) from generate_series(1, ?) g`,
+      [randomBytes(3).toString('hex'), n],
+    );
+    // Every query the list runs is captured, so the plans below are the list's own.
+    const seen = [];
+    const onQuery = (q) => seen.push(q);
+    db.on('query', onQuery);
+    try {
+      for (const what of [undefined, 'auth.login_failure', 'flag:own-entry']) {
+        const started = Date.now();
+        await listActivity(what ? { what } : {}, { pageSize: 50, timeZone: tz });
+        const took = Date.now() - started;
+        assert.ok(took < 1000, `listActivity (${what ?? 'unfiltered'}) took ${took} ms`);
+      }
+    } finally {
+      db.off('query', onQuery);
+    }
+    const listQueries = seen.filter((q) => /unknown_tries/.test(q.sql));
+    assert.ok(listQueries.length >= 6, `the count and the page, three times (${listQueries.length})`);
+    for (const q of listQueries) {
+      // knex numbers the bindings in order ($1, $2, …); knex.raw takes them as ?.
+      const plan = (await db.raw(`explain ${q.sql.replace(/\$\d+/g, '?')}`, q.bindings)).rows.map((r) => r['QUERY PLAN']).join('\n');
+      assert.doesNotMatch(plan, /SubPlan/, `a subquery per row:\n${plan}`);
+      // Nor a nested loop over the whole audit log (a join the planner may pick when its
+      // statistics have not caught up with the flood).
+      assert.doesNotMatch(plan, /Nested Loop/, `a nested loop:\n${plan}`);
+    }
+
+    const all = await listActivity({ what: 'auth.login_failure' }, { pageSize: 5000, timeZone: tz });
+    const flood = all.rows.filter((r) => r.repeatText?.startsWith(`${n} tries`));
+    assert.equal(flood.length, 1, 'one row for the place and day, with its count');
   });
 });

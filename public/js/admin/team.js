@@ -7,7 +7,10 @@
 //   second after typing stops (JSON with the X-CSRF-Token header), when the dialog
 //   closes, and when the page goes away (sendBeacon with _csrf in the body). An empty
 //   box deletes the draft. Sending the reply deletes it on the server, so a reply being
-//   sent is never saved back as a draft. Without JavaScript the "Save draft" button
+//   sent is never saved back as a draft: Send reply stops the saving and cancels a save
+//   in flight, and the server drops a save that arrives after the author's reply (each
+//   save carries the newest reply the page showed, after_reply). The outcome is said in
+//   the box's status line (role="status"). Without JavaScript the "Save draft" button
 //   does the same.
 
 const DRAFT_DELAY_MS = 1000;
@@ -42,9 +45,11 @@ function wireDraft(form) {
   if (!box || !url) return;
   form.dataset.draftWired = 'ready';
   const status = form.querySelector('[data-draft-status]');
+  const afterReply = () => form.querySelector('input[name="after_reply"]')?.value ?? '';
   let saved = box.value;
   let timer = null;
   let leaving = false;
+  let inFlight = null;
   const say = (text) => {
     if (status) status.textContent = text;
   };
@@ -54,28 +59,36 @@ function wireDraft(form) {
     timer = null;
     const body = box.value;
     if (leaving || body === saved) return;
+    inFlight?.abort();
+    const ctl = new AbortController();
+    inFlight = ctl;
     try {
       const res = await fetch(url, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': csrfToken() },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body, after_reply: afterReply() }),
+        signal: ctl.signal,
       });
+      if (leaving) return;
       if (!res.ok) {
         say('Your draft could not be saved. Use Save draft.');
         return;
       }
       saved = body;
       say(body.trim() ? 'Draft saved.' : '');
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError' || leaving) return;
       say('Your draft could not be saved. Use Save draft.');
+    } finally {
+      if (inFlight === ctl) inFlight = null;
     }
   }
 
   function beacon() {
     clearTimeout(timer);
     if (leaving || box.value === saved || !navigator.sendBeacon) return;
-    const data = new URLSearchParams({ _csrf: csrfToken(), body: box.value, beacon: '1' });
+    const data = new URLSearchParams({ _csrf: csrfToken(), body: box.value, beacon: '1', after_reply: afterReply() });
     if (navigator.sendBeacon(url, data)) saved = box.value;
   }
 
@@ -87,6 +100,7 @@ function wireDraft(form) {
   form.addEventListener('submit', () => {
     leaving = true;
     clearTimeout(timer);
+    inFlight?.abort();
   });
   const entry = { form, save, beacon };
   drafts.add(entry);

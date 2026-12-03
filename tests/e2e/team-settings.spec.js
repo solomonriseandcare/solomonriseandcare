@@ -162,8 +162,14 @@ test('Pin comes back to the message with the outcome said inside the dialog; a t
   await expect(dialog).toHaveAttribute('open', '');
 
   const reply = dialog.locator('#help-reply');
+  // The autosave's outcome ("Draft saved." or "could not be saved") is a status message
+  // a screen reader hears (WCAG 4.1.3), in the DOM even while empty.
+  const draftStatus = dialog.locator('[data-draft-status]');
+  await expect(draftStatus).toHaveAttribute('role', 'status');
+  await expect(draftStatus).toHaveAttribute('aria-live', 'polite');
   await reply.fill('A reply typed in the end-to-end run');
-  await expect(dialog.locator('[data-draft-status]')).toHaveText('Draft saved.');
+  await expect(draftStatus).toHaveText('Draft saved.');
+  await expect(dialog.getByRole('status').filter({ hasText: 'Draft saved.' })).toHaveCount(1);
   await page.reload();
   await expect(page.locator('dialog#help-dialog #help-reply')).toHaveValue('A reply typed in the end-to-end run');
   // Empty the box: the draft goes.
@@ -215,4 +221,33 @@ test.describe('without JavaScript', () => {
     await expect(page).toHaveURL(/\/admin\/settings\/notifications$/);
     await expect(page.getByRole('switch', { name: 'University board applications' })).toBeChecked();
   });
+});
+
+test('Activity: “Approved their own entry” lists an admin’s decision on their own entry with its badge, and passes axe (R54)', async ({ page }) => {
+  // The one row this spec writes behind the app: the projects lane writes after.ownEntry
+  // when an admin approves an entry they sent themselves, which needs a field entry by an
+  // admin; the screen is what is checked here (the wording and filter in
+  // tests/api/auth-final-polish.test.js).
+  const [admin] = await query("select u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where r.key = 'admin' and u.status = 'active' order by u.id limit 1");
+  const [row] = await query(
+    `insert into audit_log (action, entity_type, entity_id, actor_user_id, after)
+     values ('report.approve', 'field_report', $1, $2, $3) returning id`,
+    [`e2e-own-${Date.now()}`, admin.id, JSON.stringify({ status: 'approved', ownEntry: true })],
+  );
+  await signIn(page, 'admin');
+  await page.goto('/admin/activity');
+  await page.locator('details.act-more > summary').click();
+  const what = page.locator('#filter-what');
+  await expect(what.locator('optgroup[label="Checks"] option[value="flag:own-entry"]')).toHaveText('Approved their own entry');
+  await what.selectOption('flag:own-entry');
+  await page.getByRole('button', { name: 'Show activity' }).click();
+  await expect(page).toHaveURL(/\/admin\/activity\?(.+&)?what=flag%3Aown-entry/);
+  await expect(page.locator('[data-activity-summary]')).toContainText('Approved their own entry');
+  const item = page.locator(`li[data-activity-id="${row.id}"]`);
+  await expect(item).toContainText('approved an entry they sent themselves');
+  await expect(item.locator('.badge')).toHaveText('Their own entry');
+  for (const text of await page.locator('li[data-activity-id]').allInnerTexts()) expect(text).toContain('Their own entry');
+  await settle(page);
+  expect(await seriousViolations(page)).toEqual([]);
+  await expectNoSidewaysScroll(page);
 });

@@ -660,16 +660,17 @@ router.post('/team/help/:id/draft', canManage, async (req, res) => {
   const asJson = req.is('application/json');
   let out;
   try {
-    out = await saveHelpDraft(req.params.id, body, { user: req.user });
+    out = await saveHelpDraft(req.params.id, body, { user: req.user, afterReplyId: req.body?.after_reply ?? null });
   } catch (err) {
     if (!(err instanceof z.ZodError)) throw err;
     const message = err.issues[0]?.message ?? 'A reply is at most 5,000 characters.';
     if (asJson || req.body?.beacon === '1') return res.status(422).json({ error: { code: 'invalid_input', message } });
     return renderHelp(req, res, { messageId: req.params.id, replyValue: body.slice(0, 5000), replyError: err.issues[0]?.message }, 422);
   }
-  if (asJson) return res.json({ saved: out.saved, deleted: out.deleted });
+  if (asJson) return res.json({ saved: out.saved, deleted: out.deleted, replied: Boolean(out.replied) });
   if (req.body?.beacon === '1') return res.status(204).end();
-  flash(req, 'success', out.saved ? 'Draft saved. Only you can see it.' : 'Draft deleted.');
+  if (out.replied) flash(req, 'info', 'You have replied since this page was opened, so no draft was kept.');
+  else flash(req, 'success', out.saved ? 'Draft saved. Only you can see it.' : 'Draft deleted.');
   return res.redirect(303, helpHref(req.params.id));
 });
 

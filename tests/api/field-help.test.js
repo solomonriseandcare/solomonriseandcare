@@ -302,7 +302,7 @@ describe('reply drafts, per author, on the server (R24)', () => {
     const page = await admin.a.get(`/admin/team/help?message=${id}`).expect(200);
     const token = csrfFrom(page.text);
     const saved = await json(admin, id, 'Half a reply about the new link', token).expect(200);
-    assert.deepEqual(saved.body, { saved: true, deleted: false });
+    assert.deepEqual(saved.body, { saved: true, deleted: false, replied: false });
     const row = await db('field_help_reply_drafts').where({ message_id: id, author_id: admin.user.id }).first();
     assert.equal(row.body, 'Half a reply about the new link');
 
@@ -335,13 +335,47 @@ describe('reply drafts, per author, on the server (R24)', () => {
     assert.equal((await db('audit_log').where({ entity_id: id, action: 'field_help.draft' })).length, 0);
   });
 
+  test('a save that arrives after its author replied is dropped: a sent reply never comes back as a draft (review nit)', async () => {
+    const id = await message(worker.id);
+    const page = await admin.a.get(`/admin/team/help?message=${id}`).expect(200);
+    const token = csrfFrom(page.text);
+    // The page says which reply it last showed (none yet), and the outcome line is a status message.
+    assert.match(page.text, /<input type="hidden" name="after_reply" value="0">/);
+    assert.match(page.text, /<span class="muted team-help__draft-status" role="status" aria-live="polite" data-draft-status>/);
+    const send = (body, afterReply) => admin.a.post(`/admin/team/help/${id}/draft`).set('X-CSRF-Token', token).send({ body, after_reply: afterReply });
+
+    await admin.a.post(`/admin/team/help/${id}/reply`).type('form').send({ _csrf: token, body: 'The reply as sent.' }).expect(303);
+    // The autosave that was in flight when Send reply was pressed lands now.
+    const late = await send('The reply as sent.', '0').expect(200);
+    assert.deepEqual(late.body, { saved: false, deleted: false, replied: true });
+    assert.equal(await db('field_help_reply_drafts').where({ message_id: id, author_id: admin.user.id }).first(), undefined);
+    // So does a late beacon, and the no-JS Save draft says why nothing was kept.
+    await admin.a.post(`/admin/team/help/${id}/draft`).type('form').send({ _csrf: token, body: 'The reply as sent.', beacon: '1', after_reply: '0' }).expect(204);
+    const noJs = await admin.a.post(`/admin/team/help/${id}/draft`).type('form').send({ _csrf: token, body: 'The reply as sent.', after_reply: '0' }).expect(303);
+    const shown = await admin.a.get(noJs.headers.location).expect(200);
+    assert.match(shown.text, /You have replied since this page was opened, so no draft was kept\./);
+    assert.equal(await db('field_help_reply_drafts').where({ message_id: id, author_id: admin.user.id }).first(), undefined);
+    assert.doesNotMatch(shown.text, /The reply as sent\.<\/textarea>/);
+
+    // The page after the reply shows it, so a new draft from there is kept.
+    const reply = await db('field_help_replies').where({ message_id: id }).first('id');
+    assert.match(shown.text, new RegExp(`<input type="hidden" name="after_reply" value="${reply.id}">`));
+    const next = await send('A follow-up I have not sent', String(reply.id)).expect(200);
+    assert.deepEqual(next.body, { saved: true, deleted: false, replied: false });
+    // Another admin's reply does not stop this author's draft.
+    const other = await person(['admin']);
+    const otherPage = await other.a.get(`/admin/team/help?message=${id}`).expect(200);
+    await other.a.post(`/admin/team/help/${id}/reply`).type('form').send({ _csrf: csrfFrom(otherPage.text), body: 'Theirs.' }).expect(303);
+    await send('A follow-up, still not sent', String(reply.id)).expect(200, { saved: true, deleted: false, replied: false });
+  });
+
   test('an empty box deletes the draft; more than 5,000 characters is refused; a failed reply keeps the draft', async () => {
     const id = await message(worker.id);
     const page = await admin.a.get(`/admin/team/help?message=${id}`).expect(200);
     const token = csrfFrom(page.text);
     await json(admin, id, 'Something', token).expect(200);
     const del = await json(admin, id, '   ', token).expect(200);
-    assert.deepEqual(del.body, { saved: false, deleted: true });
+    assert.deepEqual(del.body, { saved: false, deleted: true, replied: false });
     assert.equal(await db('field_help_reply_drafts').where({ message_id: id }).first(), undefined);
     const long = await json(admin, id, 'x'.repeat(5001), token).expect(422);
     assert.equal(long.body.error.code, 'invalid_input');
