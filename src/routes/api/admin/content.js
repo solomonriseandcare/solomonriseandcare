@@ -217,7 +217,8 @@ router.get('/content/sources/:type/:id', canView, async (req, res) => {
     .regex(/^[a-z_]{1,40}$/)
     .parse(req.params.type);
   const id = z.string().min(1).max(64).parse(req.params.id);
-  // The person asking decides what may be named (board records need board.view).
+  // The person asking decides what may be named (board records need board.view,
+  // records edited on the Projects screens projects.view).
   res.json({ source: await describeSource(type, id, { user: req.user }) });
 });
 

@@ -528,8 +528,38 @@ export async function createApp() {
   //    form token lives in a cookie rather than the session (csrf.js), so anonymous
   //    visitors create no rows until a POST has something to keep. The cookie is
   //    __Host-srca.sid in production (middleware/auth.js SESSION_COOKIE).
+  //
+  //    A session read from the table is only ever updated, never inserted again.
+  //    Ending sessions (Sign out everywhere, Team → sign out devices or reset sign-in
+  //    codes, a password change, accepting an invite: users.js deleteSessions) deletes
+  //    their rows, but a request on one of them that was already running still saves
+  //    the session when it ends (touchLastSeen and flash messages change it), and the
+  //    store's own save is an insert-or-update, so the row came back signed in. Here
+  //    an update that finds no row writes nothing and the next request is signed out.
+  //    Sessions made in this request (sign-in's regenerate, a visitor's first save) are
+  //    new objects and are inserted as before. createSession is called only for a
+  //    session loaded from the table (each request, and reload()).
   const PgStore = connectPgSimple(session);
-  const sessionStore = new PgStore({
+  const loadedSessions = new WeakSet();
+  class SessionStore extends PgStore {
+    createSession(req, sess) {
+      const loaded = super.createSession(req, sess);
+      loadedSessions.add(loaded);
+      return loaded;
+    }
+
+    set(sid, sess, fn) {
+      if (!loadedSessions.has(sess)) return super.set(sid, sess, fn);
+      // The same expiry rule as connect-pg-simple's own set (a day when there is no date).
+      const expires = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 86_400_000;
+      return this.query(
+        `UPDATE ${this.quotedTable()} SET sess = $1, expire = to_timestamp($2) WHERE sid = $3`,
+        [sess, Math.ceil(expires / 1000), sid],
+        (err) => fn?.(err),
+      );
+    }
+  }
+  const sessionStore = new SessionStore({
     pool: pgPoolAdapter,
     tableName: 'session',
     createTableIfMissing: false,

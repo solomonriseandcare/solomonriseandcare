@@ -19,8 +19,10 @@
 //     calls stuck for 10 minutes.
 //   - Sending: a test to yourself first (and again after any edit); then Send, behind a
 //     confirmation page with a fresh sign-in code, naming the exact count, optionally
-//     capped. Recipients are the people who ticked "occasional news" (or whose spoken yes
-//     staff recorded), at their own address only, deduplicated, minus suppressed
+//     capped. While the words can still change, Send also waits until they no longer
+//     name a project or story that left the website after the draft was made
+//     (notOnWebsite). Recipients are the people who ticked "occasional news" (or whose
+//     spoken yes staff recorded), at their own address only, deduplicated, minus suppressed
 //     addresses, spam-only contacts, example contacts (unless example data is shown) and
 //     reserved example domains. One SendEmail per person (category news, so each carries
 //     its own unsubscribe link), about one a second, in-process under the report's
@@ -56,7 +58,7 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
-import { collectFacts, forAi } from './public-safe.js';
+import { collectFacts, forAi, listPublicProjects, listPublicStories } from './public-safe.js';
 import { getSetting } from './settings.js';
 import { staffToday } from './due-state.js';
 import { MADE_BY_ITS_FIRST_INQUIRY } from './crm-model.js';
@@ -777,6 +779,59 @@ export async function sendTest(id, { req }) {
   return { status: out.status, cap: out.cap ?? null };
 }
 
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The projects and stories this report's words still name that are not on the website
+ * any more: a project deleted, hidden or made a draft after the draft was written, or a
+ * story withdrawn (its consent withdrawn, say) or whose project went. A project counts
+ * when a section was written about it (its `project`) and its name is still in the
+ * words, or when the words hold its page address; a story of the report's period when
+ * its title is still in them. Names shared with a project still on the website are not
+ * counted. An AI draft that retells a withdrawn story without its title is not caught.
+ * All reads go through `conn` (startSend's transaction).
+ * @returns {Promise<string[]>} their names and titles
+ */
+async function notOnWebsite(report, conn) {
+  const text = [report.subject, report.preview, reportText(report)].join('\n');
+  const gone = new Set();
+
+  const live = await listPublicProjects({ trx: conn });
+  const liveIds = new Set(live.map((p) => p.id));
+  const liveNames = new Set(live.map((p) => p.name));
+  const pageOf = (slug) => `${config.publicBaseUrl}/projects/${slug}`;
+  const sectionNames = [...new Set(report.body.sections.map((s) => s.project).filter(Boolean))];
+  const slugs = [...text.matchAll(new RegExp(`${escapeRe(config.publicBaseUrl)}/projects/([a-z0-9]+(?:-[a-z0-9]+)*)`, 'g'))].map((m) => m[1]);
+  if (sectionNames.length || slugs.length) {
+    const named = await conn('projects')
+      .where({ is_example: false })
+      .where((w) => w.whereIn('name', sectionNames).orWhereIn('slug', slugs))
+      .select('id', 'name', 'slug');
+    for (const p of named) {
+      if (liveIds.has(Number(p.id))) continue;
+      const byName = sectionNames.includes(p.name) && !liveNames.has(p.name) && text.includes(p.name);
+      if (byName || text.includes(pageOf(p.slug))) gone.add(p.name);
+    }
+  }
+
+  // Stories published in the report's period (staff calendar days, as collectFacts reads them).
+  const from = conn.raw('(?::date)::timestamp at time zone ?', [report.periodStart, config.staffTz]);
+  const to = conn.raw('(?::date + 1)::timestamp at time zone ?', [report.periodEnd, config.staffTz]);
+  const stories = await conn('stories as s')
+    .join('story_versions as v', 'v.id', 's.published_version_id')
+    .where('s.is_example', false)
+    .where('s.published_at', '>=', from)
+    .where('s.published_at', '<', to)
+    .select('s.id', 's.project_id', 'v.title');
+  const named = stories.filter((st) => st.title && text.includes(st.title));
+  if (named.length) {
+    const shown = await listPublicStories({ projectIds: [...new Set(named.map((st) => Number(st.project_id)))], publishedFrom: from, publishedTo: to, limit: 200, trx: conn });
+    const shownIds = new Set(shown.map((st) => st.id));
+    for (const st of named) if (!shownIds.has(st.id)) gone.add(st.title);
+  }
+  return [...gone];
+}
+
 /**
  * Why this report can't be sent right now (empty when it can).
  * @param {object} report
@@ -797,6 +852,13 @@ export async function sendBlockers(report, { numbers, conn = db } = {}) {
   }
   if (!report.testSentAt) out.push({ code: 'no_test', text: 'Send a test to yourself first, and read it in your inbox.' });
   else if (report.editedAfterTest) out.push({ code: 'edited_after_test', text: 'You changed the report after the last test. Send a new test to yourself first.' });
+  // Only while the words can change: once sending began they are fixed (§124), and a
+  // blocker nobody could clear would stop the rest of the send for good.
+  if (isEditable(report)) {
+    for (const name of await notOnWebsite(report, conn)) {
+      out.push({ code: 'not_public', text: `“${name}” is no longer on the website. Take it out of the report, then send a new test to yourself.` });
+    }
+  }
   const other = await conn('quarterly_reports').whereNot({ id: report.id }).where('status', 'sending').first('id', 'title');
   if (other) out.push({ code: 'other_sending', text: `“${other.title}” is sending now. Wait for it to finish.` });
   // A week from another report's latest email, not only from its first start: an older

@@ -414,7 +414,9 @@ async function renderOrganization(req, res, { values = {}, errors = {}, form = n
     value: form === 'inbox' ? (values.notification_email ?? '') : (settings.notification_email ?? ''),
     error: form === 'inbox' ? (errors.notification_email ?? errors._form ?? null) : null,
     replies: { autoReply: pick('auto_reply_enabled'), replyWithin: pick('inquiry_response_business_days') },
-    switches: SENDING_SWITCHES.map((sw) => ({ ...sw, on: Boolean(pick(sw.key)) })),
+    // The stored values, posted back as was_<name> (see the POST below).
+    was: { autoReply: Boolean(settings.auto_reply_enabled), replyWithin: settings.inquiry_response_business_days },
+    switches: SENDING_SWITCHES.map((sw) => ({ ...sw, on: Boolean(pick(sw.key)), was: Boolean(settings[sw.key]) })),
     form,
     errors: form ? errors : {},
   });
@@ -429,12 +431,22 @@ const ticked = (v) => {
   return one === 'on' || one === '1' || one === 'true';
 };
 
+// The Replies and Sending cards also post each control's value as the page drew it
+// (was_<name>), and only what this person changed is written. Without that, a page
+// opened before another admin saved would put back the old value of every switch on
+// it, silently: turning news sending back on after it was switched off because mail
+// was failing, say (house rule 19). A post without was_ fields (a page from before
+// this change) writes everything, as before.
+const flipped = (b, name) => !Object.hasOwn(b, `was_${name}`) || ticked(b[name]) !== ticked(b[`was_${name}`]);
+
 /**
  * POST /admin/settings/organization (admins). Saves only the card that was sent:
  *   inbox    notification_email (empty = no team inbox);
  *   replies  auto_reply_enabled and inquiry_response_business_days (1-30);
  *   sending  news_sending_enabled, project_updates_enabled, ai_features_enabled.
- * services/settings.js validates each value and audits every change as settings.update.
+ * Replies and sending write only the values this person changed from the page they
+ * were shown (was_<name>, see flipped). services/settings.js validates each value and
+ * audits every change as settings.update.
  * A refused value → 422 with that card's values kept.
  */
 router.post('/settings/organization', canManage, async (req, res) => {
@@ -462,11 +474,15 @@ router.post('/settings/organization', canManage, async (req, res) => {
     if (!/^\d{1,2}$/.test(text) || days < 1 || days > 30) {
       return renderOrganization(req, res, { form, values, errors: { replyWithin: 'Enter a number of working days from 1 to 30.' } }, 422);
     }
-    const changed = await setSettings({ auto_reply_enabled: autoReply, inquiry_response_business_days: days }, req.user, { req });
+    const wasWithin = String(Array.isArray(b.was_replyWithin) ? b.was_replyWithin.at(-1) : (b.was_replyWithin ?? '')).trim();
+    const patch = {};
+    if (flipped(b, 'autoReply')) patch.auto_reply_enabled = autoReply;
+    if (!Object.hasOwn(b, 'was_replyWithin') || wasWithin !== text) patch.inquiry_response_business_days = days;
+    const changed = await setSettings(patch, req.user, { req });
     flash(req, changed?.length === 0 ? 'info' : 'success', changed?.length === 0 ? 'Nothing changed.' : 'Replies to forms saved.');
     return res.redirect(303, '/admin/settings/organization#set-replies');
   }
-  const patch = Object.fromEntries(SENDING_SWITCHES.map((sw) => [sw.key, ticked(b[sw.key])]));
+  const patch = Object.fromEntries(SENDING_SWITCHES.filter((sw) => flipped(b, sw.key)).map((sw) => [sw.key, ticked(b[sw.key])]));
   const changed = await setSettings(patch, req.user, { req });
   flash(req, changed?.length === 0 ? 'info' : 'success', changed?.length === 0 ? 'Nothing changed.' : 'Sending and AI switches saved.');
   return res.redirect(303, '/admin/settings/organization#set-sending');

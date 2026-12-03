@@ -2374,7 +2374,8 @@ class WebsiteEditor {
   // impact number): it can't be typed in here. GET /api/admin/content/sources/:type/:id
   // says where it comes from and, when the person may open it, a link to the screen
   // that changes it (the server decides what may be named: board records need
-  // board.view). The three impact figures have their own panel (showKeyFigure).
+  // board.view, Projects records projects.view). The three impact figures have their
+  // own panel (showKeyFigure).
   async showSource(source) {
     this.current = { kind: 'source', source };
     const [type, ...rest] = String(source ?? '').split(':');
