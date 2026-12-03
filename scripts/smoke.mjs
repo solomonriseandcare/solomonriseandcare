@@ -3,6 +3,13 @@
 // Used after a deploy and in the backup restore test (§15: restore → point a local
 // copy of the app at it → npm run smoke → record the result in docs/RUNBOOK.md).
 // Read-only: only GET requests, so it is safe against production.
+//
+// What it proves: the app process answers (/api/health deliberately does not touch the
+// database), the public pages render, which does need the database (CMS text, projects,
+// figures), the two public JSON feeds parse, the field app shell is served,
+// and the admin is locked (a signed-out visitor gets 303 to /login, not the admin).
+// Redirects are not followed (redirect: 'manual'), so that 303 is seen as it is sent.
+// It does not sign in, send forms or touch any data. Exit status 1 if any check fails.
 
 const BASE_URL = (process.env.BASE_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
 const TIMEOUT_MS = 15_000;
@@ -23,6 +30,12 @@ const CHECKS = [
   ['/admin', 303, null],
 ];
 
+/**
+ * Fetch one path and judge it: the status must be exactly `want`, then `verify` (if
+ * any) must return null. A network error, a timeout (15 s) or a body that is not the
+ * JSON expected becomes a failed result, never a thrown error, so every check runs.
+ * @returns {Promise<{path: string, ok: boolean, ms: number, why: string|null}>}
+ */
 async function check([path, want, verify]) {
   const started = performance.now();
   try {
@@ -37,6 +50,8 @@ async function check([path, want, verify]) {
   }
 }
 
+// One at a time, in order, so a slow server is not hit with every request at once and
+// the timings read as a sequence.
 console.log(`Smoke test: ${BASE_URL}`);
 const results = [];
 for (const c of CHECKS) results.push(await check(c));

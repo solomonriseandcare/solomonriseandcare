@@ -6,10 +6,11 @@
 // The same values as tests/e2e/helpers/server.js.
 //
 // Used by scripts/offline.mjs, which wraps `npm test` and `npm run dev:lane` in these
-// variables, and by the end-to-end helpers that start the server. Port 9 is the
-// "discard" port; nothing listens on it locally, so every proxied request is refused at
-// once instead of hanging. Both spellings (upper and lower case) are set because tools
-// differ in which they read.
+// variables. The end-to-end server helper repeats the values rather than importing
+// them, so a change here must be made there too. Port 9 is the "discard" port; nothing
+// listens on it locally, so every proxied request is refused at once instead of
+// hanging. Both spellings (upper and lower case) are set because tools differ in which
+// they read.
 
 /**
  * Environment variables that send every outbound HTTP(S) request to a dead local proxy,

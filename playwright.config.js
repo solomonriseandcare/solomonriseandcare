@@ -16,9 +16,17 @@
 //   E2E_KEEP_DB=1 npm run test:e2e        (keep the database after the run)
 //   E2E_PORT=28191 E2E_DB_NAME=srca_e2e_me npm run test:e2e   (choose them yourself)
 
+//
+// The server the specs talk to runs with the same outbound block as
+// scripts/lib/outbound-block.mjs (tests/e2e/helpers/server.js sets the values itself):
+// AI mocked, email logged, no call leaves the machine. Accessibility checks use
+// @axe-core/playwright with the WCAG 2.0 to 2.2 A and AA rule tags (tests/e2e/helpers/axe.js).
+
 import { defineConfig, devices } from '@playwright/test';
 import { chooseTarget } from './tests/e2e/helpers/target.js';
 
+// Top-level await: the port and database are picked (and the output folder named after
+// the database) before Playwright reads the config, so every worker agrees on them.
 const { baseURL, outputDir } = await chooseTarget();
 const DESKTOP_SPECS = /\.desktop\.spec\.js$/;
 
