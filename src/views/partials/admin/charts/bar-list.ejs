@@ -4,6 +4,11 @@
   rows [{ label, href?, note?, text, pct, className }], caption (always given; shown
   only to screen readers when captionVisible is false), valueHead (column name for the
   numbers, default "Count"), labelHead (default "Name").
+
+  Included by Spending & traffic and Data → Insights. A real table, so screen readers
+  can move by row and column; the header row is visually hidden (the layout makes it
+  obvious) but still read. The bar is an SVG sized by attributes (width = pct of 100),
+  because the CSP forbids style attributes; its colour is the row's className.
 %>
 <div class="table-wrap">
 <table class="bar-list">

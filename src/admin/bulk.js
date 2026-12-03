@@ -26,6 +26,25 @@
 // The view side: partials/admin/select-bar.ejs (locals from bulkBarLocals below),
 // partials/admin/bulk-confirm.ejs, public/js/admin/select-more.js and the styles in
 // public/css/admin-components.css.
+//
+// Who mounts it today: src/routes/admin/inquiries.js (messages), inquiries-contacts.js
+// (contacts), projects.js (projects, deleted-projects) and board.js (problems).
+//
+// Tables: none here. This file never touches the database; each per-item service the
+// routes pass to runBulk does its own reads, writes and audit_log row, exactly as the
+// single-item button would. So a bulk Delete of 3 messages leaves 3 audit rows, one per
+// message, and each refusal is the same refusal the single button gives.
+//
+// Security, in order, for every bulk POST:
+//   1. The app-wide CSRF check (the bar's form carries _csrf; the address never does).
+//   2. The list router's own view guard (e.g. requireCan('projects.view')).
+//   3. bulkRequest: the action must be one this list offers (422), every id must have
+//      the list's id shape, at most 100 (422), and the person's role must hold the
+//      action's capability (403), all before any item runs.
+//   4. freshCodeOk: for actions that need it, a sign-in code from the last 15 minutes
+//      (DECISIONS §97) and the confirmation page's confirmed=1.
+//   5. The per-item service's own checks (it may still refuse one item: a spam message
+//      cannot be deleted, a contact with university applications cannot be deleted).
 
 import { z } from 'zod';
 import { HttpError } from '../middleware/errors.js';
@@ -42,7 +61,14 @@ export const FRESH_CODE_MINUTES = 15;
 export const FRESH_CODE = Object.freeze({
   NEVER: 'never',
   ALWAYS: 'always',
-  /** All projects → Delete (R17): more than one project, or any published one. */
+  /**
+   * All projects → Delete (R17) as first designed: more than one project, or any
+   * published one. The projects route no longer asks needsFreshCode for this list: it
+   * asks for a code on every Delete except one whose projects are all drafts
+   * (src/routes/admin/projects.js allDrafts; projects-decisions.md #14 found that the
+   * per-request rule let a stale session delete projects one at a time). This value
+   * now only keeps the bar's confirm text (which that route strips again).
+   */
   MANY_OR_PUBLISHED: 'many_or_published',
 });
 
@@ -71,6 +97,8 @@ export const MOVE_TO = Object.freeze({ new: 'New', replied: 'Replied', spam: 'Sp
  * @property {Readonly<Record<string, BulkAction>>} actions
  */
 
+// Builders that fill an action's defaults (no fresh code, a quiet button, no icon, no
+// question) and freeze the result, so no request can change the shared policy table.
 const action = (a) => Object.freeze({ freshCode: FRESH_CODE.NEVER, kind: 'secondary', icon: null, confirm: null, ...a });
 const list = (l) => Object.freeze({ ...l, noun: Object.freeze([...l.noun]), actions: Object.freeze(l.actions) });
 
@@ -168,6 +196,7 @@ export const BULK_LISTS = Object.freeze({
 
 /** A list's settings (throws for a typo, so a wrong key fails in tests). */
 export function bulkList(key) {
+  // Object.hasOwn, not `key in`, so 'constructor' or '__proto__' never count as lists.
   const found = Object.hasOwn(BULK_LISTS, key) ? BULK_LISTS[key] : null;
   if (!found) throw new Error(`Unknown bulk list "${key}" (see src/admin/bulk.js)`);
   return found;
@@ -181,10 +210,16 @@ export function countWords(n, [one, many]) {
 // ---------------------------------------------------------------------------------
 // Reading a request
 
+// A positive whole number of at most 15 digits (a bigint id that stays exact in JS); no
+// leading zero, sign or space, so '01' and '1e3' are refused.
 const DIGITS = /^[1-9]\d{0,14}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A form sends one `ids` as a string and several as an array; always work with an array.
 const asList = (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : [v]);
+// A field sent twice (a crafted form) counts once: the last value wins.
 const last = (v) => (Array.isArray(v) ? v.at(-1) : v);
+// A made-up origin for parsing relative addresses with URL: '.invalid' can never be a
+// real host, so an address that resolves to another origin is spotted and refused.
 const BASE = 'http://admin.invalid';
 
 /**
@@ -196,6 +231,8 @@ const BASE = 'http://admin.invalid';
  */
 export function safeBulkBack(value, bulk) {
   const fallback = bulk.home;
+  // Open-redirect guard: only a same-site path. '//host' and '\' (which browsers read
+  // as '/') could point at another site, so they are refused before parsing.
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback;
   let url;
   try {
@@ -203,9 +240,12 @@ export function safeBulkBack(value, bulk) {
   } catch {
     return fallback;
   }
+  // URL has resolved any '..' by now, so '/admin/inquiries/../team' is caught here.
   if (url.origin !== BASE || url.pathname.replace(/\/+$/, '') !== bulk.home) return fallback;
   url.searchParams.delete('select');
   const q = url.searchParams.toString();
+  // Rebuilt from the list's own home and the re-encoded query: the hash is dropped and
+  // nothing of the original string is passed through as it was.
   return `${bulk.home}${q ? `?${q}` : ''}`;
 }
 
@@ -233,7 +273,11 @@ export function parseBulk(bulk, input = {}) {
     const tooMany = parsed.error.issues.some((i) => i.code === 'too_big');
     throw new HttpError(422, 'invalid_input', tooMany ? `Choose at most ${BULK_MAX} at a time.` : 'Those are not items of this list.', { field: 'ids' });
   }
+  // A box ticked twice (or the same id in two forms) runs once. UUIDs are lower-cased
+  // first so 'ABC…' and 'abc…' are the same item.
   const ids = [...new Set(parsed.data.map((id) => (bulk.ids === 'uuid' ? id.toLowerCase() : id)))];
+  // Extra fields (Messages → Move to: `to`) must be one of the listed values, so the
+  // service is never handed a folder name the form could not have sent.
   const params = {};
   for (const [name, allowed] of Object.entries(policy.params ?? {})) {
     const value = last(input[name]);
@@ -243,20 +287,35 @@ export function parseBulk(bulk, input = {}) {
   return { action: key, policy, ids, params };
 }
 
-/** Does this action, for this choice, need a sign-in code from the last 15 minutes? */
+/**
+ * Does this action, for this choice, need a sign-in code from the last 15 minutes?
+ * Messages, Contacts, Recently deleted and Open problems ask this. The MANY_OR_PUBLISHED
+ * branch would need the caller to work out `anyPublished` (a database read this file
+ * does not do); All projects' route does not call this at all (see FRESH_CODE above).
+ */
 export function needsFreshCode(policy, { count = 0, anyPublished = false } = {}) {
   if (policy.freshCode === FRESH_CODE.ALWAYS) return true;
   if (policy.freshCode === FRESH_CODE.MANY_OR_PUBLISHED) return count > 1 || Boolean(anyPublished);
   return false;
 }
 
-/** Has this session entered its sign-in code within the window? (requireRecentMfa's rule) */
+/**
+ * Has this session entered its sign-in code within the window? (requireRecentMfa's rule)
+ * session.mfaAt is the time (ms) the code was last accepted, set by the sign-in routes.
+ * Read-only. No route calls it today (they go through freshCodeOk, which applies the
+ * same rule through requireRecentMfa); it is kept as the one place the rule is spelled
+ * out for a screen that wants to warn in advance.
+ */
 export function hasFreshCode(req, minutes = FRESH_CODE_MINUTES) {
   const at = Number(req.session?.mfaAt);
   return Boolean(at) && Date.now() - at <= minutes * 60 * 1000;
 }
 
-/** The confirmation page's address for this choice: ids and the action only. */
+/**
+ * The confirmation page's address for this choice: ids and the action only.
+ * Never the CSRF token: an address ends up in history, logs and the Referer header.
+ * 100 numeric ids fit well inside any browser's address limit (about 1.5 KB).
+ */
 export function confirmHref(confirmPath, { action: key, ids, params = {}, back }) {
   const q = new URLSearchParams();
   q.set('action', key);
@@ -280,8 +339,12 @@ export function bulkRequest(listKey) {
   return (req, res, next) => {
     try {
       const parsed = parseBulk(bulk, req.body ?? {});
+      // The capability of the chosen action, not of the list: a View only account may
+      // see Messages but holds no crm.edit, so it cannot Archive in bulk either.
       if (!can(req.user, parsed.policy.capability)) throw new HttpError(403, 'forbidden', 'You do not have permission to do that.');
       const back = safeBulkBack(last(req.body?.back), bulk);
+      // Nothing ticked (only possible without JavaScript, which otherwise stops the
+      // send): a message on the list, not an error page.
       if (!parsed.ids.length) {
         if (req.session) req.session.flash = { type: 'error', message: `Choose at least one ${bulk.noun[0]} first.` };
         return res.redirect(303, back);
@@ -308,10 +371,15 @@ export function bulkRequest(listKey) {
 export function freshCodeOk(req, res, { needed, confirmPath } = {}) {
   if (!needed) return true;
   const { list: bulk, action: key, ids, params, back } = req.bulk;
+  // First press, from the list's bar: show what will happen before anything changes.
   if (last(req.body?.confirmed) !== '1') {
     res.redirect(303, confirmHref(confirmPath ?? `${bulk.home}/bulk/confirm`, { action: key, ids, params, back }));
     return false;
   }
+  // Second press, from the confirmation page: the code is checked again here, because
+  // the page may have stood open past the 15 minutes. requireRecentMfa is synchronous:
+  // it either calls the callback (code fresh) or sends its own 303 to /mfa, whose
+  // `next` is the Referer (the confirmation page), so the person comes back to it.
   let passed = false;
   requireRecentMfa(FRESH_CODE_MINUTES)(req, res, () => {
     passed = true;
@@ -350,7 +418,11 @@ export function bulkConfirmChoice(req, listKey) {
 // ---------------------------------------------------------------------------------
 // Running the items and saying what happened
 
-/** A refusal's words as the short reason in "1 skipped: already spam". */
+/**
+ * A refusal's words as the short reason in "1 skipped: already spam": the service's
+ * details.reason if it gave one, else its message, without the final full stop and
+ * with a small first letter so it reads inside the sentence.
+ */
 function reasonOf(err) {
   const raw = String(err?.details?.reason ?? err?.message ?? '').trim().replace(/[.!]+$/, '');
   return raw ? raw.charAt(0).toLowerCase() + raw.slice(1) : 'not allowed';
@@ -369,6 +441,9 @@ function reasonOf(err) {
  */
 export async function runBulk(ids, perItem, { log } = {}) {
   const results = [];
+  // One at a time, on purpose: no outer transaction (each item commits on its own, so a
+  // later failure never undoes earlier work) and no parallel calls (no burst of
+  // connections from the pool, and the audit rows land in the order chosen).
   for (let i = 0; i < ids.length; i += 1) {
     const id = ids[i];
     try {
@@ -376,10 +451,14 @@ export async function runBulk(ids, perItem, { log } = {}) {
       if (out && typeof out.skipped === 'string') results.push({ id, ok: false, reason: out.skipped });
       else results.push({ id, ok: true });
     } catch (err) {
+      // A 4xx is a rule saying no to this one item (not found, already spam, not yours):
+      // note it and carry on with the rest.
       if (err instanceof HttpError && err.status < 500) {
         results.push({ id, ok: false, reason: reasonOf(err) });
         continue;
       }
+      // Anything else (the database went away, a bug) stops the run, so one fault is
+      // not repeated up to 100 times. The person is told which ones were not tried.
       log?.error?.({ err, id }, 'bulk action: an item failed; the rest were not tried');
       results.push({ id, ok: false, failed: true, reason: 'something went wrong' });
       for (const rest of ids.slice(i + 1)) results.push({ id: rest, ok: false, notTried: true });
@@ -400,6 +479,8 @@ export function bulkSummary(results, policy, params = {}) {
   const parts = [done ? `${done} ${doneWords}.` : `Nothing ${doneWords}.`];
   const skipped = results.filter((r) => !r.ok && !r.notTried);
   if (skipped.length) {
+    // Group the reasons: "3 skipped: already spam." for one reason, "3 skipped: 2
+    // already deleted, 1 has university applications." for several.
     const byReason = new Map();
     for (const r of skipped) byReason.set(r.reason, (byReason.get(r.reason) ?? 0) + 1);
     const reasons = [...byReason].map(([reason, n]) => (byReason.size === 1 ? reason : `${n} ${reason}`));
@@ -408,10 +489,15 @@ export function bulkSummary(results, policy, params = {}) {
   const notTried = results.filter((r) => r.notTried).length;
   if (notTried) parts.push(`${notTried} not tried. Please try again.`);
   const failed = results.some((r) => r.failed);
+  // error: a fault, or nothing at all was done (stays until closed); info: some were
+  // skipped; success: all done. partials/admin/status.ejs draws the three differently.
   return { type: failed || !done ? 'error' : skipped.length ? 'info' : 'success', message: parts.join(' ') };
 }
 
-/** Flash the summary and go back to the list with selection off (303). */
+/**
+ * Flash the summary and go back to the list with selection off (303, so a reload of the
+ * list does not post the form again). The flash is read once by res.renderPage.
+ */
 export function finishBulk(req, res, results) {
   if (req.session) req.session.flash = bulkSummary(results, req.bulk.policy, req.bulk.params);
   return res.redirect(303, req.bulk.back);
@@ -435,16 +521,21 @@ export function finishBulk(req, res, results) {
 export function bulkBarLocals(req, listKey, { post, actions, current } = {}) {
   const bulk = bulkList(listKey);
   const here = new URL(current ?? req.originalUrl ?? bulk.home, BASE);
+  // ?select=1 is the no-JavaScript way to switch selection on: the server draws the
+  // boxes and the bar visible. select-more.js keeps the address in step without reloads.
   const selecting = here.searchParams.get('select') === '1';
   here.searchParams.delete('select');
   const offQ = here.searchParams.toString();
   const offHref = `${here.pathname}${offQ ? `?${offQ}` : ''}`;
   here.searchParams.set('select', '1');
   const onHref = `${here.pathname}?${here.searchParams}`;
+  // The view offers only what this person's role may do; the POST checks again.
   const allowed = (actions ?? Object.keys(bulk.actions)).filter((key) => {
     if (!Object.hasOwn(bulk.actions, key)) throw new Error(`Unknown bulk action "${key}" for "${listKey}" (see src/admin/bulk.js)`);
     return can(req.user, bulk.actions[key].capability);
   });
+  // The one action with a `to` choice (Messages → Move) is drawn as "Move to [list]
+  // Move" rather than as a plain button.
   const moveKey = allowed.find((k) => bulk.actions[k].params?.to);
   return {
     list: listKey,
@@ -462,6 +553,8 @@ export function bulkBarLocals(req, listKey, { post, actions, current } = {}) {
         return { value: k, label: a.label, kind: a.kind, icon: a.icon, confirm: a.freshCode === FRESH_CODE.ALWAYS ? null : a.confirm };
       }),
     move: moveKey ? { value: moveKey, label: bulk.actions[moveKey].label, options: Object.entries(MOVE_TO).map(([value, label]) => ({ value, label })) } : null,
+    // false for someone who may do none of the actions (a View only account): the
+    // partial then draws nothing at all, not even the Select more toggle.
     usable: allowed.length > 0,
   };
 }

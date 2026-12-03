@@ -9,7 +9,24 @@
 //
 // No inline scripts or handlers anywhere (the §15 CSP forbids them): everything is
 // attached here through data- attributes.
+//
+// What it does on every admin page (init, at the bottom):
+//   - confirm before destructive forms (data-confirm → partials/admin/confirm.ejs);
+//   - the sidebar drawer on tablets and phones (partials/admin/sidebar.ejs, phone-bar.ejs);
+//   - names and focus for tables that scroll sideways (.table-wrap);
+//   - the phone "Filters" fold on list toolbars (form.toolbar);
+//   - the status line: re-announces the server's flash message and closes errors.
+// What it gives page scripts (exports): adminFetch, AdminFetchError, csrfToken,
+// plainMessage, toast and confirmAction.
+//
+// Without JavaScript the admin still works: forms post normally (a data-confirm form is
+// then sent without the question, unless its screen has its own confirmation page, as
+// the Select more actions that need a fresh code do), Menu is a link that CSS :target
+// opens, and the flash message is drawn by the server. The layout's <noscript> notice
+// says some buttons need JavaScript.
 
+// Plain words for every error code the admin APIs send (docs/CONVENTIONS.md, Errors),
+// plus 'network' for no answer at all. Staff never see a status number or "500".
 const PLAIN = {
   unauthenticated: 'You have been signed out. Please sign in again, then try once more.',
   forbidden: 'You do not have permission to do that.',
@@ -32,6 +49,7 @@ const PLAIN = {
 // in." is accurate but does not tell someone mid-task that their work was not saved.
 const SESSION_CODES = new Set(['unauthenticated', 'csrf_failed', 'mfa_required']);
 
+// A status without a JSON error code (a proxy page, an old route) mapped to a code above.
 const BY_STATUS = {
   400: 'invalid_input',
   401: 'unauthenticated',
@@ -60,7 +78,11 @@ export class AdminFetchError extends Error {
   }
 }
 
-/** The CSRF token the layout put in <meta name="csrf-token">. */
+/**
+ * The CSRF token the layout put in <meta name="csrf-token">. Sent as X-CSRF-Token on
+ * every changing request (src/middleware/csrf.js checks it). '' when the meta is missing,
+ * which the server then refuses with csrf_failed.
+ */
 export function csrfToken() {
   return document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 }
@@ -97,6 +119,7 @@ export async function adminFetch(url, { method = 'GET', body, headers = {}, sign
   };
   if (method !== 'GET' && method !== 'HEAD') init.headers['X-CSRF-Token'] = csrfToken();
   if (body instanceof FormData) {
+    // No Content-Type here: the browser sets multipart/form-data with its boundary.
     init.body = body;
   } else if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
@@ -107,10 +130,14 @@ export async function adminFetch(url, { method = 'GET', body, headers = {}, sign
   try {
     res = await fetch(url, init);
   } catch (err) {
+    // A cancelled request is the caller's own choice: passed on as it is, not as an error
+    // message to show.
     if (err?.name === 'AbortError') throw err;
     throw new AdminFetchError(PLAIN.network);
   }
 
+  // Read as text first: an empty body (204) or an HTML error page from the load
+  // balancer must not throw a JSON parse error at the caller.
   const text = await res.text();
   let data = null;
   if (text) {
@@ -122,6 +149,7 @@ export async function adminFetch(url, { method = 'GET', body, headers = {}, sign
   }
 
   if (!res.ok) {
+    // The server's JSON shape is {error: {code, message, details?}} (middleware/errors.js).
     const code = data?.error?.code ?? BY_STATUS[res.status] ?? (res.status >= 500 ? 'server_error' : 'other');
     const serverMessage = res.status < 500 && !SESSION_CODES.has(code) ? data?.error?.message : null;
     const message = serverMessage || plainMessage(code, res.status);
@@ -137,10 +165,14 @@ export async function adminFetch(url, { method = 'GET', body, headers = {}, sign
 // later action; an error stays until closed (WCAG 2.2.1).
 const STATUS_MS = 15000;
 
+// The two live regions in partials/admin/status.ejs: 'polite' (role=status) for routine
+// results, 'assertive' (role=alert) for errors, which are announced at once.
 function region(kind) {
   return document.querySelector(`[data-toast-region="${kind}"]`);
 }
 
+// Gives an error message its ✕ button (named "Close this message" for screen readers).
+// The click itself is handled once for the whole page in wireToasts.
 function addClose(el) {
   if (el.querySelector('[data-toast-close]')) return;
   const btn = document.createElement('button');
@@ -165,13 +197,16 @@ function addClose(el) {
  */
 export function toast(message, { type = 'success' } = {}) {
   const host = region(type === 'error' ? 'assertive' : 'polite');
+  // A page drawn without the admin layout (no status line): nothing to do.
   if (!host) return null;
+  // Only routine messages are replaced; an earlier error stays until it is closed.
   for (const old of document.querySelectorAll('[data-toast-region="polite"] [data-toast]')) old.remove();
   const el = document.createElement('div');
   el.className = `toast toast--${type}`;
   el.dataset.toast = '';
   const p = document.createElement('p');
   p.className = 'toast__text';
+  // textContent, never innerHTML: a message may quote what someone typed.
   p.textContent = message;
   el.append(p);
   if (type === 'error') addClose(el);
@@ -196,10 +231,14 @@ export function confirmAction({ title = 'Are you sure?', message, confirmLabel =
   dialog.querySelector('#admin-confirm-title').textContent = title;
   dialog.querySelector('#admin-confirm-message').textContent = message;
   dialog.querySelector('[data-confirm-ok]').textContent = confirmLabel;
+  // Escape closes a modal dialog without changing returnValue, so start from 'cancel':
+  // only the confirm button (value="confirm" in a method=dialog form) sets 'confirm'.
   dialog.returnValue = 'cancel';
   return new Promise((resolve) => {
     dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });
+    // showModal makes the rest of the page inert and traps Tab inside the dialog.
     dialog.showModal();
+    // Cancel first, so Enter pressed by habit never confirms (F-11).
     dialog.querySelector('[data-confirm-cancel]')?.focus();
   });
 }
@@ -207,14 +246,24 @@ export function confirmAction({ title = 'Are you sure?', message, confirmLabel =
 // ---------------------------------------------------------------------------------
 // One-time wiring
 
+// Forms the person has just confirmed: their next submit event goes through without
+// asking again. A WeakSet, so a form removed from the page is not kept in memory.
 const approved = new WeakSet();
 
+/**
+ * Asks before any form (or submit button) marked data-confirm is sent. Words come from
+ * data-confirm (the question), data-confirm-title and data-confirm-label; the clicked
+ * button's own data-confirm wins over the form's, so one form can hold a quiet Save and
+ * a Delete that asks. Used by page-header.ejs actions, the Select more bar
+ * (select-bar.ejs) and many area screens.
+ */
 function wireConfirmForms() {
   // Capture phase, so the question comes before any page script's own submit handler.
   document.addEventListener(
     'submit',
     (event) => {
       const form = event.target;
+      // The confirm dialog's own form (method="dialog") must not ask about itself.
       if (!(form instanceof HTMLFormElement) || form.method === 'dialog') return;
       const source = event.submitter?.dataset.confirm ? event.submitter : form;
       const message = source.dataset.confirm;
@@ -223,6 +272,8 @@ function wireConfirmForms() {
         approved.delete(form);
         return;
       }
+      // Hold the send, and keep page scripts' submit handlers from running until the
+      // answer is yes (they run on the second, approved submit event).
       event.preventDefault();
       event.stopImmediatePropagation();
       const submitter = event.submitter;
@@ -248,6 +299,10 @@ function wireConfirmForms() {
 // #admin-sidebar and CSS :target shows it.
 const WIDE = '(min-width: 64rem)';
 
+// Elements: [data-sidebar-open] the bar's Menu link, [data-admin-sidebar] the sidebar,
+// [data-sidebar-close] its Close link, [data-sidebar-scrim] the dimmed backdrop (all in
+// layouts/admin.ejs and its partials). On desktops none of this is used: CSS shows the
+// sidebar beside the page and hides Menu and Close.
 function wireSidebar() {
   const open = document.querySelector('[data-sidebar-open]');
   const side = document.querySelector('[data-admin-sidebar]');
@@ -264,6 +319,8 @@ function wireSidebar() {
   const setInert = (on) => {
     for (const el of [main, bar, skip]) if (el) el.inert = on;
   };
+  // Opens the drawer. While open it is announced as a modal dialog named "Admin menu";
+  // the role is removed again on close, so on a desktop the sidebar is plain navigation.
   const show = () => {
     side.setAttribute('data-open', '');
     shell?.setAttribute('data-sidebar-state', 'open');
@@ -279,6 +336,8 @@ function wireSidebar() {
       if (isOpen() && document.activeElement !== close) close.focus();
     });
   };
+  // Closes the drawer and undoes everything show() did. returnFocus is false when the
+  // window grows past 64rem (no Menu button to return to there).
   const hide = ({ returnFocus = true } = {}) => {
     if (!isOpen()) return;
     side.removeAttribute('data-open');
@@ -289,6 +348,8 @@ function wireSidebar() {
     side.removeAttribute('aria-modal');
     side.removeAttribute('aria-label');
     setInert(false);
+    // Drop the no-JavaScript #admin-sidebar from the address, or CSS :target would keep
+    // the drawer showing after it is closed.
     if (location.hash === '#admin-sidebar') history.replaceState(null, '', location.pathname + location.search);
     if (returnFocus) open.focus();
   };
@@ -333,6 +394,8 @@ function wireSidebar() {
 function wireScrollableTables() {
   const wraps = [...document.querySelectorAll('.table-wrap')];
   if (!wraps.length || typeof ResizeObserver !== 'function') return;
+  // Re-checked whenever a box changes size (window resize, text size, a panel opening),
+  // so a table that stops overflowing loses its tab stop again.
   const update = (wrap) => {
     const scrolls = wrap.scrollWidth > wrap.clientWidth + 1;
     wrap.classList.toggle('is-scrollable', scrolls);
@@ -365,6 +428,8 @@ function wireToolbars() {
     const search = bar.querySelector('.toolbar__field--grow');
     if (!search || bar.querySelector('.toolbar__fold')) return;
     bar.id ||= `toolbar-${i + 1}`;
+    // How many filters other than the search are on: filter-chips.ejs draws one chip
+    // per filter inside the form, keyed by its query name ('q' is the search).
     const on = bar.querySelectorAll('[data-filter-chip]:not([data-filter-chip="q"])').length;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -381,6 +446,8 @@ function wireToolbars() {
   });
 }
 
+// The status line's two behaviours: closing an error (its ✕), and announcing the
+// message the server drew for the last form post (partials/admin/status.ejs).
 function wireToasts() {
   document.addEventListener('click', (event) => {
     const close = event.target instanceof Element ? event.target.closest('[data-toast-close]') : null;
@@ -399,6 +466,8 @@ function wireToasts() {
     const isError = flash.classList.contains('toast--error');
     flash.remove();
     if (isError) addClose(flash);
+    // Put back on the next frame, so the live region sees an insertion and speaks it.
+    // detail-dialog.js reads the message too and allows for this short absence.
     requestAnimationFrame(() => {
       host.append(flash);
       if (!isError) setTimeout(() => flash.remove(), STATUS_MS);
@@ -406,6 +475,8 @@ function wireToasts() {
   }
 }
 
+// Runs once per page, however many copies of this module load (see the header). The
+// 'js' class on <html> lets CSS show or hide parts that only make sense with scripts.
 function init() {
   const root = document.documentElement;
   if (root.dataset.adminShell === 'ready') return;

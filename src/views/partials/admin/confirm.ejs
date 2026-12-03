@@ -5,6 +5,15 @@
   opens this dialog before the form is sent. Scripts call confirmAction({...}) from
   shell.js. The action comes first, then Cancel, as on every confirm page (F-11); Cancel
   is focused first so pressing Enter by habit never destroys anything.
+
+  Included once by layouts/admin.ejs, after the page. One dialog serves every question:
+  shell.js fills in the title, message and confirm button's words each time. The
+  method="dialog" form closes the dialog and sets its returnValue to the pressed
+  button's value ('confirm' or 'cancel'); nothing is sent to the server from here.
+  The real form is sent afterwards by shell.js, only on 'confirm'.
+  Named by its heading (aria-labelledby) and described by the message, so a screen
+  reader reads the question when it opens. A native <dialog> opened with showModal
+  keeps focus inside it and closes on Escape.
 %>
 <dialog class="confirm-dialog" id="admin-confirm" aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-message">
   <form method="dialog" class="confirm-dialog__form">

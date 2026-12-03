@@ -10,6 +10,12 @@
   changes to a live region, not what was there when the page loaded. Errors go in the
   alert region so they are announced straight away. The toast class names stay as the
   hooks shell.js, the tests and the E2E helpers use.
+
+  Included by layouts/admin.ejs at the top of <main>. `flash` is the one-time message a
+  route put in req.session.flash before its redirect ({type, message}); res.renderPage
+  takes it out of the session, so it shows on exactly one page. Both regions are
+  always drawn, empty when there is nothing to say, because a live region must exist
+  before text arrives for screen readers to notice it.
 %>
 <div class="admin-status">
   <div class="admin-status__region" role="status" aria-live="polite" data-toast-region="polite">

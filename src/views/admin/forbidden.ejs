@@ -4,6 +4,14 @@
   route's guard: roles.js) and a way back to the person's own start (the Dashboard, or a
   Website editor's Website). A field-only account gets the shared public/error page.
   Locals: title, requestId, who (words or null), home {href, label}.
+
+  Rendered by the error handler (src/middleware/errors.js) when a guard answers 403 on
+  an admin page and the person may use the admin ('admin.home'): for example a View
+  only account opening Team. `who` is src/admin/nav.js whoCanOpen() of the guard's
+  capabilities ("Admins and Website editor accounts"), or null when the guard named
+  roles only. The page is drawn in the admin layout with the sidebar (where the area
+  shows locked). The title and body are CMS words (errors.forbidden.*), editable in
+  the Website editor; cms.text escapes them. The status stays 403.
 %>
 <section class="error-page admin-forbidden">
   <%- cms.text('errors.forbidden.title', { tag: 'h1' }) %>

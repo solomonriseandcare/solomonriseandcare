@@ -1,6 +1,9 @@
 <%#
   A stat tile: label, big number, and the change said in words (never a colour-only
   arrow). Locals: label, value (text), change (text or null), note (optional).
+  Included by Data → Insights (views/admin/data/insights.ejs), once per headline
+  number. value and change arrive already worded by the caller; this partial only lays
+  them out, escaped.
 %>
 <div class="data-stat">
   <p class="data-stat__label"><%= label %></p>

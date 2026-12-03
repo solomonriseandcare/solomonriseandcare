@@ -2,6 +2,14 @@
   The admin's icons, one hidden SVG sprite included once by the layout; a screen uses
   <svg aria-hidden="true" focusable="false"><use href="#i-…"></use></svg> beside words.
   Shapes from admin-prototype.html (sidebar) plus a few controls.
+
+  Included once by layouts/admin.ejs right after <body>. One inline sprite means one
+  download and no extra requests, and <use href="#id"> works under the CSP (no inline
+  style or script; strokes use currentColor, so each icon takes its button's text
+  colour, including in High contrast). The sprite itself is hidden (admin.css
+  .icon-sprite: zero size) and aria-hidden. Icons are always beside words, never the
+  only label. Symbol ids: the sidebar items' `icon` values in src/admin/nav/*.js, then
+  controls (plus, help, menu, close, back, external) and the final-polish set.
 %>
 <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
   <symbol id="i-dashboard" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></g></symbol>

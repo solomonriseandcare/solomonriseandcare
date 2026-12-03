@@ -14,6 +14,12 @@
 
   The panel beside the list gets data-dialog-panel="<id>": the script hides it and, when
   it already holds an item, opens that item here.
+
+  Included by views/admin/team/help.ejs ('full') and team/people.ejs ('card').
+  Structure: a sticky head with the label and a 44 px Close button; a polite status
+  region (the page's last flash is repeated there, because the page's own status line
+  is behind the modal and inert); and the body the panel HTML is put into. Closed
+  dialogs are not drawn, so an empty one costs nothing.
 %><%
   const variant = locals.variant === 'full' ? 'full' : 'card';
   const labelId = `${id}-label`;

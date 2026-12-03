@@ -1,6 +1,11 @@
 <%#
   The notice at the top of a refused form, focusable so the page script can move focus
   to it and screen-reader users hear what to fix first. Locals: errors, (optional) id.
+
+  `errors` is the route's {field: message} map; `_form` is a message about the whole
+  form. Draws nothing when the map is empty. role="alert" makes it announced when the
+  page is drawn again with errors; tabindex="-1" lets a script focus it without adding
+  a Tab stop. The field messages themselves sit beside their boxes (form-field.ejs).
 %>
 <% if (Object.keys(errors).length) { %>
 <div class="notice notice--error" role="alert" tabindex="-1" id="<%= locals.id ?? 'form-errors' %>" data-form-errors>
