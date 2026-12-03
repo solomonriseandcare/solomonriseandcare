@@ -111,7 +111,7 @@ export function derive() {
     labelOf,
   });
   const day = today();
-  state.covered = localCoverage({ projects: state.projects, reports: state.outbox.reports, history: state.history, lastSyncAt: state.lastSyncAt, today: day });
+  state.covered = localCoverage({ projects: state.projects, reports: state.outbox.reports, history: state.history, lastSyncAt: state.lastSyncAt, lastSyncedAt: state.lastSyncedAt, today: day });
   state.todo = todoItems({ projects: state.projects, entries: state.entries, today: day, covered: state.covered, upcomingDays: 14 });
 }
 

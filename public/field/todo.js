@@ -188,19 +188,25 @@ export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
  * Entry never quietly takes "Quarterly photos" ahead of the monthly update; and a photos
  * update (isPhotosUpdate) covers only a check-in that asks for no number, so it never
  * clears "Monthly business numbers" without one.
- * @param {{projects: object[], reports: object[], history?: object[], lastSyncAt?: string|null, today: string}} input
+ * @param {{projects: object[], reports: object[], history?: object[], lastSyncAt?: string|null, lastSyncedAt?: number|null, today: string}} input
  * @returns {Set<string>} check-in ids
  */
-export function localCoverage({ projects = [], reports = [], history = [], lastSyncAt = null, today }) {
+export function localCoverage({ projects = [], reports = [], history = [], lastSyncAt = null, lastSyncedAt = null, today }) {
   const covered = new Set();
   // Posts the server may not know about yet: every outbox report that was not refused,
-  // and sent posts newer than the last download. Note: sentAt was stamped by the phone's
-  // clock and lastSyncAt is the server's, so on a phone whose clock is hours fast a post
-  // the last download already counted still looks newer (a known gap, reported in the
-  // overnight review).
+  // and sent posts newer than the last download. A sent post's sentAt is stamped by the
+  // phone's clock, so it is compared with lastSyncedAt (meta, also the phone's clock,
+  // stamped at the end of a good run, after its download): a phone whose clock is hours
+  // off still counts a post the last download already reflected as known. lastSyncAt
+  // (the server's clock) is the fallback only for a phone that has no lastSyncedAt yet.
+  const known = (h) => {
+    const at = h.sentAt ?? h.createdAt;
+    if (Number(lastSyncedAt) > 0) return Date.parse(at) <= Number(lastSyncedAt);
+    return Boolean(lastSyncAt) && at <= lastSyncAt;
+  };
   const pending = [
     ...reports.filter((r) => r.state !== 'error').map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
-    ...history.filter((h) => !lastSyncAt || (h.sentAt ?? h.createdAt) > lastSyncAt).map((h) => ({ projectId: h.projectId, payload: h.payload ?? {}, at: h.createdAt })),
+    ...history.filter((h) => !known(h)).map((h) => ({ projectId: h.projectId, payload: h.payload ?? {}, at: h.createdAt })),
   ];
   for (const x of pending) for (const id of x.payload.checkinIds ?? []) covered.add(String(id));
   // Posts with no link, no × and not a Fix take the earliest open check-in, oldest post
