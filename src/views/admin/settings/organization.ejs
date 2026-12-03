@@ -7,8 +7,10 @@
   audited as settings.update. Every other setting is fixed (Solomon Islands time, Monday
   to Friday, example data off, no approval step, field app values); an admin can change
   one only in Data → Tables → Settings.
-  Locals: tabs, value, error, replies {autoReply, replyWithin}, switches [{key, label,
-  help, on}], form, errors.
+  Locals: tabs, value, error, replies {autoReply, replyWithin}, was {autoReply,
+  replyWithin}, switches [{key, label, help, on, was}], form, errors. The Replies and
+  Sending cards post the stored values they were drawn with as hidden was_<name> fields,
+  so saving writes only what this person changed (routes/admin/settings.js flipped).
 %>
 <%- include('_header', { tabs }) %>
 
@@ -38,6 +40,8 @@
   <form method="post" action="/admin/settings/organization#set-replies" novalidate>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="form" value="replies">
+    <input type="hidden" name="was_autoReply" value="<%= was.autoReply ? 'on' : '' %>">
+    <input type="hidden" name="was_replyWithin" value="<%= was.replyWithin %>">
     <div class="switch-row inq-switch-row">
       <input class="switch inq-switch" type="checkbox" role="switch" id="set-auto-reply" name="autoReply" value="on"<% if (replies.autoReply) { %> checked<% } %> aria-describedby="set-auto-reply-help">
       <label for="set-auto-reply"><strong>Send an automatic reply when someone fills in a form</strong></label>
@@ -53,7 +57,7 @@
   </form>
 </section>
 
-<%# Card 3, the go-live switches (form=sending): one form, so saving sends all three; an unticked switch sends nothing and is saved as off. -%>
+<%# Card 3, the go-live switches (form=sending): one form, so saving sends all three; an unticked switch sends nothing and reads as off. Only a switch the person flipped from its was_ value is saved. -%>
 <section class="card set-card" id="set-sending" aria-labelledby="set-sending-title">
   <h2 id="set-sending-title" class="card__title">Sending news, updates and AI drafting</h2>
   <p class="muted">These stay off until the checks below are done. Each change is recorded in Activity.</p>
@@ -61,6 +65,7 @@
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="form" value="sending">
     <% for (const sw of switches) { %>
+    <input type="hidden" name="was_<%= sw.key %>" value="<%= sw.was ? 'on' : '' %>">
     <div class="switch-row inq-switch-row">
       <input class="switch inq-switch" type="checkbox" role="switch" id="set-<%= sw.key %>" name="<%= sw.key %>" value="on"<% if (sw.on) { %> checked<% } %> aria-describedby="set-<%= sw.key %>-help">
       <label for="set-<%= sw.key %>"><strong><%= sw.label %></strong></label>

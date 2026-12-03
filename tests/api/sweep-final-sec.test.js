@@ -10,7 +10,9 @@
 //     Recently deleted or hidden from the website, unless a live website record of
 //     another live project (or a website image) still shows it;
 //   - a quarterly report whose words still name a project or story that left the
-//     website after the draft was made cannot be sent until that part is taken out.
+//     website after the draft was made cannot be sent until that part is taken out;
+//   - Settings → Organization writes only the switches (and reply settings) a person
+//     changed, so a page opened before another admin saved cannot undo their change.
 //
 // Set-up: one database with seed-demo.sql (a withdrawn story, a photo waiting for
 // review, pins); sessions from signedInCookie().
@@ -381,5 +383,67 @@ describe('a quarterly report that names something no longer on the website is no
       .map((sec) => ({ ...sec, body: sec.body.split('\n\n').filter((part) => !part.includes(storyTitle)).join('\n\n') }));
     await qr.saveReport(id, { title: report.title, subject: report.subject, preview: report.preview, intro: report.body.intro, closing: report.body.closing, sections }, { req });
     assert.deepEqual(await notPublic(), []);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('Settings → Organization: a page opened before another admin saved does not undo their change', () => {
+  /** An admin with the page as drawn now: post() sends that card with its was_ fields. */
+  async function openPage() {
+    const { cookie } = await signedInCookie(['admin']);
+    const csrf = await csrfOf(cookie);
+    const page = await request.get('/admin/settings/organization').set('Cookie', cookie).expect(200);
+    const was = Object.fromEntries([...page.text.matchAll(/name="(was_[A-Za-z_]+)" value="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    return {
+      was,
+      post: (form, fields) => request.post('/admin/settings/organization').set('Cookie', cookie).set('X-CSRF-Token', csrf).type('form').send({ form, ...was, ...fields }).expect(303),
+    };
+  }
+  const csrfOf = async (cookie) => (await request.get('/api/auth/session').set('Cookie', cookie).expect(200)).body.csrfToken;
+
+  test('the sending switches and the replies keep the other admin’s change', async () => {
+    const { setSettings, getSettings } = await import('../../src/services/settings.js');
+    await setSettings({ news_sending_enabled: false, project_updates_enabled: false, ai_features_enabled: false, auto_reply_enabled: true, inquiry_response_business_days: 3 }, null);
+
+    // B opens the page; A then turns news sending on.
+    const b = await openPage();
+    assert.equal(b.was.was_news_sending_enabled, '');
+    const a = await openPage();
+    await a.post('sending', { news_sending_enabled: 'on' });
+    assert.equal((await getSettings()).news_sending_enabled, true);
+
+    // B, on the older page, ticks only project updates: news stays on.
+    await b.post('sending', { project_updates_enabled: 'on' });
+    let now = await getSettings();
+    assert.equal(now.news_sending_enabled, true, 'B did not touch news, so A’s change stands');
+    assert.equal(now.project_updates_enabled, true);
+
+    // The reverse: A switches news off (mail failing); C, whose page still shows it on,
+    // turns AI on and leaves news ticked as it was drawn: news stays off.
+    const c = await openPage();
+    const a2 = await openPage();
+    await a2.post('sending', { project_updates_enabled: 'on' });
+    now = await getSettings();
+    assert.equal(now.news_sending_enabled, false);
+    await c.post('sending', { news_sending_enabled: 'on', project_updates_enabled: 'on', ai_features_enabled: 'on' });
+    now = await getSettings();
+    assert.equal(now.news_sending_enabled, false, 'an older page does not switch sending back on');
+    assert.equal(now.ai_features_enabled, true);
+
+    // Replies: A changes the days; B's older page only switches the automatic reply off.
+    const rb = await openPage();
+    const ra = await openPage();
+    await ra.post('replies', { autoReply: 'on', replyWithin: '7' });
+    await rb.post('replies', { replyWithin: '3' });
+    now = await getSettings();
+    assert.equal(now.inquiry_response_business_days, 7, 'B did not change the days');
+    assert.equal(now.auto_reply_enabled, false);
+
+    // A post without was_ fields (a page from before this change) writes everything.
+    const { cookie } = await signedInCookie(['admin']);
+    await request.post('/admin/settings/organization').set('Cookie', cookie).set('X-CSRF-Token', await csrfOf(cookie)).type('form').send({ form: 'sending' }).expect(303);
+    now = await getSettings();
+    assert.deepEqual([now.news_sending_enabled, now.project_updates_enabled, now.ai_features_enabled], [false, false, false]);
   });
 });
