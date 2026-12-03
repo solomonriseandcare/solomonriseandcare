@@ -274,14 +274,17 @@ export async function authenticate(email, password, req) {
     // read it before the others wrote. The last of them to write always sees the total.
     await alertPasswordCeiling(row.id, req);
     if (attempt.lastTry && throttle.lockedUntil(key)) {
+      const until = throttle.lockedUntil(key);
       await audit(req, {
         action: 'auth.lockout',
         entityType: 'user',
         entityId: row.id,
-        after: { lockedMinutes: Math.round((throttle.lockedUntil(key) - Date.now()) / 60000), scope: 'address' },
+        after: { lockedMinutes: Math.round((until - Date.now()) / 60000), scope: 'address' },
         reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
         actorLabel: 'system',
       });
+      // Final polish R27: the owner and the admins hear of every lockout.
+      await sendSignInAlert(row.id, { kind: 'lockout', reason: 'password', until });
     }
     return { ok: false };
   }
@@ -348,10 +351,11 @@ export async function passwordCeiling(userId, req) {
   return { failures, refused: !(await knownAddress(userId, req)) };
 }
 
-// The account's last completed sign-in (or none): a run of failures, and its alert,
-// start after it.
+// The account's last completed sign-in or Unlock now (or none): a run of failures, its
+// alert and the escalation of the code lock start after it (final polish R27: Unlock now
+// clears the account-wide ceiling count too).
 const LAST_SIGN_IN = `coalesce((select max(s.at) from audit_log s
-                                where s.entity_type = 'user' and s.entity_id = ? and s.action = 'auth.login_success'), '-infinity')`;
+                                where s.entity_type = 'user' and s.entity_id = ? and s.action in ('auth.login_success', 'auth.unlock')), '-infinity')`;
 
 /** Wrong passwords for this account in the last CEILING_HOURS, since its last completed sign-in. */
 async function wrongPasswords(userId, conn = db) {
@@ -476,12 +480,42 @@ export async function alertPasswordCeiling(userId, req) {
 // checked; if that try turns out right, refundAttempt lifts the lock again. When a lock
 // has run out, the next try starts a new run at 1.
 
+// Escalating code locks (final polish R27): each further lockout of the same account
+// within 24 hours locks for longer, 15 minutes, then 1 hour, then 24 hours. A completed
+// sign-in or Unlock now starts again at 15 minutes. Counted from the auth.lockout rows
+// failAttempt writes (scope 'code'; older rows have no scope), so it holds across
+// instances and restarts.
+export const CODE_LOCK_STEPS_MINUTES = Object.freeze([LOCK_MINUTES, 60, 24 * 60]);
+const ESCALATION_HOURS = 24;
+
+/** Code lockouts of this account in the last 24 hours, since its last sign-in or unlock. */
+export async function recentCodeLockouts(userId, conn = db) {
+  const id = String(userId);
+  const { rows } = await conn.raw(
+    `select count(*)::int as n
+       from audit_log l
+      where l.entity_type = 'user' and l.entity_id = ? and l.action = 'auth.lockout'
+        and coalesce(l.after ->> 'scope', 'code') = 'code'
+        and l.at > now() - make_interval(hours => ?)
+        and l.at > ${LAST_SIGN_IN}`,
+    [id, ESCALATION_HOURS, id],
+  );
+  return rows[0].n;
+}
+
+/** How long the next code lock of this account lasts, in minutes. */
+export async function codeLockMinutes(userId) {
+  const n = await recentCodeLockouts(userId);
+  return CODE_LOCK_STEPS_MINUTES[Math.min(n, CODE_LOCK_STEPS_MINUTES.length - 1)];
+}
+
 /**
  * Claim one sign-in code or recovery-code try for this account.
  * @returns {Promise<{allowed: boolean, lastTry: boolean}>} allowed false → locked (do
  *   not check the secret); lastTry → this try reached the limit and set the lock
  */
 export async function startAttempt(userId) {
+  const minutes = await codeLockMinutes(userId);
   const { rows } = await db.raw(
     `update users set
        failed_logins = case when locked_until <= now() then 1 else failed_logins + 1 end,
@@ -491,7 +525,7 @@ export async function startAttempt(userId) {
          else locked_until end
      where id = ? and (locked_until is null or locked_until <= now())
      returning failed_logins >= ? as last_try`,
-    [MAX_FAILED_LOGINS, LOCK_MINUTES, userId, MAX_FAILED_LOGINS],
+    [MAX_FAILED_LOGINS, minutes, userId, MAX_FAILED_LOGINS],
   );
   if (!rows.length) return { allowed: false, lastTry: false };
   return { allowed: true, lastTry: Boolean(rows[0].last_try) };
@@ -523,18 +557,166 @@ export async function failAttempt(userId, req, reason, attempt) {
   await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason, actorLabel: 'sign-in attempt' });
   // Re-read rather than trust lastTry alone: a parallel try that turned out right may
   // have refunded its slot and lifted the lock in the meantime.
-  const locked = attempt?.lastTry ? await isLocked(userId) : false;
+  const row = attempt?.lastTry ? await db('users').where('id', userId).first('locked_until', db.raw('coalesce(locked_until > now(), false) as locked')) : null;
+  const locked = Boolean(row?.locked);
   if (locked) {
     await audit(req, {
       action: 'auth.lockout',
       entityType: 'user',
       entityId: userId,
-      after: { lockedMinutes: LOCK_MINUTES },
+      after: { lockedMinutes: Math.round((new Date(row.locked_until) - Date.now()) / 60000), scope: 'code' },
       reason: `${MAX_FAILED_LOGINS} failed attempts`,
       actorLabel: 'system',
     });
+    // Final polish R27: the owner and the admins hear of every lockout.
+    await sendSignInAlert(userId, { kind: 'lockout', reason: 'code', until: row.locked_until });
+  } else if (attempt) {
+    // A wrong code (or recovery code) after the right password: someone may know the
+    // password. Not on a lockout, which sends its own alert.
+    await sendSignInAlert(userId, { kind: 'wrong_code' });
   }
   return { locked };
+}
+
+// ---------------------------------------------------------------------------------
+// Security alerts (final polish R27): on any lockout (wrong passwords from one place, or
+// wrong sign-in codes) and on a wrong sign-in code after the right password, one email
+// to the account's owner and one to every other active admin (category account: never
+// suppressed). At most ALERTS_PER_HOUR alerts about one account in an hour, counted from
+// the owner's emails in email_log (so it holds across instances); past it the tries are
+// still audited and Activity shows them. Never throws: a sign-in answer must not depend
+// on an email.
+
+export const ALERTS_PER_HOUR = 3;
+const OWNER_ALERTS = Object.freeze({ lockout: 'lockout_alert', wrong_code: 'wrong_code_alert' });
+const ADMIN_ALERTS = Object.freeze({ lockout: 'lockout_alert_admin', wrong_code: 'wrong_code_alert_admin' });
+const REASON_WORDS = Object.freeze({ password: 'word_password', code: 'word_code' });
+const alertQueue = new Map();
+
+/** Alerts about this account in the last hour (one owner email each). */
+export async function recentSignInAlerts(userId) {
+  const row = await db('email_log')
+    .where({ related_type: 'user', related_id: String(userId) })
+    .whereIn('template_key', Object.values(OWNER_ALERTS))
+    .where('created_at', '>', db.raw("now() - interval '1 hour'"))
+    .first(db.raw('count(*)::int as n'));
+  return row?.n ?? 0;
+}
+
+/**
+ * @param {number} userId
+ * @param {{kind: 'lockout'|'wrong_code', reason?: 'password'|'code', until?: Date|number}} alert
+ */
+export function sendSignInAlert(userId, alert) {
+  // One at a time per account on this instance, so a burst of tries counts the cap right.
+  const key = String(userId);
+  const run = (alertQueue.get(key) ?? Promise.resolve()).then(() => deliverSignInAlert(userId, alert));
+  const tail = run.catch(() => {});
+  alertQueue.set(key, tail);
+  tail.then(() => {
+    if (alertQueue.get(key) === tail) alertQueue.delete(key);
+  });
+  return run;
+}
+
+async function deliverSignInAlert(userId, { kind, reason = 'password', until = null }) {
+  try {
+    if ((await recentSignInAlerts(userId)) >= ALERTS_PER_HOUR) {
+      logger.info({ userId, kind }, 'sign-in: security alert not sent, over its hourly cap');
+      return { sent: false, capped: true };
+    }
+    const user = await getUser(userId);
+    if (!user) return { sent: false };
+    const timeZone = (await getSetting('staff_time_zone')) || 'Pacific/Guadalcanal';
+    const at = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+    const name = user.displayName || user.email;
+    const fieldOnly = isFieldOnly(user);
+    const data = { name };
+    if (kind === 'lockout') {
+      const { digestParts } = await import('./email.js');
+      const word = `emails.${OWNER_ALERTS.lockout}.${REASON_WORDS[reason] ?? REASON_WORDS.password}`;
+      const adminWord = `emails.${ADMIN_ALERTS.lockout}.${REASON_WORDS[reason] ?? REASON_WORDS.password}`;
+      const words = await digestParts.liveTexts([word, adminWord], OWNER_ALERTS.lockout);
+      data.reason = words.get(word);
+      data.adminReason = words.get(adminWord);
+      data.until = until ? at.format(new Date(until)) : at.format(new Date(Date.now() + LOCK_MINUTES * 60000));
+    } else {
+      data.when = at.format(new Date());
+    }
+    const ownerLink = kind === 'wrong_code' && !fieldOnly ? `${config.publicBaseUrl}/admin/settings/account/password` : `${config.publicBaseUrl}/login`;
+    await sendEmail({
+      to: user.email,
+      templateKey: OWNER_ALERTS[kind],
+      data: { name, link: ownerLink, ...(kind === 'lockout' ? { reason: data.reason, until: data.until } : { when: data.when }) },
+      related: { type: 'user', id: Number(userId) },
+    });
+    const { rows: admins } = await db.raw(
+      `select distinct u.email::text as email
+         from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id
+        where u.status = 'active' and r.key = ? and u.id <> ?`,
+      [ROLES.ADMIN, userId],
+    );
+    const adminLink = `${config.publicBaseUrl}/admin/team?person=${userId}#person`;
+    for (const { email } of admins) {
+      await sendEmail({
+        to: email,
+        templateKey: ADMIN_ALERTS[kind],
+        data: { name, link: adminLink, ...(kind === 'lockout' ? { reason: data.adminReason, until: data.until } : { when: data.when }) },
+        related: { type: 'user', id: Number(userId) },
+      });
+    }
+    return { sent: true, capped: false };
+  } catch (err) {
+    logger.error({ err: { name: err?.name, message: err?.message }, userId, kind }, 'sign-in: could not send a security alert');
+    return { sent: false };
+  }
+}
+
+// ---------------------------------------------------------------------------------
+// Unlock now (Team → person, final polish R27)
+
+/**
+ * What is holding this account back: the database's code lock (and its count), the
+ * password locks this instance holds for it, and the account-wide ceiling.
+ * @returns {Promise<{lockedUntil: Date|null, failedLogins: number, addressLocks: number, ceiling: boolean, codeLockouts: number, locked: boolean}>}
+ */
+export async function lockState(userId) {
+  const row = await db('users').where('id', userId).first('failed_logins', 'locked_until', db.raw('coalesce(locked_until > now(), false) as locked'));
+  if (!row) return { lockedUntil: null, failedLogins: 0, addressLocks: 0, ceiling: false, codeLockouts: 0, locked: false };
+  const [failures, codeLockouts] = await Promise.all([wrongPasswords(userId), recentCodeLockouts(userId)]);
+  const addressLocks = throttle.lockedAddresses(userId);
+  const ceiling = failures >= ACCOUNT_PASSWORD_CEILING;
+  const dbLocked = Boolean(row.locked);
+  return {
+    lockedUntil: dbLocked ? row.locked_until : null,
+    failedLogins: Number(row.failed_logins ?? 0),
+    addressLocks,
+    ceiling,
+    codeLockouts,
+    locked: dbLocked || addressLocks > 0 || ceiling,
+  };
+}
+
+/**
+ * Unlock now: clear what can be cleared. The database-held locks (failed_logins,
+ * locked_until; the account-wide ceiling count and the code-lock escalation start again
+ * from this audit row) and this instance's in-memory per-address password locks. A
+ * per-address lock held by another instance lapses on its own (at most its lock time).
+ * Audited as auth.unlock with counts only.
+ * @returns {Promise<{addressLocks: number, wasLocked: boolean}>}
+ */
+export async function unlockAccount(userId, req) {
+  const before = await lockState(userId);
+  await db('users').where('id', userId).update({ failed_logins: 0, locked_until: null });
+  const addressLocks = throttle.clearAccount(userId);
+  await audit(req, {
+    action: 'auth.unlock',
+    entityType: 'user',
+    entityId: userId,
+    before: { codeLocked: Boolean(before.lockedUntil), failedCodes: before.failedLogins, addressLocksHere: before.addressLocks, ceiling: before.ceiling, codeLockouts: before.codeLockouts },
+    after: { codeLocked: false, failedCodes: 0, addressLocksHere: 0, ceiling: false, codeLockouts: 0 },
+  });
+  return { addressLocks, wasLocked: before.locked };
 }
 
 /** Is the account locked right now? */

@@ -1,11 +1,16 @@
 <%#
   Admin → Team → Field app help (brief §2.6, prototype #tt-help): the messages field
-  staff send from Contact us in the field app, New first, then newest. Choosing one
-  opens it beside the list (?message=<id>#message) with Reply, Send new invite and
-  Mark as answered.
-  Locals: tabs, list {rows [{id, name, email, status, excerpt, phone, hasPicture,
-  whenText, panelHref, selected, isExample}], total, page, pageCount, prevHref, nextHref},
-  panel, panelMissing, replyValue, replyError.
+  staff send from Contact us in the field app, pinned first, then New, then newest.
+  Final polish R24 (Clint and Jaemin: "you should be able to click anywhere on that
+  message box to open and review. When opening a message, it should just pop up with a
+  box covering you screen"): the whole row is the link, with a darker hover; the message
+  opens in the full-screen detail dialog (public/js/admin/detail-dialog.js) filled from
+  /admin/team/help/<id>/panel. Without JavaScript the link draws it in the panel below
+  (?message=<id>#message). Unread rows are bold with the word "Unread"; Pinned and
+  Draft (your own unsent reply) are badges with words.
+  Locals: tabs, list {rows [{id, name, email, status, read, pinned, hasDraft, excerpt,
+  phone, hasPicture, whenText, panelHref, selected, isExample}], total, page, pageCount,
+  prevHref, nextHref}, panel, panelMissing, replyValue, replyError.
 %>
 <%- include('../_header', { title: 'Team', tabs, help: 'answering-field-app-help' }) %>
 
@@ -15,11 +20,11 @@
     <% if (list.rows.length) { %>
     <ul class="item-list">
       <% for (const m of list.rows) { %>
-      <li class="item-list__item<%= m.selected ? ' is-selected' : '' %>" data-help-id="<%= m.id %>">
+      <li class="item-list__item team-help-row<%= m.read ? '' : ' is-unread' %><%= m.pinned ? ' is-pinned' : '' %><%= m.selected ? ' is-selected' : '' %>" data-help-id="<%= m.id %>">
         <span class="avatar avatar--team" aria-hidden="true"><%= m.initials %></span>
         <div class="item-list__main">
-          <span class="item-list__title"><a href="<%= m.panelHref %>" data-panel-link data-panel-src="/admin/team/help/<%= m.id %>/panel"<% if (m.selected) { %> aria-current="true"<% } %>><%= m.name %></a> <span class="badge <%= m.status === 'new' ? 'badge--new' : 'badge--ok' %>"><%= m.status === 'new' ? 'New' : 'Answered' %></span><% if (m.isExample) { %> <span class="badge badge--example">Example</span><% } %></span>
-          <span class="item-list__meta muted">“<%= m.excerpt %>”<% if (m.hasPicture) { %> · picture attached<% } %> · <%= m.whenText %><% if (m.phone) { %> · <%= m.phone %><% } %></span>
+          <span class="team-help-row__head"><a class="team-help-row__link" href="<%= m.panelHref %>" data-dialog-link="help-dialog" data-dialog-src="/admin/team/help/<%= m.id %>/panel"<% if (m.selected) { %> aria-current="true"<% } %>><%= m.name %></a><% if (!m.read) { %> <span class="badge badge--dark">Unread</span><% } %><% if (m.pinned) { %> <span class="badge team-help-badge--pinned"><svg class="badge__icon" aria-hidden="true" focusable="false"><use href="#i-pin"></use></svg>Pinned</span><% } %> <span class="badge <%= m.status === 'new' ? 'badge--new' : 'badge--ok' %>"><%= m.status === 'new' ? 'New' : 'Answered' %></span><% if (m.hasDraft) { %> <span class="badge team-help-badge--draft"><svg class="badge__icon" aria-hidden="true" focusable="false"><use href="#i-draft"></use></svg>Draft</span><% } %><% if (m.isExample) { %> <span class="badge badge--example">Example</span><% } %></span>
+          <span class="item-list__meta team-help-row__meta">“<%= m.excerpt %>”<% if (m.hasPicture) { %> · picture attached<% } %> · <%= m.whenText %><% if (m.phone) { %> · <%= m.phone %><% } %></span>
         </div>
       </li>
       <% } %>
@@ -35,7 +40,7 @@
     <p class="muted">No messages yet. Field staff send these from Contact us in the field app.</p>
     <% } %>
   </section>
-  <section class="split__detail detail-panel team-panel" id="message" data-panel aria-labelledby="message-title" tabindex="-1">
+  <section class="split__detail detail-panel team-panel" id="message" data-panel data-dialog-panel="help-dialog" aria-labelledby="message-title" tabindex="-1">
     <% if (panel) { %>
     <%- include('_help-message', { panel, replyValue, replyError }) %>
     <% } else { %>
@@ -44,4 +49,6 @@
     <% } %>
   </section>
 </div>
-<script type="module" src="<%= asset('/js/admin/split-panel.js') %>"></script>
+<%- include('../../partials/admin/detail-dialog', { id: 'help-dialog', variant: 'full', param: 'message', srcTemplate: '/admin/team/help/{id}/panel', listHref: '/admin/team/help', label: 'Message from the field app' }) %>
+<script type="module" src="<%= asset('/js/admin/detail-dialog.js') %>"></script>
+<script type="module" src="<%= asset('/js/admin/team.js') %>"></script>

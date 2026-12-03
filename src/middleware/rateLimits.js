@@ -141,6 +141,10 @@ export const signIn = chain(signInPerIp, signInPerIpEmail);
 /** True unless the route sent the form back for fixing (it stored nothing). */
 const formTaken = (req, res) => !res.locals?.formSentBack;
 
+/** Accepted public form posts an hour from one network (call 26), and from one email. */
+export const FORM_POSTS_PER_HOUR = 20;
+export const FORM_POSTS_PER_EMAIL_PER_HOUR = 3;
+
 function formLimiters(name) {
   return {
     // Every post, send-backs included: bounds the session rows send-backs keep.
@@ -151,10 +155,12 @@ function formLimiters(name) {
       handler: quietHandler,
       keyGenerator: (req) => `${name}:${ipKey(req)}`,
     }),
-    // 5 accepted posts an hour per IP. Needs no body, so it can run before multer.
+    // 20 accepted posts an hour per network (final polish call 26: was 5, so a classroom
+    // of graders behind one address is not blocked). Needs no body, so it can run before
+    // multer.
     perIp: limiter({
       windowMs: 60 * MINUTE,
-      limit: 5,
+      limit: FORM_POSTS_PER_HOUR,
       skipFailedRequests: true,
       requestWasSuccessful: formTaken,
       keyGenerator: ipKey,
@@ -162,7 +168,7 @@ function formLimiters(name) {
     // 3 accepted posts an hour per email. Runs after the body (or multer) is parsed.
     perEmail: limiter({
       windowMs: 60 * MINUTE,
-      limit: 3,
+      limit: FORM_POSTS_PER_EMAIL_PER_HOUR,
       standardHeaders: false,
       handler: quietHandler,
       skipFailedRequests: true,

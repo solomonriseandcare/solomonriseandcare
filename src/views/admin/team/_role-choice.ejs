@@ -1,7 +1,8 @@
 <%#
   "They will be": the role radios of Invite someone and Change role (brief §2.6), as
-  chips. Field staff, Admin, View only (and Website editor only for someone who already
-  holds it); View only and Website editor may also work in the field app.
+  chips. Field staff, Admin, Website editor (and View only only for someone who already
+  holds it: final polish R23); Website editor and View only may also work in the field
+  app.
   Locals: idPrefix, choices [{value, label, help}], selected {role, alsoField},
   error, withAlsoField (Change role only).
 %>
@@ -19,13 +20,13 @@
     <% for (const c of choices) { %><li id="<%= idPrefix %>-role-<%= c.value %>-help"><strong><%= c.label %>:</strong> <%= c.help %></li><% } %>
   </ul>
   <% if (locals.withAlsoField) { %>
-  <%# Always in the page: without JavaScript someone switching to View only must still be
+  <%# Always in the page: without JavaScript someone switching to Website editor must still be
       able to tick it (it is ignored for Field staff and Admin, as the help says).
       public/js/admin/team.js hides it while Field staff or Admin is chosen. %>
   <div class="check team-also-field" data-also-field>
     <input type="checkbox" id="<%= idPrefix %>-also-field" name="alsoField" value="1" aria-describedby="<%= idPrefix %>-also-field-help"<% if (selected.alsoField) { %> checked<% } %>>
     <label for="<%= idPrefix %>-also-field">Also works in the field app</label>
-    <p class="field__help" id="<%= idPrefix %>-also-field-help">For View only and Website editor. Field staff use it already, and admins can open it anyway.</p>
+    <p class="field__help" id="<%= idPrefix %>-also-field-help">For Website editor and View only. Field staff use it already, and admins can open it anyway.</p>
   </div>
   <% } %>
   <% if (error) { %><p class="field__error" id="<%= idPrefix %>-role-error"><%= error %></p><% } %>

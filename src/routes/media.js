@@ -142,6 +142,16 @@ function matchesEtag(header, etag) {
   });
 }
 
+/**
+ * A field photo that is not approved yet (or was rejected) is review material: only
+ * entries.view sees it, so a Website editor cannot fetch one by its id (final polish D4,
+ * R23). Someone who is also field staff still sees their own through the field rule.
+ * Approved ones are in the Website's photo library already.
+ */
+function reviewOnlyFor(user, meta) {
+  return meta.kind === 'field_photo' && meta.review_status !== 'approved' && !can(user, 'entries.view');
+}
+
 router.get('/media/:id', mediaLimit, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) throw notFound();
@@ -158,6 +168,7 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       'm.mime_type',
       'm.sha256',
       'm.kind',
+      'm.review_status',
       'm.uploaded_by',
       'm.deleted_at',
       db.raw('(u.media_id is not null) as is_public'),
@@ -175,10 +186,12 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
     // Never public (media_help_pictures_private); Team → Field app help, or its sender
     // while it is not deleted.
     if (req.user && (can(req.user, 'team.manage') || (meta.uploaded_by != null && meta.uploaded_by === req.user.id && meta.deleted_at == null))) visibility = 'private';
-  } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
+  } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES) && !reviewOnlyFor(req.user, meta)) {
     if (can(req.user, 'board.view') || !(await isBoardFile(db, meta.id))) visibility = 'private';
   }
   else if (req.user && req.user.roles.length && (await fieldUserMaySee(req.user.id, meta.id))) visibility = 'private';
+  // Staff refused only by the review rule are told so (403), like any admin guard.
+  if (!visibility && req.user && hasRole(req.user, ...ADMIN_SITE_ROLES) && reviewOnlyFor(req.user, meta)) throw new HttpError(403, 'forbidden');
   if (!visibility) throw notFound();
 
   // PDFs and seeded SVGs have no thumbnail; their thumb request gets the file itself.

@@ -114,10 +114,16 @@ describe('who can open Team', () => {
     assert.match(row(worker.id), new RegExp(`<td data-label="Projects">${project ? 1 : 'None'}</td>`));
     // One 12-hour clock across the admin (FA-9).
     assert.match(row(worker.id), /Now|Today, \d{1,2}:\d{2}\s[AP]M/);
-    assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-panel-link data-panel-src="/admin/team/${other.id}/panel"`));
+    // R25: a row opens the person in the centred dialog, from the panel address.
+    assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-dialog-link="person-dialog" data-dialog-src="/admin/team/${other.id}/panel"`));
+    assert.match(res.text, /<dialog class="detail-dialog detail-dialog--card" id="person-dialog" aria-labelledby="person-dialog-label" data-detail-dialog data-param="person" data-src-template="\/admin\/team\/\{id\}\/panel" data-list-href="\/admin\/team">/);
+    assert.match(res.text, /id="person" data-panel data-dialog-panel="person-dialog"/);
+    assert.match(res.text, /<script type="module" src="\/js\/admin\/detail-dialog\.js\?v=[0-9a-f]+"><\/script>/);
+    assert.doesNotMatch(res.text, /split-panel\.js|data-panel-link/);
     assert.match(res.text, /id="invite"[\s\S]*?Invite someone/);
-    for (const label of ['Field staff', 'Admin', 'View only']) assert.match(res.text, new RegExp(`name="role" value="[a-z]+"[^>]*>\\s*${label}`));
-    assert.doesNotMatch(res.text, /name="role" value="editor"/, 'Website editor is not offered when inviting');
+    for (const label of ['Field staff', 'Admin', 'Website editor']) assert.match(res.text, new RegExp(`name="role" value="[a-z]+"[^>]*>\\s*${label}`));
+    assert.doesNotMatch(res.text, /name="role" value="viewer"/, 'View only is not offered when inviting (R23)');
+    assert.match(res.text, /<strong>Website editor:<\/strong> Edits and publishes the website\. Can’t open the other parts of the admin\./);
     assert.match(res.text, /class="tabs__tab" href="\/admin\/team" aria-current="page">People</);
     assert.match(res.text, /href="\/admin\/team\/help">Field app help/);
     assert.equal(res.headers['cache-control'], 'private, no-store');
@@ -127,7 +133,9 @@ describe('who can open Team', () => {
     const worker = await createUser({ roles: ['field'], displayName: 'Mary Tega', mfa: false });
     await db('users').where({ id: worker.id }).update({ phone: '+677 745 1123', last_seen_at: db.fn.now(), last_seen_app: 'field' });
     const res = await admin.a.get(`/admin/team?person=${worker.id}`).expect(200);
-    const panel = /<section class="detail-panel team-panel" id="person"[\s\S]*?<\/section>/.exec(res.text)[0];
+    // Without JavaScript the person is drawn in the panel under the list; the dialog
+    // script moves that into the dialog (R25).
+    const panel = /<section class="detail-panel team-panel" id="person" data-panel data-dialog-panel="person-dialog"[\s\S]*?<\/section>/.exec(res.text)[0];
     assert.match(panel, /<h2 id="person-title"[^>]*>Mary Tega</);
     assert.match(panel, new RegExp(`mailto:${worker.email}`));
     assert.match(panel, /href="tel:\+6777451123">\+677 745 1123</);
@@ -162,7 +170,7 @@ describe('inviting', () => {
     const res = await admin.a
       .post('/admin/team/invite')
       .type('form')
-      .send(`_csrf=${encodeURIComponent(csrfFrom(form.text))}&email=${encodeURIComponent(to.toUpperCase())}&role=viewer`)
+      .send(`_csrf=${encodeURIComponent(csrfFrom(form.text))}&email=${encodeURIComponent(to.toUpperCase())}&role=editor`)
       .expect(303);
     const user = await db('users').where({ email: to }).first();
     assert.equal(res.headers.location, `/admin/team?person=${user.id}#person`);
@@ -171,12 +179,12 @@ describe('inviting', () => {
     const days = (invite.expires_at - invite.created_at) / 86_400_000;
     assert.ok(Math.abs(days - 7) < 0.01, `link lasts 7 days (got ${days})`);
     const roles = await db('invite_roles as ir').join('roles as r', 'r.id', 'ir.role_id').where('ir.invite_id', invite.id).pluck('r.key');
-    assert.deepEqual(roles.sort(), ['viewer']);
+    assert.deepEqual(roles.sort(), ['editor']);
 
     const log = await db('email_log').where({ related_type: 'invite', related_id: String(invite.id) }).first();
     assert.deepEqual([log.template_key, log.status, log.to_email], ['staff_invite', 'sent', to]);
     const msg = sent.at(-1);
-    assert.match(msg.Content.Simple.Body.Text.Data, /as: View only/);
+    assert.match(msg.Content.Simple.Body.Text.Data, /as: Website editor/);
     assert.match(msg.Content.Simple.Body.Text.Data, new RegExp(admin.user.displayName));
 
     // The link in the email is one the sign-up page accepts.
@@ -185,9 +193,9 @@ describe('inviting', () => {
 
     const list = await admin.a.get(`/admin/team?person=${user.id}`).expect(200);
     assert.match(list.text, new RegExp(`Email sent to ${to}`), 'flash says what happened');
-    assert.match(list.text, /Invited as View only · link works until/);
+    assert.match(list.text, /Invited as Website editor · link works until/);
     const [row] = await auditRows('user.invite', user.id);
-    assert.deepEqual(row.after.roles, ['viewer']);
+    assert.deepEqual(row.after.roles, ['editor']);
   });
 
   test('explains problems in plain words and keeps what was typed', async () => {
@@ -196,13 +204,13 @@ describe('inviting', () => {
     const noRole = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: 'someone@solomonriseandcare.org' }).expect(422);
     assert.match(noRole.text, /Choose what they will be\./);
     assert.match(noRole.text, /value="someone@solomonriseandcare.org"/);
-    const badEmail = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: 'not an email', role: 'viewer' }).expect(422);
+    const badEmail = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: 'not an email', role: 'editor' }).expect(422);
     assert.match(badEmail.text, /Enter a full email address/);
-    for (const role of ['owner', 'editor']) {
+    for (const role of ['owner', 'viewer']) {
       const badRole = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: newAddress(), role }).expect(422);
       assert.match(badRole.text, /Choose what they will be\./, `${role} is not offered`);
     }
-    const existing = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: admin.user.email, role: 'viewer' }).expect(422);
+    const existing = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: admin.user.email, role: 'editor' }).expect(422);
     assert.match(existing.text, /already has an account/);
     // The old invite page answers 301 to the card.
     const old = await admin.a.get('/admin/team/invite').expect(301);
@@ -222,7 +230,7 @@ describe('inviting', () => {
   test('sending again replaces the link; withdrawing ends it', async () => {
     const to = newAddress();
     const form = await admin.a.get('/admin/team').expect(200);
-    await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(form.text), email: to, role: 'viewer' }).expect(303);
+    await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(form.text), email: to, role: 'editor' }).expect(303);
     const first = lastInviteLink(to);
     const { id } = await db('users').where({ email: to }).first('id');
 
@@ -243,17 +251,17 @@ describe('inviting', () => {
 });
 
 describe('Change role', () => {
-  test('field staff, admin, view only; view only may also work in the field app; one audit row per role', async () => {
+  test('field staff, admin, Website editor; Website editor may also work in the field app; one audit row per role', async () => {
     const target = await createUser({ roles: ['field'] });
     const page = await admin.a.get(`/admin/team/${target.id}/roles`).expect(200);
     assert.match(page.text, /name="role" value="field"[^>]*checked/);
-    assert.doesNotMatch(page.text, /name="role" value="editor"/, 'Website editor only for someone who has it');
-    await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer', alsoField: '1' }).expect(303).expect('Location', `/admin/team?person=${target.id}#person`);
+    assert.doesNotMatch(page.text, /name="role" value="viewer"/, 'View only only for someone who has it (R23)');
+    await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor', alsoField: '1' }).expect(303).expect('Location', `/admin/team?person=${target.id}#person`);
     const now = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
-    assert.deepEqual(now.sort(), ['field', 'viewer']);
+    assert.deepEqual(now.sort(), ['editor', 'field']);
     assert.equal((await auditRows('user.role_grant', target.id)).length, 1);
     const again = await admin.a.get(`/admin/team/${target.id}/roles`).expect(200);
-    assert.match(again.text, /name="role" value="viewer"[^>]*checked/);
+    assert.match(again.text, /name="role" value="editor"[^>]*checked/);
     assert.match(again.text, /name="alsoField" value="1"[^>]*checked/);
     await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'admin' }).expect(303);
     const after = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
@@ -263,15 +271,15 @@ describe('Change role', () => {
     assert.equal(revoke[0].actor_user_id, admin.user.id);
   });
 
-  test('an editor keeps Website editor on offer; a role not offered is refused', async () => {
-    const target = await createUser({ roles: ['editor'] });
+  test('a View only account keeps View only on offer (left as it is); a role not offered is refused', async () => {
+    const target = await createUser({ roles: ['viewer'] });
     const page = await admin.a.get(`/admin/team/${target.id}/roles`).expect(200);
-    assert.match(page.text, /name="role" value="editor"[^>]*checked/);
-    await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor', alsoField: '1' }).expect(303);
+    assert.match(page.text, /name="role" value="viewer"[^>]*checked/);
+    await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer', alsoField: '1' }).expect(303);
     const now = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
-    assert.deepEqual(now.sort(), ['editor', 'field']);
-    const other = await createUser({ roles: ['viewer'] });
-    await admin.a.post(`/admin/team/${other.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor' }).expect(422);
+    assert.deepEqual(now.sort(), ['field', 'viewer']);
+    const other = await createUser({ roles: ['editor'] });
+    await admin.a.post(`/admin/team/${other.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer' }).expect(422);
   });
 
   test('someone invited gets the invite again with the new role', async () => {
@@ -289,20 +297,20 @@ describe('Change role', () => {
     assert.deepEqual(roles, ['admin']);
   });
 
-  test('an invited Website editor keeps Website editor on offer, and saving it as it is works', async () => {
+  test('an invited View only account keeps View only on offer, and saving it as it is works', async () => {
     const users = await import('../../src/services/users.js');
     const to = newAddress();
-    const { userId } = await users.createInvite({ email: to, roles: ['editor'], invitedBy: admin.user.id }, null);
+    const { userId } = await users.createInvite({ email: to, roles: ['viewer'], invitedBy: admin.user.id }, null);
     const page = await admin.a.get(`/admin/team/${userId}/roles`).expect(200);
-    assert.match(page.text, /name="role" value="editor"[^>]*checked/);
-    await admin.a.post(`/admin/team/${userId}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor', alsoField: '1' }).expect(303);
+    assert.match(page.text, /name="role" value="viewer"[^>]*checked/);
+    await admin.a.post(`/admin/team/${userId}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer', alsoField: '1' }).expect(303);
     const invite = await db('invites').where({ email: to }).orderBy('id', 'desc').first('id');
     const roles = await db('invite_roles as ir').join('roles as r', 'r.id', 'ir.role_id').where('ir.invite_id', invite.id).pluck('r.key');
-    assert.deepEqual(roles.sort(), ['editor', 'field']);
+    assert.deepEqual(roles.sort(), ['field', 'viewer']);
     // Someone who never held it is not offered it, even when a refused form asks for it.
-    const viewer = await createUser({ roles: ['viewer'] });
-    const refused = await admin.a.post(`/admin/team/${viewer.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor' }).expect(422);
-    assert.doesNotMatch(refused.text, /name="role" value="editor"/);
+    const editor = await createUser({ roles: ['editor'] });
+    const refused = await admin.a.post(`/admin/team/${editor.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer' }).expect(422);
+    assert.doesNotMatch(refused.text, /name="role" value="viewer"/);
   });
 
   test('a change takes effect on the person’s next click', async () => {
@@ -326,7 +334,7 @@ describe('Change role', () => {
 
   test('an admin cannot remove their own admin role', async () => {
     const page = await admin.a.get(`/admin/team/${admin.user.id}/roles`).expect(200);
-    const res = await admin.a.post(`/admin/team/${admin.user.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer' }).expect(422);
+    const res = await admin.a.post(`/admin/team/${admin.user.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor' }).expect(422);
     assert.match(res.text, /can&#39;t remove your own Admin role/);
     const roles = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', admin.user.id).pluck('r.key');
     assert.deepEqual(roles, ['admin']);

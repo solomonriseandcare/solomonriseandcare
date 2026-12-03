@@ -46,8 +46,14 @@ function sidebarKeys(html) {
   const nav = /<nav class="side-nav" aria-label="Admin">[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
   return [...nav.matchAll(/data-admin-area="([a-z]+)"/g)].map((m) => m[1]);
 }
+/** data-locked-area values: the areas drawn locked (final polish R23), in page order. */
+function lockedKeys(html) {
+  const nav = /<nav class="side-nav" aria-label="Admin">[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+  return [...nav.matchAll(/data-locked-area="([a-z]+)"/g)].map((m) => m[1]);
+}
 /** What the sidebar should hold for these roles, from the area modules and can(). */
 const expectedKeys = (roles) => ADMIN_NAV.filter((i) => canOpen({ roles }, i)).map((i) => i.key);
+const expectedLocked = (roles) => ADMIN_NAV.filter((i) => !canOpen({ roles }, i)).map((i) => i.key);
 
 const people = {};
 before(async () => {
@@ -107,11 +113,41 @@ describe('who can open the admin', () => {
     assert.equal(res.headers.location, '/login?next=%2Fadmin');
   });
 
-  test('/admin is the Dashboard for every admin-site role (no redirect)', async () => {
-    for (const who of ['admin', 'editor', 'viewer']) {
+  test('/admin is the Dashboard for admins and View only; a Website editor is sent to the Website (R23)', async () => {
+    for (const who of ['admin', 'viewer']) {
       const res = await people[who].get('/admin').expect(200);
       assert.match(res.text, /<h1 class="page-header__title">Dashboard<\/h1>/, who);
       assert.match(res.text, /data-admin-area="dashboard" aria-current="page"/, who);
+    }
+    const editor = await people.editor.get('/admin').expect(303);
+    assert.equal(editor.headers.location, '/admin/website');
+    const website = await people.editor.get('/admin/website').expect(200);
+    assert.match(website.text, /data-admin-area="website" aria-current="page"/);
+  });
+
+  test('the brand links to the person’s own start: the Dashboard, or a Website editor’s Website', async () => {
+    const admin = await people.admin.get('/admin').expect(200);
+    assert.match(admin.text, /<a class="side-brand" href="\/admin">/);
+    assert.match(admin.text, /<a class="admin-bar__brand" href="\/admin">/);
+    const editor = await people.editor.get('/admin/website').expect(200);
+    assert.match(editor.text, /<a class="side-brand" href="\/admin\/website">/);
+    assert.match(editor.text, /<a class="admin-bar__brand" href="\/admin\/website">/);
+  });
+
+  test('a Website editor gets 403 everywhere but the Website, their Settings and the guide, and the page says who can open it', async () => {
+    for (const path of ['/admin/inquiries', '/admin/projects', '/admin/board', '/admin/team', '/admin/activity', '/admin/data', '/admin/settings/organization']) {
+      const res = await people.editor.get(path);
+      assert.equal(res.status, 403, path);
+      assert.match(res.text, /data-cms-key="errors\.forbidden\.title"/, path);
+    }
+    const res = await people.editor.get('/admin/inquiries').expect(403);
+    const main = res.text.slice(res.text.indexOf('<main'));
+    assert.match(main, /Admins and View only accounts can open this page\./);
+    assert.match(main, /<a class="button" href="\/admin\/website">Go to Website<\/a>/);
+    const team = await people.editor.get('/admin/team').expect(403);
+    assert.match(team.text, /Admins can open this page\./);
+    for (const path of ['/admin/website', '/admin/settings', '/admin/settings/notifications', '/admin/settings/display', '/admin/guide']) {
+      await people.editor.get(path).expect(200);
     }
   });
 
@@ -138,16 +174,27 @@ describe('who can open the admin', () => {
   test('area files that sort first still get the sidebar', async () => {
     const res = await people.editor.get('/admin/settings').expect(200);
     assert.deepEqual(sidebarKeys(res.text), expectedKeys(['editor']));
+    assert.deepEqual(lockedKeys(res.text), expectedLocked(['editor']));
   });
 });
 
 describe('the sidebar shows only what the roles allow (brief §2.1, §4)', () => {
-  test('each role’s items, in the brief’s order, split by the divider', async () => {
+  test('each role’s items, in the brief’s order, split by the divider; the rest locked (R23)', async () => {
     for (const who of ['admin', 'editor', 'viewer', 'viewerField']) {
       const p = people[who];
-      const res = await p.get('/admin').expect(200);
+      const res = await p.get('/admin/settings').expect(200);
       const keys = sidebarKeys(res.text);
       assert.deepEqual(keys, expectedKeys(p.roles), who);
+      assert.deepEqual(lockedKeys(res.text), expectedLocked(p.roles), `${who}: locked`);
+      // Locked items: not a link, not focusable, a lock icon, and words for screen readers.
+      for (const key of lockedKeys(res.text)) {
+        const item = ADMIN_NAV.find((i) => i.key === key);
+        assert.match(
+          decode(res.text),
+          new RegExp(`<li><span class="side-link side-link--locked" data-locked-area="${key}"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#${item.icon}"></use></svg><span class="side-link__label">${item.label}<span class="visually-hidden">, not available with your role</span></span><svg class="side-link__lock" aria-hidden="true" focusable="false"><use href="#i-lock"></use></svg></span></li>`),
+          `${who} ${key} locked`,
+        );
+      }
       assert.deepEqual(keys, SIDEBAR.map(([k]) => k).filter((k) => keys.includes(k)), `${who}: brief order`);
       const lists = res.text.match(/<ul class="side-list side-list--(main|more)">/g) ?? [];
       assert.deepEqual(lists, ['<ul class="side-list side-list--main">', '<ul class="side-list side-list--more">'], who);
@@ -160,6 +207,17 @@ describe('the sidebar shows only what the roles allow (brief §2.1, §4)', () =>
     assert.deepEqual(expectedKeys(['admin']), SIDEBAR.map(([k]) => k));
     assert.ok(!expectedKeys(['viewer']).includes('team') && !expectedKeys(['viewer']).includes('board'));
     assert.ok(expectedKeys(['viewer']).includes('spending') && !expectedKeys(['editor']).includes('spending'));
+    // A Website editor: the Website, their Settings and the Admin guide (D4).
+    assert.deepEqual(expectedKeys(['editor']), ['website', 'settings', 'guide']);
+    assert.deepEqual(expectedLocked(['admin']), []);
+  });
+
+  test('locked items carry no badge, and the admin’s badges stay', async () => {
+    const editor = await signedIn(['editor'], 'Eda Editor');
+    const res = await editor.get('/admin/website').expect(200);
+    const nav = /<nav class="side-nav" aria-label="Admin">[\s\S]*?<\/nav>/.exec(res.text)?.[0] ?? '';
+    assert.doesNotMatch(nav, /side-badge/);
+    assert.doesNotMatch(res.text, /admin-bar__dot/);
   });
 
   test('the current area is marked on its own pages and deeper ones', async () => {
@@ -183,16 +241,23 @@ describe('the sidebar shows only what the roles allow (brief §2.1, §4)', () =>
     const token = /<meta name="csrf-token" content="([^"]+)">/.exec(res.text)?.[1];
     assert.ok(token);
     assert.match(res.text, new RegExp(`<a class="side-me__who" href="${adminLinks.settings.account()}"><span class="avatar" aria-hidden="true">AA</span><span class="side-me__text"><span class="side-me__name">Ana Admin</span><span class="side-me__role">Admin</span></span>`));
-    assert.match(res.text, /<a class="side-me__link" href="\/">View the website<\/a>/);
-    assert.match(res.text, /<a class="side-me__link" href="\/field\/">Open the field app<\/a>/, 'admins hold field.use');
+    assert.match(res.text, /<a class="side-me__link" href="\/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-website"><\/use><\/svg><span>View the website<\/span><\/a>/);
+    assert.match(res.text, /<a class="side-me__link" href="\/field\/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-phone"><\/use><\/svg><span>Open the field app<\/span><\/a>/, 'admins hold field.use');
     assert.match(res.text, new RegExp(`<form class="side-me__signout" method="post" action="/logout">\\s*<input type="hidden" name="_csrf" value="${token}">\\s*<button type="submit" class="side-me__button">Sign out</button>`));
-    const editor = await people.editor.get('/admin').expect(200);
+    // R26 (Julian: "put view website and open field app above the profile/sign out"):
+    // the links come first, then the person, then Sign out.
+    const me = res.text.slice(res.text.indexOf('<div class="side-me">'));
+    const at = (needle) => me.indexOf(needle);
+    assert.ok(at('View the website') > 0 && at('View the website') < at('Open the field app'), 'website, then field app');
+    assert.ok(at('Open the field app') < at('class="side-me__who"'), 'links above the person');
+    assert.ok(at('class="side-me__who"') < at('Sign out'), 'the person, then Sign out');
+    const editor = await people.editor.get('/admin/website').expect(200);
     assert.match(editor.text, /<span class="side-me__role">Website editor<\/span>/);
     assert.doesNotMatch(editor.text, /Open the field app/);
     const viewer = await people.viewer.get('/admin').expect(200);
     assert.match(viewer.text, /<span class="side-me__role">View only<\/span>/);
     const both = await people.viewerField.get('/admin').expect(200);
-    assert.match(both.text, /href="\/field\/">Open the field app/);
+    assert.match(both.text, /href="\/field\/"><svg[^>]*><use href="#i-phone"><\/use><\/svg><span>Open the field app/);
   });
 
   test('tablets and phones get a Menu button that opens the sidebar (works without JavaScript too)', async () => {
@@ -339,9 +404,9 @@ describe('the shell on every screen', () => {
     const sess = typeof row.sess === 'string' ? JSON.parse(row.sess) : row.sess;
     sess.flash = { type: 'success', message: 'Your changes are saved.' };
     await db('session').where('sid', row.sid).update({ sess: JSON.stringify(sess) });
-    const first = await user.get('/admin').expect(200);
+    const first = await user.get('/admin/website').expect(200);
     assert.match(first.text, /<main[\s\S]*class="admin-status"[\s\S]*data-toast data-flash>\s*<p class="toast__text">Your changes are saved\.<\/p>/);
-    const second = await user.get('/admin').expect(200);
+    const second = await user.get('/admin/website').expect(200);
     assert.doesNotMatch(second.text, /Your changes are saved/);
   });
 

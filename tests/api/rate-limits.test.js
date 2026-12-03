@@ -145,7 +145,7 @@ describe('form limits: send-backs are handed back, each form has its own counts 
       .type('form')
       .send({ _csrf: v.csrf, form_mode: 'contact', source_page: '/contact', name: 'Ana', email });
 
-  test('six send-backs leave the 5-an-hour allowance untouched', async () => {
+  test('six send-backs leave the 20-an-hour allowance untouched (call 26)', async () => {
     const v = await visitor('203.0.113.150');
     for (let i = 0; i < 6; i += 1) {
       const res = await sentBack(v);
@@ -153,7 +153,7 @@ describe('form limits: send-backs are handed back, each form has its own counts 
       assert.match(res.headers.location, /#inquiry-errors$/);
     }
     const next = await sentBack(v);
-    assert.equal(rateLimitHeaders(next).remaining, 4, 'only the request in flight is counted');
+    assert.equal(rateLimitHeaders(next).remaining, 19, 'only the request in flight is counted');
   });
 
   test('every post counts toward 30 an hour per IP; the 31st is a 429 with Retry-After', async () => {
