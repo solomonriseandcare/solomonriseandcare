@@ -6,7 +6,10 @@
   link does the same without JavaScript).
   Locals: tabs, report, values {title, subject, preview, intro, closing, sections[]},
   errors, editable, ai {switchOn, configured, available, limits, last}, numbers {total,
-  done, remaining, failed}, blockers [{code, text}], preview, max, base, fmt.
+  done, remaining, failed}, blockers [{code, text}], paused (a send held while "Send
+  news" is off), preview, max, base, fmt.
+  The progress line is not a live region (it changes every few seconds while sending);
+  reports.js reads it out through the hidden status line at most every 30 seconds.
 %><%
   const v = values; const e = errors;
   const busy = report.status === 'drafting' || report.status === 'sending';
@@ -28,10 +31,11 @@
     <span class="muted"><%= sourceText %><% if (report.updatedAt) { %> · last changed <%= fmt.dateTime(report.updatedAt) %><% } %></span>
   </p>
   <% if (busy) { %>
-  <p class="notice qr-busy" role="status" data-qr-live>
-    <% if (report.status === 'drafting') { %>Claude is writing a draft. This page updates by itself when it is ready.<% } else { %>Sending: <%= report.sentCount %> of <%= report.recipientCount ?? 0 %> sent. Sending carries on if you leave this page.<% } %>
+  <p class="notice qr-busy" data-qr-live>
+    <span data-qr-progress><% if (report.status === 'drafting') { %>Claude is writing a draft. This page updates by itself when it is ready.<% } else if (paused) { %>Paused: sending news is switched off. <%= report.sentCount %> of <%= report.recipientCount ?? 0 %> sent. It carries on when “Send news (quarterly reports)” is back on in Settings → Organization.<% } else { %>Sending: <%= report.sentCount %> of <%= report.recipientCount ?? 0 %> sent. Sending carries on if you leave this page.<% } %></span>
     <a href="<%= base %>/<%= report.id %>">Refresh</a>
   </p>
+  <p class="visually-hidden" role="status" data-qr-announce></p>
   <% } %>
 </div>
 
@@ -62,7 +66,7 @@
         <label class="field__label" for="qr-preview">Preview line</label>
         <input class="control field__input" id="qr-preview" name="preview" maxlength="<%= max.preview %>" value="<%= v.preview %>" aria-describedby="<%= describedBy('qr-preview', true) %>"<% if (ro) { %> readonly<% } %><% if (e.preview) { %> aria-invalid="true"<% } %>>
         <% if (e.preview) { %><p class="field__error" id="qr-preview-error"><%= e.preview %></p><% } %>
-        <p class="field__help" id="qr-preview-help">Shown after the subject in most inboxes. Up to <%= max.preview %> characters.</p>
+        <p class="field__help" id="qr-preview-help"><% if (preview && preview.preheaderSupported) { %>Shown after the subject in most inboxes.<% } else { %>Not in the email yet: for now, inboxes show the email’s first words after the subject.<% } %> Up to <%= max.preview %> characters.</p>
       </div>
       <div class="field">
         <label class="field__label" for="qr-intro">Introduction</label>
@@ -105,7 +109,7 @@
       <% } else if (!ai.configured) { %>
       <p>AI drafting isn’t set up yet. The draft on this page works without it: edit it and send it as usual.</p>
       <% } else { %>
-      <p class="muted">Claude (by Anthropic) writes a new draft from this quarter’s public figures, approved updates and published stories, without anyone’s name. It never sees contacts, notes or anything unpublished. Every number in its draft is filled in by SRCA’s own figures.</p>
+      <p class="muted">Claude (by Anthropic) writes a new draft from this quarter’s public figures, approved updates and published stories. Names are taken out of the stories first, as far as the app can find them: check the draft names no one. It never sees contacts, notes or anything unpublished. Every number in its draft is filled in by SRCA’s own figures.</p>
       <% if (ai.last?.message) { %><p class="notice<%= ai.last.message.tone === 'warning' ? ' notice--warning' : '' %> qr-ai-outcome" data-qr-ai-message><%= ai.last.message.text %></p><% } %>
       <% if (report.status === 'drafting') { %>
       <p><a href="<%= base %>/<%= report.id %>">Refresh to see the draft</a></p>
@@ -134,7 +138,15 @@
       </form>
       <% } %>
       <% if (report.status === 'sending') { %>
+      <% if (paused) { %>
+      <p class="notice notice--warning" data-qr-sending>Paused: sending news is switched off. <%= report.sentCount %> of <%= report.recipientCount ?? 0 %> sent. Nothing more goes out until an admin turns “Send news (quarterly reports)” back on in Settings → Organization; then it carries on by itself.</p>
+      <% } else { %>
       <p class="notice" data-qr-sending>Sending now: <%= report.sentCount %> of <%= report.recipientCount ?? 0 %> sent. It carries on by itself, about one email a second, even if you leave this page.</p>
+      <% } %>
+      <form method="post" action="<%= base %>/<%= report.id %>/stop" class="qr-inline-form" data-confirm="Stop sending this report now? People who already have it keep it. The rest get it only if you press Send again." data-confirm-title="Stop sending" data-confirm-label="Stop sending">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="button button--danger" type="submit">Stop sending</button>
+      </form>
       <% } else if (blockers.length) { %>
       <div class="qr-blockers">
         <p><strong>Before it can be sent:</strong></p>
@@ -154,7 +166,7 @@
       <p class="muted qr-small">As the saved report looks in an inbox<% if (editable) { %>. Save your changes to see them here<% } %>.</p>
       <div class="qr-email">
         <p class="qr-email__subject"><strong>Subject:</strong> <%= preview.subject %></p>
-        <% if (report.preview) { %><p class="qr-email__preheader"><%= report.preview %></p><% } %>
+        <% if (preview.preheader) { %><p class="qr-email__preheader"><%= preview.preheader %></p><% } %>
         <% for (const para of preview.paragraphs) { %><p><%= para.join('\n') %></p><% } %>
         <% if (preview.signatureLines.length) { %><p class="qr-email__sig"><%= preview.signatureLines.join('\n') %></p><% } %>
         <% if (preview.footer.length) { %><p class="qr-email__footer"><%= preview.footer.join('\n') %></p><% } %>

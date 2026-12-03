@@ -72,6 +72,8 @@ async function renderReport(req, res, id, { values = null, errors = {}, status =
     }),
   ]);
   const blockers = await qr.sendBlockers(report, { numbers });
+  // A send that "Send news" being switched off has paused (it carries on when it is back on).
+  const paused = report.status === 'sending' && blockers.some((b) => b.code === 'news_off');
   const shown = values ?? {
     title: report.title,
     subject: report.subject,
@@ -98,6 +100,7 @@ async function renderReport(req, res, id, { values = null, errors = {}, status =
       ai: { ...ai, limits, last: lastAi ? { ...lastAi, message: outcomeMessage(lastAi) } : null },
       numbers,
       blockers,
+      paused,
       preview,
       max: { subject: SUBJECT_MAX, preview: PREVIEW_MAX, heading: HEADING_MAX, text: TEXT_MAX, sections: SECTIONS_MAX },
       base: BASE,
@@ -125,14 +128,14 @@ router.post('/inquiries/reports/:id', canManage, async (req, res) => {
 /** The small JSON the page polls while Claude drafts or the report sends. */
 router.get('/inquiries/reports/:id/status', canManage, async (req, res) => {
   const report = await qr.getReport(reportId(req));
-  const lastAi = await qr.latestAiRequest(report.id);
+  const [lastAi, newsOn] = await Promise.all([qr.latestAiRequest(report.id), report.status === 'sending' ? qr.newsSendingOn() : true]);
   res.json({
     status: report.status,
     statusLabel: report.statusLabel,
     source: report.source,
     updatedAt: report.updatedAt,
     ai: lastAi ? { status: lastAi.status, message: outcomeMessage(lastAi)?.text ?? null } : null,
-    sending: { sent: report.sentCount, target: report.recipientCount, failed: report.failedCount },
+    sending: { sent: report.sentCount, target: report.recipientCount, failed: report.failedCount, paused: newsOn ? null : 'switched_off' },
   });
 });
 
@@ -159,13 +162,23 @@ router.post('/inquiries/reports/:id/test', canManage, async (req, res) => {
   try {
     const out = await qr.sendTest(id, { req });
     if (out.status === 'sent' || out.status === 'logged') flash(req, 'success', 'Test sent to your own email address. Read it in your inbox before you send it to everyone.');
-    else if (out.status === 'capped') flash(req, 'error', 'The test was not sent: too many emails went out in the last hour. Try again later.');
+    else if (out.status === 'capped' && out.cap === 'per_address') flash(req, 'error', 'The test was not sent: your address has had the most quarterly report emails allowed in a day. Try again tomorrow.');
+    else if (out.status === 'capped') flash(req, 'error', 'The test was not sent: SRCA’s limit for these emails was reached. Try again later.');
     else if (out.status === 'held') flash(req, 'error', 'The test was not sent because email isn’t ready yet (the sending address isn’t set up). It is noted in the email log.');
     else flash(req, 'error', 'The test could not be sent. Check the email log, then try again.');
   } catch (err) {
     if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
     flash(req, 'error', err.message);
   }
+  return res.redirect(303, `${BASE}/${id}#send`);
+});
+
+/** Stop a send in progress (no sign-in code: stopping must be quick). A later Send carries on. */
+router.post('/inquiries/reports/:id/stop', canManage, async (req, res) => {
+  const id = reportId(req);
+  const out = await qr.stopSend(id, { req });
+  if (out.stopped) flash(req, 'success', `Sending stopped. ${out.sent} of ${out.target ?? 0} people have the report. Press Send again to send it to the rest.`);
+  else flash(req, 'success', 'This report is not sending, so there was nothing to stop.');
   return res.redirect(303, `${BASE}/${id}#send`);
 });
 
