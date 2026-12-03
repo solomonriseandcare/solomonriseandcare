@@ -3,7 +3,7 @@
 // a conflict of interest while the first one scores (§4 note 2, §9.10).
 //
 //   import { addAccount } from './helpers/accounts.js';
-//   addAccount('reviewer2', { roles: ['editor'], displayName: 'Test Second Reviewer' });
+//   addAccount('reviewer2', { roles: ['admin'], displayName: 'Test Second Reviewer' });
 //   const second = await staffSession(browser, 'reviewer2', { baseURL });
 //
 // The account is created in the run's database by create-account.mjs and registered

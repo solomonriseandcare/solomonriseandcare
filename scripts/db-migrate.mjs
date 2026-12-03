@@ -6,8 +6,10 @@
 //
 // For a local database built before a release that added a migration, so it gets the
 // new columns without `npm run db:reset` wiping its data. A database freshly built by
-// db:reset already has everything in db/schema.sql; on it each file changes nothing and
-// is simply recorded. Production uses the db-init bundle from CloudShell instead
+// db:reset already has everything in db/schema.sql; on it each file adds nothing and is
+// recorded, but two still change settings rows: 2026-12-02-admin-field-redesign.sql sets
+// show_example_data to false (seed.sql has it true), and 2026-12-02-team-inbox.sql sets
+// an unset notification_email to contact@solomonriseandcare.org. Production uses the db-init bundle from CloudShell instead
 // (infra/DB_INIT.md, "Applying a migration"); this script refuses NODE_ENV=production.
 //
 //   npm run db:migrate              apply what is pending

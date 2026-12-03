@@ -8,10 +8,11 @@
 //   - New report: a template draft built from the period's public facts (one section per
 //     live, published, real project with activity: summary, figures with their as-of
 //     dates, the number of approved updates, new stories' titles). Never a model.
-//   - The example report: the first time the screen opens with no reports at all, the
-//     Q4 2026 (October to December) template draft is made, under an advisory lock so two
-//     first opens still make one, audited as the system. Not a seed row: production gets
-//     the live figures of the day SRCA first opens the screen.
+//   - The example report: while there are no reports at all, the list offers "Make the
+//     example report", which makes the Q4 2026 (October to December) template draft,
+//     under an advisory lock so two presses still make one, audited as the admin who
+//     pressed it. Opening the screen (a GET) writes nothing. Not a seed row: production
+//     gets the live figures of the day SRCA asks for it.
 //   - Draft with AI (ai-draft.js): the press records ai_requests (queued) and marks the
 //     report Drafting under one advisory lock (ten presses make one call; the daily and
 //     monthly limits are counted inside it), the page answers at once, and the call runs
@@ -338,20 +339,24 @@ async function insertReport(conn, { period, draft, source, userId, facts = null 
 }
 
 /**
- * The example report (R14, call 22): made once, the first time the screen opens and no
- * report exists. Returns its id, or null when there already was a report.
+ * The example report (R14, call 22): made once, when an admin presses "Make the example
+ * report" while no report exists (POST /admin/inquiries/reports/example; opening the
+ * list never makes it: a page view writes nothing). Returns its id, or null when there
+ * already was a report.
+ * @param {{req?: import('express').Request}} [ctx] who pressed it (audit and created_by);
+ *   without one the system is named
  */
-export async function ensureExampleReport() {
-  // A cheap check first (every list visit), then the same check again under the lock:
-  // two first visits at once make one report.
+export async function ensureExampleReport({ req } = {}) {
+  // A cheap check first, then the same check again under the lock: two presses at once
+  // make one report.
   if (await db('quarterly_reports').first('id')) return null;
   return db.transaction(async (trx) => {
     await trx.raw('select pg_advisory_xact_lock(?::bigint)', [EXAMPLE_LOCK_KEY]);
     if (await trx('quarterly_reports').first('id')) return null;
     const period = periodFor(EXAMPLE_QUARTER);
     const facts = await collectFacts({ periodStart: period.start, periodEnd: period.end, trx });
-    const id = await insertReport(trx, { period, draft: templateDraft(facts, period), source: 'template', userId: null });
-    await audit(null, { action: 'quarterly_report.create', entityType: 'quarterly_report', entityId: id, after: { period: period.key, source: 'template', example: true } }, trx);
+    const id = await insertReport(trx, { period, draft: templateDraft(facts, period), source: 'template', userId: req?.user?.id ?? null });
+    await audit(req ?? null, { action: 'quarterly_report.create', entityType: 'quarterly_report', entityId: id, after: { period: period.key, source: 'template', example: true } }, trx);
     log.info({ reportId: id }, 'quarterly report: the example Q4 2026 draft was made');
     return id;
   });
@@ -904,7 +909,10 @@ export async function startSend(id, { req, cap = null, expected = null }) {
     await trx.raw('select pg_advisory_xact_lock(?::bigint)', [SEND_CLAIM_KEY]);
     const report = toReport(await trx('quarterly_reports').where({ id }).forUpdate().first(COLUMNS));
     if (!report) throw new HttpError(404, 'not_found', 'That report was not found.');
-    const [all, progress] = await Promise.all([listRecipients(trx), sendProgress(id, trx)]);
+    // One after the other: both run on this transaction's single connection, where pg
+    // must not be sent a query while another is still running on it.
+    const all = await listRecipients(trx);
+    const progress = await sendProgress(id, trx);
     const remaining = all.filter((r) => !progress.done.has(r.email.toLowerCase()) && !progress.skip.has(r.email.toLowerCase())).length;
     const blockers = await sendBlockers(report, { numbers: { remaining, done: progress.done.size }, conn: trx });
     if (blockers.length) throw new HttpError(409, 'blocked', blockers[0].text, { blockers });

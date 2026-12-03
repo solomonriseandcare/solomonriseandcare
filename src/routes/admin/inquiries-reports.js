@@ -5,8 +5,10 @@
 // The work is in src/services/quarterly-reports.js and ai-draft.js.
 //
 // Routes (under /admin; every one needs news.manage):
-//   GET  /admin/inquiries/reports                the list (makes the example report once)
+//   GET  /admin/inquiries/reports                the list (writes nothing)
 //   POST /admin/inquiries/reports                New report for a quarter
+//   POST /admin/inquiries/reports/example        Make the example report (only while
+//                                                there is no report at all)
 //   GET  /admin/inquiries/reports/:id            one report
 //   POST /admin/inquiries/reports/:id            save the words
 //   GET  /admin/inquiries/reports/:id/status     JSON polled by public/js/admin/reports.js
@@ -47,13 +49,9 @@ function reportId(req) {
 // ---------------------------------------------------------------------------------
 // The list and New report
 
+// A page view writes nothing: the example report is made only by its own button
+// (POST .../example below), which the list shows while there is no report.
 router.get('/inquiries/reports', canManage, async (req, res) => {
-  try {
-    await qr.ensureExampleReport();
-  } catch (err) {
-    // The list still opens; the example is made on a later visit.
-    req.log?.error({ err }, 'quarterly report: the example report could not be made');
-  }
   const [reports, quarters] = await Promise.all([qr.listReports(), qr.quarterOptions()]);
   return res.renderPage('admin/inquiries/reports/list', { title: 'Quarterly reports', ...(await locals(req)), reports, quarters, errors: {}, values: {} }, { layout: 'admin' });
 });
@@ -70,6 +68,19 @@ router.post('/inquiries/reports', canManage, async (req, res) => {
     res.status(422);
     return res.renderPage('admin/inquiries/reports/list', { title: 'Quarterly reports', ...(await locals(req)), reports, quarters, errors, values: { quarter: lastOf(req.body?.quarter) } }, { layout: 'admin' });
   }
+});
+
+// Make the example report (R14, call 22). Declared before the /:id routes, which would
+// answer 404 for "example". When a report already exists (someone else was quicker, or
+// an old page), nothing is made and the list says so.
+router.post('/inquiries/reports/example', canManage, async (req, res) => {
+  const id = await qr.ensureExampleReport({ req });
+  if (!id) {
+    flash(req, 'info', 'There already is a report, so no example was made.');
+    return res.redirect(303, BASE);
+  }
+  flash(req, 'success', 'Example report made from what the public website shows. Edit it, then send a test to yourself.');
+  return res.redirect(303, `${BASE}/${id}`);
 });
 
 // ---------------------------------------------------------------------------------

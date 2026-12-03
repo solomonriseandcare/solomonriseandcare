@@ -1,6 +1,7 @@
 // Inquiries → Quarterly reports end to end (final polish R14), as an admin would use it:
 //
-//   1. The first visit makes the example "Q4 2026 (October to December)" draft.
+//   1. The empty list offers "Make the example report", which makes the example
+//      "Q4 2026 (October to December)" draft (opening the list writes nothing).
 //   2. The report page: the words, a preview in the email's layout, Draft with AI (off
 //      until an admin turns on AI drafting), Send a test to me, and what still stands
 //      before Send.
@@ -87,6 +88,15 @@ test('the example report, Draft with AI, a test send, and Send waiting for the n
   await signIn(page, 'admin');
   await page.goto(LIST);
   await expect(page.getByRole('heading', { level: 2, name: 'Reports' })).toBeVisible();
+  // A retry finds the example already made, and the button gone.
+  const make = page.getByRole('button', { name: 'Make the example report' });
+  if (await make.count()) {
+    expect(await seriousViolations(page), 'empty list').toEqual([]);
+    await make.click();
+    await expect(page).toHaveURL(new RegExp(`${LIST}/\\d+$`));
+    await expect(page.getByText('Example report made from what the public website shows.')).toBeVisible();
+    await page.goto(LIST);
+  }
   await expect(page.getByRole('link', { name: EXAMPLE })).toBeVisible();
   expect(await seriousViolations(page), 'list').toEqual([]);
 

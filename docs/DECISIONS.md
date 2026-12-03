@@ -7106,7 +7106,10 @@ and 2 (triage and draft replies) stay deferred.
   figures and real programme names (source `template`, audited as `system`), once even if
   two people open it at once. Call 22 said "seeded": a seed row would need a migration or a
   production seed run, and the figures should be the ones on the day SRCA first opens the
-  screen. It is never written by the model.
+  screen. It is never written by the model. *Changed 2026-12-03 (rollback rehearsal RB-7,
+  sweep final notes):* a page view must not write, so opening the screen makes nothing; while
+  there are no reports the list offers **Make the example report**, which makes the same draft
+  under the same lock, audited as the admin who pressed it.
 - **The template** (no key, AI off, a refusal, an error or the limit reached) builds a draft
   from the public facts: one section per live, published, non-example project with activity
   in the period (its summary, figures with as-of dates, approved updates, published stories'
@@ -7570,8 +7573,9 @@ merge.
 - **Secrets** (in `srca/prod/app`, as Beanstalk environment secrets): `ANTHROPIC_API_KEY`
   (§135) and `EMAIL_LINK_SECRET` (§110; 48 random bytes, base64, made by the build session,
   in place before the sending switches go on and before `SESSION_SECRET` is ever rotated).
-  The Beanstalk mappings are given in the hand-over as exact JSON. No IAM change: the
-  instance role already reads that secret.
+  The Beanstalk mappings are given as exact JSON in the build session's hand-over and, since
+  the sweep's final notes (2026-12-03), in `docs/REDESIGN_HANDOVER.md` §5 step 4. No IAM change:
+  the instance role already reads that secret.
 - **Environment variables: none required.** Defaults, left unset in production: `AI_MODE`
   (live with the key), `AI_DAILY_DRAFTS` (3), `AI_MONTHLY_DRAFTS` (30), `HOLIDAYS_FETCH`
   (auto: on in production), `COST_EXPLORER` (auto). `AI_LIVE` and `AI_MOCK_SCENARIO` stay

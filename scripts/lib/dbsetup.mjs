@@ -21,7 +21,7 @@
 // (SAFE_DB_NAME), so a wrong DB_NAME can never reach postgres, a template or another
 // project's database on the same server.
 
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, pbkdf2Sync, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,7 +96,75 @@ export function lockKey(name) {
 // once, and concurrent CREATE ROLE/GRANT on the same role fail with "tuple
 // concurrently updated", so cluster-level steps are serialized with an advisory lock.
 // Advisory locks are per database, so the lock is always taken in the maintenance DB.
+// The lock only orders resets made through this file: db-init on the same server, psql
+// or any other tool can change the app role without it, so the password step also
+// leaves a password that is already right alone and retries that error
+// (setLoginPassword).
 const CLUSTER_LOCK = lockKey('srca.dbsetup.cluster');
+
+/**
+ * Whether a stored pg_authid.rolpassword accepts `password`: a SCRAM-SHA-256 verifier
+ * (RFC 5802/7677, `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`, the
+ * Postgres default) or a legacy md5 hash. Anything else (no password, another format)
+ * is no match. Postgres runs SASLprep on the password first; that leaves ASCII as it is,
+ * and for any other password a false "no match" only means the password is set again.
+ * @param {string|null} stored pg_authid.rolpassword
+ * @param {string} user the role's name (md5 hashes are salted with it)
+ * @param {string} password
+ * @returns {boolean}
+ */
+export function storedPasswordMatches(stored, user, password) {
+  if (typeof stored !== 'string') return false;
+  const same = (a, b) => a.length === b.length && timingSafeEqual(a, b);
+  const scram = /^SCRAM-SHA-256\$(\d+):([^$]+)\$([^:]+):(.+)$/.exec(stored);
+  if (scram) {
+    const [, iterations, salt, storedKey, serverKey] = scram;
+    const salted = pbkdf2Sync(Buffer.from(password, 'utf8'), Buffer.from(salt, 'base64'), Number(iterations), 32, 'sha256');
+    const clientKey = createHmac('sha256', salted).update('Client Key').digest();
+    return (
+      same(createHash('sha256').update(clientKey).digest(), Buffer.from(storedKey, 'base64')) &&
+      same(createHmac('sha256', salted).update('Server Key').digest(), Buffer.from(serverKey, 'base64'))
+    );
+  }
+  if (/^md5[0-9a-f]{32}$/.test(stored)) {
+    return same(Buffer.from(stored), Buffer.from(`md5${createHash('md5').update(password + user).digest('hex')}`));
+  }
+  return false;
+}
+
+const isTupleRace = (err) => err?.code === 'XX000' && /tuple concurrently updated/.test(err.message ?? '');
+
+/**
+ * Give `role` LOGIN and `password`, race-safe. Every test file resets its database with
+ * the same DB_PASSWORD, so the usual answer is "already right" and nothing is written:
+ * a write that is not needed is a write that can collide. When it must write and
+ * another session changed the same role at that moment (db-init, psql: anything outside
+ * CLUSTER_LOCK), Postgres fails the statement with "tuple concurrently updated"; the
+ * row is read again and the change retried, a few times with a short pause.
+ * Reading pg_authid needs a superuser (DB_ADMIN_URL is one); without that right the
+ * password is simply set, as before.
+ * @param {pg.Client} client
+ * @param {string} role
+ * @param {string} password
+ * @param {{attempts?: number}} [opts]
+ * @returns {Promise<boolean>} true when ALTER ROLE ran, false when it was already right
+ */
+export async function setLoginPassword(client, role, password, { attempts = 5 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const { rows } = await client
+      .query('SELECT rolcanlogin, rolpassword FROM pg_authid WHERE rolname = $1', [role])
+      .catch(() => ({ rows: [] }));
+    if (rows[0]?.rolcanlogin && storedPasswordMatches(rows[0].rolpassword, role, password)) return false;
+    try {
+      // escapeLiteral doubles quotes and backslashes, so any generated password is safe.
+      await client.query(`ALTER ROLE ${client.escapeIdentifier(role)} WITH LOGIN PASSWORD ${client.escapeLiteral(password)}`);
+      return true;
+    } catch (err) {
+      if (attempt >= attempts || !isTupleRace(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
+  }
+}
 
 /** The admin URL with its database swapped for `database` (same host, user, password). */
 function urlFor(adminUrl, database) {
@@ -207,8 +275,8 @@ async function roleExists(client, role) {
 
 /**
  * Drop (terminating its connections) and recreate a database, then build it:
- * roles.sql (cluster-wide, idempotent), the app role's password, then schema.sql and
- * seed.sql as srca_owner.
+ * roles.sql (cluster-wide, idempotent), the app role's password (set only when it is
+ * not already DB_PASSWORD; setLoginPassword), then schema.sql and seed.sql as srca_owner.
  *
  * @param {object} o
  * @param {string} o.adminUrl     superuser URL (DB_ADMIN_URL)
@@ -244,10 +312,7 @@ export async function resetDatabase({ adminUrl, dbName, appUser, appPassword, fi
       if (!(await roleExists(target, appUser))) {
         throw new Error(`db/roles.sql did not create the app role "${appUser}" (DB_USERNAME).`);
       }
-      // escapeLiteral doubles quotes and backslashes, so any generated password is safe.
-      await target.query(
-        `ALTER ROLE ${target.escapeIdentifier(appUser)} WITH LOGIN PASSWORD ${target.escapeLiteral(appPassword)}`,
-      );
+      if (!(await setLoginPassword(target, appUser, appPassword))) log(`${appUser} already has this password; left as it is`);
       if (await roleExists(target, OWNER_ROLE)) {
         // From Postgres 15 only the database owner may create objects in `public`, so the
         // owner role must own the database for schema.sql to run under it.

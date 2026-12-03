@@ -291,9 +291,9 @@ export function runHeldForTests(name, holdMs = MIN_LOCK_HOLD_MS) {
 }
 
 /**
- * Run a whole job now: an admin "run now" button, or a test. Respects the lock and
- * returns { ran:false } without waiting if it is held (a run is in progress or just
- * finished), so it is not the save-time path: see the header comment.
+ * Run a whole job now (only tests call it today; there is no admin "run now" button).
+ * Respects the lock and returns { ran:false } without waiting if it is held (a run is in
+ * progress or just finished), so it is not the save-time path: see the header comment.
  * Throws if the job itself throws, so callers and tests see the failure.
  * @param {string} name
  * @returns {Promise<{ran: boolean, result?: unknown}>}
@@ -388,7 +388,7 @@ export function stopJobs() {
   holds.clear();
 }
 
-/** Registered jobs with their schedules and last outcome (for an admin status view). */
+/** Registered jobs with their schedules and last outcome (only tests read it today; no admin screen does). */
 export function listJobs() {
   return [...jobs.values()].map(({ name, schedule, lastRun, lastError }) => ({
     name,
