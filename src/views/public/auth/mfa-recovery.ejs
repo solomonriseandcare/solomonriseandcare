@@ -6,7 +6,7 @@
   <%- cms.text('auth.mfa_recovery.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.mfa_recovery.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
   <%- include('_error', { error }) %>
-  <form class="form auth__form" method="post" action="/mfa/recovery">
+  <form class="form auth__form" method="post" action="/mfa/recovery" data-submit-once>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
     <div class="field">

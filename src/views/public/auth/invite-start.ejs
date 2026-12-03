@@ -7,7 +7,7 @@
   <%- cms.text('auth.invite_start.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.invite_start.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
   <%- include('_error', { error }) %>
-  <form class="form auth__form" method="post" action="/invite">
+  <form class="form auth__form" method="post" action="/invite" data-submit-once>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="field">
       <label class="field__label" for="invite-link"><%- cms.text('auth.invite_start.label') %></label>

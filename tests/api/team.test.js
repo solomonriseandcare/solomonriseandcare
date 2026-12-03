@@ -73,7 +73,7 @@ async function person(roles, opts = {}) {
 // follows the form exactly as a browser would, CSRF token included.
 async function confirm(a, path) {
   const page = await a.get(path).expect(200);
-  const form = /<section class="confirm-page"[\s\S]*?<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/.exec(page.text);
+  const form = /<section class="confirm-page"[\s\S]*?<form method="post" action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(page.text);
   assert.ok(form, 'a confirmation page with a form');
   const fields = Object.fromEntries([...form[2].matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1], m[2]]));
   assert.ok(fields._csrf, 'the form carries the CSRF token');
@@ -253,6 +253,9 @@ describe('inviting', () => {
     await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(form.text), email: to, role: 'editor' }).expect(303);
     const first = lastInviteLink(to);
     const { id } = await db('users').where({ email: to }).first('id');
+    // Sent a while ago: within a minute the same invite again counts as a double-click
+    // and changes nothing (tests/api/sweep-final-robust.test.js).
+    await db('invites').where({ email: to }).update({ created_at: db.raw("now() - interval '10 minutes'") });
 
     const again = await confirm(admin.a, `/admin/team/${id}/resend`);
     assert.equal(again.status, 303);

@@ -164,9 +164,12 @@ function flash(req, type, message) {
  * which sendEmail marks with an error and never logs the text of); anything else
  * (failed) is an error message. The invite itself stays valid in every case, and Send
  * new invite makes a fresh one.
+ * A repeat (createInvite's skipRepeat found the same invite made less than a minute ago,
+ * usually a double-click) sends nothing: the first request's email is the one to use.
  * @returns {Promise<{type: string, message: string}>}
  */
 async function emailInvite(req, invite, { email, roleKeys }) {
+  if (invite.repeat) return { type: 'info', message: `An invite for ${email} was made less than a minute ago, so no second email was sent.` };
   const fmt = await formatter();
   const result = await sendEmail({
     to: email,
@@ -297,12 +300,13 @@ const ACTIONS = {
       danger: false,
     }),
     async apply(req, u) {
-      const invite = await createInvite({ email: u.email, roles: u.roles, invitedBy: req.user.id, allowExisting: true }, req);
+      const invite = await createInvite({ email: u.email, roles: u.roles, invitedBy: req.user.id, allowExisting: true, skipRepeat: true }, req);
       return emailInvite(req, invite, { email: u.email, roleKeys: u.roles });
     },
   },
     // Resend: for someone still invited. A new link with the same roles as their newest
-    // invite; the old link stops working (createInvite ends every open link first).
+    // invite; the old link stops working (createInvite ends every open link first),
+    // except for a repeat within a minute (a double-click), which changes nothing.
   resend: {
     mfa: true,
     applies: (u, invite) => u.status === 'invited' && Boolean(invite?.roles.length),
@@ -314,7 +318,7 @@ const ACTIONS = {
       danger: false,
     }),
     async apply(req, u, invite) {
-      const created = await createInvite({ email: u.email, roles: invite.roles, invitedBy: req.user.id }, req);
+      const created = await createInvite({ email: u.email, roles: invite.roles, invitedBy: req.user.id, skipRepeat: true }, req);
       return emailInvite(req, created, { email: u.email, roleKeys: invite.roles });
     },
   },
@@ -591,8 +595,10 @@ router.get('/team/:id/panel', canManage, async (req, res, next) => {
  * instead; otherwise services/users.js createInvite (an invited users row if there was
  * none, a 7-day link stored hashed, the roles on invite_roles, any earlier link ended,
  * audited as user.invite), then email the link (staff_invite) and come back to the new
- * person's panel with what happened. Admins only, with a sign-in code from the last 15
- * minutes (a link grants roles, so it is treated like a role change, DECISIONS §6).
+ * person's panel with what happened. The same address and role again within a minute
+ * (a double-click) changes nothing and sends no second email (createInvite skipRepeat).
+ * Admins only, with a sign-in code from the last 15 minutes (a link grants roles, so it
+ * is treated like a role change, DECISIONS §6).
  */
 router.post('/team/invite', canManage, recentMfa, async (req, res) => {
   const parsed = inviteSchema.safeParse(req.body);
@@ -619,7 +625,7 @@ router.post('/team/invite', canManage, recentMfa, async (req, res) => {
     });
   }
   const roles = rolesForChoice(role, false);
-  const invite = await createInvite({ email, roles, invitedBy: req.user.id }, req);
+  const invite = await createInvite({ email, roles, invitedBy: req.user.id, skipRepeat: true }, req);
   const outcome = await emailInvite(req, invite, { email, roleKeys: roles });
   flash(req, outcome.type, outcome.message);
   return res.redirect(303, `/admin/team?person=${invite.userId}#person`);
@@ -690,7 +696,7 @@ router.post('/team/:id/roles', canManage, recentMfa, async (req, res) => {
   // email went out; otherwise the invite has the new role and emailInvite says why no
   // email was sent.
   if (user.status === 'invited') {
-    const invite = await createInvite({ email: user.email, roles: next, invitedBy: req.user.id }, req);
+    const invite = await createInvite({ email: user.email, roles: next, invitedBy: req.user.id, skipRepeat: true }, req);
     const outcome = await emailInvite(req, invite, { email: user.email, roleKeys: next });
     const lead = outcome.type === 'success' ? `Invite sent again with the new role (${roleText(next)}).` : `The invite now has the new role (${roleText(next)}).`;
     flash(req, outcome.type, `${lead} ${outcome.message}`);

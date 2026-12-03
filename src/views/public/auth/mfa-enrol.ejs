@@ -21,7 +21,7 @@
       <p><%- cms.text('auth.mfa_enrol.manual_label') %> <code class="auth__secret"<%- cms.source('mfa_key', 'new') %> id="mfa-secret"><%= secretGrouped %></code></p>
     </li>
     <li>
-      <form class="form auth__form" method="post" action="/mfa">
+      <form class="form auth__form" method="post" action="/mfa" data-submit-once>
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
         <div class="field">

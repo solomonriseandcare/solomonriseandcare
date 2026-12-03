@@ -30,7 +30,7 @@ async function staleMfa(userId) {
 }
 async function confirm(a, path) {
   const page = await a.get(path).expect(200);
-  const form = /<section class="confirm-page"[\s\S]*?<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/.exec(page.text);
+  const form = /<section class="confirm-page"[\s\S]*?<form method="post" action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(page.text);
   assert.ok(form, 'a confirmation page with a form');
   const fields = Object.fromEntries([...form[2].matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1], m[2]]));
   return a.post(form[1]).type('form').send(fields);

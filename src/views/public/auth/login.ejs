@@ -14,7 +14,7 @@
   <div class="notice auth__notice" role="status"><%- cms.text('auth.login.signed_out', { tag: 'p' }) %></div>
   <% } %>
   <%- include('_error', { error }) %>
-  <form class="form auth__form" method="post" action="/login">
+  <form class="form auth__form" method="post" action="/login" data-submit-once>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
     <div class="field">

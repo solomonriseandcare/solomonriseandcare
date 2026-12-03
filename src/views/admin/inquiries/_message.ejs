@@ -80,7 +80,7 @@
     <% } else if (!emails.length) { %>
     <p class="notice">This contact has no email address. <a href="/admin/inquiries/contacts/<%= m.contact.id %>">Add one on the contact</a>, or note a call below.</p>
     <% } else if (canReplyByEmail) { %>
-    <form id="reply" class="inq-reply" method="post" action="/admin/inquiries/messages/<%= m.id %>/reply<%= qs %>" novalidate>
+    <form id="reply" class="inq-reply" method="post" action="/admin/inquiries/messages/<%= m.id %>/reply<%= qs %>" novalidate data-submit-once>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <h3 class="inq-h3">Reply</h3>
       <%- include('_errors', { errors: replyErr, fieldIds: { body: 'reply-body', to: 'reply-to', _form: 'reply-body' } }) %>

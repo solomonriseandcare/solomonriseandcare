@@ -1018,18 +1018,25 @@ async function replaceRecoveryCodes(trx, userId) {
 /**
  * Finish enrolment: store the secret, turn MFA on and issue 10 new recovery codes.
  * The plain codes are returned once, for the page that shows them; only hashes are kept.
+ * Only while MFA is off: a second request for the same set-up (a double-click on Turn
+ * on sign-in codes whose twin got here first) gets null and changes nothing, so the
+ * codes the first one shows are never replaced behind it, and there is one mfa.enrol.
  * @param {number} userId
  * @param {string} secretEnc
  * @param {object} req
  * @param {{step?: number|null}} [opts] the step of the code that proved the app works
  *   (from totpStep), spent here so that same code cannot sign in again (RFC 6238 §5.2)
- * @returns {Promise<string[]>} the recovery codes, formatted XXXX-XXXX-XXXX-XXXX
+ * @returns {Promise<string[]|null>} the recovery codes, formatted XXXX-XXXX-XXXX-XXXX,
+ *   or null when MFA was already on
  */
 export async function enableMfa(userId, secretEnc, req, { step = null } = {}) {
   // Fails loudly if the session's ciphertext does not belong to this user.
   decryptSecret(secretEnc, userId);
   return db.transaction(async (trx) => {
-    await trx('users').where('id', userId).update({ mfa_enabled: true, mfa_secret_enc: secretEnc, mfa_last_step: step });
+    // The WHERE is checked again on the row a concurrent twin committed, so of two at
+    // once exactly one updates it.
+    const done = await trx('users').where({ id: userId, mfa_enabled: false }).update({ mfa_enabled: true, mfa_secret_enc: secretEnc, mfa_last_step: step }).returning('id');
+    if (!done.length) return null;
     const codes = await replaceRecoveryCodes(trx, userId);
     await audit(req, { action: 'mfa.enrol', entityType: 'user', entityId: userId, actorUserId: userId, after: { mfaEnabled: true, recoveryCodes: RECOVERY_CODE_COUNT } }, trx);
     return codes;
@@ -1293,7 +1300,38 @@ const inviteSchema = z.object({
   invitedBy: z.number().int().positive().nullish(),
   allowExisting: z.boolean().default(false),
   actorLabel: z.string().max(120).nullish(),
+  skipRepeat: z.boolean().default(false),
 });
+
+// How long a new invite counts as "just sent" for skipRepeat: long enough for a
+// double-click on a slow connection, short enough that a deliberate second try a
+// minute later still goes out.
+const INVITE_REPEAT_SECONDS = 60;
+
+/**
+ * The open invite this address was sent in the last INVITE_REPEAT_SECONDS with exactly
+ * these roles, unless its email failed or was held (then a second try must go out), or
+ * null.
+ */
+async function justSentInvite(trx, email, roles) {
+  const recent = await trx('invites as i')
+    .where('i.email', email)
+    .whereNull('i.accepted_at')
+    .where('i.expires_at', '>', trx.fn.now())
+    .whereRaw('i.created_at > now() - make_interval(secs => ?)', [INVITE_REPEAT_SECONDS])
+    .whereNotExists(function notDelivered() {
+      this.select(1)
+        .from('email_log as l')
+        .where('l.related_type', 'invite')
+        .whereRaw('l.related_id = i.id::text')
+        .whereIn('l.status', ['failed', 'held']);
+    })
+    .orderBy('i.id', 'desc')
+    .first('i.id', 'i.expires_at');
+  if (!recent) return null;
+  const held = await trx('invite_roles as ir').join('roles as r', 'r.id', 'ir.role_id').where('ir.invite_id', recent.id).pluck('r.key');
+  return [...held].sort().join() === [...new Set(roles)].sort().join() ? recent : null;
+}
 
 /**
  * Invite someone (§9.11): an invited user row (so the Team list shows them), a 7-day
@@ -1305,15 +1343,26 @@ const inviteSchema = z.object({
  * acceptance it replaces their password and MFA, which is the recovery route for a
  * forgotten password or a lost phone.
  *
+ * skipRepeat (the Team screen's buttons): a double-click must not email a second link
+ * and end the first. When this address already has an open invite from the last
+ * INVITE_REPEAT_SECONDS with the same roles, and its email did not fail or wait, nothing
+ * changes and the answer is {repeat: true} with no token: the caller sends no email. A
+ * different set of roles (a corrected choice) still makes a new invite.
+ *
+ * Two invites for one address run one after the other (an advisory lock on the
+ * address): FOR UPDATE can't lock a users row that doesn't exist yet, so two at once for
+ * a new address would both insert it and the second would fail on users_email_key.
+ *
  * The caller sends the email (services/email.js, "staff invite" template, §13).
- * @param {{email: string, roles: string[], invitedBy?: number|null, allowExisting?: boolean, actorLabel?: string}} input
+ * @param {{email: string, roles: string[], invitedBy?: number|null, allowExisting?: boolean, actorLabel?: string, skipRepeat?: boolean}} input
  * @param {import('express').Request|null} req
- * @returns {Promise<{token: string, url: string, expiresAt: Date, inviteId: number, userId: number}>}
+ * @returns {Promise<{token: string|null, url: string|null, expiresAt: Date, inviteId: number, userId: number, repeat?: true}>}
  */
 export async function createInvite(input, req) {
-  const { email, roles, invitedBy, allowExisting, actorLabel } = inviteSchema.parse({ ...input, email: normalizeEmail(input?.email) });
+  const { email, roles, invitedBy, allowExisting, actorLabel, skipRepeat } = inviteSchema.parse({ ...input, email: normalizeEmail(input?.email) });
   const token = randomBytes(32).toString('base64url');
   return db.transaction(async (trx) => {
+    await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`srca.users.invite:${email}`]);
     let user = await trx('users').where('email', email).forUpdate().first('id', 'status');
     if (user && user.status !== 'invited' && !allowExisting) {
       throw new HttpError(409, 'user_exists', 'That person already has an account.');
@@ -1322,6 +1371,10 @@ export async function createInvite(input, req) {
     // Enabling the account is a separate, deliberate step (acceptInvite refuses too).
     if (user?.status === 'disabled') {
       throw new HttpError(409, 'account_disabled', 'This account is disabled. Enable it first, then send a new sign-up link.');
+    }
+    if (user && skipRepeat) {
+      const recent = await justSentInvite(trx, email, roles);
+      if (recent) return { repeat: true, token: null, url: null, expiresAt: recent.expires_at, inviteId: recent.id, userId: user.id };
     }
     if (!user) [user] = await trx('users').insert({ email, status: 'invited' }).returning(['id', 'status']);
     // invites.invited_by is required. The very first admin is created from the command

@@ -328,7 +328,8 @@ router.get('/mfa', async (req, res) => {
 /**
  * POST /mfa: three cases, in this order.
  *   1. Set-up (pending sign-in, no code app yet): a right code turns MFA on, finishes
- *      the sign-in and shows the ten recovery codes once, in this response.
+ *      the sign-in and shows the ten recovery codes once, in this response (a second
+ *      copy of the same request that lost the race goes back to /mfa).
  *   2. Re-check (signed in, sent here by requireRecentMfa): counted per session; five
  *      wrong codes end the session. A right one stamps mfaAt and goes back to ?next=.
  *   3. Sign-in (pending, code app enrolled): counted against the account-wide code lock
@@ -351,6 +352,10 @@ router.post('/mfa', signInLimit, async (req, res) => {
     if (step === null) return renderEnrol(req, res, ctx, { error: 'auth.mfa_enrol.error', status: 401 });
 
     const codes = await users.enableMfa(ctx.user.id, enrol.secretEnc, req, { step });
+    // MFA was already on: a second copy of this request (a double-click) finished the
+    // set-up first and its page has the codes. Nothing is replaced; /mfa now asks for a
+    // code as at any sign-in (or sends a session the twin ended to /login).
+    if (!codes) return res.redirect(303, '/mfa');
     delete req.session.mfaEnrol;
     // Set-up happens only in a pending sign-in, after the password (mfaContext).
     const destination = await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next });
