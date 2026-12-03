@@ -61,7 +61,14 @@ export const FRESH_CODE_MINUTES = 15;
 export const FRESH_CODE = Object.freeze({
   NEVER: 'never',
   ALWAYS: 'always',
-  /** All projects → Delete (R17): more than one project, or any published one. */
+  /**
+   * All projects → Delete (R17) as first designed: more than one project, or any
+   * published one. The projects route no longer asks needsFreshCode for this list: it
+   * asks for a code on every Delete except one whose projects are all drafts
+   * (src/routes/admin/projects.js allDrafts; projects-decisions.md #14 found that the
+   * per-request rule let a stale session delete projects one at a time). This value
+   * now only keeps the bar's confirm text (which that route strips again).
+   */
   MANY_OR_PUBLISHED: 'many_or_published',
 });
 
@@ -282,9 +289,9 @@ export function parseBulk(bulk, input = {}) {
 
 /**
  * Does this action, for this choice, need a sign-in code from the last 15 minutes?
- * All projects → Delete asks only for more than one project or any published one, so
- * deleting a single draft (the everyday clean-up) stays one click and a dialog. The
- * caller works out `anyPublished` (it needs a database read this file does not do).
+ * Messages, Contacts, Recently deleted and Open problems ask this. The MANY_OR_PUBLISHED
+ * branch would need the caller to work out `anyPublished` (a database read this file
+ * does not do); All projects' route does not call this at all (see FRESH_CODE above).
  */
 export function needsFreshCode(policy, { count = 0, anyPublished = false } = {}) {
   if (policy.freshCode === FRESH_CODE.ALWAYS) return true;
