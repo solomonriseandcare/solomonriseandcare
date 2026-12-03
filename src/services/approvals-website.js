@@ -1374,6 +1374,10 @@ export async function removeItem(listKey, itemId, { req, user } = {}) {
 export async function restoreItem(listKey, itemId, { req, user } = {}) {
   listDecl(listKey);
   await db.transaction(async (trx) => {
+    // Lock the list row first (list, then item: the order addListItem and reorderItems
+    // use), so "count, then put back" is safe: two Put backs, or a Put back and an Add,
+    // on a full-but-one list queue here and the second is refused with list_full.
+    await trx('content_lists').where({ key: listKey }).forUpdate().first('id');
     const item = await lockItem(trx, listKey, itemId);
     if (item.status !== 'removed') return;
     if (item.max_items) {

@@ -112,3 +112,74 @@ describe('a renamed pillar keeps its Our work view', () => {
     }
   });
 });
+
+describe('Put back respects the list’s maximum under concurrency', () => {
+  const LIST = 'donate.ways.items';
+  const max = LISTS_BY_KEY.get(LIST).maxItems;
+
+  const activeCount = async () => {
+    const { n } = await db('content_list_items as i')
+      .join('content_lists as l', 'l.id', 'i.list_id')
+      .where('l.key', LIST)
+      .whereNot('i.status', 'removed')
+      .count({ n: '*' })
+      .first();
+    return Number(n);
+  };
+  // Bring the list to exactly `n` items that are not removed, with draft items.
+  async function fillTo(n) {
+    while ((await activeCount()) < n) await website.addItem(LIST, { title: `Filler ${randomUUID().slice(0, 6)}` }, { user: users.editor });
+    while ((await activeCount()) > n) {
+      const draft = (await website.getList(LIST)).items.find((i) => i.status === 'draft');
+      assert.ok(draft, 'a draft item to take away');
+      await website.stageItemRemoval(LIST, draft.id, { user: users.editor });
+    }
+  }
+  // A new draft item, removed at once (a never-published item leaves at once).
+  async function removedDraft() {
+    const { item } = await website.addItem(LIST, { title: `Removed ${randomUUID().slice(0, 6)}` }, { user: users.editor });
+    await website.stageItemRemoval(LIST, item.id, { user: users.editor });
+    return item.id;
+  }
+
+  test('two Put backs on a full-but-one list: one succeeds, one is refused list_full', async () => {
+    assert.ok(max, 'Ways to give has a maximum');
+    const a = await removedDraft();
+    const b = await removedDraft();
+    await fillTo(max - 1);
+    // Someone holds audit_log in SHARE mode, so each Put back waits at its audit
+    // insert: without the list lock both count max-1 before either commits.
+    const lock = await holdLock((trx) => trx.raw('lock table audit_log in share mode'));
+    const both = Promise.allSettled([website.restoreItem(LIST, a, { user: users.editor }), website.restoreItem(LIST, b, { user: users.editor })]);
+    await sleep(500);
+    await lock.release();
+    const results = await both;
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'one Put back succeeds');
+    const refused = results.find((r) => r.status === 'rejected');
+    assert.ok(refused, 'the other is refused');
+    assert.equal(refused.reason.status, 422);
+    assert.equal(refused.reason.code, 'list_full');
+    assert.equal(await activeCount(), max, 'the list holds its maximum, not one more');
+  });
+
+  test('an undo of a removal and a Put back at once: one is refused list_full', async () => {
+    await fillTo(max - 2);
+    // A live item removed at once (Data → Tables' removal), so Activity can undo it.
+    const { item: live } = await website.addItem(LIST, { title: `Live ${randomUUID().slice(0, 6)}` }, { user: users.editor });
+    await website.publishChanges({ lists: [LIST] }, { user: users.editor });
+    await website.removeItem(LIST, live.id, { user: users.admin });
+    const removal = await db('audit_log').where({ action: 'content.list_item_remove', entity_id: String(live.id) }).orderBy('id', 'desc').first('id');
+    const other = await removedDraft();
+    await fillTo(max - 1);
+    const lock = await holdLock((trx) => trx.raw('lock table audit_log in share mode'));
+    const both = Promise.allSettled([undoChange(removal.id, users.admin), website.restoreItem(LIST, other, { user: users.editor })]);
+    await sleep(500);
+    await lock.release();
+    const results = await both;
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'one succeeds');
+    const refused = results.find((r) => r.status === 'rejected');
+    assert.ok(refused, 'the other is refused');
+    assert.equal(refused.reason.code, 'list_full');
+    assert.equal(await activeCount(), max, 'the list holds its maximum, not one more');
+  });
+});

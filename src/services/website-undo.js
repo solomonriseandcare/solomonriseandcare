@@ -133,6 +133,11 @@ async function undoItemPublish(trx, row, opts) {
 }
 
 async function undoItemRemove(trx, row, opts) {
+  // Bringing an item back counts the list against its maxItems, so lock the list row
+  // first (list, then item, the order addListItem and reorderItems use): an undo and a
+  // Put back or an Add on a full-but-one list then queue, and the second is refused.
+  const owner = await trx('content_list_items').where({ id: Number(row.entity_id) }).first('list_id');
+  if (owner) await trx('content_lists').where({ id: owner.list_id }).forUpdate().first('id');
   const item = await lockListItem(trx, row);
   if (item.status !== 'removed') throw conflict('changed_since', 'This item is already back in the list.');
   const status = row.before?.status === 'published' ? 'published' : 'draft';
