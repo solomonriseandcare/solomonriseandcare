@@ -151,7 +151,7 @@ function drawOverlay(st) {
    // most pins far off the stage, and tabbing onto one made the browser scroll it into
    // view: the page, so the tour jumped to another stop, and the stage itself.
    const reach = k > .01 && x >= 22 && x <= W - 22 && y >= top + 22 && y <= H - 22 && !boxes.some(b => b && x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1);
-   if (el.tabIndex !== (reach ? 0 : -1)) el.tabIndex = reach ? 0 : -1;
+   if (!staticMode && el.tabIndex !== (reach ? 0 : -1)) el.tabIndex = reach ? 0 : -1;
    if (i === st.active || i === hl) placeTip(el, i, x);
    // Port (§7.8 rules 2–3): each open card's line, ring and notch, following the pin.
    if (boxes[i]) drawConnector(octx, {box: boxes[i], px: x, py: y, a: st.card[i], mobile, reduce, active: i === st.active, hl: i === hl, rgb});
@@ -257,7 +257,14 @@ function rebuild() {
   <div class="cf st"><span data-cms-key="home.tour.stop_count">${esc(t("home.tour.stop_count", {n: i + 1, total: N}))}</span><span class="nav">
    <button type="button" data-go="${i - 1}" aria-label="${esc(t("home.tour.previous"))}"${i ? "" : " disabled"}>${ARROW(0)}</button>
    <button type="button" data-go="${i + 1}" aria-label="${esc(t(i < N - 1 ? "home.tour.next" : "home.tour.finish"))}">${ARROW(1)}</button></span></div></div></article>`).join("");
- pinsEl.innerHTML = pins.map((p, i) => `<button class="pin" type="button" data-go="${i}" data-n="${i + 1}" aria-label="${esc(t("home.tour.pin_label", {name: p.title, area: p.area}))}"><span class="tip">${esc(p.title)}</span></button>`).join("");
+ // Port (R39 review): in the editor's static layout a pin does nothing (the editor makes
+ // the whole #pins part its one Tab stop), and with sixteen or more stops on the country
+ // overview neighbouring pins overlap, so there they are drawn markers, not buttons
+ // (WCAG 2.5.8 counts only controls). On the live tour they stay buttons: an overlapped
+ // pin's stop is also reached by the rail and the cards' buttons (2.5.8's "equivalent").
+ pinsEl.innerHTML = pins.map((p, i) => staticMode
+  ? `<span class="pin" data-n="${i + 1}" aria-hidden="true"><span class="tip">${esc(p.title)}</span></span>`
+  : `<button class="pin" type="button" data-go="${i}" data-n="${i + 1}" aria-label="${esc(t("home.tour.pin_label", {name: p.title, area: p.area}))}"><span class="tip">${esc(p.title)}</span></button>`).join("");
  $("rail").innerHTML = pins.map((p, i) => { const place = p.area.split(",")[0].replace(/ area$/, ""); return `<button type="button" data-go="${i}" aria-label="${esc(t("home.tour.rail_item", {place, name: p.title}))}"><span class="l">${esc(place)}</span><i></i></button>`; }).join("");
  cards = [...$("cards").querySelectorAll(".card")].map(el => ({el, art: el.querySelector("figure > *"), st: [...el.querySelectorAll(".st")], vis: false, img: el.querySelector("img[data-src]")}));
  pinEls = [...pinsEl.querySelectorAll(".pin")]; railBtns = [...$("rail").children];
