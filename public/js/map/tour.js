@@ -54,7 +54,7 @@ import {
  setStage, setReduce, setPins, clearCache, buildTimeline, storyHeight, overview, evalState, snapTarget, toML,
  isPublic, byOrder, fromCollection, mapStyle, MAP_OPTIONS
 } from "./core.js";
-import { esc, fill, ARROW, artHTML, cardBody, exampleBadge } from "./art.js";
+import { esc, fill, ARROW, artHTML, cardBody, exampleBadge, withoutExampleWords } from "./art.js";
 import { drawCanvasBase, drawGraticule, drawLabels, accentRGB } from "./canvas.js";
 import { cardBox, drawConnector } from "./connector.js";
 
@@ -555,7 +555,16 @@ const polls = !staticMode;
 let etag = null, lastBody = null, lastPoll = 0;
 // Port: a photo without its own description is read as the CMS's "Photo from
 // {project}" (project.photos.alt), as on the project pages; the API has no CMS words.
-function onData(list) { all = list.map(r => r.photo && !r.photoAlt ? Object.assign(r, {photoAlt: t("project.photos.alt", {project: r.title})}) : r); rebuild(); }
+// With the example labels off (LABEL_EXAMPLES false) a sample picture's description is
+// read without its opening "Example illustration:" (withoutExampleWords, art.js), as
+// the server does on the pages; the API's own copy stays as stored.
+function onData(list) {
+ all = list.map(r => {
+  const alt = LABEL_EXAMPLES ? r.photoAlt : withoutExampleWords(r.photoAlt);
+  return Object.assign(r, {photoAlt: r.photo && !alt ? t("project.photos.alt", {project: r.title}) : alt});
+ });
+ rebuild();
+}
 // Only a real change rebuilds: the first poll usually returns what the page embedded.
 function accept(fc) {
  const body = JSON.stringify((fc && fc.features) || []);

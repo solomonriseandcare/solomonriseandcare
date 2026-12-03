@@ -35,7 +35,9 @@
   const hasMap = p.publicLat != null && p.publicLon != null;
   const editing = cms.mode === 'edit';
   // Example labels (§2.3) unless an admin turned them off (label_example_projects,
-  // DECISIONS §151; middleware/cmsLocals.js): then nothing here marks an example.
+  // DECISIONS §151; middleware/cmsLocals.js): then nothing here marks an example, and
+  // a sample picture's description loses its opening "Example illustration:"
+  // (withoutExampleWords).
   const markExamples = locals.exampleLabels !== false;
 -%>
 <%# The banner: the project's own name and summary (its published version) over its
@@ -89,7 +91,7 @@
           <li class="slider__slide">
             <figure<%- cms.source('media', photo.id) %>>
               <div class="slider__frame">
-                <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+                <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= (markExamples ? photo.alt : withoutExampleWords(photo.alt)) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
               </div>
 <% if (photo.caption || (markExamples && photo.isExample)) { -%>
               <figcaption>
@@ -179,7 +181,7 @@
       <li class="update-card"<%- cms.source('field_report', u.id) %>>
 <% const photo = u.photos[0]; if (photo) { -%>
         <figure class="update-card__photo"<%- cms.source('media', photo.id) %>>
-          <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+          <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= (markExamples ? photo.alt : withoutExampleWords(photo.alt)) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
         </figure>
 <% } -%>
         <div class="update-card__body">

@@ -17,6 +17,8 @@
 // tour's chip, closing words and note) reads it as `locals.exampleLabels !== false`, so
 // a page rendered without it (an error page, a test rendering a partial) keeps the
 // labels, the default. Home hands it to tour.js as #story's data-example-labels.
+// With the labels off, a photo's <img alt> also goes through `withoutExampleWords`
+// (below): the sample pictures' own descriptions open with "Example illustration:".
 
 import { cmsMode, helpersFor, loadContent } from '../services/cms.js';
 import { getSetting } from '../services/settings.js';
@@ -26,6 +28,29 @@ import logger from '../logger.js';
 // from costing a phone's sync request or an image request a database round trip.
 // (If one of them fails, the error page falls back to the cached snapshot.)
 const NO_PAGE = /^\/(api|media)\//;
+
+// The words db/seed-demo.sql opens every sample picture's description with ("Example
+// illustration: a row of taps…"); phase 10 put ten such pictures on the live site
+// (DECISIONS §122). They are the record's words, not a badge a template adds, but a
+// screen reader reads them out (and they show when an image fails to load), so with the
+// labels off (DECISIONS §151) the public site reads the description without them. The
+// stored description is untouched: turning the labels back on brings the words back.
+// The tour's twin, for the map cards' pictures, is withoutExampleWords in
+// public/js/map/art.js.
+const EXAMPLE_WORDS = /^\s*example illustration\s*:\s*/i;
+
+/**
+ * A picture description without its opening "Example illustration:", its first letter
+ * then capitalised; null when nothing else is left, so the template falls back to its
+ * own "Photo from {project}" words. Any other value comes back unchanged.
+ * @param {string|null|undefined} alt
+ * @returns {string|null|undefined}
+ */
+export function withoutExampleWords(alt) {
+  if (typeof alt !== 'string' || !EXAMPLE_WORDS.test(alt)) return alt;
+  const rest = alt.replace(EXAMPLE_WORDS, '');
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : null;
+}
 
 /**
  * Sets res.locals.cms (helpers from services/cms.js), res.locals.editMode (true only
@@ -44,6 +69,8 @@ export async function cmsLocals(req, res, next) {
       logger.warn({ err }, 'label_example_projects could not be read; example labels stay on');
       return true;
     });
+    // For the photo templates, which call it only while exampleLabels is false.
+    res.locals.withoutExampleWords = withoutExampleWords;
   }
   res.locals.cms = helpersFor(req);
   res.locals.editMode = mode === 'edit';

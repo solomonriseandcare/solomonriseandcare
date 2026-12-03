@@ -5,7 +5,8 @@
   settings.update; anyone else who can open the Website sees them read-only.
   When shown, example projects are on the public site's Our impact, Our work, their own
   pages and the map tour, with their Example label unless the second switch is off (then
-  nothing on the public site marks them; the admin keeps its badges). Either way they
+  nothing on the public site marks them, in the Website editor's view of the pages too;
+  the admin's own lists keep their badges). Either way they
   never count in the totals, the three figures, Donate, project updates or the field app.
   Locals: showExampleProjects, labelExampleProjects (booleans), canManageSettings,
   csrfToken.
@@ -34,7 +35,7 @@
       <li class="item-list__item switch-row">
         <div class="item-list__main">
           <label class="item-list__title" for="label-example-projects">Mark example projects with an Example label</label>
-          <span class="item-list__meta muted" id="label-example-projects-help">On: each example project shows an Example label on the website. Off: no label, and the home page map says nothing about examples. Staff screens always show the label.</span>
+          <span class="item-list__meta muted" id="label-example-projects-help">On: example projects, and any example figures, photos or stories, carry an Example label on the website. Off: nothing on the website marks them, in the Website editor’s view of the pages too: no label, no “Example illustration” in picture descriptions, and the home page map says nothing about examples. The admin’s own lists always show the label.</span>
         </div>
         <input class="switch" type="checkbox" role="switch" id="label-example-projects" name="label" value="1" aria-describedby="label-example-projects-help"<% if (labelExampleProjects) { %> checked<% } %>>
       </li>

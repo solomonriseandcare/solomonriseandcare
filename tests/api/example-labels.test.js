@@ -17,6 +17,19 @@
 //     content-coverage test uses) with example data shown, as in a demo, and on Home,
 //     Our impact and an example project's page with example data off and "Show example
 //     projects on the website" on, as on production;
+//   - with it off, no picture's description opens with "Example illustration:", the
+//     words db/seed-demo.sql gives every sample picture (production's ten included):
+//     the pages read the rest of the description (withoutExampleWords in
+//     middleware/cmsLocals.js; the tour's twin in public/js/map/art.js agrees). On
+//     production's set-up every public page is then free of the word "example" in what
+//     a visitor reads or hears (text, alt, title, aria-label, label, placeholder), apart
+//     from an explicit allow-list: the forms' "for example" help, "@example.org" in
+//     placeholders, and the name of seed.sql's sample indicator "People reached
+//     (example)", which only the full demo's projects record (production's phase 10
+//     does not); the full demo's applicant page is left out of that word check (its
+//     sample application's texts; production has none). On the full demo, other record
+//     wording (story titles, open problems) says "Example" in the record's own words
+//     and is not checked;
 //   - everything else about examples stays: the public JSON (results and map pins) is
 //     byte for byte the same either way, so the totals do not move and the API still
 //     says which pins are examples; the admin keeps its Example badges;
@@ -76,8 +89,33 @@ function markers(html) {
   count('[data-cms-key="home.outro.example_note"]', 'the example note');
   const groups = doc.querySelectorAll('optgroup').filter((g) => g.getAttribute('label') === BADGE);
   if (groups.length) found.push(`${groups.length} × <optgroup label="${BADGE}">`);
+  const alts = doc.querySelectorAll('img').filter((i) => EXAMPLE_ALT.test(i.getAttribute('alt') ?? ''));
+  if (alts.length) found.push(`${alts.length} × <img alt="Example illustration: …">`);
   const visible = html.replace(/<script\b[\s\S]*?<\/script>/gi, '');
   if (/\(Example\)/.test(visible)) found.push('"(Example)"');
+  return found;
+}
+
+// The opening words of every sample picture's description (db/seed-demo.sql).
+const EXAMPLE_ALT = /^\s*example illustration\b/i;
+
+// What a visitor reads or hears that may say "example" on production's set-up with the
+// labels off, each a recorded choice (see the header): form help, placeholder addresses
+// and the full demo's sample indicator, which production's data never records.
+const ALLOWED_EXAMPLE_WORDS = [/\bfor example\b/gi, /\b[\w.+-]+@example\.org\b/gi, /\bPeople reached \(example\)/gi];
+
+/** Every "example" a visitor could read or hear on one page, outside the allow-list. */
+function exampleWords(html) {
+  const doc = parse(html.replace(/<script\b[\s\S]*?<\/script>/gi, ''), { comment: false });
+  const said = [doc.text];
+  for (const el of doc.querySelectorAll('[alt], [title], [aria-label], [label], [placeholder]')) {
+    for (const name of ['alt', 'title', 'aria-label', 'label', 'placeholder']) if (el.hasAttribute(name)) said.push(el.getAttribute(name));
+  }
+  const found = [];
+  for (let s of said) {
+    for (const allowed of ALLOWED_EXAMPLE_WORDS) s = s.replace(allowed, '');
+    for (const m of s.replace(/\s+/g, ' ').matchAll(/.{0,40}\bexamples?\b.{0,40}/gi)) found.push(m[0].trim());
+  }
   return found;
 }
 
@@ -158,6 +196,25 @@ describe('the setting', () => {
     assert.equal(await settings.getSetting(KEY), true);
     await store(KEY, null);
   });
+
+  test('a sample picture’s description without "Example illustration:", the same on the pages and in the tour', async () => {
+    const { withoutExampleWords: server } = await import('../../src/middleware/cmsLocals.js');
+    const { withoutExampleWords: tour } = await import('../../public/js/map/art.js');
+    const cases = [
+      ['Example illustration: a row of taps, a soap holder and basins.', 'A row of taps, a soap holder and basins.'],
+      ['  example ILLUSTRATION :  a canoe carrying books.', 'A canoe carrying books.'],
+      ['Example illustration:', null], // nothing left: the page's "Photo from {project}" words
+      ['A row of taps. Example illustration: not at the start.', 'A row of taps. Example illustration: not at the start.'],
+      ['Example illustrations of taps', 'Example illustrations of taps'], // not the seed's opening words
+      ['', ''],
+      [null, null],
+      [undefined, undefined],
+    ];
+    for (const [alt, want] of cases) {
+      assert.equal(server(alt), want, `server: ${alt}`);
+      assert.equal(tour(alt), want, `tour: ${alt}`);
+    }
+  });
 });
 
 describe('labels on (the default: no row), example data shown', () => {
@@ -230,11 +287,17 @@ describe('production: example data off, “Show example projects on the website�
 
   const json = async () => [(await request.get('/api/public/results').expect(200)).text, (await request.get('/api/public/map-pins').expect(200)).text];
 
+  const exampleAlts = (doc) => doc.querySelectorAll('main img').map((i) => i.getAttribute('alt') ?? '').filter((a) => EXAMPLE_ALT.test(a));
+
   test('labels on: Home, Our impact and the project page mark the examples', async () => {
     await store(KEY, true);
     const home = (await page('/')).doc;
     assert.ok(home.querySelector('[data-cms-key="home.hero.example_chip"]'), 'the hero’s chip');
-    assert.ok(markers((await page('/about/impact')).res.text).length, 'Our impact’s cards');
+    const impact = await page('/about/impact');
+    assert.ok(markers(impact.res.text).length, 'Our impact’s cards');
+    // The sample pictures' descriptions say so in their own words, as stored.
+    ctx.impactAlts = exampleAlts(impact.doc);
+    assert.ok(ctx.impactAlts.length, 'Our impact’s cards read "Example illustration: …"');
     const project = (await page(`/projects/${ctx.exampleSlugs[0]}`)).doc;
     assert.ok(project.querySelector('.page-hero .badge--example'), 'the project page’s hero');
     ctx.jsonOn = await json();
@@ -245,6 +308,13 @@ describe('production: example data off, “Show example projects on the website�
     for (const path of ['/', '/about/impact', '/our-work/education', ...ctx.exampleSlugs.map((s) => `/projects/${s}`)]) {
       assert.deepEqual(markers((await page(path)).res.text), [], path);
     }
+    // The same pictures, described without the opening words.
+    const impact = (await page('/about/impact')).doc;
+    const alts = impact.querySelectorAll('main img').map((i) => i.getAttribute('alt'));
+    for (const a of ctx.impactAlts) {
+      const rest = a.replace(/^\s*example illustration\s*:\s*/i, '');
+      assert.ok(alts.includes(rest[0].toUpperCase() + rest.slice(1)), `"${a}" is read as its description alone`);
+    }
     const home = (await page('/')).doc;
     assert.equal(home.querySelector('#story').getAttribute('data-example-labels'), '0');
     assert.equal(home.querySelector('#outro-p').getAttribute('data-cms-key'), 'home.outro.text');
@@ -252,6 +322,24 @@ describe('production: example data off, “Show example projects on the website�
     // which pins are examples (a partner reading it must not take them for SRCA's work).
     assert.deepEqual(await json(), ctx.jsonOn);
     assert.ok(JSON.parse(ctx.jsonOn[1]).features.some((f) => f.properties.isExample === true));
+  });
+
+  test('labels off: no public page says "example" to a visitor, apart from the allow-list', async () => {
+    await store(KEY, false);
+    const said = {};
+    let checked = 0;
+    for (const path of ctx.pages) {
+      const res = await request.get(path);
+      if (res.status !== 200 || !isHtml(res)) continue; // e.g. an example applicant's page, hidden with example data off
+      checked += 1;
+      // The applicant's own page (a private link) is the full demo's sample application,
+      // whose texts say "Example" in the record's own words; production has no example
+      // applications (seed-demo phase 7 is never loaded there). Its badge is checked.
+      const found = [...markers(res.text), ...(path === ctx.portalPath ? [] : exampleWords(res.text))];
+      if (found.length) said[path] = found;
+    }
+    assert.ok(checked >= 40, `the crawl reached the public pages (${checked})`);
+    assert.deepEqual(said, {});
   });
 
   after(async () => {
@@ -282,7 +370,14 @@ describe('the switch on Website → Projects on the website', () => {
     assert.equal(box.getAttribute('name'), 'label');
     assert.ok(box.hasAttribute('checked'), 'on by default');
     assert.equal(doc.querySelector('label[for="label-example-projects"]').text.trim(), 'Mark example projects with an Example label');
-    assert.ok(doc.querySelector(`#${box.getAttribute('aria-describedby')}`), 'its help is tied to it');
+    const help = doc.querySelector(`#${box.getAttribute('aria-describedby')}`);
+    assert.ok(help, 'its help is tied to it');
+    // The help says what "off" covers: example data inside real projects too, and the
+    // Website editor's view of the pages (which follows the switch); only the admin's
+    // own lists keep the label.
+    assert.match(help.text, /example figures, photos or stories/);
+    assert.match(help.text, /Website editor’s view of the pages too/);
+    assert.match(help.text, /The admin’s own lists always show the label/);
     assert.equal(box.closest('form').getAttribute('action'), POST, 'saved with the card');
     assert.equal(doc.querySelector('.web-examples input[name="was_label"]').getAttribute('value'), '1');
     assert.equal(doc.querySelector('.web-examples input[name="was_show"]').getAttribute('value'), '1');

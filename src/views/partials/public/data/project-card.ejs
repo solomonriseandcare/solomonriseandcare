@@ -31,7 +31,7 @@
 <article class="content-card project-card"<%- cms.source('project', p.id) %>>
 <% if (p.photo) { -%>
   <div class="content-card__media">
-    <img<% if (cms.framed(p.photo.id)) { %> class="<%= cms.framed(p.photo.id) %>"<% } %> src="<%= p.photo.src %>" alt="<%= p.photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
+    <img<% if (cms.framed(p.photo.id)) { %> class="<%= cms.framed(p.photo.id) %>"<% } %> src="<%= p.photo.src %>" alt="<%= (locals.exampleLabels === false ? withoutExampleWords(p.photo.alt) : p.photo.alt) ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
   </div>
 <% } -%>
   <div class="content-card__body">
