@@ -3,6 +3,16 @@
 // rounded exactly as public/field/tilemath.js rounds, checked on 500 values and the half
 // cases), the CHECKs, and that the exact spot and address never reach a public page,
 // API or view.
+//
+// How it sets up: createTestApp({ files: ['seed-demo.sql'] }) builds this file's own
+// database with the example build on top, so the public-pages checks have real
+// published projects to look at. The service and helpers are called directly; the
+// trigger is checked by writing rows and reading back what the database derived; the
+// admin Location partial is rendered straight from its EJS file with hostile data.
+// Why it matters: §2.7 keeps where people live off the public site. Staff may record a
+// project's exact spot and address, but the public only ever sees a point rounded to 2
+// decimals (about 1 km), derived by the database itself so no code path can forget it.
+// The phone rounds the same way (tilemath.js), so both must agree on every value.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +27,7 @@ const { roundPublic, formatCoord } = await import('../../public/field/tilemath.j
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 let seq = 0;
 
+// A project inserted directly, with any extra columns (an exact spot, an address).
 async function makeProject(extra = {}) {
   seq += 1;
   const type = await db('project_types').where({ name: 'School / education' }).first();
@@ -37,11 +48,13 @@ async function makeProject(extra = {}) {
   return p;
 }
 
+// The public point the database stored for a project.
 const point = async (id) => {
   const r = await db('projects').where({ id }).first('exact_lat', 'exact_lon', 'public_lat', 'public_lon');
   return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v == null ? null : Number(v)]));
 };
 
+// The location service's validation and helpers, without the database.
 describe('locationSchema and helpers', () => {
   test('a valid pair → numbers at 6 decimals; empty → nulls; the address is tidied', () => {
     assert.deepEqual(locationSchema.parse({ exactLat: ' -9.4312345 ', exactLon: '159.9556781', address: '  Behind\nthe market\t ' }), {
@@ -81,6 +94,8 @@ describe('locationSchema and helpers', () => {
   });
 });
 
+// The trigger: the public point always follows the exact spot, rounded, and a direct
+// write to the public columns is put back while an exact spot is set.
 describe('the database derives the public point', () => {
   test('insert and update follow the exact spot; direct public writes revert while it is set', async () => {
     const p = await makeProject({ exact_lat: '-9.431234', exact_lon: '159.955678' });
@@ -130,6 +145,8 @@ describe('the database derives the public point', () => {
   });
 });
 
+// The privacy check: a published project is given an exact spot and an address, then
+// no public view, page or API may carry either.
 describe('the exact spot and address never reach the public', () => {
   let p;
   before(async () => {
@@ -165,6 +182,8 @@ describe('the exact spot and address never reach the public', () => {
 });
 
 const ejs = (await import('ejs')).default;
+// The staff-side picker escapes everything it prints, needs no inline style or script,
+// and is read-only for viewers.
 describe('the admin Location partial (partials/admin/location-picker.ejs)', () => {
   const file = fileURLToPath(new URL('../../src/views/partials/admin/location-picker.ejs', import.meta.url));
   const render = (locals) => ejs.renderFile(file, locals);

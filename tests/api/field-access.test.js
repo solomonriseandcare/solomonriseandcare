@@ -1,6 +1,15 @@
 // Who may use the field API (§4, §11.2, §15) and the data-level rule that field
 // accounts see and post only to their assigned projects and their own entries
 // (§21.1 #3).
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in two field workers, Alice and Bob, with signedInCookie()
+// and makes two projects: one with Alice alone, one shared by both. Staff roles are
+// signed in inside the tests that need them. Requests go to the real field routes, with
+// the X-SRCA-Client: field header unless a test is about leaving it out.
+// Why it matters: the field API is reachable from any phone on the internet. Only field
+// accounts (and admins testing) may use it, a worker only reaches projects they are
+// assigned to, and nobody can read, change or add photos to another worker's entries.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +26,7 @@ const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const PHOTO = readFileSync(new URL('../fixtures/photo-clean.jpg', import.meta.url));
 let seq = 0;
 
+// A project with these accounts on its field team.
 async function project(members) {
   seq += 1;
   const type = await db('project_types').where({ name: 'Other' }).first();
@@ -41,6 +51,7 @@ async function project(members) {
   return p.id;
 }
 
+// A valid post on a project, as the field app builds it.
 const report = (projectId) => ({
   id: randomUUID(),
   projectId,
@@ -52,6 +63,7 @@ const report = (projectId) => ({
   appVersion: 'test-1',
 });
 
+// Requests as the field app makes them.
 const as = (cookie) => ({
   get: (url) => request.get(url).set('Cookie', cookie).set('X-SRCA-Client', 'field'),
   post: (url, body) => request.post(url).set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body),
@@ -69,6 +81,10 @@ before(async () => {
   shared = await project([alice, bob]);
 });
 
+// Authentication and CSRF on the field API: signed-out callers get 401, the wrong role
+// 403, a request without the field header 400, and a cross-site Origin is refused. The
+// custom header stands in for a CSRF token, which only works because a cross-site page
+// can't set it (and a plain form post can't carry it, hence JSON or multipart only).
 describe('who may call the field API', () => {
   test('signed-out callers get 401 on every route', async () => {
     const id = randomUUID();
@@ -144,6 +160,7 @@ describe('who may call the field API', () => {
   });
 });
 
+// §21.1 #3: a worker posts to, and sees, only projects they are assigned to.
 describe('assigned projects only (§4, §21.1 #3)', () => {
   test('posting to a project you are not assigned to is a 403, and so is an unknown project', async () => {
     const res = await as(bob.cookie).post('/api/field/reports', report(aliceOnly)).expect(403);
@@ -161,6 +178,8 @@ describe('assigned projects only (§4, §21.1 #3)', () => {
   });
 });
 
+// §21.1 #3: on a shared project a worker still sees only their own entries' statuses and
+// can't revise, add photos to or replay someone else's entry.
 describe("other people's entries (§21.1 #3)", () => {
   let alicesPost;
   before(async () => {
