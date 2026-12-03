@@ -219,7 +219,7 @@ describe('production: the session cookie (§15)', () => {
   test('staff: a new session ID after the password and again after the code; 12-hour idle limit', async () => {
     const editor = await createUser({ roles: ['editor'] });
     const steps = await signInSteps(editor);
-    assert.equal(steps.location, '/admin');
+    assert.equal(steps.location, '/admin/website', 'a Website editor starts on the Website (R23)');
     assert.ok(steps.afterPassword, 'the password starts a session');
     assert.notEqual(steps.afterMfa.value, steps.afterPassword.value, 'regenerated after the code');
     for (const c of [steps.afterPassword, steps.afterMfa]) {
@@ -232,9 +232,9 @@ describe('production: the session cookie (§15)', () => {
     const sid = decodeURIComponent(steps.afterPassword.value).replace(/^s:/, '').split('.')[0];
     assert.equal((await db('session').where({ sid })).length, 0, 'the pending session is gone from the store');
 
-    // /admin is the Dashboard (the admin redesign); signed in, it opens, and the
-    // session is renewed.
-    const admin = await hit('/admin', { headers: { Cookie: `${SID}=${steps.afterMfa.value}` } });
+    // The Website editor's start (R23; /admin sends them there); signed in, it opens,
+    // and the session is renewed.
+    const admin = await hit('/admin/website', { headers: { Cookie: `${SID}=${steps.afterMfa.value}` } });
     assert.equal(admin.status, 200);
     const renewed = sessionCookie(admin);
     assert.ok(renewed && hoursLeft(renewed) > 11.9, 'rolling: each request renews the 12 hours');

@@ -522,11 +522,14 @@ describe('the application form (§9.10)', () => {
     assert.equal(files[0].keep_internal, true);
     assert.equal(files[0].caption, 'Our proposal.pdf', 'the name without the folder');
     await request.get(`/media/${files[0].id}`).expect(404);
-    // §4: the board is for admins and editors, so a viewer can't fetch its files either.
+    // §4: the board is for admins (since R23; it was admins and editors), so a viewer or a
+    // Website editor can't fetch its files either.
     const { cookie: viewer } = await signedInCookie(['viewer']);
-    const { cookie: editor } = await signedInCookie(['editor']);
+    const { cookie: websiteEditor } = await signedInCookie(['editor']);
+    const { cookie: admin } = await signedInCookie(['admin']);
     await request.get(`/media/${files[0].id}`).set('Cookie', viewer).expect(404);
-    await request.get(`/media/${files[0].id}`).set('Cookie', editor).expect(200);
+    await request.get(`/media/${files[0].id}`).set('Cookie', websiteEditor).expect(404);
+    await request.get(`/media/${files[0].id}`).set('Cookie', admin).expect(200);
 
     const mail = sentTo(sent.email).at(-1);
     assert.ok(mail, 'confirmation sent');
@@ -665,10 +668,13 @@ describe('the application form (§9.10)', () => {
     assert.equal((await applicationsFor(sent.email)).length, 1);
   });
 
-  test('rate limits: 5 an hour per client, refused before the upload is read', async () => {
+  // Final polish call 26 (team lane, R27): the public forms' limit is FORM_POSTS_PER_HOUR
+  // (20, was 5) per network; applications share it.
+  test('rate limits: FORM_POSTS_PER_HOUR an hour per client, refused before the upload is read', async () => {
+    const { FORM_POSTS_PER_HOUR } = await import('../../src/middleware/rateLimits.js');
     const problem = await makeProblem();
     await resetRateLimits();
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < FORM_POSTS_PER_HOUR; i += 1) {
       const { res } = await apply(problem, {}, { keepLimits: true });
       assert.equal(res.status, 303);
     }
@@ -887,7 +893,8 @@ describe('progress reports (§9.10: text plus up to 3 files, PDF, JPEG or PNG, �
     // not in the media library, and listed as removed for staff.
     assert.ok(files.some((f) => f.media_id === oldFiles[0]), 'the replaced file keeps its link row');
     const { cookie: viewer } = await signedInCookie(['viewer']);
-    const { cookie: editor } = await signedInCookie(['editor']);
+    // The board's staff are admins since R23.
+    const { cookie: editor } = await signedInCookie(['admin']);
     await request.get(`/media/${oldFiles[0]}`).set('Cookie', viewer).expect(404);
     await request.get(`/media/${current[0].media_id}`).set('Cookie', viewer).expect(404);
     await request.get(`/media/${oldFiles[0]}`).set('Cookie', editor).expect(200);
@@ -929,7 +936,7 @@ describe('progress reports (§9.10: text plus up to 3 files, PDF, JPEG or PNG, �
   });
 });
 
-describe('board files stay private (§4: the board is for admins and editors)', () => {
+describe('board files stay private (§4: the board is for admins; R23 took it from editors)', () => {
   async function staff(roles) {
     const { cookie } = await signedInCookie(roles);
     const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -972,7 +979,7 @@ describe('board files stay private (§4: the board is for admins and editors)', 
       .returning('id');
     await db('media_blobs').insert({ media_id: library, data: libraryPdf });
     await db('application_files').insert({ application_id: app.applicationId, media_id: library });
-    const who = { admin: await staff(['admin']), editor: await staff(['editor']), viewer: await staff(['viewer']) };
+    const who = { admin: await staff(['admin']), editor: await staff(['admin']), viewer: await staff(['viewer']) }; // editor: the board's staff, admins since R23
 
     const res = await request.delete(`/api/admin/data/applications/${app.applicationId}`).set('Cookie', who.admin.cookie).set('X-CSRF-Token', who.admin.csrf).expect(200);
     assert.equal(res.body.soft, false);
@@ -995,7 +1002,7 @@ describe('board files stay private (§4: the board is for admins and editors)', 
     const app = await makeApplication(problem);
     const proposal = (await db('application_files').where({ application_id: app.applicationId }).first('media_id')).media_id;
     await db('application_files').where({ application_id: app.applicationId }).del();
-    const who = { admin: await staff(['admin']), editor: await staff(['editor']), viewer: await staff(['viewer']) };
+    const who = { admin: await staff(['admin']), editor: await staff(['admin']), viewer: await staff(['viewer']) }; // editor: the board's staff, admins since R23
     assert.deepEqual(await reachable(proposal, who), PRIVATE);
     // ...and can't be chosen for an Accountability document by its id either.
     const media = await import('../../src/services/media.js');
@@ -1195,7 +1202,7 @@ describe('submissions of finished work (problems with no funding)', () => {
     const problem = await makeProblem({ funding_available_usd: null });
     const { sent } = await apply(problem, submission(), { file: null });
     const [app] = await applicationsFor(sent.email);
-    const { cookie } = await signedInCookie(['editor']);
+    const { cookie } = await signedInCookie(['admin']);
     const page = parse((await request.get(`/admin/board/applications/${app.id}`).set('Cookie', cookie).expect(200)).text);
     assert.equal(page.querySelector('[data-work-link]').getAttribute('href'), 'https://drive.example.org/our-water-log');
     assert.match(page.querySelector('#proposal-title').text, /What they made/);

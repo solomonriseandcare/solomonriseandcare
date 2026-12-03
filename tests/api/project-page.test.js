@@ -155,11 +155,13 @@ describe('+ New project', () => {
     assert.equal(audit.after.exactPoint, 'set');
   });
 
-  test('an editor cannot add a new indicator, and nothing is created', async () => {
+  // R23: a Website editor no longer opens Projects at all (403, before the page's own
+  // "Only an admin can add a new indicator" check, which no role reaches now).
+  test('a Website editor cannot add a project or a new indicator, and nothing is created', async () => {
     const before = await db('projects').count({ n: '*' }).first();
     const res = await form(people.editor, '/admin/projects', pageForm({ 'newIndLabel-1': 'Editors cannot', 'newIndUnit-1': 'things' }));
-    assert.equal(res.status, 422);
-    assert.match(res.text, /Only an admin can add a new indicator/);
+    assert.equal(res.status, 403);
+    assert.equal(await db('metric_definition_versions').where({ label: 'Editors cannot' }).first('id'), undefined, 'no indicator added');
     const after = await db('projects').count({ n: '*' }).first();
     assert.equal(Number(after.n), Number(before.n));
   });

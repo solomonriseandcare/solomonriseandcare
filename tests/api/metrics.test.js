@@ -105,9 +105,11 @@ async function approvedEntry(metricId, value, visitDate = today) {
 before(async () => {
   await resetRateLimits();
   admin = await session(['admin']);
-  editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  editor = await session(['admin']);
   viewer = await session(['viewer']);
-  reviewer = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  reviewer = await session(['admin']);
   worker = await signedInCookie(['field']);
   const type = await db('project_types').where({ name: 'School / education' }).first();
   const [p] = await db('projects')
@@ -129,13 +131,16 @@ before(async () => {
 });
 
 describe('who may do what (§4)', () => {
-  test('admins, editors and viewers can read an indicator; only admins change or approve it', async () => {
+  test('admins and viewers can read an indicator; only admins change or approve it; a Website editor opens neither (R23)', async () => {
     const people = await metric('people_served');
-    for (const who of [admin, editor, viewer]) {
+    for (const who of [admin, viewer]) {
       await page(who, `/admin/projects/indicators/${people.id}`).expect(200);
       await page(who, '/admin/projects/tags').expect(200);
     }
-    for (const who of [editor, viewer]) {
+    const websiteEditor = await session(['editor']);
+    await page(websiteEditor, `/admin/projects/indicators/${people.id}`).expect(403);
+    await page(websiteEditor, '/admin/projects/tags').expect(403);
+    for (const who of [websiteEditor, viewer]) {
       await form(who, `/admin/projects/indicators/${people.id}`, { label: 'Changed', unit: 'people', aggregation: 'sum' }).expect(403);
       await form(who, `/admin/projects/indicators/${people.id}/website`, { on: '1' }).expect(403);
       await form(who, '/admin/projects/indicators', { label: 'New', unit: 'things' }).expect(403);

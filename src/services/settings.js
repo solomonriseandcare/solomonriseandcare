@@ -9,8 +9,9 @@
 // directly, so they never lag. Every change is audited as settings.update (§15).
 //
 // Since the 2026-12 redesign most keys are fixed: the Settings screen shows only the
-// team inbox (notification_email), and Inquiries → Automatic emails shows the
-// automatic-reply switch, the reply limit and the email signature. show_example_data,
+// team inbox (notification_email); Settings → Organization shows the automatic-reply
+// switch, the reply limit and the news, project-update and AI switches; Inquiries →
+// Automatic emails shows the email signature. show_example_data,
 // require_publish_approval, business_days, staff_time_zone, require_mfa_for_field,
 // field_* and online_giving_link are changed, when the admin guide says so, in
 // Data → Tables (admins only). They stay here, typed and validated, because the app

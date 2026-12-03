@@ -65,7 +65,8 @@ before(async () => {
   await resetRateLimits();
   [{ id: rangeId }] = await db('giving_ranges').orderBy('sort_order').limit(1).select('id');
   admin = await session(['admin'], 'Julian Admin');
-  editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  editor = await session(['admin']);
   viewer = await session(['viewer']);
 });
 
@@ -596,7 +597,7 @@ describe('Contacts', () => {
     const email = `${unique('gone')}@example.org`;
     const out = await crm.receiveInquiry(inquiry({ email }));
     await crm.addNote(out.recordId, { body: 'Private note.' }, { user: { id: admin.id } });
-    await page(editor, `/admin/inquiries/contacts/${out.recordId}/delete`).expect(403);
+    await page(viewer, `/admin/inquiries/contacts/${out.recordId}/delete`).expect(403);
     const preview = await contacts.deletePreview(out.recordId);
     assert.equal(preview.inquiries, 1);
     assert.equal(preview.blocker, null);

@@ -134,8 +134,10 @@ describe('All projects: words, filter and followers (R17)', () => {
     assert.match(on, new RegExp(`name="ids" value="${p.id}" form="bulk-form"`));
     assert.match(on, /<form class="bulk-bar" id="bulk-form" method="post" action="\/admin\/projects\/bulk"/);
     assert.match(on, /name="action" value="delete"/);
-    const editor = (await page(people.editor, '/admin/projects?select=1').expect(200)).text;
-    assert.doesNotMatch(editor, /data-select-toggle|bulk-form/);
+    // A viewer reads All projects without Select more; a Website editor does not open it (R23).
+    const viewer = (await page(people.viewer, '/admin/projects?select=1').expect(200)).text;
+    assert.doesNotMatch(viewer, /data-select-toggle|bulk-form/);
+    await page(people.editor, '/admin/projects?select=1').expect(403);
   });
 
   test('"N people follow this project" counts followers who have not stopped', async () => {
@@ -242,7 +244,8 @@ describe('Recently deleted (R18)', () => {
     assert.match(shown, /This project is in Recently deleted\./);
     assert.match(shown, /Restore it/);
     assert.match(shown, /<fieldset class="proj-form__all" disabled>/);
-    await page(people.editor, `/admin/projects/${p.id}`).expect(404);
+    await page(people.viewer, `/admin/projects/${p.id}`).expect(404);
+    await page(people.editor, `/admin/projects/${p.id}`).expect(403); // R23: no Projects at all
     const listed = (await page(people.admin, '/admin/projects/deleted').expect(200)).text;
     assert.ok(listed.includes('Books by canoe'));
     assert.match(listed, /Kept for the record: it has approved field entries/);

@@ -30,8 +30,9 @@ const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 
 before(async () => {
-  editor = await session(['editor']);
-  editorUser = { id: editor.id, roles: ['editor'] };
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  editor = await session(['admin']);
+  editorUser = { id: editor.id, roles: ['admin'] };
   viewer = await session(['viewer']);
   fieldUser = await createUser({ roles: ['field'] });
   const type = await db('project_types').orderBy('id').first('id', 'default_focus_area_id');
@@ -179,11 +180,13 @@ describe('confirming consent (the story consent gate, §2.5)', () => {
 
   // R20 (Julian, Round 2): only an admin may confirm their own story (flagged ownEntry).
   test('a Website editor does not confirm their own story; an admin may, flagged', async () => {
-    const own = await fieldStory({ by: editor.id });
+    // R23: the Website editor (here also field staff) is not an admin, so the service
+    // refuses their own story; the confirm page itself is closed to them (403).
+    const websiteEditor = await session(['editor', 'field']);
+    const own = await fieldStory({ by: websiteEditor.id });
     const c = await consent();
-    await assert.rejects(reports.confirmFieldStory(own, { expectedVersion: 1, consentRecordId: c, title: 't', body: 'b' }, { user: editorUser }), { status: 403 });
-    const pageText = (await page(editor, `/admin/projects/stories/confirm/${own}`).expect(200)).text;
-    assert.match(pageText, /You sent this story, so someone else confirms it/);
+    await assert.rejects(reports.confirmFieldStory(own, { expectedVersion: 1, consentRecordId: c, title: 't', body: 'b' }, { user: { id: websiteEditor.id, roles: ['editor', 'field'] } }), { status: 403 });
+    await page(websiteEditor, `/admin/projects/stories/confirm/${own}`).expect(403);
     const adminInField = await session(['admin', 'field']);
     const adminOwn = await fieldStory({ by: adminInField.id });
     const c2 = await consent();

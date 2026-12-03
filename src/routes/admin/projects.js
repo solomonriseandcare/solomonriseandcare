@@ -120,7 +120,9 @@ router.get('/projects/bulk/confirm', canView, freshCode, async (req, res) => {
   return renderConfirm(req, res, { choice, post: '/admin/projects/bulk', names: await projectNames(choice.ids) });
 });
 
-router.post('/projects/bulk', bulkRequest('projects'), async (req, res) => {
+// projects.view in front (as inbox's bulk routes): someone who may not open Projects is
+// refused before the form is read (editor-guards.test.js, R23).
+router.post('/projects/bulk', canView, bulkRequest('projects'), async (req, res) => {
   const { ids } = req.bulk;
   const needed = needsFreshCode(req.bulk.policy, { count: ids.length, anyPublished: await anyPublished(ids) });
   if (!freshCodeOk(req, res, { needed })) return undefined;
@@ -181,7 +183,7 @@ router.get('/projects/deleted/bulk/confirm', canDelete, freshCode, async (req, r
   return renderConfirm(req, res, { choice, post: '/admin/projects/deleted/bulk', names: await projectNames(choice.ids) });
 });
 
-router.post('/projects/deleted/bulk', bulkRequest('deleted-projects'), async (req, res) => {
+router.post('/projects/deleted/bulk', canDelete, bulkRequest('deleted-projects'), async (req, res) => {
   const { ids, action } = req.bulk;
   if (!freshCodeOk(req, res, { needed: needsFreshCode(req.bulk.policy, { count: ids.length }) })) return undefined;
   const notes = [];

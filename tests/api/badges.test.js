@@ -126,13 +126,12 @@ async function aHelpMessage({ status = 'new', example = false } = {}) {
 }
 
 describe('who sees which badge (only people who can act on it)', () => {
-  test('admins see all four; editors all but Team; viewers none; no applications count (R34)', async () => {
+  test('admins see all four; a Website editor (R23) and viewers none; no applications count (R34)', async () => {
     const admin = await badgeCounts(people.admin.user);
     const editor = await badgeCounts(people.editor.user);
     const viewer = await badgeCounts(people.viewer.user);
     for (const k of ['inquiries', 'entries', 'stories', 'help']) assert.equal(typeof admin[k], 'number', k);
-    for (const k of ['inquiries', 'entries', 'stories']) assert.equal(typeof editor[k], 'number', k);
-    assert.equal(editor.help, null);
+    assert.deepEqual(editor, { inquiries: null, entries: null, stories: null, help: null }, 'the Website editor acts on none of them');
     assert.deepEqual(viewer, { inquiries: null, entries: null, stories: null, help: null });
     assert.ok(!('applications' in admin), 'the board badge count is gone with its Applications page');
     assert.ok(!('applications' in BADGE_SOURCES));
@@ -144,8 +143,6 @@ describe('who sees which badge (only people who can act on it)', () => {
     await anEntry({ type: 'story' });
     await aHelpMessage();
     assert.deepEqual(await badgeCounts(people.admin.user), await listCounts());
-    const editor = await listCounts();
-    assert.deepEqual(await badgeCounts(people.editor.user), { ...editor, help: null });
   });
 });
 
@@ -225,8 +222,10 @@ describe('in the sidebar', () => {
     if (c.help) assert.match(team, /class="side-badge"/);
     assert.match(res.text, /<span class="admin-bar__dot" aria-hidden="true"><\/span>/, 'the phone Menu shows a dot');
 
-    const editor = await page('editor', '/admin').expect(200);
+    // A Website editor's sidebar: every other area locked, no badge (R23).
+    const editor = await page('editor', '/admin/website').expect(200);
     assert.doesNotMatch(editor.text, /data-admin-area="team"/);
+    assert.doesNotMatch(editor.text, /class="side-badge"/);
     const viewer = await page('viewer', '/admin').expect(200);
     assert.doesNotMatch(viewer.text, /class="side-badge"/);
     assert.doesNotMatch(viewer.text, /admin-bar__dot/);

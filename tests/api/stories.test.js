@@ -98,7 +98,8 @@ const publishForm = (who, id, values = {}, projectId = project.id) =>
 
 before(async () => {
   people.admin = await session(['admin']);
-  people.editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  people.editor = await session(['admin']);
   people.viewer = await session(['viewer']);
   people.field = await session(['field']);
   project = await newProject();
@@ -178,7 +179,7 @@ describe('starting a story', () => {
     await db('media').insert({ id: mediaId, kind: 'field_photo', mime_type: 'image/jpeg', width: 10, height: 10, byte_size: 10, sha256: 'a'.repeat(64), report_id: reportId });
     await db('media_consents').insert({ media_id: mediaId, consent_record_id: photoConsent.id });
 
-    const first = await stories.createStoryFromEntry(reportId, { user: { id: people.editor.id, roles: ['editor'] } });
+    const first = await stories.createStoryFromEntry(reportId, { user: { id: people.editor.id, roles: ['admin'] } });
     assert.equal(first.created, true);
     const story = await storyRow(first.storyId);
     assert.equal(story.consent_record_id, subject.id, 'the story subject’s consent, not the photo’s');
@@ -186,7 +187,7 @@ describe('starting a story', () => {
     assert.ok(v.body.length <= 1500 && v.body.endsWith('…'), 'the 2000-character note is shortened to the story limit');
     assert.match(v.change_note, /shortened/);
 
-    const second = await stories.createStoryFromEntry(reportId, { user: { id: people.editor.id, roles: ['editor'] } });
+    const second = await stories.createStoryFromEntry(reportId, { user: { id: people.editor.id, roles: ['admin'] } });
     assert.deepEqual(second, { storyId: first.storyId, created: false });
 
     const noConsent = await storyEntry(project.id);
@@ -357,7 +358,7 @@ describe('approval, unpublishing and versions', () => {
     assert.ok(await db('audit_log').where({ action: 'story.unpublish', entity_id: id }).first());
     assert.match((await page(people.editor, `/admin/projects/${project.id}/stories/${id}`).expect(200)).text, /Taken off the website\./);
 
-    const out = await stories.publishStory(id, { user: { id: people.editor.id, roles: ['editor'] } });
+    const out = await stories.publishStory(id, { user: { id: people.editor.id, roles: ['admin'] } });
     assert.deepEqual(out, { published: true, sentForApproval: false, changed: true });
     row = await storyRow(id);
     assert.equal(row.status, 'published');

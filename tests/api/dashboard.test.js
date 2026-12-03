@@ -33,7 +33,9 @@ describe('cards per role', () => {
   test('each role sees the cards for what it can open, in order', async () => {
     const keys = async (who) => [...(await page(who).expect(200)).text.matchAll(/data-dashboard-card="([a-z]+)"/g)].map((m) => m[1]);
     assert.deepEqual(await keys('admin'), ['inquiries', 'metric', 'entries', 'checkins', 'cost', 'views', 'help', 'changes']);
-    assert.deepEqual(await keys('editor'), ['inquiries', 'metric', 'entries', 'views', 'changes']);
+    // R23: a Website editor has no Dashboard; /admin sends them to the Website.
+    const ed = await page('editor').expect(303);
+    assert.equal(ed.headers.location, '/admin/website');
     assert.deepEqual(await keys('viewer'), ['inquiries', 'metric', 'entries', 'cost', 'views', 'changes']);
   });
 
@@ -52,9 +54,6 @@ describe('cards per role', () => {
     assert.match(cardHtml(res.text, 'entries'), />Review entries<\/a>/);
     const viewer = await page('viewer').expect(200);
     assert.match(cardHtml(viewer.text, 'entries'), />See the entries<\/a>/, 'viewers cannot review, so the link does not say so');
-    const editor = await page('editor').expect(200);
-    // Editors open Activity history's website changes (activity.website, team lane).
-    assert.equal(decode(/<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(editor.text, 'changes'))?.[1]), adminLinks.activity.websiteChanges(), 'editors open the website changes');
     for (const { more: m } of await dashboard.loadDashboard(people.admin.user)) if (m) assert.equal((await page('admin', m.href.split('#')[0])).status, 200, m.href);
   });
 
@@ -136,7 +135,8 @@ describe('check-ins overdue (R34, LE C.1 #6)', () => {
     const card = cardHtml(res.text, 'checkins');
     assert.match(card, /<h2 class="card__title" id="dash-checkins-title">[\s\S]*Check-ins overdue/);
     assert.match(card, new RegExp(`<span class="badge badge--new">${data.count} overdue</span>`));
-    for (const role of ['editor', 'viewer']) assert.doesNotMatch((await page(role).expect(200)).text, /data-dashboard-card="checkins"/, `${role} sees no check-ins card`);
+    assert.doesNotMatch((await page('viewer').expect(200)).text, /data-dashboard-card="checkins"/, 'a viewer sees no check-ins card');
+    await page('editor').expect(303); // a Website editor has no Dashboard (R23)
   });
 
   test('example projects count only while example data is shown', async () => {
@@ -261,10 +261,11 @@ describe('latest website changes', () => {
     assert.equal(mine[0].href, adminLinks.activity.entry(mine[0].id));
     assert.ok(mine[0].id > a.id);
     assert.ok(!items.some((i) => /system/i.test(i.actorName ?? '')), 'the system is left out');
-    const editorView = await dashboard.latestWebsiteChanges({ user: people.editor.user });
-    // Editors may open Activity history's website changes (activity.website), so the item links.
-    const editorItem = editorView.items.find((i) => i.actorName === 'Dash Editor');
-    assert.equal(editorItem.href, adminLinks.activity.entry(editorItem.id), 'editors open the change in Activity history');
+    const viewerView = await dashboard.latestWebsiteChanges({ user: people.viewer.user });
+    // Activity history is admins' since R23 (the team lane closed activity.website), so
+    // for anyone else the item has no link.
+    const viewerItem = viewerView.items.find((i) => i.actorName === 'Dash Editor');
+    assert.equal(viewerItem.href, null, 'no link into Activity history for a viewer');
     const res = await page('admin').expect(200);
     assert.match(cardHtml(res.text, 'changes'), /Dash Editor published website text or an image \(2 changes\)/);
   });

@@ -312,6 +312,9 @@ export const backstop = limiter({
  */
 function ownLimitOrProbe(req) {
   if (req.path === '/api/health') return true;
+  // One-click unsubscribes (D5): after a news send a mail provider's few servers post many
+  // real ones; the unsubscribe router has its own failure-only limit (bad links).
+  if (req.method === 'POST' && /^\/unsubscribe\/[^/]+$/.test(req.path)) return true;
   return (req.method === 'GET' || req.method === 'HEAD') && /^\/media\/[^/]+$/.test(req.path);
 }
 

@@ -38,7 +38,8 @@ const figures = (profileId) => db('v_business_figures').where({ business_profile
 
 before(async () => {
   people.admin = await session(['admin']);
-  people.editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  people.editor = await session(['admin']);
   people.viewer = await session(['viewer']);
   bakery = await profileOf('bakery-training-kitchen');
   coop = await profileOf('virgin-coconut-oil-co-op');

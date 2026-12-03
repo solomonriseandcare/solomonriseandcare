@@ -79,7 +79,7 @@ export const COVERAGE = Object.freeze({
     'Projects, project tags, indicators, stories and business profiles',
     'Decisions on field entries and their photos (approve, send back, reject, withdraw, corrections)',
     'Consent records, linked photos and withdrawals',
-    'Contacts in Inquiries: changes, status, merges, email replies sent and spreadsheet downloads',
+    'Contacts in Inquiries: changes, status, archive, email replies sent and spreadsheet downloads',
     'University board problems, scoring, decisions, milestones, progress reports and releases',
     'Settings changes',
     'Every change made in Data → Tables',

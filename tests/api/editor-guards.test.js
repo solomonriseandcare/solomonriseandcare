@@ -53,14 +53,9 @@ const MUST_REFUSE = [
  * 403 the test below fails and asks for it to be removed here: integration (which
  * merges this lane last) empties this list.
  */
-const PENDING_OTHER_LANES = [
-  { method: 'POST', path: '/admin/inquiries/emails/:template', lane: 'inbox' },
-  { method: 'POST', path: '/admin/inquiries/emails/:template/restore', lane: 'inbox' },
-  { method: 'POST', path: '/admin/projects/stories/:storyId/website', lane: 'projects' },
-  { method: 'POST', path: '/admin/projects/:id/stories/:storyId/unpublish', lane: 'projects' },
-  { method: 'GET', path: '/admin/projects/:id/business/unpublish', lane: 'projects' },
-  { method: 'POST', path: '/admin/projects/:id/business/unpublish', lane: 'projects' },
-];
+// Emptied at integration: inbox's email routes and projects' story and business routes
+// carry their own guards since those lanes merged (D4).
+const PENDING_OTHER_LANES = [];
 
 const routes = inventory(app);
 const label = (r) => `${r.method} ${r.path}`;
@@ -249,7 +244,7 @@ describe('a Website editor and field photos (D4: /media/:id)', () => {
 // The weekly summary (D4: the email lane moves it to dashboard.view; data checks notify)
 
 describe('the weekly summary', () => {
-  test('a Website editor is not offered or sent the weekly summary', { todo: 'email lane: NOTIFY_KINDS.weekly_summary.capability becomes dashboard.view (preferences.js); integration removes this todo' }, () => {
+  test('a Website editor is not offered or sent the weekly summary', () => {
     assert.equal(can({ roles: ['editor'] }, NOTIFY_KINDS.weekly_summary.capability), false);
   });
 });

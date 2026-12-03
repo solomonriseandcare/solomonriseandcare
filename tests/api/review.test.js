@@ -131,7 +131,8 @@ before(async () => {
   // Admins may use the field app for testing (§4), which is how someone could end up
   // reviewing their own entry.
   adminInField = await session(['admin', 'field']);
-  editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  editor = await session(['admin']);
   admin = await session(['admin']);
   viewer = await session(['viewer']);
   attendance = await metricId('attendance');
@@ -367,7 +368,7 @@ describe('approve (§9.7)', () => {
     assert.equal((await reportRow(entry.id)).status, 'pending_review');
     assert.match(await flashOf(editor), /confirmed on the Stories tab/);
     const { approveEntry } = await import('../../src/services/reports.js');
-    await approveEntry(entry.id, { expectedVersion: 1 }, { user: { id: editor.id, roles: ['editor'] } });
+    await approveEntry(entry.id, { expectedVersion: 1 }, { user: { id: editor.id, roles: ['admin'] } });
     const story = await db('stories').where({ report_id: entry.id }).first();
     assert.ok(story, 'a story was made');
     assert.equal(story.status, 'draft');
@@ -434,11 +435,10 @@ describe('self-approval is for admins only (R20; was §4 note 2, §21.1 #4)', ()
     await db('project_assignments').insert({ project_id: school.id, user_id: editorInField.id }).onConflict().ignore();
     const entry = await postEntry(editorInField, school.id);
     await assert.rejects(approveEntry(entry.id, {}, { user: { id: editorInField.id, roles: ['editor', 'field'] } }), (err) => err.status === 403 && err.code === 'own_entry');
-    const show = await page(editorInField, `/admin/entries/${entry.id}`).expect(200);
-    assert.match(show.text, /You sent this entry yourself, so someone else needs to approve it/);
-    await form(editorInField, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    // R23: a Website editor no longer opens entries at all (403 before any own-entry check).
+    await page(editorInField, `/admin/entries/${entry.id}`).expect(403);
+    await form(editorInField, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(403);
     assert.equal((await reportRow(entry.id)).status, 'pending_review');
-    assert.match(await flashOf(editorInField), /You sent this entry yourself/);
     // Forced through SQL: the database refuses a non-admin's self-approval.
     await assert.rejects(
       db('field_reports').where({ id: entry.id }).update({ status: 'approved', reviewed_by: editorInField.id, reviewed_at: db.fn.now() }),
@@ -726,7 +726,7 @@ describe('a check-in kept under the earlier plan (§9.7, §9.6 "Changes apply to
     // An admin then adds a number to the plan, and nothing else: the rule's row stays
     // the same, but its updated_at must still move (services/checkins.js touchWhen).
     // Upcoming check-ins follow the edit.
-    await checkins.updateProjectRule(rule.id, { metricIds: [attendance] }, { user: { id: editor.id, roles: ['editor'] } });
+    await checkins.updateProjectRule(rule.id, { metricIds: [attendance] }, { user: { id: editor.id, roles: ['admin'] } });
     const { updated_at: changedAt } = await db('project_checkin_rules').where({ id: rule.id }).first('updated_at');
     assert.ok(changedAt > new Date(savedOnPhone), 'a change of numbers alone is a change of the rule');
     assert.deepEqual((await db('v_checkins').where({ id: next }).first('metric_definition_ids')).metric_definition_ids.map(Number), [attendance]);
