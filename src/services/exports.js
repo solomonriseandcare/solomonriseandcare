@@ -123,8 +123,13 @@ const SPECS = Object.freeze({
     entityType: 'crm_export',
     base: (conn, { win }) => {
       // Real messages only; the period is by arrival time ([since, until) instants on the staff clock).
+      // All time has no first day here: its window starts at the first real inquiry, which
+      // leaves out example inquiries while examples are hidden, and the file keeps them.
       const q = conn('inquiries as i').where('i.is_spam', false);
-      if (win) q.andWhere('i.submitted_at', '>=', win.since).andWhere('i.submitted_at', '<', win.until);
+      if (win) {
+        if (win.key !== 'all') q.andWhere('i.submitted_at', '>=', win.since);
+        q.andWhere('i.submitted_at', '<', win.until);
+      }
       return q;
     },
     select: (qb, conn, { clock }) => {
@@ -289,10 +294,16 @@ const SPECS = Object.freeze({
     // Approved entries only, never story entries (they carry who a story is about).
     // The rows the entries file covers, shared by the count, the rows and the indicator
     // columns so all three always agree. The period is by visit_date (the day the work was
-    // done, a calendar day, both ends included), not by when the entry arrived.
+    // done, a calendar day, both ends included), not by when the entry arrived. All time
+    // has no first day: its window starts at the first entry to arrive (insights.js
+    // rangeWindow), but work is done before it arrives, and SRCA's baseline program data
+    // (dated 2026-11-30) is left out of that start, so a first day would drop real rows.
     filter: ({ win }) => (qb) => {
       qb.where('fr.status', 'approved').andWhereNot('fr.entry_type', 'story').andWhereRaw(LIVE_REPORT_SQL);
-      if (win) qb.andWhere('fr.visit_date', '>=', win.from).andWhere('fr.visit_date', '<=', win.to);
+      if (win) {
+        if (win.key !== 'all') qb.andWhere('fr.visit_date', '>=', win.from);
+        qb.andWhere('fr.visit_date', '<=', win.to);
+      }
     },
     base: (conn, env) => conn('field_reports as fr').modify(SPECS.entries.filter(env)),
     prepare: async (conn, env) => ({ metrics: await indicatorColumns(conn, SPECS.entries.filter(env)) }),

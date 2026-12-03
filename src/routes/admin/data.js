@@ -260,6 +260,8 @@ router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) =>
   let what;
   if (!env.win) what = kind === 'hosting-costs' ? 'Every month the website has copied from AWS.' : `Every one of SRCA's ${spec.many}.`;
   else if (env.win.key === CUSTOM_RANGE) what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} from ${dayText(env.win.from)} to ${dayText(env.win.to)}.`;
+  // All time has no first day in the file (exports.js), so the sentence names none.
+  else if (env.win.key === 'all') what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} at any time up to ${dayText(env.win.to)}.`;
   else what = `${spec.title} ${kind === 'entries' ? 'whose work was done' : 'received'} in the ${env.win.short} (${env.win.text}).`;
   const lines = [
     count === 0 ? `There are no ${spec.many} to put in it, so the file will only have column headings.` : `The file will have ${plural(count, spec.one, spec.many)}.`,
