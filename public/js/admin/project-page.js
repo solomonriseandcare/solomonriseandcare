@@ -24,14 +24,42 @@
 //   picture chosen, a new one included, and is saved with it on Save.
 // - Basics: choosing a kind of project picks its usual focus area until one is chosen.
 // - Leaving with unsaved changes asks first.
+//
+// Where it runs: loaded as a module by src/views/admin/projects/index.ejs (All
+// projects, for the row links only) and show.ejs / new.ejs (the project page, drawn by
+// routes/admin/projects.js renderPage). Every part finds its elements by data-*
+// attributes the views write (data-project-page, data-project-form, data-team,
+// data-checkins, data-cover-grid …), so a page without that part simply skips it.
+//
+// What it sends: nothing by itself. It only rearranges the one project form; the
+// browser posts that form on Save (POST /admin/projects or /admin/projects/:id), and
+// services/projects.js saveProjectPage checks every field again in one transaction.
+// The one network call is the cover's "upload one", which loads media-picker.js on
+// demand and talks to the media library through it.
+//
+// Read-only pages: a viewer's page (projects.view only) or a project in Recently
+// deleted wraps the form in <fieldset disabled>. Several parts look for that
+// fieldset and stop early, so a read-only page never gains working buttons.
+//
+// CSP: no inline handlers or styles. Everything is wired here with addEventListener,
+// and showing or hiding uses the hidden attribute (admin-projects.css makes [hidden]
+// win over the area's display rules).
 
 import { wireFraming } from './framing.js';
 
+/** querySelectorAll as a real array (so .map, .find and .filter work). */
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // ---------------------------------------------------------------------------------
 // All projects
 
+/**
+ * All projects: a click anywhere on a row opens that project. Rows carry
+ * data-row-link (index.ejs). Clicks on real controls inside the row (the name link,
+ * the Select more checkbox, a "to review" badge link) keep their own meaning, a text
+ * selection is not a click, and Cmd/Ctrl-click opens a new tab like a link would. The
+ * row itself is not focusable: the name link is the keyboard and screen reader path.
+ */
 function initRowLinks() {
   for (const row of $$('tr[data-row-link]')) {
     row.addEventListener('click', (e) => {
@@ -47,10 +75,25 @@ function initRowLinks() {
 // ---------------------------------------------------------------------------------
 // Section list
 
+/**
+ * The project page's section list (the <nav class="proj-toc"> in show.ejs). Each link
+ * is a plain #anchor to a section, so it works without JavaScript; this adds:
+ * - aria-current="location" on the link of the section in view, which the CSS draws
+ *   as the current item (words are not needed: it is a navigation aid, the heading
+ *   says where you are);
+ * - focus on the section's heading after a jump (the headings have tabindex="-1"), so
+ *   keyboard and screen reader users continue from the section they chose;
+ * - on a phone, where the list is one sideways-scrolling row, the current link is
+ *   kept in view.
+ * @param {HTMLElement} page the [data-project-page] wrapper
+ */
 function initToc(page) {
   const links = new Map($$('[data-toc-link]', page).map((a) => [a.dataset.tocLink, a]));
+  // Only the sections that have a link (a new project or a draft has no Entries or
+  // Stories sections, and no links to them).
   const sections = $$('.proj-sec', page).filter((s) => links.has(s.id));
   if (!sections.length) return;
+  // Ids of the sections inside the observer's band right now.
   const visible = new Set();
   const strip = page.querySelector('.proj-toc');
   let current = null;
@@ -82,6 +125,11 @@ function initToc(page) {
       requestAnimationFrame(() => target?.querySelector('.proj-sec__title')?.focus({ preventScroll: true }));
     });
   }
+  // "Follows the scroll": the band is the viewport minus 96 px at the top (the sticky
+  // header area) and minus the bottom 55%, so a section counts as current once its top
+  // reaches the upper part of the screen. The first section in page order that is in
+  // the band wins, which keeps the marker stable while two sections share the band.
+  // Old browsers without IntersectionObserver keep the click marking only.
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver(
       (entries) => {
@@ -96,12 +144,27 @@ function initToc(page) {
     );
     for (const s of sections) io.observe(s);
   }
+  // First paint: the section named in the address (a link such as #entries from All
+  // projects' "to review" badge), else the first section.
   mark(window.location.hash && links.has(window.location.hash.slice(1)) ? window.location.hash.slice(1) : sections[0].id);
 }
 
 // ---------------------------------------------------------------------------------
 // Field team
 
+/**
+ * Field team (_sec-team.ejs). The server draws every person as a checkbox named
+ * "team" (ticked = on the team), in one of two lists: the team, and the "+ Add team
+ * member" picker (a <details>) with field staff not on it. What the form posts is
+ * only those checkboxes; the Save turns them into project_assignments rows, which
+ * decide which projects each worker's field app shows.
+ *
+ * This hides each checkbox's label and gives the row a Remove or Add button instead.
+ * A move ticks or unticks the hidden box and carries the whole <li> to the other list,
+ * announces it in the polite live region, and fires a bubbling "change" so the
+ * unsaved-changes note (initDirty) notices. Nothing is saved until Save.
+ * @param {HTMLFormElement} form the project form
+ */
 function initTeam(form) {
   const wrap = form.querySelector('[data-team]');
   if (!wrap) return;
@@ -112,6 +175,9 @@ function initTeam(form) {
   const live = wrap.querySelector('[data-team-live]');
   const readOnly = Boolean(form.querySelector('fieldset[disabled]'));
   if (readOnly) return;
+  // The picker was drawn with no list (everyone was already on the team): make an
+  // empty one, so a person removed now has somewhere to go, and drop the "Everyone
+  // who uses the field app is already on it" line.
   if (!pool && picker) {
     pool = Object.assign(document.createElement('ul'), { className: 'item-list proj-picker__list' });
     pool.setAttribute('data-team-candidates', '');
@@ -120,6 +186,10 @@ function initTeam(form) {
     picker.querySelector('p.muted')?.remove();
   }
 
+  // Gives a person's row its Remove / Add button (once) and keeps the button's words in
+  // step with the hidden checkbox. The visually hidden name makes each button unique
+  // to a screen reader ("Remove Mary Kelo"). Built with DOM nodes, never innerHTML
+  // with the name, so a name can't inject markup.
   const decorate = (li) => {
     const box = li.querySelector('[data-team-check]');
     const keep = li.querySelector('.proj-member__keep');
@@ -143,6 +213,10 @@ function initTeam(form) {
     if (empty) empty.hidden = list.children.length > 0;
   };
 
+  // Moves one person onto (onTeam true) or off the team. Focus follows the moved
+  // button so the keyboard user stays on the person they acted on. (When the picker
+  // <details> is closed, a removed person's button is inside it and can't take focus;
+  // the live region still says what happened.)
   function move(li, onTeam) {
     const box = li.querySelector('[data-team-check]');
     box.checked = onTeam;
@@ -162,6 +236,18 @@ function initTeam(form) {
 // ---------------------------------------------------------------------------------
 // Tags
 
+/**
+ * Basics → Tags (_sec-basics.ejs): "+ New tag" adds a ticked chip on the spot.
+ * Without JavaScript the "+ New tag" box is itself a text field named newTag that is
+ * posted with the form. With it, the hidden Add button (and Enter in the box, which
+ * would otherwise submit the whole page) turns the typed name into a ticked checkbox
+ * chip, also named newTag, and empties the box. The server creates the tag in the
+ * Save's transaction (saveProjectPage, then offered on every project).
+ * A name that matches a chip already there (any case) just ticks that chip, so the
+ * same tag is never typed twice. Names are trimmed, spaces squeezed and cut at 40
+ * characters, the same limit the server applies.
+ * @param {HTMLFormElement} form the project form
+ */
 function initTags(form) {
   const details = form.querySelector('[data-new-tag]');
   if (!details) return;
@@ -206,9 +292,25 @@ function initTags(form) {
 // ---------------------------------------------------------------------------------
 // What workers report + the goal list
 
+/**
+ * What workers report (_sec-indicators.ejs) and the Progress goal list.
+ * - Each indicator row has a "use it" checkbox (name ind) and a Required switch
+ *   (name req). Required means nothing for an indicator that is not used, so it is
+ *   unticked and disabled while the row is unticked (a disabled box is not posted).
+ * - The Progress section's "Count" select may only offer indicators ticked here: it
+ *   is rebuilt from the ticked rows on every change, keeping the choice when it is
+ *   still offered. The server checks the same rule again.
+ * - "+ Add a new indicator" (admins with metrics.edit): "Add another" copies the first
+ *   blank row with the next number (newIndLabel-2, newIndUnit-2, newIndReq-2 …), up to
+ *   10 rows (NEW_INDICATORS_MAX in services/projects.js, which refuses more).
+ * @param {HTMLFormElement} form the project form
+ */
 function initIndicators(form) {
   const goal = form.querySelector('[data-goal-metric]');
   const rows = $$('[data-ind-row]', form);
+  // Required follows "use it" (see above). check.disabled stays false on a read-only
+  // page (the disabled fieldset does not set the property), so this only reacts to a
+  // checkbox the page itself disabled.
   const syncRow = (row) => {
     const check = row.querySelector('[data-ind-check]');
     const req = row.querySelector('[data-ind-required]');
@@ -216,6 +318,9 @@ function initIndicators(form) {
     if (!check.checked) req.checked = false;
     req.disabled = !check.checked || check.disabled;
   };
+  // Rebuilds the goal list from the ticked indicators. The option text comes from the
+  // checkbox's data-label / data-unit (set by the server, escaped there) and is placed
+  // with textContent, never as HTML.
   const syncGoal = () => {
     if (!goal) return;
     const chosen = goal.value;
@@ -242,6 +347,8 @@ function initIndicators(form) {
     addRow.addEventListener('click', () => {
       const n = holder.querySelectorAll('[data-new-ind-row]').length + 1;
       if (n > 10) return;
+      // A copy of the first row, renumbered: each input's name and id end in -n, and
+      // each label's for= follows, so labels stay tied to their fields.
       const copy = holder.querySelector('[data-new-ind-row]').cloneNode(true);
       for (const el of copy.querySelectorAll('input')) {
         const base = el.name.replace(/-\d+$/, '');
@@ -261,6 +368,14 @@ function initIndicators(form) {
 // ---------------------------------------------------------------------------------
 // Progress
 
+/**
+ * Progress (_sec-progress.ejs): the goal fields (Count, Goal, By) show only while
+ * "Working toward a goal" is chosen, and the "Ongoing since …" note only while
+ * "Ongoing" is. Hidden fields are still posted; for an ongoing project the Save keeps
+ * the saved goal columns as they were and ignores the posted ones, so switching back
+ * to a goal later finds them again (DECISIONS §71).
+ * @param {HTMLFormElement} form the project form
+ */
 function initProgress(form) {
   const fields = form.querySelector('[data-goal-fields]');
   const note = form.querySelector('[data-ongoing-note]');
@@ -277,6 +392,14 @@ function initProgress(form) {
 // ---------------------------------------------------------------------------------
 // Basics: kind of project → its usual focus area
 
+/**
+ * Basics: choosing a "Kind of project" fills in that kind's usual focus area
+ * (project_types.default_focus_area_id, written on each <option> as
+ * data-default-focus) until the person picks a focus area themselves. Once they have
+ * (or one was saved), it is never overwritten. Without JavaScript the empty focus
+ * choice ("The kind's usual focus") lets the server fill it in on Save.
+ * @param {HTMLFormElement} form the project form
+ */
 function initTypeFocus(form) {
   const type = form.querySelector('[data-project-type]');
   const focus = form.querySelector('[data-project-focus]');
@@ -294,6 +417,37 @@ function initTypeFocus(form) {
 // ---------------------------------------------------------------------------------
 // Check-ins
 
+/**
+ * Check-ins (_sec-checkins.ejs, one _ck-row.ejs per check-in; DECISIONS §100, §139).
+ * A check-in is one line of the plan that puts entries on the field team's To do list:
+ * a name, a type (Entry or Story), how often (once, every week, 2 weeks, month or 3
+ * months), a starting day and, for an Entry, Photos needed.
+ *
+ * Each row's fields are numbered (ckName-3, ckType-3, ckEvery-3, ckStart-3, ckPhotos-3,
+ * ckRemove-3, plus ckId-3 for a saved row or ckAdd-3 for a new one) so the server can
+ * put a row back together whatever order the browser posts in. The section's
+ * data-next-n says which number a new row takes; data-names holds the friendly
+ * default names by type and frequency (CHECKIN_DEFAULT_NAMES in services/checkins.js);
+ * data-today is today in the staff time zone (STAFF_TZ), drawn by the server so the
+ * browser's own clock and zone never decide a starting day.
+ *
+ * With JavaScript:
+ * - "+ Add a check-in" clones the <template> row with a fresh number. The no-JS
+ *   <details> with one blank row is removed first, so it is never posted twice.
+ * - A row's name follows its type and frequency while it is untouched or empty
+ *   ("Monthly update" → "Update every 3 months"); a typed name is never replaced.
+ * - Photos needed hides for a Story (R21). The field is still posted; the server
+ *   ignores it for a Story.
+ * - The date's label reads "On" for a one-time check-in, "Starting" otherwise.
+ * - Remove: a row not saved yet just disappears; a saved one is marked (struck
+ *   through, with "Removed when you save") and goes on Save, keeping its past
+ *   check-ins (saveProjectCheckins).
+ * - Moving the project's start date carries the starting days along (see the end).
+ * The limit of 20 check-ins is checked here only to say so early; the server enforces
+ * it (CHECKINS_MAX).
+ * Read-only pages return at once, so no row gains working controls.
+ * @param {HTMLFormElement} form the project form
+ */
 function initCheckins(form) {
   const sec = form.querySelector('[data-checkins]');
   const list = sec?.querySelector('[data-ck-list]');
@@ -311,6 +465,8 @@ function initCheckins(form) {
   }
   let next = Number(sec.dataset.nextN) || 1;
   const rows = () => $$('[data-ck-row]', list);
+  // The live region is emptied first and filled on the next frame, so saying the same
+  // sentence twice in a row is still announced.
   const say = (text) => {
     if (!live) return;
     live.textContent = '';
@@ -321,8 +477,10 @@ function initCheckins(form) {
   const refresh = () => {
     if (empty) empty.hidden = rows().length > 0;
   };
+  // Tells initDirty the page changed (a row added or removed fires no input event).
   const changed = () => form.dispatchEvent(new Event('change', { bubbles: true }));
 
+  // Wires one row (drawn by the server, or just cloned from the template).
   const wire = (row) => {
     const name = row.querySelector('[data-ck-name]');
     const type = row.querySelector('[data-ck-type]');
@@ -335,8 +493,11 @@ function initCheckins(form) {
       if (!type || !every) return;
       // R21: Photos needed belongs to an Entry check-in only.
       if (photosField) photosField.hidden = type.value === 'story';
+      // "As now" (every = current, a saved schedule the list can't name) has no default.
       const def = names[type.value]?.[every.value] ?? '';
       // The friendly name follows the choices while it is untouched (or empty).
+      // data-default-name remembers the last default written, which is how a name the
+      // person typed is told apart from one this code filled in.
       if (name && def && (!name.value.trim() || name.value === name.dataset.defaultName)) name.value = def;
       if (name) name.dataset.defaultName = def;
       if (startLabel) startLabel.textContent = every.value === 'once' ? 'On' : 'Starting';
@@ -375,6 +536,9 @@ function initCheckins(form) {
       const n = String(next);
       next += 1;
       const frag = template.content.cloneNode(true);
+      // The template row is drawn with __N__ wherever its number goes; every id, name,
+      // label for= and aria-describedby gets the real number, so labels and help stay
+      // tied to their own fields.
       for (const el of frag.querySelectorAll('[id], [name], [for], [aria-describedby]')) {
         for (const attr of ['id', 'name', 'for', 'aria-describedby']) {
           const v = el.getAttribute(attr);
@@ -383,7 +547,8 @@ function initCheckins(form) {
       }
       const row = frag.querySelector('[data-ck-row]');
       row.dataset.n = n;
-      // From today, or from the project's start if that is later.
+      // From today, or from the project's start if that is later. Both are YYYY-MM-DD
+      // strings, so a plain sort orders them by date.
       const date = row.querySelector('[data-ck-start]');
       const from = [projectStart?.value, sec.dataset.today].filter(Boolean).sort().at(-1);
       if (date && from) date.value = from;
@@ -405,6 +570,10 @@ function initCheckins(form) {
   // one before the start). Not a one-time check-in kept on its own day before the start
   // (data-ck-keep, while its day is as drawn): workers were asked for it on that day, and
   // the server keeps it there.
+  // A row "started with the project" when its day equals the start as it was before
+  // this change (lastStart); such rows follow the start in both directions. Rows with
+  // an earlier day than the new start are pulled up to it. Finished one-time rows
+  // carry their day in a hidden input without data-ck-start, so they never move.
   let lastStart = projectStart?.value ?? '';
   projectStart?.addEventListener('change', () => {
     if (!projectStart.value) return;
@@ -419,6 +588,30 @@ function initCheckins(form) {
 // ---------------------------------------------------------------------------------
 // Website: cover upload and framing
 
+/**
+ * Website → Cover picture and "What stays in view" (_sec-website.ejs; DECISIONS §100).
+ * The cover is a radio group named coverMediaId: "No cover" (empty value) and one
+ * radio per approved photo of the project. Each photo radio carries its thumbnail URL
+ * and its saved focal point (data-src, data-focal-x, data-focal-y).
+ *
+ * The framing control (framing.js, shared with the Website editor) edits the chosen
+ * picture's focal point: two 0-100 numbers saying which part stays in view when the
+ * website crops it. This keeps that control on the picture that is chosen:
+ * - choosing another picture redraws the control with that picture and its saved
+ *   framing, and writes its id into coverFramingFor, so the Save frames that picture
+ *   and no other;
+ * - coverFocalXWas / YWas are reset to the framing as drawn, so the server can tell
+ *   "the person changed the framing" from "untouched" and never undoes framing that
+ *   someone set elsewhere since the page opened (a mismatch answers 409);
+ * - "No cover" hides the control and disables its inputs, so no framing is sent.
+ *
+ * "upload one" (website.publish only) opens the media picker (media-picker.js, loaded
+ * on first use). The picker uploads into the media library or picks from it; the
+ * chosen item becomes a new radio in the grid, chosen at once. Nothing is linked to
+ * the project until Save; the server then checks that the picture may be shown on the
+ * website and refuses it otherwise (422 on coverMediaId).
+ * @param {HTMLFormElement} form the project form
+ */
 function initCover(form) {
   const grid = form.querySelector('[data-cover-grid]');
   const framing = form.querySelector('[data-cover-framing]');
@@ -434,6 +627,9 @@ function initCover(form) {
     // to the rest of this file (initTeam, initDirty).
     framing.hidden = !id;
     for (const el of framing.querySelectorAll('input')) el.disabled = !id || readOnly;
+    // data-cover-framing names the picture the control shows now: the same picture
+    // again (the first call, or a change event on the chosen radio) leaves what the
+    // person typed alone.
     if (!id || id === framing.dataset.coverFraming) return;
     const num = (v) => (v === undefined || v === '' ? null : Number(v));
     const fx = num(radio.dataset.focalX);
@@ -478,6 +674,7 @@ function initCover(form) {
       label.append(radio, img);
       grid.append(label);
     }
+    // The change event redraws the framing and tells initDirty the page changed.
     radio.checked = true;
     radio.dispatchEvent(new Event('change', { bubbles: true }));
     radio.focus();
@@ -487,6 +684,16 @@ function initCover(form) {
 // ---------------------------------------------------------------------------------
 // Unsaved changes
 
+/**
+ * Unsaved changes: after any input or change in the project form, the note "You have
+ * changes that are not saved yet" shows in the Save bar (a polite live region) and
+ * leaving the page asks first (the browser's own beforeunload question; its words
+ * can't be set). Submitting the form clears the guard. The Entries and Stories cards
+ * below the form have their own forms and do not count as changes here.
+ * Also: after a refused Save (422 or 409) the error summary at the top takes focus, so
+ * a screen reader reads what went wrong first (WCAG 3.3.1).
+ * @param {HTMLFormElement} form the project form
+ */
 function initDirty(form) {
   if (form.querySelector('fieldset[disabled]')) return;
   const note = document.querySelector('[data-dirty-note]');
@@ -512,6 +719,9 @@ function initDirty(form) {
 }
 
 // ---------------------------------------------------------------------------------
+// Start: every part runs once at load (a module script runs after the page is
+// parsed). initDirty goes last so the changes the other parts make while setting up
+// are not counted as the person's.
 
 initRowLinks();
 const page = document.querySelector('[data-project-page]');
