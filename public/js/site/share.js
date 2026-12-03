@@ -1,5 +1,5 @@
 // "Help for free: share our message" (final polish R41): the footer's share section,
-// and the same buttons on the share page. Without this script every button is a plain
+// which the share page shows too, like every page. Without this script every button is a plain
 // link (the platform's share address, or the share page's steps for Instagram and
 // TikTok) and the link to share is shown in a box to copy by hand. With it:
 //   - Copy link copies the link (Clipboard API) and says so;
@@ -17,8 +17,9 @@
 // No social scripts, SDKs or pixels; nothing leaves the page but the visitor's click.
 //
 // Where it runs: every public page (layouts/public.ejs loads it as a module), on each
-// [data-share] section: the footer's (partials/public/footer-share.ejs) and the share
-// page's. It finds everything by data attributes inside that section:
+// [data-share] section. Today that is the footer's (partials/public/footer-share.ejs),
+// which every public page shows, /share included; /share itself is plain text and
+// pictures. It finds everything by data attributes inside that section:
 //   script[data-share-data]       JSON from the server: link, caption and the CMS
 //                                 words for the status lines (linkCopied, captionCopied,
 //                                 captionCopiedShort)
@@ -81,9 +82,9 @@ function setup(root) {
   }
 
   // The flyers, fetched before any click.
-  // files: flyer URL -> File once fetched; null while the fetch runs (so a second
-  // trigger doesn't fetch it again); the entry is removed if the fetch fails, so a
-  // later trigger can try again.
+  // files: flyer URL -> File once fetched; null while the fetch runs (two buttons may
+  // share one flyer, which is fetched once). A failed fetch removes its entry, and the
+  // button then uses the dialog; fetchAll runs only once per page, so it is not retried.
   const files = new Map();
   const prefetch = async (button) => {
     const src = button.dataset.flyerSrc;

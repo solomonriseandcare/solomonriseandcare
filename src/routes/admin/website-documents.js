@@ -15,8 +15,10 @@
 // Who: website.view sees the list and the forms (View only: read-only, nothing to
 // send); website.edit adds, changes,
 // moves and deletes; website.publish puts a document on the website or takes it off,
-// and is needed for any change to a published one (liveChangesNeedAdmin, 403
-// approval_required, shown as a flash).
+// and is needed for any change visitors would see at once: saving a published one, or
+// moving within a group that holds a published one (liveChangesNeedAdmin, 403
+// approval_required, shown as a flash). Deleting never needs it: taking something
+// down never waits.
 //
 //   GET  /admin/website/documents              the list
 //   GET  /admin/website/documents/new          the form (?from_report=<id>: filled in
