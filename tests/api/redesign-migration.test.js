@@ -8,6 +8,17 @@
 // defines and the Inquiries area calls (the critique's I-7), run as srca_app.
 // What the migration does to a database built from the commit before it is recorded in
 // infra/DB_INIT.md, "How this was tested".
+//
+// Set-up: useTestDb with the demo seed, and no app at all. The test talks to its own
+// database through one superuser pg client, because it must undo schema changes
+// (drop constraints and triggers) to rebuild the "before" state, which the app role
+// may not do. Migration files are read from db/migrations and sent whole with
+// su.query, as psql -f would send them. Why it matters: production is upgraded by
+// running these exact files once by hand, so they must be correct on real old data and
+// safe to run twice. Groups: what the migration does (indicators, the sent-back
+// placeholder, CHECKs, settings, CRM email and phone lists, the public map point, the
+// last-seen trigger, the goal view, a second run, the team inbox file), then the
+// srca_crm_merge function as the app role sees it.
 
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,6 +39,8 @@ target.pathname = `/${name}`;
 const su = new pg.Client({ connectionString: target.toString() });
 await su.connect();
 registerTeardown(() => su.end());
+// q() runs SQL as the superuser; digits() keeps only the digits of a phone number,
+// which is how the migration decides two numbers are the same.
 const q = async (sql, params) => (await su.query(sql, params)).rows;
 const digits = (s) => String(s ?? '').replace(/[^0-9]/g, '');
 
@@ -44,11 +57,16 @@ async function asRole(role, fn) {
   }
 }
 
+// Ids made in preMigrationState, read by later tests.
 const fx = {};
 
 // ---------------------------------------------------------------------------------
 // The state before the migration
 
+// Rebuilds the database as production looked before the redesign: the new lists
+// emptied, the old CHECKs and trigger restored, the old settings values, plus the
+// awkward rows the migration must cope with (sent-back entries without a reason,
+// messy phone numbers, an over-long email, a project made by the loader script).
 async function preMigrationState() {
   await q(`
     truncate project_indicators, crm_contact_emails, crm_contact_phones;
@@ -150,6 +168,9 @@ async function preMigrationState() {
 }
 
 /** The indicators item 10 must give each project, worked out here without SQL tricks. */
+// An independent statement, in plain JavaScript, of the indicator rule the
+// migration writes in SQL. If the two ever disagree the first test fails, so the SQL
+// is checked against the rule rather than against itself.
 async function expectedIndicators() {
   const rules = await q(`select id, project_id, entry_type, sort_order from project_checkin_rules where is_active`);
   const ruleMetrics = await q(`select rule_id, metric_definition_id from project_checkin_rule_metrics`);
@@ -194,6 +215,8 @@ async function expectedIndicators() {
 }
 
 /** Everything the data steps touch, to compare a second run with the first. */
+// Every table and constraint the migration touches. Comparing two snapshots shows
+// that a second run changed nothing (idempotence).
 async function snapshot() {
   return {
     indicators: await q(`select * from project_indicators order by project_id, metric_definition_id`),
@@ -210,6 +233,8 @@ async function snapshot() {
 let expected;
 let first;
 
+// Build the old state, work out the expected indicators from it, run the migration
+// once, and keep a snapshot for the "second run" test.
 before(async () => {
   await preMigrationState();
   expected = await expectedIndicators();
@@ -319,6 +344,9 @@ describe('the redesign migration on a database from before it', () => {
     assert.equal(fb.find((p) => p.is_primary).phone, '+677 222 3333', 'without a main person’s phone, the oldest is the main one');
   });
 
+  // The public point is the exact spot rounded to two decimals (about 1 km), kept in
+  // step by a trigger, so even a direct SQL write cannot publish a point that differs
+  // from the rounded exact one.
   test('the public map point follows an exact spot, rounded; without one it is left alone', async () => {
     const [p] = await q(`select id, public_lat, public_lon from projects where public_lat is not null order by id limit 1`);
     const [same] = await q(`update projects set name = name where id = $1 returning public_lat, public_lon`, [p.id]);
@@ -349,6 +377,9 @@ describe('the redesign migration on a database from before it', () => {
     await q(`delete from users where id = $1`, [u.id]);
   });
 
+  // The goal view feeds public pages, so it must not read the exact GPS, a street
+  // address or the name a story is about. information_schema shows which columns each
+  // view reads.
   test('v_project_goal_progress has one row per project, and reads no staff-only column', async () => {
     const [{ n, projects }] = await q(`select (select count(*)::int from v_project_goal_progress) as n, (select count(*)::int from projects) as projects`);
     assert.equal(n, projects);
@@ -416,6 +447,10 @@ describe('the redesign migration on a database from before it', () => {
 
 // ---------------------------------------------------------------------------------
 
+// srca_crm_merge folds one CRM record into another in a single database function,
+// so a merge is all or nothing. asRole() runs each call as srca_app (or
+// srca_readonly) inside a transaction that is always rolled back, which keeps the
+// fixtures for the next test.
 describe('srca_crm_merge (Inquiries → Contacts), as the app', () => {
   before(async () => {
     // The contact to merge away: an example record with a university application, plus
@@ -461,6 +496,8 @@ describe('srca_crm_merge (Inquiries → Contacts), as the app', () => {
     assert.equal(res.code, '42501');
   });
 
+  // A table the function does not know about still points at the record: the merge
+  // must refuse (foreign key error) instead of deleting the record and losing that row.
   test('refuses (23503) while a table it does not know still refers to the contact', async () => {
     await q(`create table zz_merge_probe (id int primary key, record_id bigint references crm_records (id))`);
     await q(`grant select on zz_merge_probe to srca_app`);
