@@ -60,7 +60,9 @@ const canPublish = requireCan('website.publish');
 const HOME = '/admin/website/documents';
 const rowHref = (id, focus) => `${HOME}${focus ? `?focus=${focus}` : ''}#doc-${id}`;
 const ID_RE = /^\d{1,15}$/;
-const GUIDE = 'reports-and-documents';
+// The Admin guide's Website section until the docs phase adds a Reports & documents
+// heading (NOTES/lanes/web-docs-requests.md); then this names that heading.
+const GUIDE = 'website';
 
 const flash = (req, type, message) => {
   req.session.flash = { type, message };
@@ -222,6 +224,8 @@ router.post('/website/documents', canEdit, upload, async (req, res) => {
   } catch (err) {
     const errors = formErrors(err);
     if (!errors) throw err;
+    // The service checks the file after the words; say both at once.
+    if (!file && !values.mediaId && !errors.file) errors.file = 'Choose a PDF to upload, or pick one of the PDFs already uploaded.';
     return renderForm(req, res, { values, errors, status: statusOf(err), fileSent: Boolean(file) });
   }
 });

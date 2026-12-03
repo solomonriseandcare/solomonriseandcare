@@ -13,7 +13,7 @@
   const word = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const actions = canEdit ? [{ label: 'Add a document', href: '/admin/website/documents/new', kind: 'primary', icon: 'plus', attrs: { 'data-doc-new': '' } }] : [];
 %>
-<%- include('../../../partials/admin/page-header', { title: 'Reports & documents', actions, currentTab: 'documents', help: 'reports-and-documents' }) %>
+<%- include('../../../partials/admin/page-header', { title: 'Reports & documents', actions, currentTab: 'documents', help: guideAnchor }) %>
 
 <section class="panel web-docs-help" aria-labelledby="web-docs-help-title">
   <h2 id="web-docs-help-title" class="web-docs__title">Before you add a document</h2>

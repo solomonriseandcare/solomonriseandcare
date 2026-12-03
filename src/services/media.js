@@ -1196,23 +1196,32 @@ export const documentSchema = z.object({
 });
 
 /**
- * The rules that depend on more than one field or on today: the year's range (2000 to
- * next year), a yearly section needing a year (the admin screen and the API ask for
- * that; Data → Tables, the raw editor, does not), and the date's range.
+ * Parse a document's fields, with the rules that depend on more than one field or on
+ * today: the year's range (2000 to next year), a yearly section needing a year (the
+ * admin screen and the API ask for that; Data → Tables, the raw editor, does not), and
+ * the date's range. Every problem is reported at once (one ZodError), so a form shows
+ * them all together rather than one per round trip.
+ * @returns {z.infer<typeof documentSchema>}
  */
-function checkDocumentFields(f, { requireYear }) {
+function parseDocumentInput(input, { requireYear }) {
+  const raw = input ?? {};
+  const parsed = documentSchema.safeParse(raw);
+  const issues = parsed.success ? [] : [...parsed.error.issues];
+  const bad = new Set(issues.map((i) => String(i.path[0])));
+  // Each field on its own, so the cross-field rules can run on the ones that are valid.
+  const f = parsed.success ? parsed.data : Object.fromEntries(Object.entries(documentSchema.shape).map(([k, schema]) => [k, bad.has(k) ? undefined : schema.safeParse(raw[k]).data]));
   const max = documentYearMax();
-  const issues = [];
-  if (f.periodYear != null && (f.periodYear < DOCUMENT_YEAR_MIN || f.periodYear > max)) {
+  if (!bad.has('periodYear') && f.periodYear != null && (f.periodYear < DOCUMENT_YEAR_MIN || f.periodYear > max)) {
     issues.push({ code: 'custom', path: ['periodYear'], message: `Use a year from ${DOCUMENT_YEAR_MIN} to ${max}.` });
   }
-  if (requireYear && f.periodYear == null && isYearlySection(f.category)) {
+  if (requireYear && !bad.has('periodYear') && f.periodYear == null && isYearlySection(f.category)) {
     issues.push({ code: 'custom', path: ['periodYear'], message: 'Write the year this document belongs to. A report for July 2025 to June 2026 goes under 2026.' });
   }
-  if (f.documentDate && (Number(f.documentDate.slice(0, 4)) < DOCUMENT_YEAR_MIN || Number(f.documentDate.slice(0, 4)) > max)) {
+  if (!bad.has('documentDate') && f.documentDate && (Number(f.documentDate.slice(0, 4)) < DOCUMENT_YEAR_MIN || Number(f.documentDate.slice(0, 4)) > max)) {
     issues.push({ code: 'custom', path: ['documentDate'], message: `Use a date from ${DOCUMENT_YEAR_MIN} to the end of ${max}.` });
   }
   if (issues.length) throw new z.ZodError(issues);
+  return f;
 }
 
 /** "850 KB" under 1 MB, "1.2 MB" above (R-DOCS: a reader on paid data sees it before tapping). */
@@ -1369,8 +1378,7 @@ async function documentFile(trx, actor, req, { file, mediaId }) {
  */
 export async function createDocument(input, { file = null, user = null, req = null, requireYear = false } = {}) {
   const actor = actorOf(user, req);
-  const f = documentSchema.parse(input ?? {});
-  checkDocumentFields(f, { requireYear });
+  const f = parseDocumentInput(input, { requireYear });
   let tagged = null;
   const id = await db.transaction(async (trx) => {
     const pdf = await documentFile(trx, actor, req, { file, mediaId: f.mediaId });
@@ -1427,8 +1435,7 @@ export async function updateDocument(id, input, { file = null, user = null, req 
     const given = input ?? {};
     const current = { title: row.title, category: row.category, periodLabel: row.period_label, periodYear: row.period_year, documentDate: row.document_date, description: row.description };
     const merged = Object.fromEntries(Object.keys(current).map((k) => [k, given[k] === undefined ? current[k] : given[k]]));
-    const f = documentSchema.parse({ ...merged, mediaId: given.mediaId });
-    checkDocumentFields(f, { requireYear });
+    const f = parseDocumentInput({ ...merged, mediaId: given.mediaId }, { requireYear });
     const pdf = await documentFile(trx, actor, req, { file, mediaId: f.mediaId });
     tagged = pdf.tagged;
     const next = Object.fromEntries(Object.entries(UPDATE_COLUMNS).map(([k, col]) => [col, f[k] ?? null]));

@@ -105,6 +105,29 @@ export function inflatingPdf(inflatedBytes = 64 * 1024 * 1024) {
   return buildPdf(['<< /Type /Catalog /Pages 2 0 R >>', PAGES, PAGE, { dict: '/Filter /FlateDecode', stream: bomb }]);
 }
 
+/**
+ * The same "zip bomb" for sizes too large to hold: the zeros are deflated a megabyte at
+ * a time, so building it never allocates `inflatedBytes`.
+ * @param {number} inflatedBytes
+ * @returns {Promise<Buffer>}
+ */
+export async function inflatingPdfStreamed(inflatedBytes) {
+  const deflate = zlib.createDeflate({ level: 9 });
+  const out = [];
+  deflate.on('data', (c) => out.push(c));
+  const done = new Promise((resolve, reject) => {
+    deflate.on('end', resolve);
+    deflate.on('error', reject);
+  });
+  const chunk = Buffer.alloc(1024 * 1024);
+  for (let left = inflatedBytes; left > 0; left -= chunk.length) {
+    if (!deflate.write(left >= chunk.length ? chunk : chunk.subarray(0, left))) await new Promise((r) => deflate.once('drain', r));
+  }
+  deflate.end();
+  await done;
+  return buildPdf(['<< /Type /Catalog /Pages 2 0 R >>', PAGES, PAGE, { dict: '/Filter /FlateDecode', stream: Buffer.concat(out) }]);
+}
+
 /** A real 1×1 PNG (sent with a .pdf name to test the magic-byte check). */
 export function tinyPng() {
   const chunk = (type, data) => {

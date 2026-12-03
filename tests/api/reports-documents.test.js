@@ -185,6 +185,18 @@ describe('Accept 3: fields', () => {
     assert.equal(line.description, 'Audited by A. Firm <b>x</b>');
   });
 
+  test('the form lists every problem at once, each linked to its field and joined to it', async () => {
+    const res = await form(people.admin, '/admin/website/documents').field('title', '').field('category', 'annual_report').field('description', 'd'.repeat(301)).expect(422);
+    const page = html(res);
+    assert.deepEqual(page.querySelectorAll('#doc-errors a').map((a) => a.getAttribute('href')), ['#doc-file', '#doc-title', '#doc-year', '#doc-description']);
+    for (const [id, err] of [['doc-title', 'doc-title-error'], ['doc-year', 'doc-year-error'], ['doc-description', 'doc-description-error'], ['doc-file', 'doc-file-error']]) {
+      assert.equal(page.querySelector(`#${id}`).getAttribute('aria-invalid'), 'true', id);
+      assert.ok(page.querySelector(`#${id}`).getAttribute('aria-describedby').split(' ').includes(err), id);
+      assert.ok(page.querySelector(`#${err}`), err);
+    }
+    assert.ok(page.querySelector('#doc-category-annual_report').hasAttribute('checked'), 'the choice comes back');
+  });
+
   test('a PATCH keeps what it leaves out and clears what it empties', async () => {
     const doc = await add({ title: 'Patch me', category: 'donor_report', periodYear: '2026', periodLabel: 'Q1 2026', description: 'First quarter' });
     let res = await api(people.admin, 'patch', `/api/admin/documents/${doc.id}`).field('title', 'Patched').field('category', 'donor_report').expect(200);

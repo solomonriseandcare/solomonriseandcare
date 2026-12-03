@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { ACTIVE_NAMES, INFLATE_BUDGET, checkPublicPdf } from '../../src/services/pdf-safety.js';
-import { activePdfs, buildPdf, cleanPdf, encryptedPdf, inflatingPdf } from '../helpers/pdf-fixtures.js';
+import { activePdfs, buildPdf, cleanPdf, encryptedPdf, inflatingPdf, inflatingPdfStreamed } from '../helpers/pdf-fixtures.js';
 
 const refusedWith = (code) => (e) => e.status === 422 && e.code === code && e.details?.field === 'file' && typeof e.message === 'string' && e.message.length > 20;
 const catalogWith = (entry) => buildPdf([`<< /Type /Catalog /Pages 2 0 R ${entry} >>`, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>']);
@@ -54,13 +54,16 @@ test('encrypted PDFs are refused before anything else', () => {
   assert.throws(() => checkPublicPdf(both), refusedWith('pdf_encrypted'));
 });
 
-test('a zip bomb stops at the budget, with bounded memory', () => {
+test('a zip bomb stops at the budget, with bounded memory', async () => {
   assert.equal(INFLATE_BUDGET, 48 * 1024 * 1024);
   assert.throws(() => checkPublicPdf(inflatingPdf(2 * 1024 * 1024), { budget: 1024 * 1024 }), refusedWith('pdf_unreadable'));
   assert.doesNotThrow(() => checkPublicPdf(inflatingPdf(512 * 1024), { budget: 1024 * 1024 }));
+  // 64 kB on disk, half a gigabyte inflated: refused after at most the 48 MB budget.
+  const bomb = await inflatingPdfStreamed(512 * 1024 * 1024);
+  assert.ok(bomb.length < 1024 * 1024);
   const before = process.memoryUsage().rss;
-  assert.throws(() => checkPublicPdf(inflatingPdf(512 * 1024 * 1024)), refusedWith('pdf_unreadable'));
-  assert.ok(process.memoryUsage().rss - before < 256 * 1024 * 1024, 'did not inflate half a gigabyte');
+  assert.throws(() => checkPublicPdf(bomb), refusedWith('pdf_unreadable'));
+  assert.ok(process.memoryUsage().rss - before < 200 * 1024 * 1024, 'did not inflate half a gigabyte');
 });
 
 test('pictures are not inflated (a photo-heavy report stays inside the budget)', () => {

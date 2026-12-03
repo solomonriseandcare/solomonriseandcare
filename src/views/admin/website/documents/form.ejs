@@ -21,7 +21,7 @@
   title: doc ? `Change “${doc.title}”` : 'Add a document',
   back: { href: doc ? `/admin/website/documents#doc-${doc.id}` : '/admin/website/documents', label: 'Reports & documents' },
   currentTab: 'documents',
-  help: 'reports-and-documents',
+  help: guideAnchor,
 }) %>
 
 <form class="panel web-doc-form" method="post" enctype="multipart/form-data" action="<%= action %>?_csrf=<%= encodeURIComponent(csrfToken) %>" novalidate data-doc-form>
