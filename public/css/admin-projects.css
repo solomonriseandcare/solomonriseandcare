@@ -36,6 +36,29 @@
 .proj-search__row .control {
   flex: 1;
 }
+/* All projects' filters (R17): search, On the website, Show. */
+.proj-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  max-width: 48rem;
+}
+.proj-filters__q {
+  flex: 2 1 14rem;
+}
+.proj-filters__web {
+  flex: 1 1 12rem;
+}
+.proj-filters__q .control,
+.proj-filters__web .control {
+  width: 100%;
+}
+.proj-filters__go {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
 .proj-table {
   width: 100%;
 }
@@ -512,6 +535,13 @@
 .proj-ck__type {
   flex: 1 1 7rem;
 }
+/* R21: Photos needed on an Entry check-in. */
+.proj-ck__photos {
+  flex: 0 1 7.5rem;
+}
+.proj-ck__photos[hidden] {
+  display: none;
+}
 .proj-ck__every,
 .proj-ck__start {
   flex: 1 1 9.5rem;
@@ -769,4 +799,47 @@ html:has([data-savebar]) {
 }
 .proj-table .proj-progress progress {
   width: 4.5rem;
+}
+
+/* ------------------------------------------------ Final polish: Drafts and Recently deleted (R18, R19) */
+.proj-tab-lede {
+  margin: 0 0 1rem;
+  max-width: 48rem;
+}
+.proj-state-table {
+  width: 100%;
+}
+.proj-state-table td {
+  vertical-align: middle;
+}
+.proj-state-table__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+.proj-state-table__actions .rev-inline-form {
+  margin: 0;
+}
+/* The project page: "N people follow this project" (R17), a draft's note, and the
+   Recently deleted notice with Restore. */
+.proj-followers {
+  margin: -0.25rem 0 0.75rem;
+}
+.proj-deleted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.proj-deleted p {
+  margin: 0;
+}
+.proj-deleted__form {
+  margin: 0;
+}
+.proj-draft-note {
+  margin-bottom: 1rem;
 }

@@ -1,0 +1,53 @@
+<%#
+  Admin → Projects → Drafts (final polish R19; FINAL_POLISH_NOTES call 3): projects saved
+  with "Save as draft" on + New project, until someone chooses Add project. Name, kind,
+  who saved it last and when, Continue (the project's page) and Delete (admins; to
+  Recently deleted, after the confirm dialog: a draft is never on the website).
+  Drafts never reach the website, the map, totals, emails or the field app (D8).
+  Locals: drafts (services/projects.js listDrafts), tabs, currentTab, canEdit, canDelete.
+%><%
+  const when = (d) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(d));
+%><%- include('_head', { head: { title: 'Projects', tabs, currentTab, actions: canEdit ? [{ label: 'New project', href: '/admin/projects/new', kind: 'primary', icon: 'plus' }] : [] } }) %>
+
+<p class="muted proj-tab-lede">A draft keeps what you typed. Workers, the website and the map see nothing of it until you open it and choose Add project.</p>
+
+<% if (!drafts.length) { %>
+<div class="empty-state">
+  <p class="empty-state__title">No drafts.</p>
+  <p>On + New project, choose Save as draft to finish a project later.</p>
+</div>
+<% } else { %>
+<p class="list-count"><%= drafts.length === 1 ? '1 draft' : `${drafts.length} drafts` %></p>
+<div class="table-wrap">
+<table class="table table--cards proj-state-table" data-drafts>
+  <caption class="visually-hidden">Drafts</caption>
+  <thead>
+    <tr>
+      <th scope="col">Project</th>
+      <th scope="col">Kind</th>
+      <th scope="col">Last saved</th>
+      <th scope="col"><span class="visually-hidden">Actions</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    <% for (const d of drafts) { const href = `/admin/projects/${d.id}`; %>
+    <tr>
+      <td data-label="Project"><a class="proj-table__name" href="<%= href %>"><%= d.name %></a></td>
+      <td data-label="Kind"><%= d.kind %></td>
+      <td data-label="Last saved"><%= d.savedBy ? `${d.savedBy}, ` : '' %><span class="nowrap"><%= when(d.savedAt) %></span></td>
+      <td class="proj-state-table__actions">
+        <a class="button button--small" href="<%= href %>">Continue<span class="visually-hidden">: <%= d.name %></span></a>
+        <% if (canDelete) { %>
+        <form method="post" action="/admin/projects/<%= d.id %>/delete" class="rev-inline-form" data-confirm="Delete the draft “<%= d.name %>”? It moves to Recently deleted, where an admin can restore it for 30 days." data-confirm-title="Delete draft" data-confirm-label="Delete">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="back" value="/admin/projects/drafts">
+          <button type="submit" class="button button--small button--danger"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-trash"></use></svg>Delete<span class="visually-hidden">: <%= d.name %></span></button>
+        </form>
+        <% } %>
+      </td>
+    </tr>
+    <% } %>
+  </tbody>
+</table>
+</div>
+<% } %>

@@ -18,7 +18,7 @@ import { ZodError, z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { STATUS_LABELS, getEntry, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
+import { STATUS_LABELS, getEntry, mayApproveOwn, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
 import { defaultMetricIds, metricCatalog, staffToday } from '../../services/checkins.js';
 import { cardForEntry } from '../../services/review.js';
 import { fallbackSentences } from '../../admin/review-helpers.js';
@@ -58,6 +58,9 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
   const entry = await getEntry(id, { consentDetails });
   const reviewer = can(req.user, 'entries.review');
   const isOwn = entry.submittedBy === req.user.id;
+  // R20: an admin may approve and correct their own entry (flagged in Activity history).
+  const ownAllowed = isOwn && mayApproveOwn(req.user);
+  const ownBlocked = isOwn && !ownAllowed;
   const waiting = ['pending_review', 'needs_changes'].includes(entry.status);
   const card = await cardForEntry(entry, { user: req.user });
   res.status(status);
@@ -68,12 +71,13 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
     cardBack: entryHref(entry.id),
     today: await staffToday(),
     isOwn,
+    ownAllowed,
     consentDetails,
     canReview: reviewer,
-    canApprove: reviewer && waiting && !isOwn && !entry.conflicts.length,
+    canApprove: reviewer && waiting && !ownBlocked && !entry.conflicts.length,
     canDecide: reviewer && waiting,
     canWithdraw: reviewer && entry.status === 'approved',
-    canEdit: reviewer && !['rejected', 'withdrawn'].includes(entry.status) && !(entry.status === 'approved' && isOwn),
+    canEdit: reviewer && !['rejected', 'withdrawn'].includes(entry.status) && !(entry.status === 'approved' && ownBlocked),
     canDecidePhotos: reviewer && entry.status === 'approved',
     mapData: {
       area: entry.projectPoint,
@@ -187,7 +191,7 @@ async function renderEdit(req, res, entry, { values, errors = {} } = {}) {
 
 function editAllowed(req, entry) {
   if (['rejected', 'withdrawn'].includes(entry.status)) return `This entry is ${STATUS_LABELS[entry.status].toLowerCase()}, so it can no longer be changed.`;
-  if (entry.status === 'approved' && entry.submittedBy === req.user.id) return 'You sent this entry yourself, so someone else needs to correct it.';
+  if (entry.status === 'approved' && entry.submittedBy === req.user.id && !mayApproveOwn(req.user)) return 'You sent this entry yourself, so someone else needs to correct it.';
   return null;
 }
 

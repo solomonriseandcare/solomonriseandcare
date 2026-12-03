@@ -109,6 +109,8 @@ describe('+ New project', () => {
       'ckType-2': 'entry',
       'ckEvery-2': 'month',
       'ckStart-2': daysFrom(today, -30),
+      // R21: a page loaded before the deploy posts the old Photos type: taken as an
+      // Entry with at least one photo, named as an Entry.
       'ckAdd-3': '1',
       'ckName-3': '',
       'ckType-3': 'photos',
@@ -142,7 +144,7 @@ describe('+ New project', () => {
       rules.map((r) => [r.name, r.entry_type, r.schedule, r.interval_count, r.photos_required, r.first_due_offset_days]),
       [
         ['Update every 2 weeks', 'visit', 'weekly', 2, 0, 0],
-        ['One-time photos', 'visit', 'once', 1, 1, 50],
+        ['One-time update', 'visit', 'once', 1, 1, 50],
       ],
     );
     const text = await db('project_versions').where({ id: project.published_version_id }).first();
