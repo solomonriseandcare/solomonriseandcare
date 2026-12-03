@@ -1125,9 +1125,9 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
     else Object.assign(patch, { focalX: patch.focalX ?? 50, focalY: patch.focalY ?? 50 });
   }
   const needsAdmin = patch.focalX !== undefined ? await liveChangesNeedAdmin(actor) : false;
-  // consent.manage is admins only today, although the message below still names editors.
+  // consent.manage is admins only (middleware/roles.js).
   if (patch.consentIds && !can(actor, 'consent.manage')) {
-    throw new HttpError(403, 'forbidden', 'Only admins and editors can link consent records.');
+    throw new HttpError(403, 'forbidden', 'Only admins can link consent records.');
   }
 
   const consentChange = await db.transaction(async (trx) => {

@@ -6,6 +6,8 @@
 //   - media.findMetadata / validateUpload: a PNG that never reaches IEND, or a WebP whose
 //     RIFF size or a chunk size runs past the end, is refused as unreadable_image (as a
 //     JPEG without its end marker is), so metadata behind a lying length can't slip by.
+//   - media.updateLibraryItem: a Website editor refused linking consent records is told
+//     only admins can (consent.manage), not "admins and editors".
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,6 +29,7 @@ async function session(roles) {
 const people = {};
 before(async () => {
   people.admin = await session(['admin']);
+  people.editor = await session(['editor']);
 });
 
 /** A published, placed project with no pin, as pins.test.js makes them. */
@@ -140,5 +143,19 @@ describe('validateUpload: a PNG or WebP whose structure runs past the end is unr
     assert.throws(() => media.validateUpload(webp([webpChunk('VP8L', VP8L)], { riffSize: clean.length + 1000 }), opts), unreadable);
     const lying = webp([webpChunk('VP8L', VP8L, { size: 0x10000 }), webpChunk('EXIF', EXIF_DATA)]);
     assert.throws(() => media.validateUpload(lying, opts), unreadable);
+  });
+});
+
+describe('linking consent records: the refusal names who may', () => {
+  test('a Website editor is told only admins can link consent records', async () => {
+    const api = (who, method, url) => request[method](url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf);
+    const up = await api(people.admin, 'post', '/api/admin/media')
+      .attach('file', makeJpeg({ width: 640, height: 480, seed: 9101 }), { filename: 'picture.jpg', contentType: 'image/jpeg' })
+      .attach('thumb', makeJpeg({ width: 400, height: 300, seed: 9101 }), { filename: 'thumb.jpg', contentType: 'image/jpeg' })
+      .field('altText', 'Example: a picture for the consent message test')
+      .expect(201);
+    const res = await api(people.editor, 'patch', `/api/admin/media/${up.body.item.id}`).send({ consentIds: [] }).expect(403);
+    assert.equal(res.body.error.message, 'Only admins can link consent records.');
+    assert.doesNotMatch(res.body.error.message, /editor/i);
   });
 });
