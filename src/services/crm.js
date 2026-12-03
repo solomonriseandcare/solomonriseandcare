@@ -26,7 +26,6 @@
 // longer than the reply limit in working days (crmClock). The sidebar badge, the
 // Messages tab count and the weekly summary use the same rule.
 
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import config from '../config.js';
 import db from '../db.js';
@@ -190,16 +189,20 @@ export function clearInquiryLookups() {
 }
 
 // A project a visitor may name on the form: published and live (not a draft, not in
-// Recently deleted: D8), and never an example project (D7: example projects are shown
-// on the site but are never offered in the inquiry form or Donate, and cannot be
-// followed; final polish R10).
+// Recently deleted: D8), and an example only while example data is shown (§2.3; local
+// seeds and the demo). D7: the new "Show example projects on the website" switch never
+// offers one here (production keeps show_example_data off, DECISIONS §85), the same
+// rule as Donate's donateData. Example projects can never be followed (followableProject).
 const publicProjects = () =>
   db('projects as p')
     .join('focus_areas as fa', 'fa.id', 'p.focus_area_id')
     .join('pillars as pl', 'pl.id', 'fa.pillar_id')
     .where('p.is_published', true)
     .andWhereRaw(liveProjectSql('p'))
-    .andWhere('p.is_example', false);
+    .andWhereRaw('(srca_show_example_data() or not p.is_example)');
+
+/** A project a person may follow (R10, D7): a public one that is not an example. */
+const followableProject = (trx, projectId) => publicProjects().transacting(trx).where('p.id', projectId).andWhere('p.is_example', false).first('p.id', 'p.name');
 const toPublicProject = (r) => ({ id: r.id, slug: r.slug, name: r.name, isExample: r.is_example, pillarKey: r.pillar_key });
 const PUBLIC_PROJECT_COLUMNS = ['p.id', 'p.slug', 'p.name', 'p.is_example', 'pl.key as pillar_key'];
 
@@ -283,7 +286,8 @@ async function followsToday(trx, email) {
  * Record one inquiry from a website form (or a test or seed script).
  *
  * @param {z.input<typeof intakeSchema>} input
- * @param {{ ipHash?: string|null, spamReason?: string|null }} [opts]
+ * @param {{ ipHash?: string|null, spamReason?: string|null, req?: import('express').Request|null }} [opts]
+ *   req: the form's request, for the follow's audit row (ip hash, request id)
  * @returns {Promise<{
  *   status: 'created'|'spam'|'ignored',
  *   inquiryId: number, recordId: number, contactId: number,
@@ -292,7 +296,7 @@ async function followsToday(trx, email) {
  *   emails: {autoReply: string|null, notifications: string[]},
  * }>}  (the three nulls are kept for older callers: duplicates are no longer flagged)
  */
-export async function receiveInquiry(input, { ipHash = null, spamReason = null } = {}) {
+export async function receiveInquiry(input, { ipHash = null, spamReason = null, req = null } = {}) {
   const data = intakeSchema.parse({ ...input, email: normalizeEmail(input.email) });
   const organization = data.organization || (data.type === 'university' ? data.university : null) || null;
   const none = { possibleDuplicateOf: null, possibleDuplicateRecordId: null, suggestion: null };
@@ -398,23 +402,12 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
     if (!isSpam) await unarchiveOnArrival(trx, recordId);
 
     // "Email me updates on {project}" (R10): stored above as the consent record;
-    // followed only when not spam (spam "subscribes nobody", THREAT_MODEL), with a
-    // project, within the daily limit. recordFollow refuses example, draft, deleted and
-    // hidden projects. A new tick restarts a stopped follow and lifts this address's
-    // project_updates suppression for that project (never an `all` one).
-    let follow = null;
-    // Only a project the public sees (published, live, not an example): the form only
-    // offers those, and a hidden project must not be followable by a crafted post.
-    const followable = !isSpam && data.projectUpdates && data.projectId ? await publicProjects().transacting(trx).where('p.id', data.projectId).first('p.id') : null;
-    if (followable) {
-      if ((await followsToday(trx, data.email)) >= FOLLOWS_PER_DAY) {
-        logger.info({ inquiryId: inquiry.id }, 'crm: project follow not made: daily limit for this address');
-        follow = { followed: false, reason: 'limit' };
-      } else {
-        follow = await recordFollow(trx, { projectId: data.projectId, contactId: person.contactId, inquiryId: inquiry.id }, {});
-        if (follow.followed) await liftProjectSuppression(trx, data.email, data.projectId);
-      }
-    }
+    // followed only when not spam (spam "subscribes nobody", THREAT_MODEL). A message
+    // caught as spam keeps its tick, and Move to New or Replied starts the follow.
+    const follow =
+      !isSpam && data.projectUpdates && data.projectId
+        ? await followFromInquiry(trx, { inquiryId: inquiry.id, recordId, projectId: data.projectId, contactId: person.contactId, email: data.email }, { req })
+        : null;
 
     if (claimed) {
       await trx('crm_notes').insert({
@@ -453,13 +446,48 @@ async function unarchiveOnArrival(trx, recordId) {
   for (const m of msgs) await audit(null, { action: 'crm.inquiry_unarchive', actorLabel: 'system', entityType: 'inquiry', entityId: m.id, after: { recordId, reason: 'new_message' } }, trx);
 }
 
+/** Follows a form's tick never restarts: the person stopped them, or the team did. */
+const STOPPED_BY_PERSON_OR_TEAM = Object.freeze(['unsubscribe', 'staff']);
+
 /**
- * An explicit new tick on a project's box lifts that address's project_updates
- * suppression for that project (R10). An `all` suppression is never lifted here.
+ * Start the follow an inquiry's "Email me updates on {project}" tick asked for (R10),
+ * inside the caller's transaction: at intake when the message is not spam, and when
+ * staff move a message out of Spam. Only a project the public sees that is not an
+ * example (followableProject: a crafted post can't follow a hidden one); at most
+ * FOLLOWS_PER_DAY new follows per address a day (further ticks stay on the inquiry,
+ * logged quietly).
+ *
+ * Anyone can type an address into the form, so a tick never undoes that address's
+ * "stop" (attacker sweep): a follow stopped by an unsubscribe link or by staff stays
+ * stopped, no unsubscribe (email_suppressions) is lifted, and the message's history
+ * says so. Changes R10's "a new tick lifts that address's project_updates
+ * suppression" (inbox-decisions 15, for Julian).
+ * @returns {Promise<{followed: boolean, already?: boolean, reason?: string, projectName?: string}|null>}
+ *   null when the project can't be followed
  */
-async function liftProjectSuppression(trx, email, projectId) {
-  const hash = createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex');
-  await trx('email_suppressions').where({ email_hash: hash, category: 'project_updates', project_id: projectId }).delete();
+async function followFromInquiry(trx, { inquiryId, recordId, projectId, contactId, email }, { req = null, user = null } = {}) {
+  const project = await followableProject(trx, projectId);
+  if (!project) return null;
+  const stopped = await trx('project_followers')
+    .where({ project_id: projectId, contact_id: contactId })
+    .whereNotNull('stopped_at')
+    .whereIn('stop_reason', STOPPED_BY_PERSON_OR_TEAM)
+    .first('id');
+  if (stopped) {
+    await addTimelineNote(trx, {
+      recordId,
+      inquiryId,
+      kind: 'system',
+      body: `This message asks for updates on ${project.name}, but they stay stopped: this address stopped them earlier (or the team did), and a website form can't start them again because anyone can type an address.`,
+    });
+    return { followed: false, reason: 'stopped', projectName: project.name };
+  }
+  if ((await followsToday(trx, email)) >= FOLLOWS_PER_DAY) {
+    logger.info({ inquiryId }, 'crm: project follow not made: daily limit for this address');
+    return { followed: false, reason: 'limit', projectName: project.name };
+  }
+  const out = await recordFollow(trx, { projectId, contactId, inquiryId }, { req, user });
+  return { ...out, projectName: project.name };
 }
 
 /** Ids for a list of reference keys; every key must exist (the form offered them). */
@@ -950,7 +978,10 @@ async function lockMessage(trx, inquiryId) {
   if (!row) throw new HttpError(404, 'not_found', MESSAGE_NOT_FOUND);
   // The contact first, then the message: the order every CRM change takes.
   await lockRecord(trx, row.record_id);
-  return trx('inquiries').where({ id: iid }).forUpdate().first('id', 'record_id', 'is_spam', 'spam_reason', 'first_staff_response_at', 'submitted_at', 'archived_at');
+  return trx('inquiries')
+    .where({ id: iid })
+    .forUpdate()
+    .first('id', 'record_id', 'contact_id', 'project_id', 'project_updates_opt_in', 'is_spam', 'spam_reason', 'first_staff_response_at', 'submitted_at', 'archived_at');
 }
 
 /**
@@ -987,15 +1018,28 @@ export async function moveMessage(inquiryId, to, opts = {}) {
       body: `${nameOf(actor)} moved the message of ${day} from ${MOVE_TARGETS[from]} to ${MOVE_TARGETS[to]}.`,
     });
     await audit(auditRequest(opts.req, actor), { action: 'crm.inquiry_move', entityType: 'inquiry', entityId: m.id, before: { place: from }, after: { recordId: m.record_id, place: to } }, trx);
-    return { from, to };
+    // Out of Spam: staff say it is a real message, so its "Email me updates on
+    // {project}" tick, kept on the inquiry, starts the follow intake held back (R10).
+    let follow = null;
+    if (from === 'spam' && m.project_updates_opt_in && m.project_id && m.contact_id) {
+      const person = await trx('crm_contacts').where({ id: m.contact_id }).first('email');
+      if (person?.email) {
+        follow = await followFromInquiry(trx, { inquiryId: m.id, recordId: m.record_id, projectId: m.project_id, contactId: m.contact_id, email: person.email }, { req: opts.req, user: actor });
+        if (follow?.followed && !follow.already) {
+          await addTimelineNote(trx, { recordId: m.record_id, inquiryId: m.id, authorId: actor?.id, kind: 'system', body: `Updates on ${follow.projectName} start now: this message asked for them.` });
+        } else if (follow?.reason === 'limit') {
+          await addTimelineNote(trx, {
+            recordId: m.record_id,
+            inquiryId: m.id,
+            authorId: actor?.id,
+            kind: 'system',
+            body: `This message asks for updates on ${follow.projectName}, but they did not start: this address started ${FOLLOWS_PER_DAY} follows in the last day.`,
+          });
+        }
+      }
+    }
+    return { from, to, follow };
   });
-}
-
-/** Move several messages, one transaction each, in id order (the service behind Select more). */
-export async function moveMessages(ids, to, opts = {}) {
-  const out = [];
-  for (const id of [...ids].map(Number).sort((a, b) => a - b)) out.push(await moveMessage(id, to, opts));
-  return out;
 }
 
 /**
@@ -1151,19 +1195,22 @@ export async function sendContactEmail(recordId, input, opts = {}) {
     throw new HttpError(429, 'email_capped', 'SRCA has sent a lot of email in the last hour, so this reply was not sent and nothing was saved. Your reply is still below: try again later.', { field: 'body' });
   }
   const logged = sent.id ? await db('email_log').where({ id: sent.id }).first('subject') : null;
-  const notDelivered =
-    sent.status === 'logged'
+  // Held (house rule 19, call 32: MAIL_FROM blank, SES in the sandbox or paused): kept in
+  // the history so the words aren't lost, but nothing left SRCA, so the messages stay
+  // waiting (Late still counts them) and the contact's status doesn't move to Contacted.
+  const held = sent.status === 'held';
+  const notDelivered = held
+    ? '\n\n(Not sent: email is not set up on this server yet. The messages still wait for an answer.)'
+    : sent.status === 'logged'
       ? `\n\n(Not delivered: ${sent.error ? 'the address is an example that cannot receive email' : 'this server writes emails to its log instead of sending them'}.)`
-      : sent.status === 'held'
-        ? '\n\n(Not sent: email isn’t set up yet.)'
-        : '';
+      : '';
   return db.transaction(async (trx) => {
     const rec = await lockRecord(trx, rid);
     const target = await inquiriesAnswered(trx, rid, v.inquiryId ?? 'all');
-    const answered = await markAnswered(trx, target.ids);
+    const answered = held ? 0 : await markAnswered(trx, target.ids);
     const body = `To ${to.email}${logged?.subject ? `\nSubject: ${logged.subject}` : ''}\n\n${v.body}${notDelivered}`;
     const noteId = await addTimelineNote(trx, { recordId: rid, inquiryId: target.noteInquiryId, authorId: actor?.id, kind: 'email_out', body });
-    if (rec.status === 'new') await applyStatus(trx, rec, 'contacted', actor, opts.req);
+    if (rec.status === 'new' && !held) await applyStatus(trx, rec, 'contacted', actor, opts.req);
     await audit(
       auditRequest(opts.req, actor),
       { action: 'crm.reply_send', entityType: 'crm_record', entityId: rid, after: { inquiryIds: target.ids, emailLogId: sent.id, status: sent.status, noteId } },

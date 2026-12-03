@@ -74,6 +74,21 @@ export function flash(req, type, message) {
   req.session.flash = { type, message };
 }
 
+/**
+ * The flash after a staff reply or email (sendContactEmail's result). A held email
+ * (house rule 19, call 32: MAIL_FROM blank, SES in the sandbox or paused) is kept in the
+ * history but did not leave SRCA, so it never reads "sent".
+ * @param {{status: string, to: string}} r
+ * @param {string} noun   'Reply' or 'Email'
+ * @param {string} where  'with the message' or 'in the history'
+ * @returns {{type: 'success'|'info', message: string}}
+ */
+export function replyFlash(r, noun, where) {
+  if (r.status === 'held') return { type: 'info', message: `${noun} saved ${where}. Email isn't set up yet, so it was not sent. It does not count as an answer.` };
+  if (r.status === 'logged') return { type: 'success', message: `${noun} saved ${where}. This server writes emails to its log instead of sending them.` };
+  return { type: 'success', message: `${noun} sent to ${r.to}. It is kept ${where}.` };
+}
+
 /** Only numeric addresses are ids; anything else is someone else's route. */
 export const isId = (v) => /^\d{1,15}$/.test(String(v ?? ''));
 

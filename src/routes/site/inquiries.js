@@ -38,6 +38,7 @@ import config from '../../config.js';
 import { inquiryForm } from '../../middleware/rateLimits.js';
 import { shortCache } from '../../services/shortCache.js';
 import { hashIp } from '../../services/audit.js';
+import { isDeclared } from '../../services/cms.js';
 import {
   FORM_TYPE_KEYS,
   INQUIRY_FIELD_RULES,
@@ -127,6 +128,8 @@ const ticked = z.preprocess((v) => v === '1' || v === 'on' || v === 'yes' || v =
 // Digits plus the punctuation people write phone numbers with, and at least one digit.
 const PHONE = /^(?=.*\d)[\d\s+().-]+$/;
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/** The no-JavaScript words of the project-updates box, "Email me updates on the project chosen above" (R10). */
+const PROJECT_UPDATES_CHOSEN = 'forms.inquiry.project_updates_chosen';
 
 /**
  * The form's schema. The choices are checked against the rows the form offered, and
@@ -308,6 +311,10 @@ export async function inquiryFormLocals(req) {
     timestampField: SPAM_RULES.timestampField,
     projectSlug: typeof projectSlug === 'string' && (projectSlug === GENERAL_GIFT || SLUG.test(projectSlug)) ? projectSlug : '',
     projects,
+    // R10 without JavaScript: the project-updates box shows on a page where the visitor
+    // picks the project, with words for "the project chosen above" (integration declares
+    // the block: inbox-requests 10; until then the box shows only when the project is known).
+    projectUpdatesChosenKey: isDeclared(PROJECT_UPDATES_CHOSEN) ? PROJECT_UPDATES_CHOSEN : null,
     generalGift: GENERAL_GIFT,
     contactType: CONTACT_TYPE,
     waysList: WAYS_LIST,
@@ -418,7 +425,8 @@ router.post('/inquiries', inquiryForm, async (req, res) => {
       sourcePage,
       projectId: project?.id ?? null,
     },
-    { ipHash: hashIp(req.ip), spamReason },
+    // req: the follow's audit row carries the request's ip hash and id (email-mail request 7).
+    { ipHash: hashIp(req.ip), spamReason, req },
   );
 
   // `key` lets the layout mark the message as CMS text (§8.1), so the editor can open it
