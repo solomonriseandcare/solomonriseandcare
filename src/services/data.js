@@ -2092,12 +2092,18 @@ async function checkText(t, row, versionValues) {
 // A direct UPDATE of the given columns, in one transaction with its data.update audit
 // row (unless the caller audits the whole change itself: audited false). Returns the row
 // after the change. Database refusals come back as plain sentences (dbError).
-async function genericUpdate(t, key, changes, ctx, { audited = true } = {}) {
+// expectedUpdatedAt (the form's loaded updated_at) is checked in the UPDATE itself, so
+// two saves at the same moment can't both pass updateRow's early check: the second
+// waits for the first, then matches no row and is refused with the same 409.
+async function genericUpdate(t, key, changes, ctx, { audited = true, expectedUpdatedAt = null } = {}) {
   try {
     return await db.transaction(async (trx) => {
       const before = await fetchRow(t, key, trx);
       if (!before) throw notFound(t);
-      const [after] = await trx(t.name).where(key).update(toDb(changes, ctx.time)).returning(selectList(t));
+      const q = trx(t.name).where(key);
+      if (expectedUpdatedAt && t.columnsByName.has('updated_at')) q.andWhere('updated_at', new Date(expectedUpdatedAt));
+      const [after] = await q.update(toDb(changes, ctx.time)).returning(selectList(t));
+      if (!after) throw staleUpdate();
       if (audited) await audit(ctx.req, { action: 'data.update', entityType: t.name, entityId: keyString(t, after), ...auditDiff(t, before, after), reason: ctx.reason ?? null }, trx);
       return after;
     });
@@ -2165,6 +2171,11 @@ function versionFieldsFor(t, row, versionValues) {
 // table, the staff clock and, for a change or delete, the key and the row as it was.
 async function context(req, t, extra = {}) {
   return { req, user: req?.user ?? null, t, time: await timeContext(), ...extra };
+}
+
+// The 409 for a save made on top of someone else's change (§9.5).
+function staleUpdate() {
+  return new HttpError(409, 'stale_update', 'Someone else changed this while you were working. Reload the page to see their changes.');
 }
 
 // Caches to empty after any write to this table.
@@ -2282,9 +2293,11 @@ export async function updateRow(name, keyParam, input, { req, from = 'json', exp
   const ctx = await context(req, t, { key, before });
 
   // Optimistic locking (§9.5): a form saved on top of someone else's change is refused.
+  // This early check gives the friendly refusal before anything is written; a direct
+  // change checks again inside its UPDATE (genericUpdate), for two saves at once.
   const expected = expectedUpdatedAt ?? input?.expectedUpdatedAt;
   if (expected && before.updated_at && new Date(expected).getTime() !== new Date(before.updated_at).getTime()) {
-    throw new HttpError(409, 'stale_update', 'Someone else changed this while you were working. Reload the page to see their changes.');
+    throw staleUpdate();
   }
 
   const changes = changedValues(t.columnsByName, before, values, ctx.time);
@@ -2298,7 +2311,7 @@ export async function updateRow(name, keyParam, input, { req, from = 'json', exp
   const hook = HOOKS[t.name]?.update;
   const textChanges = Object.keys(versionChanges).length > 0;
   if (!hook && !textChanges) {
-    const after = await genericUpdate(t, key, changes, ctx);
+    const after = await genericUpdate(t, key, changes, ctx, { expectedUpdatedAt: expected && before.updated_at ? expected : null });
     afterWrite(t);
     return { key: keyString(t, after), changed: true, row: after, href: rowHref(t, after) };
   }
