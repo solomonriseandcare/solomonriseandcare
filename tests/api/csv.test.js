@@ -6,6 +6,18 @@
 // audited (crm.export_csv for inquiries and contacts, data.export_csv for the others)
 // with the period and the row count before the first byte.
 
+// Why formulas matter: a CSV opened in Excel or Google Sheets runs any cell that starts
+// with =, +, - or @ as a formula. A visitor who types =HYPERLINK(...) into the contact
+// form could then leak data or run commands on a staff laptop (CSV injection). The
+// writer puts an apostrophe in front of such cells, including after a ; or a line
+// break, where a spreadsheet set to split on ; starts a new cell.
+//
+// Set-up: one database (plain seed). Unlike most files, the fixtures are built at
+// module load with top-level await (the inquiries with formula-shaped answers, a
+// project with field entries, a staff reply) and shared by every test. Downloads are
+// POSTs with the CSRF header, read back as raw bytes and parsed with the strict
+// RFC 4180 reader below, so a malformed file fails even where a lenient parser would
+// cope. Nothing leaves the machine.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -20,6 +32,8 @@ const { spamReasonText } = await import('../../src/services/spam.js');
 // Helpers
 
 /** A strict RFC 4180 reader: CRLF rows, quoted fields, and no stray line breaks. */
+// Strict on purpose: it refuses a bare line break or a stray quote outside a quoted
+// field, the two mistakes that would shift every later column in a spreadsheet.
 function parseCsv(text) {
   const rows = [];
   let row = [];
@@ -69,6 +83,7 @@ function readFile(res) {
   return { header, rows: rows.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i]]))) };
 }
 
+// A supertest parser that keeps the body as a Buffer, so the BOM bytes can be checked.
 const bytes = (res, cb) => {
   const chunks = [];
   res.on('data', (c) => chunks.push(c));
@@ -87,6 +102,8 @@ async function staleMfa(userId) {
   await db.raw(`update "session" set sess = jsonb_set(sess::jsonb, '{mfaAt}', '0')::json where sess ->> 'userId' = ?`, [String(userId)]);
 }
 
+// Downloads are POSTs (with the CSRF token) so a link or image on another site can never
+// start one; the GET of the same address is the confirmation page.
 function download(who, path) {
   return request.post(path).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).buffer(true).parse(bytes);
 }
@@ -192,6 +209,9 @@ const fx = await fixtures();
 // A staff reply to the contacted funder's inquiry.
 await db('crm_notes').insert({ record_id: contacted.recordId, inquiry_id: contacted.inquiryId, kind: 'email_out', body: 'Thank you, we will be in touch.' });
 
+// The writer on its own: formula neutralising, RFC 4180 quoting with CRLF line ends,
+// streaming in chunks from a database cursor (so a large export never sits in memory),
+// and file names built from fixed parts only (no header injection).
 describe('the CSV writer (services/csv.js)', () => {
   test('cells that start like a formula get a leading apostrophe (=, +, -, @, tab, CR)', () => {
     for (const trigger of ['=', '+', '-', '@', '\t', '\r']) {
@@ -265,6 +285,9 @@ describe('the CSV writer (services/csv.js)', () => {
 
 const KINDS = ['inquiries', 'contacts', 'entries', 'projects'];
 
+// Exports carry personal data in bulk, so only admins may download, with the CSRF
+// token. A refused attempt writes no audit row. The Object.prototype test guards against
+// a lookup on a plain object turning "constructor" into a hang or a 500.
 describe('who can download (admin only)', () => {
   for (const roles of [['viewer'], ['editor']]) {
     test(`${roles.join(' + ')}: every download and confirmation page is refused, nothing audited`, async () => {
@@ -310,6 +333,8 @@ describe('who can download (admin only)', () => {
   });
 });
 
+// Even an admin must have entered a sign-in code in the last 15 minutes; a stolen but
+// idle session cannot export. The redirect brings the person back to where they were.
 describe('the MFA re-check (§9.4, §15)', () => {
   test('a stale check sends the download back through /mfa to the page it came from', async () => {
     const who = await session(['admin']);
@@ -334,6 +359,8 @@ describe('the MFA re-check (§9.4, §15)', () => {
   });
 });
 
+// Download one file as the admin and check its headers: CSV type, a generated attachment
+// name, and no-store so no cache keeps a copy.
 async function file(kind, range = '3m') {
   const res = await download(admin, `/admin/data/download/${kind}?range=${range}`);
   assert.equal(res.status, 200, `${kind}: ${res.status}`);
@@ -343,6 +370,8 @@ async function file(kind, range = '3m') {
   return readFile(res);
 }
 
+// The inquiries file: the chosen period decides what is in it, suspected spam never is,
+// the client's hashed address is never a column, and typed formulas come out inert.
 describe('inquiries', () => {
   test('the period decides which messages are in it; suspected spam never is', async () => {
     const three = await file('inquiries', '3m');
@@ -398,6 +427,8 @@ describe('contacts', () => {
   });
 });
 
+// Approved entries only, never stories (they are about people), and no GPS, review
+// comments or anything else that could place or name a beneficiary.
 describe('field entries', () => {
   test('approved entries only, no stories, one column per indicator, nothing about places or people', async () => {
     const { header, rows } = await file('entries', '30d');
@@ -413,6 +444,8 @@ describe('field entries', () => {
   });
 });
 
+// Every live project (the export reads liveProjectSql, so drafts and Recently deleted
+// are left out) with its progress, but only the public place label, never the exact spot.
 describe('projects', () => {
   test('every project with its progress and results, and never an exact place', async () => {
     const { header, rows } = await file('projects');
