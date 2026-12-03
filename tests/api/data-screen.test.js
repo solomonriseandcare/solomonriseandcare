@@ -40,7 +40,8 @@ async function insertMedia(row) {
   const [m] = await db('media')
     .insert({ byte_size: 1000, sha256: sha(), review_status: 'approved', uploaded_by: admin.id, ...row })
     .returning('id');
-  await db('media_blobs').insert({ media_id: m.id, data: randomBytes(20) });
+  // A document's blob is a real PDF: publishing re-checks the stored file (R-DOCS PDF safety).
+  await db('media_blobs').insert({ media_id: m.id, data: row.kind === 'document' ? Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n') : randomBytes(20) });
   return m.id;
 }
 async function insertProject(name, extra = {}) {

@@ -937,7 +937,8 @@ async function aboutData() {
  * lane builds the Reports and documents page's data (reportsPageData) beside it.
  */
 async function accountabilityData(req) {
-  return { documentGroups: await loadDocuments({ includeHidden: cmsMode(req) === 'edit' }) };
+  // Reports & documents' card for its one document (web-docs request 4).
+  return { documentGroups: await loadDocuments({ includeHidden: cmsMode(req) === 'edit' }), styles: ['/css/reports.css'] };
 }
 
 /**

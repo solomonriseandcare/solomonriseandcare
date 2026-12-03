@@ -1591,16 +1591,23 @@ const HOOKS = {
 
   public_documents: {
     async create(values, ctx) {
-      const doc = await createDocument({ title: values.title, category: values.category, periodLabel: values.period_label ?? null, mediaId: values.media_id }, { req: ctx.req, user: ctx.user });
+      const doc = await createDocument(
+        { title: values.title, category: values.category, periodLabel: values.period_label ?? null, periodYear: values.period_year ?? null, documentDate: values.document_date ?? null, description: values.description ?? null, mediaId: values.media_id },
+        { req: ctx.req, user: ctx.user },
+      );
       if (values.is_published) await publishDocument(doc.id, { req: ctx.req, user: ctx.user });
       return { id: doc.id };
     },
     update: {
       async run(changes, ctx) {
-        const details = ['title', 'category', 'period_label', 'media_id'].some((k) => Object.hasOwn(changes, k));
+        const details = ['title', 'category', 'period_label', 'period_year', 'document_date', 'description', 'media_id'].some((k) => Object.hasOwn(changes, k));
         if (details) {
           const m = merged(ctx.before, changes);
-          await updateDocument(ctx.key.id, { title: m.title, category: m.category, periodLabel: m.period_label, mediaId: m.media_id }, { req: ctx.req, user: ctx.user });
+          await updateDocument(
+            ctx.key.id,
+            { title: m.title, category: m.category, periodLabel: m.period_label, periodYear: m.period_year, documentDate: m.document_date, description: m.description, mediaId: m.media_id },
+            { req: ctx.req, user: ctx.user },
+          );
         }
         if (Object.hasOwn(changes, 'is_published')) {
           if (changes.is_published) await publishDocument(ctx.key.id, { req: ctx.req, user: ctx.user });

@@ -89,7 +89,6 @@ describe('the table', () => {
       '/admin/website/navigation',
       '/admin/website/emails',
       '/admin/website/brand',
-      '/admin/website/documents',
       '/admin/media', // Photos & files
     ]) {
       assert.ok(matchLegacy(old), `${old} has a row`);
@@ -217,14 +216,9 @@ describe('in the app', () => {
         if (row && active.has(row)) found.push(`${file.slice(ROOT_DIR.length + 1)}: ${m[1]} → ${row.from}`);
       }
     }
-    // Final polish R-DOCS: the foundation added the Website tab "Reports & documents"
-    // before its screen; the web/docs lane replaces the legacy /admin/website/documents
-    // row with the screen and then deletes this allowance (the test proves it is gone).
-    const PENDING = new Set(['src/admin/nav/website.js: /admin/website/documents → /admin/website/documents{/*rest}']);
-    assert.deepEqual(
-      found.filter((f) => !PENDING.has(f)),
-      [],
-    );
+    // Final polish R-DOCS: /admin/website/documents is a screen again (its legacy row is
+    // gone), so nothing is allowed here any more.
+    assert.deepEqual(found, []);
   });
 
   test('visitors are sent to sign in and field accounts refused, as for every admin page', async () => {
