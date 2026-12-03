@@ -29,6 +29,9 @@
   <link rel="stylesheet" href="<%= asset('/css/tokens.css') %>">
   <%# Sign-in and portal buttons follow the brand's accent too (§6.4). %>
   <link rel="stylesheet" href="<%= cms.brandCssHref() %>">
+  <%# A second click on a sign-in, code or new-account button is ignored while the first
+      is on its way (forms marked data-submit-once; public/js/site/submit-once.js). -%>
+  <script type="module" src="<%= asset('/js/site/submit-once.js') %>"></script>
 </head>
 <body class="bare">
   <%# The same first Tab stop as every other page (docs/ACCESSIBILITY.md checklist item 1),

@@ -73,7 +73,7 @@ async function person(roles, opts = {}) {
 // follows the form exactly as a browser would, CSRF token included.
 async function confirm(a, path) {
   const page = await a.get(path).expect(200);
-  const form = /<section class="confirm-page"[\s\S]*?<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/.exec(page.text);
+  const form = /<section class="confirm-page"[\s\S]*?<form method="post" action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(page.text);
   assert.ok(form, 'a confirmation page with a form');
   const fields = Object.fromEntries([...form[2].matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1], m[2]]));
   assert.ok(fields._csrf, 'the form carries the CSRF token');

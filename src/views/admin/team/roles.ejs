@@ -16,7 +16,7 @@
 <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors.role %></p></div>
 <% } %>
 
-<form method="post" action="/admin/team/<%= person.id %>/roles" class="form card team-roles-form" novalidate>
+<form method="post" action="/admin/team/<%= person.id %>/roles" class="form card team-roles-form" novalidate data-submit-once>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <% if (isSelf) { %><p class="notice">This is your own account. Another admin has to remove your Admin role.</p><% } %>
   <% if (invited) { %><p class="notice">They haven’t accepted their invite yet: saving sends them the invite again with the new role.</p><% } %>

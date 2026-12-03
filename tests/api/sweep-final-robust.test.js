@@ -10,7 +10,9 @@
 //     numbers at once get different keys (services/metrics.js lockCreates);
 //   - a refused story, business, entry or quarterly report form puts the focus on its
 //     error notice (autofocus in projects/_errors.ejs and inquiries/_errors.ejs);
-// (The once-only submit guard itself is a browser behaviour: tests/e2e/sweep-final-robust.spec.js.)
+//   - the forms whose repeat does harm are marked data-submit-once and their pages load
+//     public/js/site/submit-once.js (what the guard does is a browser behaviour:
+//     tests/e2e/sweep-final-robust.desktop.spec.js).
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -258,5 +260,43 @@ describe('a refused form puts the focus on its error notice', () => {
     const res = await admin.post('/admin/inquiries/reports').type('form').send({ _csrf: csrfFrom(page.text), quarter: 'nonsense' });
     assert.equal(res.status, 422);
     assert.match(noticeOf(res.text, 'data-form-errors'), /\bautofocus\b/);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('once-only forms are marked and their pages load the guard', () => {
+  const guard = /<script type="module" src="\/js\/site\/submit-once\.js\?v=[^"]+"><\/script>/;
+  const onceForms = (html) => [...html.matchAll(/<form\b[^>]*\bdata-submit-once\b[^>]*>/g)].map((m) => /action="([^"]*)"/.exec(m[0])?.[1]);
+
+  test('the sign-in page (bare layout)', async () => {
+    const res = await agent().get('/login').expect(200);
+    assert.match(res.text, guard);
+    assert.deepEqual(onceForms(res.text), ['/login']);
+  });
+
+  test('the MFA set-up page', async () => {
+    await resetRateLimits();
+    const person = await createUser({ roles: ['editor'], mfa: false });
+    const a = agent();
+    const login = await a.get('/login').expect(200);
+    await a.post('/login').type('form').send({ _csrf: csrfFrom(login.text), email: person.email, password: person.password }).expect(303);
+    const res = await a.get('/mfa').expect(200);
+    assert.match(res.text, /id="mfa-secret"/);
+    assert.match(res.text, guard);
+    assert.deepEqual(onceForms(res.text), ['/mfa']);
+  });
+
+  test('Team: the invite card; a message: the reply form (admin layout)', async () => {
+    const team = await admin.get('/admin/team').expect(200);
+    assert.match(team.text, guard);
+    assert.ok(onceForms(team.text).includes('/admin/team/invite'));
+    const message = await db('inquiries as i')
+      .where('i.is_spam', false)
+      .whereExists(db('crm_contact_emails as e').whereRaw('e.record_id = i.record_id').select(1))
+      .orderBy('i.id')
+      .first('i.id');
+    const page = await admin.get(`/admin/inquiries/messages/${message.id}`).expect(200);
+    assert.ok(onceForms(page.text).some((action) => action?.startsWith(`/admin/inquiries/messages/${message.id}/reply`)));
   });
 });

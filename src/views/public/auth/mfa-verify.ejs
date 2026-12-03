@@ -10,7 +10,7 @@
   <%- cms.text('auth.mfa.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text(mode === 'recheck' ? 'auth.mfa.recheck_intro' : 'auth.mfa.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
   <%- include('_error', { error }) %>
-  <form class="form auth__form" method="post" action="/mfa">
+  <form class="form auth__form" method="post" action="/mfa" data-submit-once>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
     <div class="field">

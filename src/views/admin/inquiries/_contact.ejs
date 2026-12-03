@@ -116,7 +116,7 @@
   <% if (c.emails.length) { %>
   <details class="inq-details" id="email"<% if (form === 'email') { %> open<% } %>>
     <summary>Email</summary>
-    <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/email" novalidate>
+    <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/email" novalidate data-submit-once>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <%- include('_errors', { errors: err('email'), fieldIds: { body: 'email-body', to: 'email-to', _form: 'email-body' } }) %>
       <div class="field">
