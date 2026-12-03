@@ -38,19 +38,43 @@ const pageCanvas = {
 };
 
 // Send one file to the worker and wait for the answer with the same id. The File is
-// structured-cloned to the worker (a reference to the same bytes, not a copy).
+// structured-cloned to the worker (a reference to the same bytes, not a copy). A worker
+// that never answers must not hold up every later photo (`chain`) nor leave the form's
+// "Getting the photo ready…" up for good: one that fails to load (a browser without
+// module workers loads the file as a classic script and stops at `export`; nothing is
+// thrown from new Worker) or that dies fires 'error' or 'messageerror', and no answer
+// within WORKER_TIMEOUT_MS counts as the same. Each rejects with workerCode
+// 'worker_failed', so processOne hands this and every later photo to the page canvas.
+const WORKER_TIMEOUT_MS = 60_000;
 function inWorker(file, opts) {
   worker ??= new Worker(new URL('./photo-worker.js', import.meta.url), { type: 'module' });
+  const w = worker;
   const id = ++seq;
   return new Promise((resolve, reject) => {
+    let timer = null;
+    const done = () => {
+      clearTimeout(timer);
+      w.removeEventListener('message', onMessage);
+      w.removeEventListener('error', onError);
+      w.removeEventListener('messageerror', onError);
+    };
     const onMessage = (e) => {
       if (e.data?.id !== id) return;
-      worker.removeEventListener('message', onMessage);
+      done();
       if (e.data.ok) resolve(e.data.result);
       else reject(Object.assign(new Error(e.data.error), { workerCode: e.data.error }));
     };
-    worker.addEventListener('message', onMessage);
-    worker.postMessage({ id, file, ...opts });
+    const onError = (e) => {
+      // Handled here: not reported again as an uncaught error on the page.
+      e?.preventDefault?.();
+      done();
+      reject(Object.assign(new Error('worker_failed'), { workerCode: 'worker_failed' }));
+    };
+    w.addEventListener('message', onMessage);
+    w.addEventListener('error', onError);
+    w.addEventListener('messageerror', onError);
+    timer = setTimeout(onError, WORKER_TIMEOUT_MS);
+    w.postMessage({ id, file, ...opts });
   });
 }
 
@@ -60,7 +84,8 @@ async function processOne(file, opts) {
       return await inWorker(file, opts);
     } catch (err) {
       if (err.workerCode === 'decode_failed') throw new PhotoError('decode_failed');
-      // No OffscreenCanvas (or no module workers): the page does it from now on.
+      // No OffscreenCanvas, no module workers, or a worker that failed or never
+      // answered (inWorker's 'worker_failed'): the page does it from now on.
       workerUsable = false;
       worker?.terminate();
       worker = null;
