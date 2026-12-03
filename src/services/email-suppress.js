@@ -19,8 +19,8 @@
 // an "unsubscribe" reply). Every unsubscribe is audited `email.unsubscribe` with ids only.
 //
 // Who calls it: services/email.js sendEmail (isSuppressed, before every suppressible
-// email); src/routes/site/unsubscribe.js (applyUnsubscribe, from a link or a mail
-// program's one-click POST); src/routes/admin/inquiries-email-prefs.js (Stop news,
+// email except an admin's own quarterly report test); src/routes/site/unsubscribe.js
+// (applyUnsubscribe, from a link or a mail program's one-click POST); src/routes/admin/inquiries-email-prefs.js (Stop news,
 // Record an unsubscribe request, a spoken yes that lifts a stop); the quarterly report's
 // recipient query repeats the same rule in SQL (hashSql).
 //

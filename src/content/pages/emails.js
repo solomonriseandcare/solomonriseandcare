@@ -510,7 +510,7 @@ const DIGEST_LINE_DECLS = [
     key: 'inquiries_heading',
     label: 'Heading above the inquiries waiting for a reply',
     default: 'Inquiries with no reply after {days} working days: {count}',
-    help: '{days} is the reply limit set in Inquiries → Automatic emails; {count} is how many inquiries are listed.',
+    help: '{days} is the reply limit set in Settings → Organization; {count} is how many inquiries are listed.',
   },
   {
     name: 'inquiriesHeadingOne',

@@ -747,7 +747,9 @@ export async function previewEmail(report, name) {
  * A test that went out (sent or logged) records test_sent_at and clears
  * edited_after_test, the two things sendBlockers asks for, but only if the words did not
  * change while it was on its way (the updated_at guard). Audited quarterly_report.test_send.
- * A test counts toward the quarterly_report per-address cap (2 a day).
+ * A test counts toward the quarterly_report per-address cap (2 a day). The suppression
+ * list does not apply to it: a news stop on the admin's own address keeps the real
+ * report from them, not their own test.
  * @returns {Promise<{status: string, cap: string|null}>}
  */
 export async function sendTest(id, { req }) {
@@ -756,7 +758,10 @@ export async function sendTest(id, { req }) {
   const me = await db('users').where({ id: req.user.id }).first('email', 'display_name');
   if (!me?.email) throw new HttpError(409, 'no_address', 'Your account has no email address to send a test to.');
   const data = { ...emailData(report, me.display_name || 'there'), subject: `${await testPrefix()} ${report.subject}` };
-  const out = await deliver({ to: me.email, templateKey: TEMPLATE_KEY, data, related: { type: TEST_RELATED_TYPE, id: report.id } });
+  // ignoreSuppression: the admin's own explicit test goes out even when their address
+  // once stopped news (pressing Stop on an earlier test's link, to check it works);
+  // otherwise every later test would come back 'suppressed' and Send would stay blocked.
+  const out = await deliver({ to: me.email, templateKey: TEMPLATE_KEY, data, related: { type: TEST_RELATED_TYPE, id: report.id }, ignoreSuppression: true });
   // cap (email-mail request): 'per_address' | 'overall' | 'daily' when sendEmail says which.
   if (out.status === 'sent' || out.status === 'logged') {
     await db.transaction(async (trx) => {

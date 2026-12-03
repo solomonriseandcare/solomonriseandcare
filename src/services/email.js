@@ -48,7 +48,7 @@
 //
 // One sendEmail call, in order:
 //   validate the call (sendSchema) → suppression list (news, project updates, automatic
-//   only) → sending caps (services/emailCaps.js; 'capped' returns at once, no log row) →
+//   only; skipped for an admin's own quarterly report test) → sending caps (services/emailCaps.js; 'capped' returns at once, no log row) →
 //   the line after the footer and its headers (unsubscribeFor) → render the text and
 //   HTML (renderEmail) → "mail not ready" check (MAIL_FROM blank → held) → deliver (log
 //   mode, a reserved example address, or SES) → write the email_log row → return the
@@ -134,6 +134,12 @@ const sendSchema = z
       })
       .strict()
       .optional(),
+    // Skip the suppression list for this one email. Only for a signed-in admin's own
+    // explicit test send of a quarterly report (services/quarterly-reports.js sendTest):
+    // an admin who once pressed Stop on a test email must still be able to test the next
+    // one (DECISIONS §136). The email is still capped, rendered, held when mail is not
+    // ready, logged, and carries its unsubscribe line. Never for a send to other people.
+    ignoreSuppression: z.boolean().optional(),
   })
   .strict();
 
@@ -648,10 +654,11 @@ export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
  * @param {{type: string, id: string|number}} [msg.related] what the email is about
  * @param {string|null} [msg.signer]      who signs a reply ({name} in the signature)
  * @param {{projectId?: number|null, userId?: number|null, teamInbox?: boolean}} [msg.unsubscribe]
+ * @param {boolean} [msg.ignoreSuppression] an admin's own quarterly report test only
  * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed'|'capped'|'suppressed'|'held', providerMessageId: string|null, error: string|null, reason: string|null}>}
  */
 export async function sendEmail(msg) {
-  const { to, templateKey, data, related, signer, unsubscribe } = sendSchema.parse(msg);
+  const { to, templateKey, data, related, signer, unsubscribe, ignoreSuppression } = sendSchema.parse(msg);
   const mode = testOverride?.mode ?? config.email.mode;
   const tpl = TEMPLATES_BY_KEY.get(templateKey);
 
@@ -665,8 +672,9 @@ export async function sendEmail(msg) {
   /** Why an email was held (see above); null otherwise. */
   let reason = null;
 
-  // The suppression list (D5): only news, project updates and automatic emails.
-  if (SUPPRESSIBLE_CATEGORIES.includes(tpl.category)) {
+  // The suppression list (D5): only news, project updates and automatic emails; not
+  // for an admin's own quarterly report test (ignoreSuppression, see sendSchema).
+  if (SUPPRESSIBLE_CATEGORIES.includes(tpl.category) && !ignoreSuppression) {
     try {
       if (await isSuppressed({ email: to, category: tpl.category, projectId: unsubscribe?.projectId ?? null })) {
         status = 'suppressed';
