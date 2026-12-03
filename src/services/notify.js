@@ -16,8 +16,9 @@
 //
 // Who calls it: services/crm.js alertStaff (a new inquiry), the field app's Contact us
 // (field help), the university board (a new application) through notifyStaff; the jobs
-// in src/jobs/email.js run sendEntriesNotice (every 15 minutes) and sendWeeklySummary
-// (Mondays 08:00 staff time).
+// in src/jobs/email.js run sendEntriesNotice (every 15 minutes), sendWeeklySummary
+// (Mondays 08:00 staff time) and retryWeeklySummary (hourly at :30: a held or failed
+// summary, the same staff day only).
 //
 // Tables read: users, user_roles, roles, user_preferences (who gets what), settings
 // (the team inbox address), field_reports and media (entries waiting), inquiries and
@@ -342,32 +343,58 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
 /**
  * The Monday summary (job digest.send). Safe to run twice in a week: a person whose
  * summary for this Monday is already in email_log (sent or logged) is skipped; one that
- * failed is tried again by a second run the same day. The job itself runs once a week,
- * so in practice a summary that failed, was held or was capped is not sent later: next
- * Monday's summary (a new related id, the new staff date) lists whatever is still
- * waiting.
- * @param {{now?: Date}} [opts]
- * @returns {Promise<{date: string, sent: number, skipped: number, failed: number}>}
+ * failed is tried again by a second run the same day. A summary that was held (mail not
+ * ready) or failed is sent later the same staff day by the hourly job digest.retry
+ * (retryWeeklySummary below); one that was capped writes no email_log row, so it is not
+ * retried: next Monday's summary (a new related id, the new staff date) lists whatever
+ * is still waiting.
+ * @param {{now?: Date, only?: Set<string>|null}} [opts] only: send to these lower-cased
+ *   addresses alone (retryWeeklySummary); everyone else is skipped
+ * @returns {Promise<{date: string, sent: number, skipped: number, failed: number, held?: number}>}
  */
-export async function sendWeeklySummary({ now = new Date() } = {}) {
+export async function sendWeeklySummary({ now = new Date(), only = null } = {}) {
   const summary = await buildWeeklySummary({ now });
   const related = { type: 'weekly_summary', id: summary.date };
   const out = { date: summary.date, sent: 0, skipped: 0, failed: 0 };
   if (!summary.recipients.length) return out;
   const already = await alreadySent('overdue_digest', related);
   for (const r of summary.recipients) {
-    if (already.has(r.to.toLowerCase())) {
+    if (already.has(r.to.toLowerCase()) || (only && !only.has(r.to.toLowerCase()))) {
       out.skipped += 1;
       continue;
     }
     // One at a time: a handful of staff, and SES's per-second limit is low.
     const res = await sendEmail({ to: r.to, templateKey: 'overdue_digest', data: r.data, related, unsubscribe: staffLine(r.userId) });
     // held (mail not ready) and capped are not counted as sent: only sent and logged
-    // count in alreadySent, so a rerun on the same staff day would try them again (the
-    // weekly schedule itself does not; see above).
+    // count in alreadySent, so a rerun on the same staff day tries them again (for held
+    // and failed ones, digest.retry does; see above).
     if (res.status === 'failed') out.failed += 1;
     else if (res.status === 'held' || res.status === 'capped') out.held = (out.held ?? 0) + 1;
     else out.sent += 1;
   }
   return out;
+}
+
+/**
+ * Today's Monday summary again, for the people whose summary was held (mail not ready:
+ * MAIL_FROM blank, SES sandbox or paused) or failed and who have no sent or logged one
+ * yet (job digest.retry, hourly at :30; DECISIONS §136, "the send resumes when mail is
+ * ready"). Only for today's staff date: the related id of a summary is the staff date it
+ * was due on, so a run the next day finds nothing to retry and never starts a new
+ * summary. The words are built afresh, so the counts are the current ones.
+ * @param {{now?: Date}} [opts]
+ * @returns {Promise<{date: string, sent: number, skipped: number, failed: number, held?: number}>}
+ */
+export async function retryWeeklySummary({ now = new Date() } = {}) {
+  const { crmClock } = await import('./crm.js');
+  const { today } = await crmClock(now);
+  const related = { type: 'weekly_summary', id: today };
+  const done = await alreadySent('overdue_digest', related);
+  const rows = await db('email_log')
+    .where({ template_key: 'overdue_digest', related_type: related.type, related_id: String(related.id) })
+    .whereIn('status', ['held', 'failed'])
+    .distinct(db.raw('lower(to_email::text) as to_email'));
+  const owed = new Set(rows.map((r) => r.to_email).filter((to) => !done.has(to)));
+  if (!owed.size) return { date: today, sent: 0, skipped: 0, failed: 0 };
+  return sendWeeklySummary({ now, only: owed });
 }

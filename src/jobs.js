@@ -10,13 +10,17 @@
 // since the 2026-12 redesign also notify.entries (src/jobs/email.js) and costs.fetch
 // (src/jobs/costs.js); since the final polish also deleted.purge (src/jobs/deleted.js),
 // project_updates.send (src/jobs/project-updates.js) and quarterly_report.send
-// (src/jobs/quarterly-report.js).
+// (src/jobs/quarterly-report.js); since the 2026-12-02 sweep also
+// quarterly_report.sweep (src/jobs/quarterly-report.js) and digest.retry
+// (src/jobs/email.js).
 //
 // The full timetable (staff time is the Staff time zone setting, Pacific/Guadalcanal in
 // production):
-//   every 5 minutes        quarterly_report.send   sweep stuck AI drafts, resume sends
+//   every 5 minutes        quarterly_report.sweep  sweep stuck AI drafts
+//   every 5 minutes        quarterly_report.send   resume reports still Sending
 //   every 15 minutes       notify.entries          "entries to review" email
 //   hourly at :00          invites.expire          Activity row for invites that ran out
+//   hourly at :30          digest.retry            today's held or failed weekly summary
 //   02:00 staff            checkins.generate       the next 60 days of check-ins
 //   03:00 UTC              holidays.refresh        public holidays (production only)
 //   03:30 UTC              deleted.purge           Recently deleted older than 30 days

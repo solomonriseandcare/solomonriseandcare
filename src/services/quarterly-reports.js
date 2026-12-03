@@ -29,7 +29,8 @@
 //     'logged' row counts as done, so nothing is sent twice and nobody is lost.
 //
 // Who calls it: src/routes/admin/inquiries-reports.js (every screen and button) and the
-// 5-minute job src/jobs/quarterly-report.js (sweepStuckDrafts, resumeSending).
+// two 5-minute jobs in src/jobs/quarterly-report.js (quarterly_report.sweep runs
+// sweepStuckDrafts, quarterly_report.send runs resumeSending).
 //
 // Status of a report (quarterly_reports.status):
 //   draft → drafting (an AI call is running) → draft
