@@ -9,6 +9,16 @@
 //     reply settings moved to Settings → Organization (final polish R8; their tests are in
 //     inbox-archive-insights.test.js);
 //   - the 15-minute entries email and the Monday summary.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin (named, so the signature's {name} can be
+// checked), a Website editor and a viewer with signedInCookie(). setSignature() writes
+// the signature settings directly. The SES tests install a stand-in SES client that
+// records each message, or refuses one with the logo attached, so nothing is sent.
+// Why it matters: these are the words strangers and donors receive from SRCA. The
+// signature must be on every email, a reply must be signed by the person who wrote it,
+// and a template edit must be checked for missing tokens (a removed {link} would send an
+// email with no way to act on it).
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,6 +35,7 @@ const { templates } = await import('../../src/content/pages/emails.js');
 const { clearCache: clearContentCache } = await import('../../src/services/cms.js');
 
 let seq = 0;
+// A signed-in staff member plus their CSRF token, read from the session API.
 async function session(roles, displayName = `Emails ${roles[0]} ${++seq}`) {
   const { id, cookie } = await signedInCookie(roles, { displayName });
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -43,12 +54,15 @@ before(async () => {
 });
 after(() => email.setEmailTransportForTests());
 
+// Set the signature and its logo switch directly, and clear the settings cache.
 async function setSignature(text, logo = true) {
   await db('settings').insert({ key: 'email_signature', value: JSON.stringify(text) }).onConflict('key').merge();
   await db('settings').insert({ key: 'email_signature_logo', value: JSON.stringify(logo) }).onConflict('key').merge();
   clearSettingsCache();
 }
 
+// The signature is added by the email service itself, so no template can forget it.
+// after() puts back the default signature for the later describes.
 describe('the signature on every email', () => {
   after(() => setSignature(email.DEFAULT_SIGNATURE, true));
 
@@ -134,6 +148,8 @@ describe('the signature on every email', () => {
   });
 });
 
+// The Automatic emails tab: everyone with crm.view reads it; saving needs
+// website.publish too (D4), and a save that would break a token is held with a message.
 describe('Automatic emails tab', () => {
   test('everyone reads it; viewers get no forms; the list holds every email and the footer', async () => {
     const res = await page(viewer, '/admin/inquiries/emails').expect(200);
@@ -210,6 +226,8 @@ describe('Automatic emails tab', () => {
   });
 });
 
+// The batched staff emails: new entries at most once per 15-minute slot and the Monday
+// summary once a week, each never sent twice for the same period.
 describe('the batched staff emails', () => {
   test('entries to review: one email per 15-minute slot, never twice', async () => {
     const now = new Date();
