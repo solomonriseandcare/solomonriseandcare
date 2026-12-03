@@ -1,3 +1,12 @@
+<%#
+  Included by dashboard/index.ejs for the card of kind 'cost' (admins and View only).
+  c.data is services/costs.js dashboardCost(): { connected, monthToDate, estimate,
+  budget, currency, monthStart, asOf }. Two states: the figures (the UTC month so far,
+  the linear month-end estimate, the $70 budget alert) or "Not connected yet". fmt is
+  src/admin/format.js adminFormat (money in US dollars, dates as "Nov 1"). The icon is
+  an <svg><use> of the page's symbol sheet, hidden from screen readers; the card is a
+  <section> named by its heading (aria-labelledby).
+-%>
 <%# This month's hosting cost (brief §2.2, §2.10): from the daily Cost Explorer copy. %><% const d = c.data ?? {}; %>
 <section class="card dash-card" data-dashboard-card="<%= c.key %>" aria-labelledby="dash-<%= c.key %>-title">
   <h2 class="card__title" id="dash-<%= c.key %>-title"><svg class="card__icon" aria-hidden="true" focusable="false"><use href="#<%= c.icon %>"></use></svg><span class="card__title-text"><%= c.title %></span></h2>

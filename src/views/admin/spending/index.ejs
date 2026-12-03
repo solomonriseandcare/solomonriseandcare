@@ -7,10 +7,18 @@
   Locals: costs, categoryRows, monthsChart, trafficChart, totalViews, pageRows, firstDay,
   money, when, canCheckNow, isAdmin; final polish R33: each category's AWS services
   (costs.current.categories[].services) and costsCsvHref (admins: the Hosting costs CSV).
+  Rendered by src/routes/admin/spending.js (GET /admin/spending; admins and View only).
+  Also: categories (the plain category list), shareRows (share button presses),
+  csrfToken (from the app, for the Check now form), asset() (versioned static URLs).
+  Charts: partials/admin/charts/columns and bar-list draw each chart as bars plus a real
+  <table> (the numbers for screen readers and without CSS); admin/charts.js, a module
+  with no inline code, only adds hover details. The AWS service names come from AWS via
+  the cache; the escaping output tag escapes them like every other value.
 %>
 <%- include('../../partials/admin/page-header', { title: 'Spending & traffic', lede: 'What the website costs to run, and how many times its pages were opened.' }) %>
 
 <div class="spend-grid">
+<%# Card 1: this month's cost. Three states (connected, not_connected, off), then Check now, the CSV link and the freshness notes. -%>
   <section class="card data-card spend-cost" aria-labelledby="spend-cost-title">
     <h2 id="spend-cost-title" class="card__title data-card__title">Hosting cost this month (AWS)</h2>
     <% if (costs.state === 'connected') { %>
@@ -20,6 +28,7 @@
       <p class="notice notice--warning"><span aria-hidden="true">⚠</span> On track to pass the <%= money(costs.budget).replace('.00', '') %> budget this month.</p>
       <% } %>
       <%- include('../../partials/admin/charts/bar-list', { rows: categoryRows, caption: `Cost by category, ${costs.current.label}`, labelHead: 'Category', valueHead: 'Cost' }) %>
+<%# Each category opens (a native <details>, no script) to its AWS services and amounts (R33). -%>
       <% const withServices = costs.current.categories.filter((c) => c.services.length); %>
       <% if (withServices.length) { %>
       <div class="spend-services">
@@ -50,6 +59,7 @@
       <p class="data-big spend-cost__state">Not connected yet</p>
       <p>Cost Explorer is switched off on this server, so it never asks AWS. It is on in production.</p>
     <% } %>
+<%# Check now: admins only, and only while the hourly and 20-hour gates allow it (costs.js checkNow). A plain POST form with the CSRF token. -%>
     <% if (canCheckNow) { %>
     <form method="post" action="/admin/spending/check" class="spend-check">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -70,6 +80,7 @@
     <% } %>
   </section>
 
+<%# Card 2: the last six UTC months as columns (only once connected). -%>
   <section class="card data-card" aria-labelledby="spend-months-title">
     <h2 id="spend-months-title" class="card__title data-card__title">Cost by month</h2>
     <% if (costs.state === 'connected') { %>
@@ -79,6 +90,7 @@
     <% } %>
   </section>
 
+<%# Card 3: page views per day for 30 days, counted by the site (services/pageViews.js). -%>
   <section class="card data-card" aria-labelledby="spend-traffic-title">
     <h2 id="spend-traffic-title" class="card__title data-card__title">Website page views, last 30 days</h2>
     <p class="data-big"><%= totalViews.toLocaleString('en-US') %></p>
@@ -90,6 +102,7 @@
     <p class="field__help">Counted by the site itself: no cookies, nothing about who visited. Search engines and signed-in staff aren’t counted, so the figures are approximate.</p>
   </section>
 
+<%# Card 4: the ten most-viewed pages, then (only when any were pressed) the share buttons. -%>
   <section class="card data-card" aria-labelledby="spend-pages-title">
     <h2 id="spend-pages-title" class="card__title data-card__title">Most-viewed pages, last 30 days</h2>
     <% if (pageRows.length) { %>

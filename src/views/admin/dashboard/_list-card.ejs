@@ -2,6 +2,13 @@
   A Dashboard card with a short list: Inquiries, Field entries to review, Check-ins
   overdue (final polish R34; the University board card went with its Applications
   page), Team (field app help) and Latest website changes.
+  Included by dashboard/index.ejs for every card of kind 'list'. Locals: c (the card:
+  key, title, icon, wide, more, state, data) and fmt (src/admin/format.js: when, date).
+  c.data is the card's loader result from services/dashboard.js: { count, items }.
+  The pill next to the title repeats the count. For entries the pill shows a bare
+  number, so screen readers get "N waiting" instead (aria-hidden + visually-hidden).
+  Each item is a link to the thing itself; avatars, dots and thumbnails are decoration
+  (aria-hidden or alt="") because the link text already names the item.
 %><%
   const d = c.data ?? {};
   const items = d.items ?? [];
@@ -26,6 +33,7 @@
 <section class="card dash-card<%= c.wide ? ' dash-card--wide' : '' %>" data-dashboard-card="<%= c.key %>" aria-labelledby="dash-<%= c.key %>-title">
   <h2 class="card__title" id="dash-<%= c.key %>-title"><svg class="card__icon" aria-hidden="true" focusable="false"><use href="#<%= c.icon %>"></use></svg><span class="card__title-text"><%= c.title %></span><% if (pill) { %><span class="badge badge--new"><% if (pillWords) { %><span aria-hidden="true"><%= pill %></span><span class="visually-hidden"><%= pillWords %></span><% } else { %><%= pill %><% } %></span><% } %></h2>
   <% if (c.state === 'ok') { %>
+<%# One row layout per card key; the error state draws nothing here (_card-foot says it). -%>
     <% if (items.length) { %>
     <ul class="item-list">
       <% for (const it of items) { %>
