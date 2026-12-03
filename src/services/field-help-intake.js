@@ -196,7 +196,10 @@ export const HELP_EMAIL_GAP_MINUTES = 15;
 /**
  * True when staff were emailed about another message from this sender inside the gap.
  * email_log.related_id is text, so the join casts the message id. Any logged email
- * counts, a failed one included.
+ * with related type field_help counts, a failed one included, and so does a staff
+ * reply TO the sender (services/field-help.js logs field_help_reply under the same
+ * related type and id): the template is not checked, so a follow-up sent within 15
+ * minutes of a staff reply is not emailed to staff.
  */
 async function emailedAboutSenderRecently(id, userId) {
   const row = await db('email_log as e')
