@@ -14,6 +14,19 @@
                  report sent back for fixing, if any, belongs to milestoneId
     linkForm     see _new-link.ejs
   Report forms are multipart, so the CSRF token rides in the action address.
+
+  Route: GET /get-involved/universities/my/:token (src/routes/site/universities.js).
+  The token in the address is the only key: the server stores only its hash, finds the
+  application by it (findByToken), and answers private, no-store and noindex so no
+  cache or search engine keeps the page. An unknown, replaced or expired link (90
+  days) gets portal/invalid.ejs with status 410 instead.
+
+  The badge maps below only choose a colour class; the status words themselves are
+  CMS blocks (universities.portal.status.*), so meaning never rests on colour.
+  A milestone's report form shows only while that milestone takes a report
+  (m.canReport, decided by services/portal.js reportState()). A report sent back for
+  fixing returns its text and messages to the same milestone's form (rf.milestoneId);
+  files can't be handed back to a browser and must be chosen again.
 -%>
 <%
   const a = application;

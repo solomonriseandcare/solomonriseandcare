@@ -1,5 +1,23 @@
 <%#
   Public layout: skip link, top bar (§6.1), the page, footer (§6.2).
+
+  Who uses it: res.renderPage() in src/app.js wraps every public view in this file
+  unless the route asks for another layout ('admin', 'bare' or none). That covers the
+  fixed pages of src/routes/public.js (Home, About, Our impact, Reports, Contact, Get
+  involved, Donate, Universities, Share, Privacy, Accessibility), the record pages
+  (/our-work/:pillar, /projects/:slug, /our-businesses/:slug), the University
+  application form and applicant portal (src/routes/site/universities.js) and the
+  public error page (src/middleware/errors.js, outside /admin).
+
+  How a page is built: renderPage renders the view first, so `body` is finished HTML
+  by the time this file runs. That order matters twice: the view's own locals (title,
+  styles, scripts, bodyClass) are already known, and cms.draftsShown() at the foot can
+  count the drafts the view printed.
+
+  Caching is decided in renderPage, not here: a visitor's page is no-cache (§16),
+  and a signed-in person's page, or one that printed a CSRF token (the inquiry
+  form), is private, no-store.
+
   Receives `body` (the rendered view) plus every local the view got. Optional locals:
     title        page name for the browser tab, already read from the CMS
     description  meta description, already read from the CMS
@@ -13,6 +31,9 @@
   The CSP (§15) forbids inline code and style attributes: pages pass data in
   <script type="application/json"> and style with classes.
 -%>
+<%# The tab title: the page's name put through the editable pattern
+    global.meta.title_pattern (by default "{name} · Solomon Rise & Care Association"),
+    or the organisation's full name alone on a page with no title. -%>
 <%
   const tabTitle = locals.title
     ? cms.value('global.meta.title_pattern', { vars: { name: locals.title } })
@@ -52,6 +73,9 @@
   <script type="module" src="<%= asset('/js/site/nav.js') %>"></script>
   <%# The footer's share buttons (final polish R41): Copy link, the share sheet, the windows. -%>
   <script type="module" src="<%= asset('/js/site/share.js') %>"></script>
+<%# Every script is an external ES module (the CSP allows no inline code). Modules are
+    deferred, so none of them blocks the first paint; asset() adds the ?v= content hash
+    that lets the browser cache the file for a year. -%>
 <% for (const src of locals.scripts ?? []) { -%>
   <script type="module" src="<%= asset(src) %>"></script>
 <% } -%>
@@ -60,6 +84,9 @@
   <%- cms.text('global.skip_link', { tag: 'a', attrs: { class: 'skip-link', href: '#main' } }) %>
   <%- include('../partials/public/topbar') %>
   <main id="main" tabindex="-1">
+<%# The one-time message after a form post (post/redirect/get): renderPage took it out of
+    the session, so a reload does not show it again. role="status" lets a screen reader
+    announce it without moving focus; data-cms-key marks a message that is a CMS block. -%>
 <% if (locals.flash) { -%>
     <div class="flash flash--<%= flash.type %>" role="status"<% if (flash.key) { %> data-cms-key="<%= flash.key %>"<% } %>><%= flash.message %></div>
 <% } -%>

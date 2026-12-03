@@ -2,7 +2,16 @@
     self-sustaining (v_business_figures, each with its as-of date or "Not reported yet"),
     start date, stage, photos and stories. The route only finds published, visible
     profiles. The name, description and photo are the business profile's own published
-    text (data-cms-source "business"); every fixed word is a CMS block. -%>
+    text (data-cms-source "business"); every fixed word is a CMS block.
+
+    Route: GET /our-businesses/:slug (src/routes/public.js). loadBusinesses({ slug })
+    returns only a published profile of a published project, following the example
+    rule; anything else gets the 404 page. Locals: business (with employees and
+    selfSustaining from v_business_figures, startedText, stage, project, helpHref),
+    photos (loadPhotos() of the business's project, its own photo first), stories
+    (that project's public stories), bannerPhoto/bannerImageKey (recordBanner()).
+    Staff edit this page's text in Admin → Projects → a project → Business profile
+    (admin/businesses/edit.ejs); the numbers come only from approved field entries. -%>
 <section class="page-hero surface-dark<%= bannerPhoto || bannerImageKey ? ' page-hero--photo' : '' %>">
   <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">

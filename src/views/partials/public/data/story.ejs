@@ -6,6 +6,12 @@
     story        a loadStories() item (src/routes/public.js)
     showProject  true where stories from several projects mix (Our impact, Our work):
                  adds a link to the story's project
+  Included by public/impact.ejs, public/our-work.ejs and public/business.ejs.
+
+  Privacy: the body is plain text as typed, split into paragraphs on blank lines by
+  loadStories() and escaped here, so a story can never carry markup. Withdrawing the
+  consent takes the story off at the next page view, because the gate is checked in
+  the query every time, not stored on the story.
 -%>
 <article class="content-card story"<%- cms.source('story', story.id) %>>
   <div class="content-card__body">

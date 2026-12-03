@@ -1,6 +1,12 @@
 <%# Staff sign-in (§6.3, §10.10). Every word comes from src/content/pages/auth.js.
     The autocomplete hints let password managers fill and save credentials, and nothing
-    blocks pasting (§15 "allow paste and password managers"). %>
+    blocks pasting (§15 "allow paste and password managers").
+    Route: GET /login (src/routes/auth.js), bare layout. POST /login is rate limited;
+    a wrong email or password gets one shared message (401) so the page never says
+    which accounts exist. `next` is where to go after signing in: it is checked by
+    safeNext() to be a same-site path before it is printed here, so the hidden field
+    can't send anyone to another site. After the password, staff who need MFA go on to
+    /mfa; the session is only complete after the code. %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.login.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.login.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>

@@ -4,6 +4,11 @@
   copyright line and the map credit. Every word is a CMS block
   (src/content/pages/global.js, share.js); the year is the only value filled in here (§8.1).
   Contact keeps the same place on every page (WCAG 3.2.6, §16).
+
+  Included by layouts/public.ejs after <main>. Locals it reads: cms, siteNav (the
+  footer link list), currentPath (aria-current) and, through cms.accountLink(), the
+  signed-in user, so the last link says "Staff sign in", "Admin" or "Field app".
+  The copyright year is the server's current year (new Date(), the server's clock).
 -%>
 <%
   // Addresses live in src/content/siteNav.js (DECISIONS §59), shared with the website editor.

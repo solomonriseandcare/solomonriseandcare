@@ -12,6 +12,13 @@
   Accountability too; reports.css adds the rest. The separators between the meta parts
   are drawn by CSS, so the page has no visible punctuation outside the CMS. Titles,
   periods and descriptions are plain text, escaped.
+  Included by public/reports.ejs and public/accountability.ejs.
+
+  "Not on the website" shows only in the Website editor (editMode), where documents
+  not yet published are listed too so they can be found; visitors only ever get
+  published documents whose PDF is publicly usable (documentRows() in
+  src/services/public-documents.js). The fixed English of that badge is editor chrome,
+  like the CMS's own "Draft" badges, so it is not a CMS block.
 -%>
 <li class="doc-list__item doc-item<%= locals.featured ? ' doc-item--featured' : '' %>"<%- cms.source('document', d.id) %>>
   <a class="doc-list__link doc-item__link" href="<%= d.href %>"><span class="doc-item__title"><%= d.title %></span> <%- cms.text('reports.item.file', { attrs: { class: 'doc-item__file' }, vars: { size: d.sizeText } }) %></a>

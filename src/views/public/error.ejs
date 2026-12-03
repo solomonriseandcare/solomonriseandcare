@@ -1,6 +1,23 @@
 <%# Error page rendered by src/middleware/errors.js. Owned by the public-site engineer.
     Every visible word comes from the CMS (src/content/pages/errors.js); `kind` picks
-    the pair of texts, and the reference is the request id staff can find in the logs. %>
+    the pair of texts, and the reference is the request id staff can find in the logs.
+
+    Who renders it: the error handler, for any request that wants HTML, with the status
+    already set. Layout: 'admin' for a signed-in person under /admin, else 'public'. If
+    rendering this page fails too, errors.js falls back to plain text, so an error can
+    never loop.
+    Locals:
+      kind       'not_found' (404), 'forbidden' (401/403), 'too_many' (429),
+                 'form_expired' (a refused CSRF token) or 'generic' (anything else)
+      requestId  shown only for 'generic', the case staff need to look up
+      backHref   for 'form_expired': the same-site page the form came from (errors.js
+                 checks the Referer), so the visitor can reload it and try again
+      isAdmin    inside the admin layout; adminHome is the person's own start page.
+                 A signed-in account without the admin (field staff) also lands in
+                 the admin layout under /admin, and then has no adminHome, so the
+                 button falls back to /admin.
+    No details of the error itself are ever shown: the message, the stack and the SQL
+    stay in the server log under the same request id. %>
 <section class="error-page">
   <%- cms.text(`errors.${kind}.title`, { tag: 'h1' }) %>
   <%- cms.text(`errors.${kind}.body`, { tag: 'p' }) %>

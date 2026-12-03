@@ -1,5 +1,10 @@
 <%# A share button's icon (final polish R41): local, decorative (the platform's name is
-    the button's visible text), drawn in currentColor. Locals: name. -%>
+    the button's visible text), drawn in currentColor. Locals: name.
+    Included by footer-share.ejs and public/share.ejs. The paths are drawn here rather
+    than loaded from the platforms, so no request ever goes to a social network until
+    the visitor clicks. aria-hidden and focusable="false" keep the icon out of the
+    accessibility tree and the Tab order (old Edge and IE focused SVGs). Any name not
+    listed (Copy link) gets the chain-link icon. -%>
 <svg class="share__icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><%
 switch (name) {
   case 'facebook': %><path fill="currentColor" d="M13.5 21v-7.6h2.6l.4-3h-3V8.5c0-.9.3-1.5 1.5-1.5h1.6V4.3A21 21 0 0 0 14.3 4c-2.3 0-3.9 1.4-3.9 4v2.4H7.8v3h2.6V21z"/><% break;

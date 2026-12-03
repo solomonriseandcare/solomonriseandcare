@@ -1,5 +1,8 @@
 <%# An unknown, used or expired invite link. One message for all three, so the page
-    does not reveal which links ever existed. %>
+    does not reveal which links ever existed.
+    Rendered by src/routes/auth.js (renderInviteInvalid) for GET or POST /invite/:token
+    with status 410, in the bare layout; also when an invite is used up in another tab
+    between the two reads of the POST. %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.invite_invalid.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.invite_invalid.body', { tag: 'p' }) %>

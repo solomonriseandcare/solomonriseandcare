@@ -8,6 +8,25 @@
   Locals: project, canEdit, business, figures, values {name, whatItDoes, photoMediaId},
   details {stage, startedOn}, errors, detailErrors, stages, photos [{id, label}],
   versions, day(), canPublish, expectedUpdatedAt, base.
+
+  Route: GET /admin/projects/:id/business (src/routes/admin/businesses.js, renderBusiness),
+  admin layout. Who may do what (§4): projects.view sees the page read-only;
+  projects.edit gets the forms (canEdit); website.publish adds Publish and "Take off
+  the website" (canPublish). A project in Recently deleted is read-only for everyone
+  (projectDeleted; canEdit and canPublish are false).
+
+  The three forms and where they post (all with a hidden _csrf field):
+    base/details   stage and start date, live at once;
+    base           name, description, photo: action=save keeps a draft, action=publish
+                   makes it the version the public page shows;
+    base/discard   throws the unpublished draft away (asks first through the admin's
+                   confirm dialog).
+  expectedUpdatedAt guards against lost updates: if someone else saved the profile
+  since this page was drawn, the save is refused instead of overwriting their work.
+  A refused form is drawn again with status 422 and its messages; each field's error
+  is tied to it with aria-describedby and aria-invalid.
+  day() formats a calendar day in UTC so it never shifts by a day with the server's
+  time zone.
 %><%
   const err = (name) => errors[name];
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');

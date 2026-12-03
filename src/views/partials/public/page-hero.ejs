@@ -12,6 +12,15 @@
              fades into it with no edge
   The introduction is empty by default. Visitors then see the heading alone; in the
   editor the empty line stays, outlined, so it can be clicked and filled in.
+
+  Included by most fixed pages (about, impact, accountability, reports, contact,
+  donate, get-involved, universities, share, privacy, accessibility) and by
+  our-work.ejs. The project,
+  business, application and portal pages draw their own banner because their heading
+  is a record's name with extra lines around it. The heading is always the page's one
+  <h1>; when the page has neither a title block nor a record heading no <h1> is drawn,
+  which only happens on a misconfigured page (src/routes/public.js logs missing keys
+  at boot).
 -%>
 <%
   const h = locals.hero ?? {};

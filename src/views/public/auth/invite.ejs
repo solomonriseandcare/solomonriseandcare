@@ -1,6 +1,13 @@
 <%# Accepting an invite (§9.11): name and password; MFA set-up follows on /mfa.
     The email is shown as a read-only field with autocomplete="username" so password
-    managers save the new password against the right account. %>
+    managers save the new password against the right account.
+    Route: GET /invite/:token shows it for an open invite; POST /invite/:token (rate
+    limited) checks the name, that both passwords match and the password rules
+    (users.passwordProblem: long enough, not too long, not a common password or the
+    email's own name), then
+    creates the account and sends the person to /mfa when their role needs MFA.
+    A refused post comes back with status 400 and one error; only the field it is
+    about is marked aria-invalid. The passwords are never sent back into the page. %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.invite.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.invite.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>

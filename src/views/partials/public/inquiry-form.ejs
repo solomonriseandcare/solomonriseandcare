@@ -1,6 +1,7 @@
 <%#
-  The one shared inquiry form (§6.3), used on Contact, Get involved, Donate and the
-  University project board. Include it inside the page's own form section (the page
+  The one shared inquiry form (§6.3), used on Contact, Get involved and Donate (the
+  University project board's copy left that page on 2026-12-01; universities now write
+  through Get involved). Include it inside the page's own form section (the page
   owns the heading above it), with an unescaped include:
 
     include('../partials/public/inquiry-form', { inquiryType: 'donor' })
@@ -9,7 +10,9 @@
                   volunteer_mentor. Without it the form uses ?type=, then Donor. Routes
                   pass it as a page local (src/routes/public.js `extra`).
   formMode        'standard' (default), 'open', 'donate' or 'contact' (see the top of
-                  src/routes/site/inquiries.js); also a page local:
+                  src/routes/site/inquiries.js); also a page local. No page uses
+                  'standard' today: it is the fallback for a page that sets no mode
+                  (the kind of inquiry preset, with "Change" to pick another):
                     contact name, email, an optional phone, country, the message
                             and consent only: no kind of inquiry, organization,
                             areas, support, giving range, project or newsletter;
@@ -29,6 +32,21 @@
   public/js/site/forms.js then hides the fields the chosen kind of inquiry doesn't
   ask for and checks the answers before sending. Every word is a CMS block
   (src/content/pages/forms.js) or a database row marked with data-cms-source (§8.1).
+
+  What happens on submit (POST /inquiries, src/routes/site/inquiries.js):
+    CSRF check (the hidden _csrf) → rate limits → validation against form_mode (the
+    server checks what this visitor was shown, not what the browser claims) → §15 spam
+    rules (the honeypot box and the signed time stamp below) → services/crm.js
+    receiveInquiry() in one transaction (find or make the contact by email, store the
+    inquiry, its areas of work and support types) → after commit, the automatic
+    thank-you email and the team alert → 303 back to source_page with a flash.
+  A refused answer comes back once through the session (values and message names), so
+  a reload never re-sends the form. Spam gets the same thank-you, stored flagged.
+  Printing the CSRF token makes renderPage send this page private, no-store.
+
+  Privacy: the consent box is required, and the newsletter and project-update boxes
+  start unticked (single opt-in, recorded with the inquiry). An example project can
+  never be followed (followable leaves it out).
 -%>
 <%
   const f = locals.inquiryForm;
@@ -94,6 +112,9 @@
       messages: Object.fromEntries(errorNames.map((n) => [n, { key: `forms.inquiry.errors.${n}`, text: cms.value(`forms.inquiry.errors.${n}`) }])),
     };
 -%>
+<%# The error summary sits first in the form, hidden while empty. After a refused post
+    it lists every message as a link to its field (targetOf); forms.js moves focus to
+    it after a refused send in the browser, and role="alert" announces it. -%>
 <form id="inquiry-form" class="form inquiry-form inquiry-form--<%= mode %>" method="post" action="<%= f.action %>" data-inquiry-form<% if (donate) { %> aria-label="<%= cms.value('donate.form.label') %>"<% } %>>
   <div class="notice notice--error inquiry-form__errors" id="inquiry-errors" role="alert" tabindex="-1" data-error-summary<%- errorFields.length ? ' aria-labelledby="inquiry-errors-title"' : ' hidden' %>>
 <% if (errorFields.length) { -%>
@@ -106,6 +127,10 @@
 <% } -%>
   </div>
 
+<%# Hidden fields: the CSRF token; the page the form was on (where the answer redirects;
+    the server accepts only a same-site path, so the redirect can never leave the
+    site); the signed time stamp for §15's
+    3-second rule; and the mode, so the server validates what this visitor saw. -%>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <input type="hidden" name="source_page" value="<%= f.sourcePage %>">
   <input type="hidden" name="<%= f.timestampField %>" value="<%= f.stamp %>">
@@ -198,6 +223,9 @@
     </select>
   </div>
 <% } else { -%>
+<%# Standard and Donate: the kind of inquiry starts on the page's preset (Donate: donor)
+    and sits closed in a native <details>, "I'm getting in touch as: Donor · Change";
+    it opens by itself when the answer about it was refused. -%>
   <details class="inquiry-type" data-type-picker<%= errs.type ? ' open' : '' %>>
     <summary class="inquiry-type__summary">
       <%- cms.text('forms.inquiry.type_label') %>
@@ -238,6 +266,10 @@
     <input class="control" id="inq-phone" name="phone" type="tel" autocomplete="tel" maxlength="<%= f.limits.phone %>" value="<%= v.phone ?? '' %>"<%- describedBy('phone', true) %><%- invalid('phone') %>>
   </div>
 
+<%# Conditional fields: data-show-for and data-required-for list the kinds of inquiry
+    that show or require each one (INQUIRY_FIELD_RULES in services/crm.js). The server
+    applies the same rules, so hiding a field in the browser never changes what is
+    checked. -%>
 <% if (asks) { -%>
   <div class="field"<%- conditional('organization') %>>
     <label class="field__label" for="inq-organization"><%- cms.text('forms.inquiry.organization') %> <%- requiredFor('organization') %></label>
@@ -388,6 +420,7 @@
     <%- cms.text('forms.inquiry.submit', { tag: 'button', attrs: { type: 'submit', class: 'button button--primary' } }) %>
   </div>
 </form>
+<%# The form's rules, limits and CMS messages for forms.js, as JSON (no inline code). -%>
 <script type="application/json" id="inquiry-form-config"><%- jsonForScript(config) %></script>
 <%# forms.js loads after the first paint (LE C.1 #16, docs/PERFORMANCE.md): this small
     module runs once the stylesheets have arrived, then asks for forms.js. -%>

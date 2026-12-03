@@ -12,6 +12,11 @@
   that is once the CSS has arrived, so the heading paints first on the dark banner and
   the photo appears behind it a little later. The starting photos come as 640, 960
   and 1400 px WebP copies (cms.img, scripts/make-hero-variants.mjs) at full width.
+
+  A record's photo (first branch) is a /media/:id address, which answers only while
+  the picture is publicly usable (consent in force, approved), so a withdrawn consent
+  removes it here too. cms.framed() adds the editor's chosen framing point as classes
+  (DECISIONS §62) because the CSP allows no style attribute.
 -%>
 <% if (locals.photo?.src) { -%>
   <div class="page-hero__bg" aria-hidden="true"><img class="<%= cms.framed(photo.mediaId, 'page-hero__bg-img') %>" src="<%= photo.src %>" alt=""<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async"<% if (photo.mediaId) { %><%- cms.source('media', photo.mediaId) %><% } %>></div>

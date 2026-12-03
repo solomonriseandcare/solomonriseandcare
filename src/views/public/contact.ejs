@@ -1,8 +1,14 @@
 <%# Contact (§6.3): the named contact people (an editable list, a placeholder until SRCA
-    names them, §8.8), the office details and email, and the shared inquiry form with
-    the type chosen by the visitor (default "Other"; the form reads ?type= and
-    ?project= itself, src/routes/site/inquiries.js). #message-form is the form's address for
-    links such as Get involved → "Volunteer or mentor".
+    names them, §8.8), the office details and email, and the shared inquiry form in its
+    'contact' mode (set by the route): a plain message with no kind of inquiry to
+    choose. It is filed in the CRM under "Other" (a hidden field), and asks nothing
+    about money, areas of work or projects (user request, 2026-12-01;
+    src/routes/site/inquiries.js). #message-form is the form's address for links.
+
+    Route: GET /contact (src/routes/public.js PAGES, extra { formMode: 'contact' }). The
+    form's own locals (res.locals.inquiryForm) are prepared for every public GET by
+    src/routes/site/inquiries.js. The form posts to POST /inquiries, which redirects
+    back here with a thank-you flash (or with the answers and messages to fix).
 
     The email is the footer's block, so it is set once. As in the footer, it becomes a
     mailto: link only once the owner has typed something shaped like an address. -%>

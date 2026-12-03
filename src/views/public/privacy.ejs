@@ -1,6 +1,10 @@
 <%# Privacy policy (§6.3, §14, §15): editable formatted text seeded from the "Policy
     text" section of docs/PRIVACY_POLICY.md, with the "Draft for SRCA review" notice
-    above it until the owner clears that block. -%>
+    above it until the owner clears that block.
+    Route: GET /privacy (src/routes/public.js PAGES). The body is formatted CMS text,
+    sanitised by cms.rich, so the owner can update the policy without a developer. The
+    notice shows while its block holds any text; in the editor it always shows so it
+    can be cleared or restored. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section">

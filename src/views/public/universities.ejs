@@ -4,7 +4,14 @@
     "University" is one of the kinds of inquiry, or Contact. Problems and teams are records (Admin → University board), so they
     carry data-cms-source; every word around them is a block in
     src/content/pages/universities.js (§8.1). `universityBoard` comes from the page's
-    load in src/routes/public.js; null (a database hiccup) shows the empty state. -%>
+    load in src/routes/public.js; null (a database hiccup) shows the empty state.
+
+    Route: GET /get-involved/universities (src/routes/public.js PAGES; publicBoard() in
+    src/services/portal.js). Only problems still taking applications are listed
+    (status open and before their closing time; drafts, closed and archived problems
+    never), sorted by closing date, each linking to its application form at
+    /get-involved/universities/apply/<slug>. Funded teams show their team, university,
+    problem and milestone progress, never the lead contact's name or email. -%>
 <%
   const board = locals.universityBoard ?? { problems: [], funded: [] };
 -%>
@@ -17,6 +24,9 @@
     <%- cms.text('universities.problems.empty', { tag: 'p' }) %>
 <% } else { -%>
     <div class="card-grid">
+<%# One card per open problem. Both the title and the button lead to the form; the
+    button is described by the title (aria-describedby) so a list of links reads
+    "Apply, {problem}" rather than several bare "Apply" links. -%>
 <% for (const p of board.problems) { const titleId = `problem-title-${p.id}`; -%>
       <article class="content-card"<%- cms.source('open_problem', p.id) %>>
         <div class="content-card__body">

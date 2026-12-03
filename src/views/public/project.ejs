@@ -12,12 +12,32 @@
     data-cms-source "project"; every fixed word is a CMS block
     (src/content/pages/project.js). Without JavaScript the photos scroll sideways and
     the map is left blank; public/js/site/photo-slider.js adds the arrows and the count,
-    public/js/site/static-map.js draws the map. -%>
+    public/js/site/static-map.js draws the map.
+
+    Route: GET /projects/:slug (src/routes/public.js). The slug is checked against the
+    slug pattern, then loadProjects({ slug }) finds it only if it is published (so never
+    a draft or a project in Recently deleted) and, for an example project, only while an
+    example switch admits it; anything else gets the editable 404 page. Locals:
+      project       a toProject() item (name, summary, tags, progress, publicLat/Lon,
+                    helpHref, isExample, dataIsExample)
+      results       projectResults(): the project's approved public figures
+      photos        loadPhotos(): publicly usable photos from approved entries (12 at
+                    most), the cover first
+      updates       loadUpdates(): approved field updates (24 at most), newest first,
+                    without the field worker's note
+      bannerPhoto / bannerImageKey   recordBanner(): the cover at full size, else the
+                    pillar page's banner
+    Privacy: the map marks publicLat/publicLon, the project's public point rounded to
+    2 decimals (about 1 km, §2.7). The exact point and the address are staff-only and
+    never selected for this page. -%>
 <%
   const p = project;
   const hasMap = p.publicLat != null && p.publicLon != null;
   const editing = cms.mode === 'edit';
 -%>
+<%# The banner: the project's own name and summary (its published version) over its
+    cover photo, then its tags and "Help with this project" (to /get-involved with the
+    project chosen; left out for an example project on the live site). -%>
 <section class="page-hero surface-dark<%= bannerPhoto || bannerImageKey ? ' page-hero--photo' : '' %>">
   <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">
@@ -44,6 +64,12 @@
 <section class="section section--sand project-dash-section">
   <div class="wrap project-dash<%= photos.length ? '' : ' project-dash--no-photos' %>">
 
+<%# The dashboard: up to four cards in a grid (site.css "Project page dashboard").
+    Without photos the grid drops the photo column (project-dash--no-photos). -%>
+<%# Photos: a horizontal scroll-snap list. The list itself is focusable (tabindex="0")
+    so keyboard users can scroll it with the arrow keys; the count ("1 of 5") is a
+    polite live region that photo-slider.js updates from data-template. The srcset
+    offers the full-size file for the large slot, the thumbnail elsewhere. -%>
 <% if (photos.length) { -%>
     <section class="dash-card project-dash__photos" aria-labelledby="project-photos-heading" data-slider>
       <div class="dash-card__head">
@@ -86,6 +112,8 @@
     </section>
 <% } -%>
 
+<%# Results: the project's approved public figures, number first. Staff see the
+    "Where does this number come from?" link (showSources, §9.7); visitors never do. -%>
     <section class="dash-card project-dash__results" aria-labelledby="project-results-heading">
       <%- cms.text('project.results.heading', { tag: 'h2', attrs: { id: 'project-results-heading', class: 'dash-card__title' } }) %>
 <% if (results.length) { -%>
@@ -168,6 +196,9 @@
   </div>
 </section>
 <% } -%>
+<%# The page's scripts, only when they have something to do: the map script when there
+    is a public point, the slider script when there is more than one photo or any
+    update to scroll through. -%>
 <% if (hasMap) { -%>
 <script type="module" src="<%= asset('/js/site/static-map.js') %>"></script>
 <% } -%>

@@ -4,6 +4,8 @@
   starts one automatically when a project is a small business, so the way forward is
   to change the kind of project, not to make a profile here.
   Locals: project.
+  Route: GET /admin/projects/:id/business (src/routes/admin/businesses.js) with status
+  404 when the project has no business profile; admin layout; projects.view.
 %>
 <%- include('../projects/_head', { head: { title: 'This project is not a business', back: { href: `/admin/projects/${project.id}`, label: project.name } } }) %>
 <section class="admin-section" aria-label="This project is not a business">

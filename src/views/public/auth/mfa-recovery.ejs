@@ -1,4 +1,7 @@
-<%# Signing in (or re-checking) with a single-use recovery code instead of the phone. %>
+<%# Signing in (or re-checking) with a single-use recovery code instead of the phone.
+    Route: GET /mfa/recovery (src/routes/auth.js), bare layout; POST /mfa/recovery is
+    rate limited and uses up the code it accepts. The back link returns to the code
+    page with the same `next`, which was already checked as a same-site path. %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.mfa_recovery.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.mfa_recovery.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
