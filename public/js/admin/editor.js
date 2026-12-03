@@ -867,11 +867,11 @@ class BlockEditor {
     const dests = DATA.destinations ?? [];
     const mode = /^mailto:/i.test(href) ? 'email' : /^(https?:|tel:)/i.test(href) ? 'web' : 'page';
     const name = uid('dest');
-    const pageSel = h('select', { id: `${id}-page`, disabled: this.readOnly }, dests.map((d) => h('option', { value: d.path, text: d.label })));
+    const pageSel = h('select', { id: `${id}-page`, 'aria-label': 'Page', disabled: this.readOnly }, dests.map((d) => h('option', { value: d.path, text: d.label })));
     if (mode === 'page' && href && !dests.some((d) => d.path === href)) pageSel.prepend(h('option', { value: href, text: `This address: ${href}` }));
     pageSel.value = mode === 'page' ? href || dests[0]?.path || '' : dests[0]?.path ?? '';
-    const web = h('input', { type: 'url', id: `${id}-web`, placeholder: 'https://', readonly: this.readOnly, value: mode === 'web' ? href : '' });
-    const email = h('input', { type: 'email', id: `${id}-email`, readonly: this.readOnly, value: mode === 'email' ? href.replace(/^mailto:/i, '') : '' });
+    const web = h('input', { type: 'url', id: `${id}-web`, 'aria-label': 'Web address', placeholder: 'https://', readonly: this.readOnly, value: mode === 'web' ? href : '' });
+    const email = h('input', { type: 'email', id: `${id}-email`, 'aria-label': 'Email address', readonly: this.readOnly, value: mode === 'email' ? href.replace(/^mailto:/i, '') : '' });
     const error = h('p', { class: 'field__error', role: 'alert', hidden: true });
     const radios = ['page', 'web', 'email'].map((m) => h('input', { type: 'radio', name, id: `${id}-r-${m}`, value: m, checked: m === mode, disabled: this.readOnly }));
     const parts = { page: pageSel, web, email };
@@ -914,9 +914,11 @@ class BlockEditor {
         'fieldset',
         { class: 'fieldset editor-dest' },
         h('legend', { class: 'fieldset__legend', text: 'Where it goes' }),
-        choice('page', 'A page on this website', h('label', { class: 'visually-hidden', for: pageSel.id, text: 'Page' }), pageSel),
-        choice('web', 'A web address', h('label', { class: 'visually-hidden', for: web.id, text: 'Web address' }), web),
-        choice('email', 'An email address', h('label', { class: 'visually-hidden', for: email.id, text: 'Email address' }), email),
+        // Named with aria-label rather than a visually hidden <label>: a 1×1 px label for a
+        // hidden control counted as a too-small target in the a11y crawl (foundation note).
+        choice('page', 'A page on this website', pageSel),
+        choice('web', 'A web address', web),
+        choice('email', 'An email address', email),
       ),
       error,
     );
