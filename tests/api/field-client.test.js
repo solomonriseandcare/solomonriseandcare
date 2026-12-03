@@ -682,8 +682,8 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     assert.ok(!html.includes('screen-photos'));
     assert.match(html, /<input type="file" id="photo-camera" accept="image\/\*" capture="environment" data-testid="photo-camera" hidden>/);
     assert.match(html, /<input type="file" id="photo-input" accept="image\/\*" multiple data-testid="photo-input" hidden>/);
-    // The release now: 2.2.2, the overnight sweep's 2.2.1 plus per-check-in indicators.
-    assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.2'/);
+    // The release now: 2.2.3, 2.2.2 (per-check-in indicators) plus "Removed / lost".
+    assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.3'/);
     // A release changes sw.js's own bytes too (field decision 10): it names the version.
     const version = readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
     assert.ok(sw.includes(`// Shell ${version}.`), `sw.js says "Shell ${version}."`);

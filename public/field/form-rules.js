@@ -42,15 +42,37 @@ export function numberKind(def) {
 }
 
 /**
+ * "Removed / lost" (DECISIONS §158): an indicator with allowsRemovals (the server sends it
+ * only for one that is added up and not a percentage) takes a minus number. The draft
+ * keeps the box's text with a leading "-" while the toggle is on, so the signed number
+ * lives in the draft's and the outbox's usual value slot (no IndexedDB change), and a Fix
+ * of a minus number opens with the toggle on.
+ * @param {unknown} raw a draft value ("-2", "2", "" …)
+ */
+export function isRemovedText(raw) {
+  return /^\s*[-\u2212]/.test(String(raw ?? ''));
+}
+/** The box's text without its sign ("-2" → "2"). */
+export function unsignedText(raw) {
+  return String(raw ?? '').trim().replace(/^[-\u2212]\s*/, '');
+}
+/** The draft value for the box's text and the toggle ("2", true → "-2"). */
+export function signedText(text, removed) {
+  const plain = unsignedText(text);
+  return removed && plain !== '' ? `-${plain}` : plain;
+}
+
+/**
  * A typed value as a number: null when empty, NaN when the server would refuse it
- * (not a number, below 0, too big, decimals on a whole number, over 100 %).
+ * (not a number, below 0 where removals are not allowed, too big, decimals on a whole
+ * number, over 100 %).
  */
 export function parseValue(raw, def) {
   if (raw === undefined || raw === null || String(raw).trim() === '') return null;
   // A comma is read as a decimal point ("2,5" is 2.5): many phones' keypads only offer a
-  // comma in some languages.
-  const n = Number(String(raw).trim().replace(',', '.'));
-  if (!Number.isFinite(n) || n < 0 || n > NUMBER_MAX) return NaN;
+  // comma in some languages. A typographic minus reads as "-".
+  const n = Number(String(raw).trim().replace(',', '.').replace(/^\u2212/, '-'));
+  if (!Number.isFinite(n) || (n < 0 && !def?.allowsRemovals) || Math.abs(n) > NUMBER_MAX) return NaN;
   const kind = numberKind(def);
   if (kind === 'whole' && !Number.isInteger(n)) return NaN;
   if (kind === 'percent' && n > 100) return NaN;
@@ -59,9 +81,9 @@ export function parseValue(raw, def) {
 
 /** The problem key for a value parseValue refused. */
 function badValueKey(raw, def) {
-  const n = Number(String(raw).trim().replace(',', '.'));
-  if (!Number.isFinite(n) || n < 0) return 'form.badNumber';
-  if (n > NUMBER_MAX) return 'form.tooBig';
+  const n = Number(String(raw).trim().replace(',', '.').replace(/^\u2212/, '-'));
+  if (!Number.isFinite(n) || (n < 0 && !def?.allowsRemovals)) return 'form.badNumber';
+  if (Math.abs(n) > NUMBER_MAX) return 'form.tooBig';
   const kind = numberKind(def);
   if (kind === 'whole' && !Number.isInteger(n)) return 'form.wholeNumber';
   if (kind === 'percent' && n > 100) return 'form.percent';
@@ -203,7 +225,7 @@ export function indicatorsOf(project, metricDefinitions = [], entryTypeDefaults 
     return project.indicators
       .map((i) => {
         const d = defs.get(String(i.metricId)) ?? {};
-        return { metricId: i.metricId, label: i.label ?? d.label ?? d.key ?? '', unit: i.unit ?? d.unit ?? null, valueType: i.valueType ?? d.valueType ?? 'number', required: i.required === true };
+        return { metricId: i.metricId, label: i.label ?? d.label ?? d.key ?? '', unit: i.unit ?? d.unit ?? null, valueType: i.valueType ?? d.valueType ?? 'number', required: i.required === true, allowsRemovals: (i.allowsRemovals ?? d.allowsRemovals) === true };
       })
       .filter((i) => !defs.get(String(i.metricId))?.retired);
   }
@@ -219,7 +241,7 @@ export function indicatorsOf(project, metricDefinitions = [], entryTypeDefaults 
     .filter((id) => defs.has(id))
     .map((id) => {
       const d = defs.get(id);
-      return { metricId: d.id, label: d.label ?? d.key, unit: d.unit ?? null, valueType: d.valueType ?? 'number', required: required.has(id) };
+      return { metricId: d.id, label: d.label ?? d.key, unit: d.unit ?? null, valueType: d.valueType ?? 'number', required: required.has(id), allowsRemovals: d.allowsRemovals === true };
     });
 }
 

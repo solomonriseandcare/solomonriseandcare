@@ -1170,6 +1170,21 @@ textarea.t {
   font-weight: 800;
   text-align: center;
 }
+/* "Removed / lost" (DECISIONS §158): the switch under an indicator that allows removals,
+   and the line that reads the number back with its minus sign while it is on. */
+.removed-row {
+  justify-content: space-between;
+  min-height: var(--tap);
+  margin-top: 0.5rem;
+}
+.removed-line {
+  margin: 0.375rem 0 0;
+  color: var(--error);
+  font-weight: 800;
+}
+.indicator[data-removed='1'] .stepper__input {
+  border-color: var(--error);
+}
 /* The photo grid on the forms and Contact us: thumbnails with a × each, then the Take
    photo and Choose photos tiles. */
 .add-photos {
