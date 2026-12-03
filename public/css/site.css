@@ -2473,10 +2473,6 @@ a.pill.impact-chip {
   transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
-.impact-card[hidden] {
-  display: none;
-}
-
 .impact-card:hover,
 .impact-card:focus-within {
   transform: translateY(-2px);
@@ -2614,6 +2610,17 @@ a.impact-pager__page:hover {
 
 .impact-pager__step--next::after {
   content: '\2192' / '';
+}
+
+/* On a phone the numbers take a row of their own, with Previous above and Next below,
+   still in reading order. Left to wrap where they fell, the buttons moved from row to
+   row as the numbers changed from page to page. The widest single row (Previous, six
+   numbers, an ellipsis and Next) is about 540px of content, so up to 640px the numbers
+   always get their own row. */
+@media (max-width: 640px) {
+  .impact-pager__pages {
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 380px) {

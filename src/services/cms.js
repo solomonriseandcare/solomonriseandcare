@@ -249,6 +249,9 @@ export const TOKENS = Object.freeze({
   // filled by templates; the editor then shows its raw name with "_" as spaces.
   target: 'goal',
   what: 'what is counted',
+  // Our impact's "Showing 13 to 24 of 30 projects" (impact.projects.range).
+  from: 'first on this page',
+  to: 'last on this page',
 });
 
 const TOKEN = /\{([a-z_]+)\}/g;

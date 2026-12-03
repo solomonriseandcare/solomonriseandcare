@@ -6,6 +6,8 @@
 //   * the same with the keyboard alone (Tab and Enter), with a visible focus ring;
 //   * with JavaScript off the same links give the same cards (the server pages);
 //   * at 320 px wide nothing scrolls sideways and every pager link is 44 px each way;
+//   * on a phone the numbers have a row of their own, Previous above and Next below,
+//     on every page;
 //   * axe finds nothing serious on a page with the pager, and no page logs a
 //     JavaScript error.
 //
@@ -67,12 +69,15 @@ const cardNames = (page) => page.locator('#our-work [data-impact-card] .content-
 const pager = (page) => page.getByRole('navigation', { name: 'Project pages' });
 const countLine = (page) => page.locator('.impact-projects__count');
 
-/** The total the count line states ("Showing 1–12 of 30 projects" → 30). */
+/** The total the count line states ("Showing 1 to 12 of 30 projects" → 30). */
 async function totalOf(page) {
-  const m = /of (\d+) projects/.exec(await countLine(page).innerText());
+  const m = /of (\d+)(?: projects)?$/.exec((await countLine(page).innerText()).trim());
   expect(m, 'the count line states the total').toBeTruthy();
   return Number(m[1]);
 }
+
+/** What the count line says for cards `from` to `to` of `total` (one card: no range). */
+const rangeLine = (from, to, total) => (from === to ? `Showing project ${from} of ${total}` : `Showing ${from} to ${to} of ${total} projects`);
 
 /** The path, query and hash of the page now, e.g. "/about/impact?page=2#our-work". */
 const where = (page) => {
@@ -102,7 +107,7 @@ async function follow(page, link, path, current) {
   await link.click();
   await expect(page).toHaveURL(new RegExp(`${path.replace(/[?.]/g, '\\$&')}$`));
   expect(where(page)).toBe(path);
-  if (current) await expect(pager(page).locator('[aria-current="page"]')).toHaveText(`Page ${current}${current}`);
+  if (current) await expect(pager(page).locator('[aria-current="page"]')).toHaveText(`Page ${current}`);
 }
 
 /** The steps every size runs: page numbers, Next and Previous, then a tag and its pages. */
@@ -112,10 +117,10 @@ function pagingTests() {
     await expect(cards(page)).toHaveCount(12);
     const total = await totalOf(page);
     expect(total).toBeGreaterThan(12);
-    await expect(countLine(page)).toHaveText(`Showing 1–12 of ${total} projects`);
+    await expect(countLine(page)).toHaveText(rangeLine(1, 12, total));
     const first = await cardNames(page);
     await expect(pager(page)).toBeVisible();
-    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 11');
+    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 1');
     await expect(pager(page).getByRole('link', { name: 'Previous' })).toHaveCount(0);
 
     await follow(page, pager(page).getByRole('link', { name: 'Page 2', exact: true }), '/about/impact?page=2#our-work', 2);
@@ -123,7 +128,7 @@ function pagingTests() {
     expect(second.length).toBeGreaterThan(0);
     expect(second.length).toBeLessThanOrEqual(12);
     expect(second.filter((n) => first.includes(n)), 'no card of page 1 again').toEqual([]);
-    await expect(countLine(page)).toHaveText(`Showing 13–${12 + second.length} of ${total} projects`);
+    await expect(countLine(page)).toHaveText(rangeLine(13, 12 + second.length, total));
     // The link landed on the list: its heading is on screen.
     await expect(page.locator('#impact-projects-heading')).toBeInViewport();
 
@@ -150,7 +155,7 @@ function pagingTests() {
     for (const tags of await cards(page).evaluateAll((els) => els.map((e) => e.dataset.tags))) {
       expect(tags.split(' ')).toContain('education');
     }
-    await expect(countLine(page)).toHaveText(`Showing 13–${12 + second.length} of ${total} projects`);
+    await expect(countLine(page)).toHaveText(rangeLine(13, 12 + second.length, total));
 
     // "All projects" goes back to page 1 of everything.
     await follow(page, page.locator('.impact-chip[data-tag=""]'), '/about/impact#our-work', 1);
@@ -168,7 +173,7 @@ test.describe('on a phone', () => {
     await page.goto(await button.getAttribute('href'));
     expect(where(page)).toBe('/about/impact#our-work');
     await expect(cards(page)).toHaveCount(12);
-    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 11');
+    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 1');
     await expect(page.locator('#impact-projects-heading')).toBeInViewport();
   });
 
@@ -186,6 +191,31 @@ test.describe('on a phone', () => {
         expect(b.height, `${b.text}: height`).toBeGreaterThanOrEqual(44);
         expect(b.right, `${b.text}: inside the screen`).toBeLessThanOrEqual(320);
       }
+    }
+  });
+
+  test('the numbers have a row of their own, with Previous above and Next below, on every page', async ({ page }) => {
+    // Left to wrap where they fell, Previous and Next moved between rows as the numbers
+    // changed from page to page; up to 640 px the numbers now always take their own row.
+    for (const width of [320, 375, 412, 640]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/about/impact');
+      const last = Number(await pager(page).locator('.impact-pager__pages [data-cms-data]').last().textContent());
+      expect(last).toBeGreaterThan(1);
+      const seen = new Set();
+      for (let n = 1; n <= last; n += 1) {
+        await page.goto(n === 1 ? '/about/impact' : `/about/impact?page=${n}`);
+        const box = await pager(page).evaluate((nav) => {
+          const rect = (el) => (el ? el.getBoundingClientRect().toJSON() : null);
+          return { prev: rect(nav.querySelector('[rel="prev"]')), list: rect(nav.querySelector('.impact-pager__pages')), next: rect(nav.querySelector('[rel="next"]')), top: nav.getBoundingClientRect().top };
+        });
+        if (box.prev) {
+          expect(box.prev.bottom, `${width}px, page ${n}: Previous above the numbers`).toBeLessThanOrEqual(box.list.top);
+          seen.add(`prev ${Math.round(box.prev.left)},${Math.round(box.prev.top - box.top)}`);
+        }
+        if (box.next) expect(box.next.top, `${width}px, page ${n}: Next below the numbers`).toBeGreaterThanOrEqual(box.list.bottom);
+      }
+      expect(seen.size, `${width}px: Previous in the same place on every page`).toBe(1);
     }
   });
 });
@@ -206,17 +236,17 @@ test.describe('at desktop size', () => {
     expect(ring.width).toBeGreaterThan(0);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/about\/impact\?page=2#our-work$/);
-    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 22');
+    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 2');
 
     await tabTo(page, pager(page).getByRole('link', { name: 'Previous' }));
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/about\/impact#our-work$/);
-    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 11');
+    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 1');
 
     await tabTo(page, pager(page).getByRole('link', { name: 'Next' }));
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/about\/impact\?page=2#our-work$/);
-    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 22');
+    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 2');
   });
 
   test('axe finds nothing serious on a page with the pager', async ({ page }) => {

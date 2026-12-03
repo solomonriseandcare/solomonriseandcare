@@ -12,8 +12,11 @@
 //     aria-current="page" and not a link), Next; no Previous on page 1, no Next on the
 //     last page; first, last and current ±1 with an ellipsis for the rest; no pager at
 //     all when everything fits on one page;
-//   * the count line states the filter's total; the tab title is the same on every
-//     page; a page view is counted once per path, whatever the query.
+//   * each number's name is a CMS word and then the number shown ("Page 2"), so it
+//     holds the number whatever an editor makes of the word;
+//   * the count line states the filter's total ("Showing 13 to 24 of 61 projects",
+//     "Showing project 61 of 61" for a last page of one); the tab title is the same on
+//     every page; a page view is counted once per path, whatever the query.
 //
 // Set-up: this file's own database (schema and seed, no demo data, so no other project
 // is published) with 61 projects made through the projects service, named "Paging 01"
@@ -32,6 +35,8 @@ const { request, db } = await createTestApp();
 const { createProject } = await import('../../src/services/projects.js');
 const tagsService = await import('../../src/services/projectTags.js');
 const pv = await import('../../src/services/pageViews.js');
+const cms = await import('../../src/services/cms.js');
+const versions = await import('../../src/services/versions.js');
 const { pagerItems, IMPACT_PAGE_SIZE } = await import('../../src/routes/public.js');
 
 const TOTAL = 61;
@@ -59,14 +64,14 @@ function pagerOf(doc) {
   const items = nav.querySelectorAll('.impact-pager__pages > li').map((li) => {
     if (li.getAttribute('aria-hidden') === 'true') return '…';
     const current = li.querySelector('[aria-current="page"]');
-    const shown = squash(li.querySelector('[aria-hidden="true"]').text);
+    const shown = squash(li.querySelector('[data-cms-data]').text);
     if (current) {
       assert.notEqual(current.tagName, 'A', 'the current page is not a link');
       return `[${shown}]`;
     }
     return shown;
   });
-  const links = Object.fromEntries(nav.querySelectorAll('.impact-pager__pages a').map((a) => [squash(a.querySelector('[aria-hidden="true"]').text), a.getAttribute('href')]));
+  const links = Object.fromEntries(nav.querySelectorAll('.impact-pager__pages a').map((a) => [squash(a.querySelector('[data-cms-data]').text), a.getAttribute('href')]));
   return {
     label: nav.getAttribute('aria-label'),
     prev: nav.querySelector('a[rel="prev"]')?.getAttribute('href') ?? null,
@@ -78,10 +83,11 @@ function pagerOf(doc) {
 }
 
 const tags = {};
+let user;
 
 before(async () => {
   const admin = await createUser({ roles: ['admin'] });
-  const user = { id: admin.id, roles: ['admin'] };
+  user = { id: admin.id, roles: ['admin'] };
   tags.even = await tagsService.createTag({ name: 'Paging even' }, { user });
   tags.dozen = await tagsService.createTag({ name: 'Paging dozen' }, { user });
   const type = await db('project_types').where({ name: 'School / education' }).first('id');
@@ -113,7 +119,7 @@ describe('pages of 12', () => {
   test('page 1 shows the first 12 projects in the list’s order, with Next and no Previous', async () => {
     const doc = await get('/about/impact');
     assert.deepEqual(names(doc), range(1, 12));
-    assert.equal(countLine(doc), `Showing 1–12 of ${TOTAL} projects`);
+    assert.equal(countLine(doc), `Showing 1 to 12 of ${TOTAL} projects`);
     const p = pagerOf(doc);
     assert.ok(p, 'a pager when the projects take several pages');
     assert.equal(p.label, 'Project pages');
@@ -127,7 +133,7 @@ describe('pages of 12', () => {
   test('page 2 shows projects 13 to 24; its Previous goes to page 1 without a page parameter', async () => {
     const doc = await get('/about/impact?page=2');
     assert.deepEqual(names(doc), range(13, 24));
-    assert.equal(countLine(doc), `Showing 13–24 of ${TOTAL} projects`);
+    assert.equal(countLine(doc), `Showing 13 to 24 of ${TOTAL} projects`);
     const p = pagerOf(doc);
     assert.equal(p.prev, '/about/impact#our-work');
     assert.equal(p.next, '/about/impact?page=3#our-work');
@@ -146,7 +152,9 @@ describe('pages of 12', () => {
   test('the last page shows what is left, with Previous and no Next', async () => {
     const doc = await get('/about/impact?page=6');
     assert.deepEqual(names(doc), range(61, 61));
-    assert.equal(countLine(doc), `Showing 61–61 of ${TOTAL} projects`);
+    // One project: not "Showing 61 to 61".
+    assert.equal(countLine(doc), `Showing project 61 of ${TOTAL}`);
+    assert.equal(doc.querySelector('.impact-projects__count [data-cms-key]').getAttribute('data-cms-key'), 'impact.projects.range_one');
     const p = pagerOf(doc);
     assert.equal(p.next, null, 'no Next on the last page');
     assert.equal(p.prev, '/about/impact?page=5#our-work');
@@ -192,14 +200,15 @@ describe('the filter and the pages together', () => {
   test('a tag pages through its own projects, and its pager links keep the tag', async () => {
     const one = await get(`/about/impact?tag=${tags.even.slug}`);
     assert.deepEqual(names(one), evens(1, 24));
-    assert.equal(countLine(one), 'Showing 1–12 of 30 projects');
+    assert.equal(countLine(one), 'Showing 1 to 12 of 30 projects');
+    assert.equal(one.querySelector('.impact-projects__count [data-cms-key]').getAttribute('data-cms-key'), 'impact.projects.range');
     const p = pagerOf(one);
     assert.equal(p.next, `/about/impact?tag=${tags.even.slug}&page=2#our-work`);
     assert.deepEqual(p.items, ['[1]', '2', '3']);
 
     const three = await get(`/about/impact?tag=${tags.even.slug}&page=3`);
     assert.deepEqual(names(three), evens(50, 60));
-    assert.equal(countLine(three), 'Showing 25–30 of 30 projects');
+    assert.equal(countLine(three), 'Showing 25 to 30 of 30 projects');
     const q = pagerOf(three);
     assert.equal(q.prev, `/about/impact?tag=${tags.even.slug}&page=2#our-work`);
     assert.equal(q.links['1'], `/about/impact?tag=${tags.even.slug}#our-work`);
@@ -240,7 +249,7 @@ describe('no pager when everything fits', () => {
 });
 
 describe('the pager’s markup', () => {
-  test('a nav with Previous, the numbers and Next; each number is named "Page N" and lands on #our-work', async () => {
+  test('a nav with Previous, the numbers and Next; each number reads "Page N" and lands on #our-work', async () => {
     // Page 2 of 6 has all of it: Previous, a link either side, an ellipsis and Next.
     const doc = await get('/about/impact?page=2');
     const p = pagerOf(doc);
@@ -251,18 +260,24 @@ describe('the pager’s markup', () => {
     assert.equal(squash(p.nav.querySelector('a[rel="prev"]').text), 'Previous');
     assert.equal(squash(p.nav.querySelector('a[rel="next"]').text), 'Next');
     for (const a of p.nav.querySelectorAll('.impact-pager__pages a')) {
-      const n = squash(a.querySelector('[aria-hidden="true"]').text);
-      const name = a.querySelector('.sr-only');
-      assert.equal(name.getAttribute('data-cms-key'), 'impact.projects.page');
-      assert.equal(squash(name.text), `Page ${n}`, 'its name for screen readers contains the number shown');
+      const n = squash(a.querySelector('[data-cms-data]').text);
+      // The word "Page" (a CMS block, hidden from sight), a space, then the number
+      // shown, which screen readers hear too: the name is "Page N", and with CSS off,
+      // in a reader view or when copied the text reads "Page N", not "Page NN".
+      const word = a.querySelector('.sr-only');
+      assert.equal(word.getAttribute('data-cms-key'), 'impact.projects.page');
+      assert.equal(squash(word.text), 'Page');
+      assert.equal(squash(a.text), `Page ${n}`, 'its text: the word, a space, the number shown');
+      assert.equal(a.querySelectorAll('[aria-hidden]').length, 0, 'nothing in it is hidden from screen readers');
       assert.match(a.getAttribute('href'), /#our-work$/);
     }
-    // The current page: aria-current="page", not a link, named like the others.
+    // The current page: aria-current="page", not a link, read like the others.
     const current = p.nav.querySelectorAll('[aria-current]');
     assert.equal(current.length, 1);
     assert.equal(current[0].getAttribute('aria-current'), 'page');
     assert.equal(current[0].tagName, 'SPAN');
-    assert.equal(squash(current[0].querySelector('.sr-only').text), 'Page 2');
+    assert.equal(squash(current[0].text), 'Page 2');
+    assert.equal(current[0].querySelectorAll('[aria-hidden]').length, 0);
     // The ellipsis is drawn by CSS and hidden from screen readers: no words, no link.
     const gaps = p.nav.querySelectorAll('.impact-pager__gap');
     assert.ok(gaps.length >= 1);
@@ -275,6 +290,38 @@ describe('the pager’s markup', () => {
       const target = await get(href.replace(/#.*$/, ''));
       assert.ok(pagerOf(target).items.includes(`[${n}]`), `${href} is page ${n}`);
     }
+  });
+
+  test('whatever words an editor publishes for "Page", each number is still named by its number', async () => {
+    // The number is never part of the CMS text, so no placeholder can be dropped from
+    // it: whatever the word, the numbers keep distinct names that hold what is seen
+    // (WCAG 2.5.3, 2.4.4).
+    await cms.syncRegistry();
+    const block = await db('content_blocks').where({ key: 'impact.projects.page' }).first('id');
+    const publish = async (textValue) => {
+      await versions.saveDraft('content_block', block.id, { textValue }, { user });
+      await versions.publish('content_block', block.id, { user });
+      cms.clearCache();
+    };
+    try {
+      for (const word of ['Go to page', 'Pg.']) {
+        await publish(word);
+        const p = pagerOf(await get('/about/impact?page=2'));
+        const read = p.nav.querySelectorAll('.impact-pager__pages a, [aria-current="page"]').map((el) => squash(el.text));
+        assert.deepEqual(read, [`${word} 1`, `${word} 2`, `${word} 3`, `${word} 6`], word);
+        assert.equal(p.nav.querySelectorAll('.impact-pager__pages [aria-hidden]').length, p.nav.querySelectorAll('.impact-pager__gap').length, `${word}: only the ellipsis is hidden`);
+      }
+    } finally {
+      await publish('Page');
+    }
+  });
+
+  test('the Website editor names every placeholder in the list’s words, not "{from}"', async () => {
+    const { REGISTRY } = await import('../../src/content/registry.js');
+    const words = REGISTRY.filter((d) => d.key.startsWith('impact.projects.') && typeof d.default === 'string');
+    const tokens = new Set(words.flatMap((d) => [...d.default.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1])));
+    assert.deepEqual([...tokens].sort(), ['count', 'from', 'to']);
+    for (const t of tokens) assert.ok(cms.TOKENS[t], `{${t}} has a friendly name in TOKENS (src/services/cms.js)`);
   });
 
   test('the pager comes after the cards, inside the projects section', async () => {

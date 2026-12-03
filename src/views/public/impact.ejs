@@ -60,8 +60,11 @@
     </nav>
 <% } -%>
 <%# The count line states the filter's total: "Projects shown: 8" when they fit on one
-    page, "Showing 13–24 of 30 projects" when they take several. -%>
-<% if (pager) { -%>
+    page, "Showing 13 to 24 of 30 projects" when they take several, and "Showing
+    project 25 of 25" on a last page that holds one. -%>
+<% if (pager && from === to) { -%>
+    <p class="impact-projects__count"><%- cms.text('impact.projects.range_one', { vars: { from, count: total } }) %></p>
+<% } else if (pager) { -%>
     <p class="impact-projects__count"><%- cms.text('impact.projects.range', { vars: { from, to, count: total } }) %></p>
 <% } else { -%>
     <p class="impact-projects__count"><%- cms.text('impact.projects.count', { vars: { count: total } }) %></p>
@@ -112,11 +115,12 @@
 <%# The pages, under the cards (DECISIONS §151): Previous, the numbers, Next, in
     reading order, so the Tab order is the order on screen. Previous is left out on
     page 1 and Next on the last page, so no link goes nowhere. The current page is
-    aria-current="page" and not a link. Each number is named "Page N" for screen
-    readers (a CMS block) while the number shown is hidden from them, so the name holds
-    what is seen. An ellipsis stands for numbers left out: drawn by CSS and hidden from
-    screen readers, which hear the numbers either side of it. Every link lands on
-    #our-work, the top of the list. -%>
+    aria-current="page" and not a link. Screen readers hear a CMS word ("Page", hidden
+    from sight) and then the number shown, so each name is "Page N" and always holds
+    the number, whatever the word (2.5.3, 2.4.4); with CSS off it reads "Page 2". An
+    ellipsis stands for numbers left out: drawn by CSS and hidden from screen readers,
+    which hear the numbers either side of it. Every link lands on #our-work, the top of
+    the list. -%>
     <nav class="impact-pager" aria-label="<%= cms.value('impact.projects.pages_label') %>">
 <% if (pager.prev) { -%>
       <%- cms.text('impact.projects.previous', { tag: 'a', attrs: { href: pager.prev, rel: 'prev', class: 'button impact-pager__step impact-pager__step--prev' } }) %>
@@ -126,9 +130,9 @@
 <% if (item.gap) { -%>
         <li class="impact-pager__gap" aria-hidden="true"></li>
 <% } else if (item.current) { -%>
-        <li><span class="impact-pager__page impact-pager__page--current" aria-current="page"><%- cms.text('impact.projects.page', { attrs: { class: 'sr-only' }, vars: { page: item.n } }) %><span aria-hidden="true" data-cms-data><%= item.n %></span></span></li>
+        <li><span class="impact-pager__page impact-pager__page--current" aria-current="page"><%- cms.text('impact.projects.page', { attrs: { class: 'sr-only' } }) %> <span data-cms-data><%= item.n %></span></span></li>
 <% } else { -%>
-        <li><a class="impact-pager__page" href="<%= item.href %>"><%- cms.text('impact.projects.page', { attrs: { class: 'sr-only' }, vars: { page: item.n } }) %><span aria-hidden="true" data-cms-data><%= item.n %></span></a></li>
+        <li><a class="impact-pager__page" href="<%= item.href %>"><%- cms.text('impact.projects.page', { attrs: { class: 'sr-only' } }) %> <span data-cms-data><%= item.n %></span></a></li>
 <% } -%>
 <% } -%>
       </ul>
