@@ -27,6 +27,34 @@
 // Secrets never leave the database: every query names its columns, and columns
 // marked `secret` (passwords, MFA, tokens) are never among them; media_blobs and
 // session are never read at all (§5.2, §9.14).
+//
+// Who calls it: routes/admin/data-tables.js (the HTML screens under /admin/data/<table>,
+// which work without JavaScript) and routes/api/admin/data.js (the same actions as JSON
+// under /api/admin/data/<table>). Both require the data.manage capability (admins only)
+// and a sign-in code from the last 15 minutes before any row is read (§15). Nothing
+// else in the app writes through this file; the main screens call their own services.
+//
+// The flow of one write, start to finish:
+//   1. tableFor() looks the table up in src/admin/tables.js and refuses (405
+//      not_offered) an action the descriptor does not offer, with its documented reason.
+//   2. parseKey() checks the row address against the key's type (404 before any query).
+//   3. readInput() checks every submitted value against its column (type, length,
+//      range, choices, NOT NULL) and gathers every problem into one 422.
+//   4. If HOOKS has an entry for the table, the change goes to the main screen's own
+//      service (users.js, projects.js, checkins.js, consent.js, pins.js…), which applies
+//      its rules and side effects; otherwise genericUpdate / createRow / deleteRow write
+//      directly, each in one transaction with its audit row.
+//   5. Public text (§5.1) goes through saveText(), the kind's own "Save draft", so the
+//      website never changes from this screen until someone publishes on the main one.
+//   6. One audit_log row (data.create / data.update / data.delete) records the change,
+//      without personal values (auditDiff, DELETE_AUDIT_KEEPS).
+//   7. afterWrite() empties the public-text cache and the inquiry form's lists when a
+//      reference list or a website table changed, so the change shows at once.
+//
+// Tables: any table tables.js describes (always by the column names it lists, bound as
+// identifiers); information_schema.columns and pg_constraint, read once per process and
+// kept in memory (notNullColumns, foreignKeys), so a schema change needs a restart, which
+// every deploy does; audit_log (written).
 
 import { z, ZodError } from 'zod';
 import db from '../db.js';
@@ -65,10 +93,14 @@ const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email 
 import { createPin, updatePin, removePin } from './pins.js';
 import { dateTimeFormat } from '../admin/format.js';
 
+// Rows per page on a table's list, in the HTML screen and the JSON API alike.
 export const PAGE_SIZE = 50;
 /** References to tables up to this size are a dropdown; bigger ones are searched. */
 export const SELECT_LIMIT = 300;
+// Rows one reference search returns (pickOptions), newest first.
 const PICK_LIMIT = 30;
+// The change note stored with a version saved from a Change form, so the version history
+// says where the text came from.
 const CHANGE_NOTE = 'Changed on the Data screen';
 
 // ---------------------------------------------------------------------------------
@@ -84,12 +116,18 @@ export function getTable(name) {
 }
 
 /** The table, refusing (405 not_offered, with the documented reason) an action it doesn't offer. */
+// Every exported read and write in this file starts here, so a table or an action the
+// descriptor does not offer never reaches a query. The routes call allows() first to draw
+// the friendly not-offered page; this is the backstop for the JSON API and direct calls.
 export function tableFor(name, action) {
   const t = getTable(name);
   if (!allows(t, action)) throw new HttpError(405, 'not_offered', reasonNot(t, action), { action, table: t.name });
   return t;
 }
 
+// The columns this screen may read: every column except `secret` ones. Every SELECT in
+// this file names exactly these (selectList), never `*`, so a password hash, an MFA
+// secret or a token is never even fetched from the database, let alone shown.
 const shown = (t) => t.columns.filter((c) => c.type !== 'secret');
 const selectList = (t) => shown(t).map((c) => c.name);
 
@@ -116,6 +154,9 @@ function baseType(c) {
 // ---------------------------------------------------------------------------------
 // Keys: one address segment per row, "5" or "a,b" for a two-column key
 
+// The shape each key type must have in an address. A value that doesn't match is a 404
+// before any query runs, so an edited address can't reach SQL with an odd value (the
+// value is a bound parameter anyway).
 const KEY_PATTERNS = {
   integer: /^-?\d{1,16}$/,
   uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
@@ -147,6 +188,7 @@ export function rowHref(t, row) {
   return `/admin/data/${t.name}/${encodeURIComponent(keyString(t, row))}`;
 }
 
+// The 404 for a row that isn't there (or is one of the table's hidden rows).
 function notFound(t) {
   return new HttpError(404, 'not_found', `That ${t.one} was not found. It may have been deleted.`);
 }
@@ -161,6 +203,8 @@ function hideRows(qb, t) {
   return qb;
 }
 
+// One row by key: the shown columns only, hidden rows left out. null when there is none.
+// `conn` lets a caller read inside its own transaction.
 async function fetchRow(t, key, conn = db) {
   return (await hideRows(conn(t.name).where(key), t).first(selectList(t))) ?? null;
 }
@@ -168,6 +212,12 @@ async function fetchRow(t, key, conn = db) {
 // ---------------------------------------------------------------------------------
 // Dates and times in the staff time zone (§9.13), as every other admin screen shows them
 
+// The staff clock for this request: the time zone from the staff_time_zone setting
+// (Settings; Pacific/Guadalcanal in production, config.staffTz as the default) and the
+// formatters every screen here uses. dateTime shows an instant on the 12-hour admin clock;
+// day shows a stored calendar day as it is (formatted in UTC, so it never shifts by a
+// day); local turns an instant into the value a datetime-local box shows. Read through
+// settings.js on each call, so a change in Settings applies to the next page.
 async function timeContext() {
   const tz = await getSetting('staff_time_zone');
   const dateTime = dateTimeFormat(tz);
@@ -209,6 +259,8 @@ const ZONED_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d
 const DECIMAL = /^-?\d{1,15}(\.\d{1,6})?$/;
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
 
+// A real calendar day in YYYY-MM-DD form. 2026-02-30 fails: Date would roll it into
+// March, so the round trip through toISOString no longer matches.
 function realDate(s) {
   if (!ISO_DATE.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
@@ -225,6 +277,8 @@ const isBlank = (v) => v === null || v === undefined || (typeof v === 'string' &
 function readValue(c, raw, from) {
   const type = baseType(c);
   if (c.type === 'boolean') {
+    // A ticked box sends "on"; an unticked one sends nothing (readInput counts it as
+    // present, so it arrives here as undefined and reads as false).
     if (from === 'form') return { value: raw === true || ['on', 'true', '1', 'yes'].includes(String(raw)) };
     if (typeof raw !== 'boolean') return { error: 'Choose yes or no.' };
     return { value: raw };
@@ -251,10 +305,13 @@ function readValue(c, raw, from) {
       return { value: n };
     }
     case 'decimal':
+      // Kept as text, so Postgres numeric stores exactly the digits typed (no float rounding).
       return DECIMAL.test(s) ? { value: s } : { error: 'Enter a number, using a dot for decimals, e.g. 12.5.' };
     case 'date':
       return realDate(s) ? { value: s } : { error: 'Enter a real date like 2026-03-15.' };
     case 'datetime':
+      // A form's datetime-local box has no zone: it is the staff wall-clock time, turned into
+      // an instant in SQL with the staff zone (toDb). JSON must carry Z or an offset.
       if (LOCAL_TIME.test(s) && realDate(s.slice(0, 10))) return { value: { local: s } };
       if (from === 'json' && ZONED_TIME.test(s) && !Number.isNaN(Date.parse(s))) return { value: new Date(s) };
       return { error: 'Enter a date and time, e.g. 2026-03-15 14:30.' };
@@ -289,6 +346,8 @@ export function readInput(t, input, { mode, from, row = null, notNull = new Set(
   const versionValues = {};
 
   for (const c of editableColumns(t, mode)) {
+    // A form leaves an unticked box out of the body, so for forms every boolean counts as
+    // present (absent means "no"). For JSON an absent key means "leave it as it is".
     const present = Object.hasOwn(body, c.name) || (from === 'form' && c.type === 'boolean');
     if (!present) {
       if (mode === 'create' && c.required) errors[c.name] = `${c.label} can’t be empty.`;
@@ -307,6 +366,8 @@ export function readInput(t, input, { mode, from, row = null, notNull = new Set(
 
   for (const c of versionColumns(t, row)) {
     const name = `version.${c.name}`;
+    // _versionFields is a hidden input form.ejs adds only when it drew the Public text
+    // group, so an unticked version box reads as "no" only when it was really on the page.
     const present = versionInput ? Object.hasOwn(versionInput, c.name) : Object.hasOwn(body, name) || (from === 'form' && c.type === 'boolean' && Object.hasOwn(body, '_versionFields'));
     if (!present) continue;
     const r = readValue(c, versionInput ? versionInput[c.name] : body[name], from);
@@ -333,6 +394,7 @@ export function readInput(t, input, { mode, from, row = null, notNull = new Set(
   return { values, versionValues };
 }
 
+// Text columns: an emptied NOT NULL text box is saved as '' rather than refused.
 const TEXTUAL = new Set(['text', 'longtext']);
 
 let notNullPromise = null;
@@ -367,6 +429,8 @@ function notNullColumns() {
   return notNullPromise;
 }
 
+// Every field problem as one 422 invalid_input. details.fields ({ path, message }) lets
+// the form put each message under its own box; '_form' goes at the top of the form.
 function invalid(errors) {
   const fields = Object.entries(errors).map(([path, message]) => ({ path, message }));
   const message = errors._form ?? (fields.length === 1 ? fields[0].message : 'Some of the information is not valid. Please fix the highlighted parts.');
@@ -410,6 +474,7 @@ function plain(v) {
   return v;
 }
 
+// Column names (snake_case) to and from the services' field names (camelCase).
 const camel = (s) => s.replace(/_([a-z])/g, (m, ch) => ch.toUpperCase());
 const snake = (s) => s.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
 
@@ -417,6 +482,9 @@ const snake = (s) => s.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
 // Database refusals, in plain words. The schema names its multi-column CHECKs and
 // composite keys descriptively so they can be mapped here (docs/DECISIONS.md).
 
+// Each entry: constraint name -> [the form field the message goes under, the sentence].
+// '_form' puts it at the top of the form. A constraint not listed here still gets a
+// generic plain sentence from dbError.
 const CONSTRAINT_MESSAGES = {
   users_active_needs_name_and_password: ['display_name', 'An active account needs a name, and a password the person sets from their sign-up link.'],
   users_mfa_needs_secret: ['_form', 'The sign-in code app can only be on once the person has set it up.'],
@@ -477,6 +545,8 @@ const CONSTRAINT_MESSAGES = {
   ux_map_pins_project_live: ['project_id', 'This project already has a pin on the map.'],
 };
 
+// Postgres names the columns and the other table in an error's detail, e.g.
+// 'Key (email)=(a@b.org) already exists.' or 'is still referenced from table "stories"'.
 const DETAIL_COLUMNS = /Key \(([^)]+)\)/;
 const DETAIL_TABLE = /table "([a-z_]+)"/;
 
@@ -489,6 +559,9 @@ export function dbError(t, err) {
   const known = CONSTRAINT_MESSAGES[err?.constraint];
   const cols = (DETAIL_COLUMNS.exec(err?.detail ?? '')?.[1] ?? '').split(',').map((s) => s.trim().replace(/^"|"$/g, '')).filter(Boolean);
   const field = (name) => (t.columnsByName.has(name) ? name : '_form');
+  // SQLSTATE codes: 23505 unique, 23503 foreign key, 23514 check, 23502 not null, P0001 a
+  // trigger's RAISE, 22xxx a value of the wrong form. Anything else (a lost connection, a
+  // bug) is returned untouched and ends as a plain 500 with no detail shown.
   switch (err?.code) {
     case '23505': {
       if (known) return invalidOne(known[0], known[1], 409, 'duplicate');
@@ -540,6 +613,7 @@ function ownWords(err) {
   return /^\s*(?:select|insert|update|delete|with)\b/i.test(m) ? m.replace(/^[\s\S]*? - (?=[A-Z])/, '') : m;
 }
 
+// One field's refusal, shaped like invalid() so forms and the API read it the same way.
 function invalidOne(path, message, status = 422, code = 'invalid_input') {
   return new HttpError(status, code, message, { fields: [{ path, message }] });
 }
@@ -571,6 +645,8 @@ function serviceError(t, err, row = null) {
 // ---------------------------------------------------------------------------------
 // Row names and display
 
+// A per-request cache of dropdown choices (refChoices), so a form with several boxes that
+// point at one table reads that table once.
 const refCache = () => new Map();
 
 /** "Version 3", a formatted date, an option's label… one part of a row's name. */
@@ -603,6 +679,8 @@ async function refLabels(t, rows, time, cols = shown(t)) {
     const values = [...new Set(rows.map((r) => r[c.name]).filter((v) => v !== null && v !== undefined))];
     const labels = new Map();
     out.set(c.name, labels);
+    // Only tables the screen may view are named, and only their own title columns are read
+    // (never a secret): a reference to a hidden table shows as "Session 12".
     if (!values.length || !allows(target, 'view')) continue;
     const keyCol = target.key[0];
     const titleCols = target.title.filter((n) => target.columnsByName.get(n).type !== 'ref' && target.columnsByName.get(n).type !== 'secret');
@@ -679,6 +757,8 @@ function jsonValues(t, row) {
 export async function listTables() {
   const visible = TABLES.filter((t) => allows(t, 'list'));
   // One round trip for every count: 60-odd small tables, read on one admin page.
+  // Table names and the hidden-row column are bound as identifiers (??); they come from
+  // tables.js, never from the request.
   const sql = visible
     .map((t) => `select ?::text as name, count(*)::int as n from ??${t.hiddenRows ? ` where ?? not in (${t.hiddenRows.values.map(() => '?').join(', ')})` : ''}`)
     .join(' union all ');
@@ -703,6 +783,9 @@ export async function listTables() {
 // ---------------------------------------------------------------------------------
 // Lists, search and pickers
 
+// The list's address: ?q (search), page, sort (a column name, checked against the table
+// in listRows) and dir. A bad value falls back (.catch) instead of answering 400, so an
+// edited or old address still shows a page.
 const listQuerySchema = z.object({
   q: z.preprocess((v) => (typeof v === 'string' ? v.trim() : undefined), z.string().max(100).optional()).catch(undefined),
   page: z.coerce.number().int().min(1).max(100000).catch(1),
@@ -710,13 +793,18 @@ const listQuerySchema = z.object({
   dir: z.enum(['asc', 'desc']).optional().catch(undefined),
 });
 
+// An ILIKE pattern for "contains", with % _ and \ escaped so typed text matches
+// literally ("50%" finds 50%, not everything starting with 50).
 const likePattern = (text) => `%${text.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+// Column types a search looks inside.
 const SEARCHABLE = new Set(['text', 'longtext', 'email', 'url', 'choice']);
 
 /** Search: any text column contains the words, or the key is exactly what was typed. */
 function applySearch(qb, t, q) {
   if (!q) return;
   qb.where((w) => {
+    // ::text so an email (citext) or choice column compares as text; the column is a bound
+    // identifier and the pattern a bound value.
     for (const c of shown(t).filter((x) => SEARCHABLE.has(x.type))) w.orWhereRaw('??::text ilike ?', [c.name, likePattern(q)]);
     for (const k of t.key) {
       const type = baseType(t.columnsByName.get(k));
@@ -728,6 +816,8 @@ function applySearch(qb, t, q) {
 /** Exact filters from links like "Used by: 3 field entries" (?project_id=5). */
 function applyFilters(qb, t, query) {
   const filters = [];
+  // Only reference and key columns filter, and each value must have that column's key
+  // shape (else 404): the address can't filter on a secret or free-text column.
   for (const c of shown(t).filter((x) => x.type === 'ref' || t.key.includes(x.name))) {
     const raw = query?.[c.name];
     if (typeof raw !== 'string' || raw === '') continue;
@@ -754,6 +844,8 @@ export async function listRows(name, query = {}) {
   const [{ n: total }] = await base.clone().count({ n: '*' });
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(p.page, pageCount);
+  // Sort only by a real column of this table that isn't secret or JSON; anything else is
+  // ignored. The key follows as a tie-breaker so pages never repeat or skip a row.
   const sortCol = p.sort && t.columnsByName.has(p.sort) && t.columnsByName.get(p.sort).type !== 'secret' && t.columnsByName.get(p.sort).type !== 'json' ? p.sort : null;
   const dir = p.dir ?? (sortCol ? 'asc' : 'desc');
   const order = sortCol ? [{ column: sortCol, order: dir, nulls: 'last' }, ...t.key.map((k) => ({ column: k, order: 'asc' }))] : t.key.map((k) => ({ column: k, order: 'desc' }));
@@ -798,6 +890,9 @@ function listColumns(t) {
 }
 
 /** Choices for a reference box: [{ value, label }], searched by name. */
+// Called by GET /api/admin/data/<table>?pick=1&q=… (public/js/admin/data.js fills a
+// reference box's <datalist> with it) and by refChoices for small tables. Names and
+// keys only; the newest rows first.
 export async function pickOptions(name, q, { limit = PICK_LIMIT } = {}) {
   const t = tableFor(name, 'list');
   const time = await timeContext();
@@ -816,6 +911,7 @@ async function refChoices(refName, cache) {
   let result = null;
   if (allows(target, 'list')) {
     const [{ n }] = await db(target.name).count({ n: '*' });
+    // Small tables become a <select>; bigger ones get the search box instead (null).
     if (n <= SELECT_LIMIT) result = await pickOptions(refName, '', { limit: SELECT_LIMIT });
   }
   cache.set(refName, result);
@@ -924,9 +1020,14 @@ export async function findBlockers(t, key, conn = db) {
   const root = (await conn(t.name).where(key).first(selectList(t))) ?? key;
   const found = new Map();
   const queue = [{ table: t.name, rows: (cols) => conn(t.name).select(cols).where(key), depth: 0, path: [t.name] }];
+  // A breadth-first walk from the row: a child that would block (no action or restrict)
+  // is recorded; a cascade child is followed up to three levels, because a row it would
+  // take with it can itself be referred to. `path` stops a cycle.
   while (queue.length) {
     const { table, rows, depth, path } = queue.shift();
     for (const fk of graph.get(table) ?? []) {
+      // pg_constraint.confdeltype: a no action, r restrict (these block a delete), c cascade
+      // (followed below), n set null, d set default (these never block).
       if (fk.onDelete === 'n' || fk.onDelete === 'd') continue; // set null / default
       if (depth > 0 && path.includes(fk.child)) continue;
       const childRows = (cols) => conn(fk.child).select(cols).whereIn(inCols(fk.childCols), rows(fk.parentCols));
@@ -970,6 +1071,8 @@ function blockerSentence(t, blockers, then = 'Change or remove those first.') {
 }
 
 /** Everything that refers to a row, for its page ("Used by"). */
+// One count query per foreign key that points at this table. Only children the screen
+// can list are shown, each with a link to the list filtered to this row.
 async function usedBy(t, row) {
   const graph = await foreignKeys();
   const out = [];
@@ -1008,11 +1111,14 @@ async function usedBy(t, row) {
 //                                      of a delete for good, or { refusal } when this
 //                                      row is never deleted (else a hook shows none)
 
+// The object without its empty values, so a service applies its own defaults.
 const nullsOut = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 
 /** A row merged with changes, for services that take the whole form. */
 const merged = (before, changes) => ({ ...before, ...Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, plain(v)])) });
 
+// The check-in rule columns the plan services (services/checkins.js) take, and the
+// conversion to their camelCase input.
 const RULE_FIELDS = ['name', 'entry_type', 'schedule', 'interval_count', 'first_due_offset_days', 'due_window_days', 'photos_required', 'report_required', 'counts_toward_completion', 'weight', 'end_date'];
 function ruleInput(values) {
   const out = {};
@@ -1034,6 +1140,8 @@ async function rolesOf(userId, roleId) {
   return { user, role };
 }
 
+// An invited person's roles come from their invite until they accept it, so Team's
+// Invite is the place to change them; this screen refuses rather than diverge.
 function refuseInvited(user) {
   if (user.status === 'invited') {
     throw invalidOne('user_id', `${user.email} hasn’t accepted their invite yet. Their roles come from the invite: send a new one from Team with the right roles.`);
@@ -1041,6 +1149,10 @@ function refuseInvited(user) {
 }
 
 /** A rule's own extra numbers, changed through the rule (so the plan's rules apply). */
+// The *_rule_metrics link tables are never written directly: the rule's full list of
+// numbers is read, changed and saved through updateTemplateRule / updateProjectRule,
+// which drops numbers every check-in of that kind already asks for, audits and keeps
+// the plan's own rules. The returned hooks object plugs into HOOKS below.
 function ruleMetricHooks(getRule, updateRule, parentLabel) {
   async function change(ruleId, fn, ctx) {
     const rule = await getRule(ruleId);
@@ -1095,8 +1207,11 @@ function dayOf(v, time) {
   return v ?? undefined;
 }
 
+// Only the keys of `o` that are present.
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 
+// Lists the public inquiry form reads, cached by services/crm.js: a change to one empties
+// that cache (afterWrite) so the form shows it on the next visit.
 const REFERENCE_LISTS = new Set(['pillars', 'inquiry_types', 'support_types', 'giving_ranges', 'countries']);
 
 /** The project form's fields (services/projects.js projectSchema) from a row's columns. */
@@ -1135,6 +1250,7 @@ async function checkProjectExtras(m) {
   }
 }
 
+// Refusal sentences shared by a hook's delete preview and its delete.
 const PROFILE_KEPT = 'This profile was on the website before, so it is kept for the record. It is already off the website; publish it again from the business’s page under Projects.';
 const NOTE_KEPT = 'The timeline keeps calls and meetings, emails sent, status and owner changes and automatic notes. Only a written note can be deleted.';
 
@@ -1206,7 +1322,13 @@ function boardDeleteHook(filesOf) {
 const milestoneFiles = (trx, milestoneIds) =>
   trx('progress_report_files as pf').join('progress_reports as pr', 'pr.id', 'pf.progress_report_id').whereIn('pr.milestone_id', milestoneIds).pluck('pf.media_id');
 
+// The hooks, by table name. A table with no entry is written directly (genericUpdate,
+// the plain insert in createRow, the plain delete in deleteRow).
 const HOOKS = {
+  // Staff accounts: only Status goes through Team's service (setUserStatus signs the
+  // person out everywhere when disabled, and refuses Active without a password). Name,
+  // email and phone are written directly. Delete never removes an account: it disables
+  // it, because the name stays on everything the person did.
   users: {
     update: {
       columns: ['status'],
@@ -1222,6 +1344,8 @@ const HOOKS = {
     },
   },
 
+  // Roles: every change goes through setUserRoles, Team's own service, which locks the
+  // account, keeps the last active admin an admin, and audits the role change (§15).
   user_roles: {
     async create(values, ctx) {
       const { user, role } = await rolesOf(values.user_id, values.role_id);
@@ -1283,6 +1407,8 @@ const HOOKS = {
     },
   },
 
+  // Projects: createProject / updateProject (services/projects.js) for the form's fields,
+  // so a new project gets its plan and a change keeps the map point inside the islands.
   projects: {
     async create(values, ctx) {
       const v = Object.fromEntries(Object.entries(values).map(([k, x]) => [k, plain(x)]));
@@ -1314,6 +1440,8 @@ const HOOKS = {
     },
   },
 
+  // A project's field team: assignFieldStaff / unassignFieldStaff, which check the person
+  // has the field role and audit project.assign / project.unassign.
   project_assignments: {
     async create(values, ctx) {
       const out = await assignFieldStaff(values.project_id, values.user_id, { req: ctx.req, user: ctx.user });
@@ -1363,6 +1491,8 @@ const HOOKS = {
     },
   },
 
+  // Check-in plans (DECISIONS §72: several check-ins per project, each with a type and
+  // how often): the plan services keep due dates and the To do list in step.
   checkin_template_rules: {
     async create(values, ctx) {
       const rule = await createTemplateRule(values.project_type_id, ruleInput(values), { req: ctx.req, user: ctx.user });
@@ -1401,6 +1531,8 @@ const HOOKS = {
 
   project_checkin_rule_metrics: ruleMetricHooks(getProjectRule, updateProjectRule, 'project check-in'),
 
+  // One due check-in: a reason skips it (skipCheckin), an emptied reason un-skips it, and
+  // a changed reason on a skipped one is written directly.
   checkins: {
     update: {
       columns: ['skipped_reason'],
@@ -1414,6 +1546,7 @@ const HOOKS = {
     },
   },
 
+  // Indicators: createMetric / updateMetricSettings / saveMetricText (services/metrics.js).
   metric_definitions: {
     savesText: true, // createMetric saves and publishes the first text itself
     async create(values, ctx) {
@@ -1450,6 +1583,10 @@ const HOOKS = {
     },
   },
 
+  // Field entries (§9.7): a change is a staff edit (staffEdit keeps the earlier version in
+  // field_report_revisions and checks `version` for a lost update). Delete never removes
+  // an entry: an approved one is withdrawn (its numbers stop counting on the website), a
+  // waiting one is rejected; both need a reason the field worker can read.
   field_reports: {
     update: {
       columns: ['visit_date', 'note'],
@@ -1477,6 +1614,8 @@ const HOOKS = {
     },
   },
 
+  // An entry's numbers are changed as a staff edit of the whole entry (editEntryNumbers),
+  // so the entry keeps its earlier version and its totals stay right.
   field_metric_values: {
     async create(values, ctx) {
       const id = String(values.metric_definition_id);
@@ -1501,6 +1640,8 @@ const HOOKS = {
     },
   },
 
+  // Consent (§2.5, §9.9): createConsent records it; Delete is a withdrawal, which takes
+  // the person's photos and stories off the website and keeps the record.
   consent_records: {
     async create(values, ctx) {
       const id = await createConsent(
@@ -1553,6 +1694,8 @@ const HOOKS = {
     },
   },
 
+  // Library files: only the descriptive columns change here (updateLibraryItem); the
+  // file itself is replaced where it is used. Delete is the library's soft delete.
   media: {
     update: {
       columns: ['alt_text', 'caption', 'credit', 'focal_x', 'focal_y', 'people_in_photo'],
@@ -1569,6 +1712,8 @@ const HOOKS = {
     },
   },
 
+  // Which consent covers which photo: linkMedia refuses a withdrawn consent and a photo
+  // that is deleted or not a picture, and marks the photo as showing people.
   media_consents: {
     async create(values, ctx) {
       const out = await linkMedia(values.consent_record_id, { mediaIds: [values.media_id] }, { req: ctx.req, user: ctx.user });
@@ -1589,6 +1734,8 @@ const HOOKS = {
     },
   },
 
+  // Website documents (annual reports and the like): createDocument / updateDocument /
+  // publishDocument, so the file must be a PDF in the library.
   public_documents: {
     async create(values, ctx) {
       const doc = await createDocument(
@@ -1621,6 +1768,8 @@ const HOOKS = {
     },
   },
 
+  // Items of a website list (§8): new items start as drafts and are published on the
+  // Website screen; here an item can only be removed or brought back as a draft.
   content_list_items: {
     async create(values, ctx) {
       const list = await db('content_lists').where({ id: values.list_id }).first('key');
@@ -1649,6 +1798,7 @@ const HOOKS = {
     },
   },
 
+  // Settings: setSetting validates each key's value and audits settings.update.
   settings: {
     update: {
       async run(changes, ctx) {
@@ -1721,6 +1871,7 @@ const HOOKS = {
     },
   },
 
+  // Inquiries: only the spam flag changes here, through the CRM's own service.
   inquiries: {
     update: {
       columns: ['is_spam'],
@@ -1730,6 +1881,9 @@ const HOOKS = {
     },
   },
 
+  // Map pins (§9.5): createPin / updatePin / removePin (services/pins.js), so a pin keeps
+  // its card rules and its photo's consent check. The pin only ever shows the project's
+  // public point, never the exact one.
   map_pins: {
     savesText: true, // createPin fills in the illustration and zoom itself
     async create(values, ctx) {
@@ -1753,6 +1907,7 @@ const HOOKS = {
     },
   },
 
+  // University board rows that hold files: deleted with their board files (boardDeleteHook).
   applications: boardDeleteHook(async (trx, id) => [
     ...(await trx('application_files').where({ application_id: id }).pluck('media_id')),
     ...(await milestoneFiles(trx, trx('milestones').where({ application_id: id }).select('id'))),
@@ -1872,6 +2027,9 @@ async function checkText(t, row, versionValues) {
 // ---------------------------------------------------------------------------------
 // Generic writes: one transaction holding the change and its audit row
 
+// A direct UPDATE of the given columns, in one transaction with its data.update audit
+// row (unless the caller audits the whole change itself: audited false). Returns the row
+// after the change. Database refusals come back as plain sentences (dbError).
 async function genericUpdate(t, key, changes, ctx, { audited = true } = {}) {
   try {
     return await db.transaction(async (trx) => {
@@ -1940,10 +2098,13 @@ function versionFieldsFor(t, row, versionValues) {
   return out;
 }
 
+// What every hook gets: the request (for the audit entry and the signed-in user), the
+// table, the staff clock and, for a change or delete, the key and the row as it was.
 async function context(req, t, extra = {}) {
   return { req, user: req?.user ?? null, t, time: await timeContext(), ...extra };
 }
 
+// Caches to empty after any write to this table.
 function afterWrite(t) {
   if (REFERENCE_LISTS.has(t.name)) clearInquiryLookups();
   // Reference names (pillars, provinces…) and list items show on public pages, whose
@@ -2035,8 +2196,11 @@ async function takeBack(t, key) {
   }
 }
 
+// Record table -> the kind saveText switches on (project, story, map_pin…), from the
+// versionOf of each *_versions table in tables.js.
 const KIND_OF = Object.fromEntries(TABLES.filter((t) => t.versionOf).map((t) => [t.versionOf.table, t.versionOf.kind]));
 
+// A version's fields as the audit entry keeps them.
 function pickVersion(t, row, v) {
   return Object.fromEntries(versionColumns(t, row).map((c) => [c.name, v?.[c.name] ?? null]));
 }
@@ -2146,6 +2310,7 @@ async function partlySaved(t, key, { before, workingBefore, changes, req }, err)
   return new HttpError(err.status, err.code, message, { ...err.details, fields: [...fields, { path: '_form', message }], saved, textSaved });
 }
 
+// The optional reason a Delete asks for (required where the table says deleteNeedsReason).
 const reasonSchema = z.preprocess((v) => (typeof v === 'string' ? v.trim() : v), z.string().max(1000, 'Use at most 1000 characters for the reason.').optional().nullable());
 
 /**
@@ -2196,6 +2361,8 @@ const DELETE_AUDIT_KEEPS = new Map([
   // delete does the same.
   ['applications', ['id', 'kind', 'problem_id', 'record_id', 'contact_id', 'status', 'project_id']],
 ]);
+// The row a data.delete entry keeps: only the listed columns for the tables above, and
+// never an auditValue: false column on any table.
 const deletedRowForAudit = (t, row) => withoutPrivateValues(t, DELETE_AUDIT_KEEPS.has(t.name) && row ? pick(row, DELETE_AUDIT_KEEPS.get(t.name)) : row);
 
 /**
@@ -2250,6 +2417,8 @@ export async function deleteRow(name, keyParam, { req, reason } = {}) {
 // ---------------------------------------------------------------------------------
 // Forms
 
+// The HTML input type for each column type. A decimal is a text box with
+// inputmode=decimal, because a number box rounds or refuses many decimal places.
 const INPUT_TYPES = {
   text: 'text',
   email: 'email',
@@ -2295,6 +2464,8 @@ export async function formModel(name, { mode, keyParam, submitted = null, errors
   const prefill = mode === 'create' && submitted == null ? null : submitted;
   const notNull = (await notNullColumns())(t);
 
+  // One form box: what was submitted wins over the stored value, so a refused form shows
+  // what the person typed; `required` and blankLabel follow the NOT NULL rule above.
   async function field(c, name, current) {
     const value = prefill ? (c.type === 'boolean' ? (Object.hasOwn(prefill, name) ? 'on' : '') : String(prefill[name] ?? '')) : formValue(c, current, time);
     const f = {

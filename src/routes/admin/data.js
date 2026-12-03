@@ -15,7 +15,17 @@
 // over the data.
 // Each download is audited before the first byte (crm.export_csv for inquiries and
 // contacts, as before, so Activity's Inquiries filter still finds them; data.export_csv
-// for the other two). The Tables editor is routes/admin/data-tables.js (loads first).
+// for the other three). The Tables editor is routes/admin/data-tables.js (loads first).
+//
+// Who sees what: the dashboard needs insights.view (admin, editor and view-only staff);
+// the download cards are listed only to people allowed each file (exports.js
+// downloadList), and the download routes check the capability again (DOWNLOAD_GUARDS),
+// so a hand-typed address gets no further than the card would have let it.
+// Time: "today" and every period are days on the staff clock (crmClock: the staff time
+// zone, Pacific/Guadalcanal in production), never the server's own zone.
+// Tables read (through services): inquiries, field_reports, page_view_counts,
+// projects and their progress views, metric values (Indicators); audit_log is
+// written once per download. Nothing on this page changes data.
 
 import { Router } from 'express';
 import db from '../../db.js';
@@ -32,8 +42,12 @@ import { filterChips } from '../../admin/filters.js';
 import { columnChart, barList } from '../../admin/charts.js';
 
 const router = Router();
+// insights.view: the dashboard. requireRecentMfa(15): a sign-in code from the last 15
+// minutes, asked again before a download (§15).
 const canView = requireCan('insights.view');
 const recentMfa = requireRecentMfa(15);
+// Each download's own capability: CRM files need crm.export, the others data.manage.
+// Both are admin-only today (§4), but the guard follows the capability, not the role.
 const DOWNLOAD_GUARDS = Object.freeze({
   inquiries: requireCan('crm.export'),
   contacts: requireCan('crm.export'),
@@ -51,6 +65,8 @@ function downloadGuard(req, res, next) {
   return guard(req, res, next);
 }
 
+// Small formatters for the page: whole numbers with thousands separators, "3 inquiries",
+// and a 'YYYY-MM-DD' day as "Dec 2, 2026" (formatted in UTC so the day never shifts).
 const fmt = (n) => Number(n ?? 0).toLocaleString('en-US');
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
 const dayText = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -86,6 +102,14 @@ function indicatorChips(filters, choices, period) {
 // ---------------------------------------------------------------------------------
 // The dashboard
 
+// GET /admin/data: the insights dashboard.
+// 1. crmClock() gives the staff today; resolvePeriod() turns ?range (and a custom
+//    from/to) into a period, falling back to the last 3 months with one error message.
+// 2. insightsData() reads every figure for that period in parallel (services/insights.js);
+//    indicatorReadings() reads the Indicators section with its filters (R31).
+// 3. The chart models are built here (src/admin/charts.js) and drawn by the EJS partials
+//    as inline SVG, each with a summary line and a table of its numbers.
+// Renders admin/data/insights. Read only: nothing is written.
 router.get('/data', canView, async (req, res) => {
   const clock = await crmClock();
   const period = resolvePeriod(req.query, clock.today);
@@ -139,6 +163,7 @@ router.get('/data', canView, async (req, res) => {
   const projectViews = barList(data.views.topProjects.map((p) => ({ label: p.name, value: p.views, href: `/admin/projects/${p.id}` })));
 
   const reply = data.reply;
+  // The four headline tiles, each with its change on the period before (none for All time).
   const stats = [
     { label: 'Inquiries received', value: fmt(data.headline.inquiries.value), change: data.headline.inquiries.change },
     {
@@ -197,6 +222,8 @@ const CLIENT_GONE = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_DESTROYED
 
 // The period of a download: the page's, re-read from the address (a custom range is
 // checked again, so a crafted from/to falls back to the default period).
+// Returns the export's spec, the period window and the env the export functions take
+// (win is null for the files that are always complete: contacts, projects, hosting costs).
 async function downloadEnv(kind, query) {
   const spec = exportSpec(kind);
   const clock = await crmClock();
@@ -205,6 +232,8 @@ async function downloadEnv(kind, query) {
   return { spec, win, env: { win: spec.usesRange ? win : null, clock } };
 }
 
+// What each file leaves out, said on the confirmation page before anyone downloads it.
+// These sentences must match services/exports.js: they are a promise about the file.
 const LEFT_OUT = {
   inquiries: 'Suspected spam is left out. Archived messages are in it, marked in the Archived column.',
   contacts: 'Every contact is in it, whatever the period on the Data page, except those only suspected spam made. Archived contacts are marked in the Archived column.',
@@ -219,6 +248,10 @@ const backOf = (kind, query, win) =>
     ? { href: '/admin/spending', label: 'Back to Spending & traffic', back: '&back=spending' }
     : { href: `/admin/data?${periodQuery(win)}#downloads`, label: 'Back to Data', back: '' };
 
+// GET /admin/data/download/:kind: the confirmation page. It counts the rows the file
+// will have (countExport), says which period, what is left out and how to keep the file
+// safe, and offers one POST button. A GET never hands over data, so a link preview or a
+// prefetch can't download anything. Renders admin/data/download-confirm.
 router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
   const kind = req.params.kind;
   const { spec, win, env } = await downloadEnv(kind, req.query);
@@ -252,6 +285,12 @@ router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) =>
   );
 });
 
+// POST /admin/data/download/:kind: the file itself (CSRF-checked like every POST).
+// The audit entry (crm.export_csv or data.export_csv, with the kind, the period and the
+// row count) is written before the first byte, so a download is on record even if it is
+// cut off. If the person cancels mid-download, the error is logged at info level and the
+// response is left alone (it is already destroyed); any other error goes to the error
+// handler.
 router.post('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
   const kind = req.params.kind;
   const { spec, win, env } = await downloadEnv(kind, req.query);

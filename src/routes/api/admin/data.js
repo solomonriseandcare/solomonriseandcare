@@ -22,6 +22,10 @@
 // / duplicate / stale_update / kept (a row this screen never deletes), 422
 // invalid_input (details.fields), 403 mfa_required. A change refused after part of it
 // was saved says so in its message, with details.saved (columns) and details.textSaved.
+//
+// Who uses it: the Data screen's reference search (public/js/admin/data.js, ?pick=1) and
+// any admin tool or test that wants the generic editor without HTML. Every rule lives in
+// services/data.js, shared with the HTML screens, so the two can never disagree.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -43,12 +47,17 @@ const rowBody = z.record(z.string().max(80), z.unknown()).refine((o) => Object.k
 const deleteBody = z.object({ reason: z.string().max(1000).optional() }).strict();
 const pickQuery = z.object({ pick: z.literal('1'), q: z.string().max(100).optional() });
 
+// What the API says about a table: its name, labels, group, key columns and which actions
+// it offers (true, or the reason it does not).
 const tableSummary = (t) => ({ name: t.name, label: t.label, one: t.one, group: t.group, actions: t.actions, key: t.key });
 
+// GET /api/admin/data: every table with its row count (no recent sign-in code needed).
 router.get('/data', canData, async (req, res) => {
   res.json({ groups: await listTables() });
 });
 
+// GET /api/admin/data/:table: one page of rows, or with ?pick=1 the choices for a
+// reference box (value and label only).
 router.get('/data/:table', canData, recentMfa, async (req, res) => {
   if (req.query.pick !== undefined) {
     const p = pickQuery.parse(req.query);
@@ -64,6 +73,7 @@ router.get('/data/:table', canData, recentMfa, async (req, res) => {
   });
 });
 
+// GET /api/admin/data/:table/:key: one row's values, its working text and what uses it.
 router.get('/data/:table/:key', canData, recentMfa, async (req, res) => {
   const r = await getRow(req.params.table, req.params.key);
   res.json({
@@ -76,6 +86,8 @@ router.get('/data/:table/:key', canData, recentMfa, async (req, res) => {
   });
 });
 
+// POST /api/admin/data/:table: add a row. getTable first, so an unknown table is a 404
+// before the body is even checked.
 router.post('/data/:table', canData, recentMfa, async (req, res) => {
   getTable(req.params.table);
   const body = rowBody.parse(req.body ?? {});
@@ -83,12 +95,16 @@ router.post('/data/:table', canData, recentMfa, async (req, res) => {
   res.status(201).json({ key: out.key, values: await valuesOf(req.params.table, out.key), ...(out.warning ? { warning: out.warning } : {}) });
 });
 
+// PATCH /api/admin/data/:table/:key: change only the columns sent. Send expectedUpdatedAt
+// (the row's updated_at as read) to be refused with 409 if someone changed it since.
 router.patch('/data/:table/:key', canData, recentMfa, async (req, res) => {
   const body = rowBody.parse(req.body ?? {});
   const out = await updateRow(req.params.table, req.params.key, body, { req, from: 'json' });
   res.json({ key: out.key, changed: out.changed, values: await valuesOf(req.params.table, out.key) });
 });
 
+// DELETE /api/admin/data/:table/:key: soft where the main screen's delete is, otherwise
+// for good once nothing refers to the row. `soft` says which happened.
 router.delete('/data/:table/:key', canData, recentMfa, async (req, res) => {
   const { reason } = deleteBody.parse(req.body ?? {});
   const out = await deleteRow(req.params.table, req.params.key, { req, reason });
