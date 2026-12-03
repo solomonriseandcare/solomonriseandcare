@@ -1,6 +1,13 @@
 /*
  * Staff admin styles (§9.1, §6.4, §16).
  *
+ * Loaded first by layouts/admin.ejs on every /admin page, then the area sheets
+ * (admin-inquiries, -projects, -team, -data, -review, -reports), editor.css and the
+ * field app's satmap.css only where a screen needs them, admin-components.css, and
+ * tokens.css last. tokens.css defines the colours and font (--ink, --paper, --deep,
+ * --highlight and the rest); this file only uses them, and
+ * tests/api/brand-tokens.test.js checks that it defines no colour of its own.
+ *
  * Shared by every admin screen: screens reuse these classes (buttons, fields, tables,
  * panels, badges, empty states) instead of adding their own, so the owner meets one
  * consistent set of controls. Area-specific CSS goes near the end under a heading.
@@ -46,6 +53,8 @@ html[data-text-size='small'] {
 html[data-text-size='large'] {
   font-size: 112.5%;
 }
+/* High contrast: every quiet grey (muted words, lines, box borders) becomes full ink,
+ * and cards, tables and panels get a 2 px edge. Turned on by Settings → Display. */
 html.hc {
   --muted: var(--ink);
   --line: var(--ink);
@@ -57,6 +66,8 @@ html.hc .table,
 html.hc .panel {
   border-width: 2px;
 }
+/* Reduce motion (Settings → Display), on top of the browser's own setting: no
+ * transitions (the drawer appears at once), no animations, no smooth scrolling. */
 html.reduce-motion *,
 html.reduce-motion *::before,
 html.reduce-motion *::after {
@@ -64,6 +75,10 @@ html.reduce-motion *::after {
   animation: none !important;
   scroll-behavior: auto !important;
 }
+
+/* ---------------------------------------------------------------------------------
+ * Base elements: the page, headings, links and the focus ring every screen inherits.
+ */
 
 *,
 *::before,
@@ -116,6 +131,8 @@ a:hover {
   outline-offset: 2px;
 }
 
+/* Read by screen readers, invisible on screen (the standard clip pattern). Used for the
+ * words after count badges, box names in Select more, table headers of bar lists. */
 .visually-hidden {
   position: absolute !important;
   width: 1px;
@@ -128,6 +145,8 @@ a:hover {
   border: 0;
 }
 
+/* "Skip to main content": off screen until it gets focus (the first Tab on a page),
+ * then shown in the top left corner. */
 .skip-link {
   position: absolute;
   left: 1rem;
@@ -156,6 +175,8 @@ a:hover {
 .js .js-hidden {
   display: none;
 }
+/* The hidden SVG sprite (partials/admin/icons.ejs): zero size, out of the flow, but
+ * still in the page so <use href="#i-…"> finds its symbols. */
 .icon-sprite {
   position: absolute;
   width: 0;
@@ -170,12 +191,17 @@ a:hover {
  * never over it, so focus is never hidden behind it (WCAG 2.4.11).
  */
 
+/* Two columns: the sidebar (--side-w, 15rem) and the page. minmax(0, 1fr) lets the
+ * page column shrink below its content's width, so a wide table scrolls inside its own
+ * box rather than pushing the page sideways. */
 .admin-shell {
   display: grid;
   grid-template-columns: var(--side-w) minmax(0, 1fr);
   min-height: 100vh;
 }
 
+/* The sidebar (partials/admin/sidebar.ejs): Deep Ocean, the height of the window,
+ * sticky while the page scrolls, scrolling on its own if the window is short. */
 .admin-sidebar {
   position: sticky;
   top: 0;
@@ -196,6 +222,7 @@ a:hover {
   outline: 2px solid var(--lagoon);
   outline-offset: 2px;
 }
+/* The brand (a link to this person's admin home) and, on phones, Close. */
 .side-head {
   display: flex;
   align-items: center;
@@ -250,6 +277,7 @@ a:hover {
   padding: 0;
   list-style: none;
 }
+/* The divider between the six everyday areas and the rest (brief §2.1). */
 .side-list--more {
   margin-top: 0.625rem;
   padding-top: 0.625rem;
@@ -273,8 +301,8 @@ a:hover {
 .side-link:hover {
   background: rgba(255, 255, 255, 0.08);
 }
-/* The current area: a lagoon bar on its left edge and white bold words as well as the
- * tint, so it never rests on colour alone. */
+/* The current area: a Sunrise Gold bar on its left edge (--highlight; DECISIONS §141)
+ * and white bold words as well as the tint, so it never rests on colour alone. */
 .admin-sidebar .side-link[aria-current='page'] {
   background: var(--deep2);
   color: var(--white);
@@ -306,6 +334,9 @@ a:hover {
   flex: none;
   margin-left: auto;
 }
+/* A count badge (src/services/badges.js): gold with Deep Ocean numbers, never words in
+ * gold (gold is a fill, not a text colour). The number is aria-hidden in the markup;
+ * its words follow for screen readers. */
 .side-badge {
   margin-left: auto;
   display: inline-grid;
@@ -319,6 +350,7 @@ a:hover {
   font-weight: 800;
   line-height: 1;
 }
+/* A field-only account's note ("This account is for the field app"). */
 .side-note {
   margin: 0.5rem;
   color: var(--text);
@@ -327,6 +359,7 @@ a:hover {
   color: var(--white);
   font-weight: 700;
 }
+/* The foot of the sidebar: pushed to the bottom (margin-top: auto in the flex column). */
 .side-me {
   margin-top: auto;
   padding: 0.75rem 0 0;
@@ -397,6 +430,7 @@ a.side-me__who:hover {
   flex: none;
   margin: 0;
 }
+/* Sign out is a form button (a POST with the CSRF token) drawn as an underlined link. */
 .side-me__button {
   min-height: 2.75rem;
   padding: 0;
@@ -409,6 +443,8 @@ a.side-me__who:hover {
   cursor: pointer;
 }
 
+/* Initials in a circle (src/admin/nav.js initials): the sidebar, Team and the Dashboard.
+ * Shared, so it lives here rather than in an area sheet. */
 .avatar {
   display: inline-grid;
   place-items: center;
@@ -433,6 +469,7 @@ a.side-me__who:hover {
   border: 2px solid var(--white);
 }
 
+/* The phone bar and the drawer's scrim exist only below 64rem (the media query below). */
 .admin-bar {
   display: none;
 }
@@ -552,6 +589,8 @@ a.side-me__who:hover {
 .admin-main .page-header__lede {
   padding-right: max(0px, calc(100% - var(--measure)));
 }
+/* main has tabindex="-1" so the skip link and shell.js can move focus to it; it is not
+ * a control, so no ring is drawn around the whole page. */
 .admin-main:focus {
   outline: none;
 }
@@ -706,7 +745,8 @@ a.side-me__who:hover {
   opacity: 0.55;
   cursor: not-allowed;
 }
-/* Coral fill with dark text (§6.4); the darker border keeps the edge visible on paper. */
+/* Deep Ocean fill with white words (--accent, --on-accent; DECISIONS §141, brand pass 2;
+ * it was coral with dark text before). The border keeps the edge visible on paper. */
 .button--primary {
   background: var(--accent);
   border-color: var(--pill-text);
@@ -1520,7 +1560,8 @@ html.hc .table-wrap {
  */
 
 /* Tabs: links to their own addresses (partials/admin/page-header.ejs). The current tab
- * has a coral underline and darker words, not colour alone. */
+ * has a Forest Green underline (--current-line, 5.2:1; DECISIONS §141) and darker words,
+ * not colour alone. */
 .tabs {
   flex-basis: 100%;
   margin: 0.25rem 0 0;
@@ -2002,7 +2043,8 @@ progress.progress::-moz-progress-bar {
 }
 
 /* ---------------------------------------------------------------------------------
- * Print: the page only.
+ * Print: the page only. The sidebar, phone bar, actions and tabs are hidden, so a
+ * printed list or report holds only its content.
  */
 
 @media print {
