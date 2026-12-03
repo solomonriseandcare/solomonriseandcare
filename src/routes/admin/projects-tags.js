@@ -5,6 +5,25 @@
 // has an On website switch (the existing is_public + approval rules) and an edit page
 // (Rename: name, counted in, what it means, how we avoid counting twice, how entries add up). Replaces Numbers we
 // count and Project tags (brief 2.13; their old addresses answer 301).
+//
+// Routes (under /admin) and who may use them (middleware/roles.js; all admins today):
+//   GET  /projects/tags                       the two lists (projects.view)
+//   POST /projects/tags                       + New tag (projects.edit)
+//   POST /projects/tags/:tagId                Rename a tag
+//   POST /projects/tags/:tagId/remove         Remove (retire if in use, else delete)
+//   POST /projects/tags/:tagId/restore        Bring back
+//   POST /projects/indicators                 + New indicator (metrics.edit)
+//   GET  /projects/indicators/:id             an indicator's edit page (projects.view)
+//   POST /projects/indicators/:id             save it (metrics.edit; optimistic lock)
+//   POST /projects/indicators/:id/remove      Remove (retire or delete)
+//   POST /projects/indicators/:id/restore     Bring back
+//   POST /projects/indicators/:id/website     On website switch (metrics.approve)
+// Tags live in project_tags / project_tag_links (services/projectTags.js); indicators in
+// metric_definitions and metric_definition_versions (services/metrics.js, another area).
+// Every change is audited by its service. A tag's slug never changes on rename, so a
+// shared /about/impact?tag=… link keeps working. Changing how an indicator is counted
+// takes it off the website until someone switches it on again (approval cleared), so a
+// public figure never silently changes meaning.
 
 import { Router } from 'express';
 import { requireCan } from '../../middleware/auth.js';
@@ -32,12 +51,16 @@ const canApprove = requireCan('metrics.approve');
 const TAGS_HREF = '/admin/projects/tags';
 const INDICATORS_HREF = '/admin/projects/tags#indicators';
 
+/** Draw an admin/projects/* view inside the admin layout. */
 function render(res, view, locals) {
   return res.renderPage(`admin/projects/${view}`, locals, { layout: 'admin' });
 }
 
+// "1 project", "3 projects".
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+// GET: both lists, with retired ("Removed") items split out so the page can show them
+// under their own heading with Bring back. Read-only.
 router.get('/projects/tags', canView, async (req, res) => {
   const [tags, indicators, tabs] = await Promise.all([listTags({ includeRetired: true }), listIndicators(), projectTabsFor(req, res)]);
   return render(res, 'catalog/index', {
@@ -57,6 +80,12 @@ router.get('/projects/tags', canView, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Tags
 
+/**
+ * Run one small change and say how it went: `fn` returns the success sentence; a
+ * refusal the person can act on (invalid name, a name in use, not found) becomes an
+ * error flash; anything else is rethrown to the error page. Always 303 to `to`, so the
+ * list is drawn again with the toast (post/redirect/get: a reload never repeats it).
+ */
 async function tagAction(req, res, fn, to = TAGS_HREF) {
   try {
     const message = await fn();
@@ -113,6 +142,11 @@ router.post('/projects/indicators', canEditIndicators, (req, res) =>
   ),
 );
 
+/**
+ * An indicator's edit page (catalog/indicator.ejs): its name, unit, what it means, how
+ * double counting is avoided and how entries add up (sum, latest, max). getIndicator
+ * answers 404 for an unknown id. expectedUpdatedAt is the optimistic lock token.
+ */
 async function renderIndicator(req, res, id, { values = null, errors = {}, status = 200 } = {}) {
   const indicator = await getIndicator(id);
   res.status(status);
@@ -136,6 +170,9 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
 
 router.get('/projects/indicators/:id', canView, (req, res) => renderIndicator(req, res, req.params.id));
 
+// POST: save the edit page. A stale token (someone saved first) draws the page again
+// with 409; invalid input with 422. When the change alters how it is counted, the
+// service clears its approval, so it leaves the website until switched on again.
 router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
   const values = {
     label: req.body?.label,
@@ -186,6 +223,9 @@ router.post('/projects/indicators/:id/restore', canEditIndicators, (req, res) =>
   ),
 );
 
+// POST: the On website switch (metrics.approve). On approves the indicator and shows it
+// in the public results once approved entries count toward it; off hides it and keeps
+// the approval. A refusal (for example no definition text yet) is flashed.
 router.post('/projects/indicators/:id/website', canApprove, async (req, res) => {
   const on = req.body?.on === '1' || req.body?.on === 'true' || req.body?.on === 'on';
   try {
