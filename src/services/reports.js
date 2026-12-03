@@ -188,7 +188,7 @@ function distanceKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
-/** The latest calendar date anywhere on Earth now (UTC+14), as sync.js bounds visit dates. */
+/** The latest calendar date anywhere on Earth now (UTC+14), as sync.js bounds a phone's visit dates. */
 function latestPossibleDate() {
   return new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
@@ -1335,13 +1335,17 @@ const metricInput = z.preprocess(
   z.coerce.number({ error: 'Enter a number.' }).finite('Enter a number.').min(0, 'Numbers cannot be below 0.').max(1e12, 'That number is too large.').nullable(),
 );
 
+const VISIT_DATE_RANGE = 'Enter the day of the visit: a date from 2000 up to today.';
+
 const staffEditSchema = z.object({
   expectedVersion: z.coerce.number({ error: 'Reload the page and try again.' }).int().min(1),
   // One message for a missing, cleared or malformed date: the form's date picker sends
-  // '' when cleared, which the format check would otherwise answer first.
+  // '' when cleared, which the format check would otherwise answer first. The latest
+  // date anywhere on Earth is only a first bound: staffEdit then holds a changed date to
+  // today on the staff clock.
   visitDate: z.iso
     .date({ error: 'Enter the day of the visit, as a date like 2026-03-15.' })
-    .refine((d) => d >= '2000-01-01' && d <= latestPossibleDate(), 'Enter the day of the visit: a date from 2000 up to today.'),
+    .refine((d) => d >= '2000-01-01' && d <= latestPossibleDate(), VISIT_DATE_RANGE),
   note: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(2000, 'Use at most 2000 characters.').nullable()).default(null),
   metrics: z.record(z.string().regex(/^[1-9]\d{0,15}$/), metricInput).default({}),
 });
@@ -1410,6 +1414,13 @@ export async function staffEdit(id, input, opts = {}) {
     const ownEntry = r.status === 'approved' && assertNotOwn(r, user, 'correct');
     assertVersion(r, p.expectedVersion);
     await assertProjectNotDeleted(trx, r.project_id);
+    // Staff correct on the staff clock: a new date may be at most today there
+    // (srca_today()), not the phones' UTC+14 bound, which is already tomorrow in Honiara
+    // from 21:00. A date the phone sent ahead of the staff day may stay as it is, so the
+    // note and numbers of such an entry can still be corrected.
+    if (p.visitDate !== r.visit_date && p.visitDate > (await staffToday({ trx }))) {
+      throw new HttpError(422, 'invalid_input', VISIT_DATE_RANGE, { field: 'visitDate', fields: { visitDate: VISIT_DATE_RANGE } });
+    }
     const before = await currentSnapshot(trx, reportId);
     const metrics = Object.fromEntries(Object.entries(p.metrics).filter(([, v]) => v != null).sort(([a], [b]) => Number(a) - Number(b)));
     const after = { ...before, visitDate: p.visitDate, note: p.note, metrics };

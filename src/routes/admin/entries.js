@@ -240,12 +240,18 @@ async function editableNumbers(entry, posted) {
     .map((m) => ({ id: m.id, label: m.label, unit: m.unit, valueType: m.valueType, value: posted ? (posted[`metric-${m.id}`] ?? '') : (current.get(m.id) ?? '') }));
 }
 
-/** The correction form; on a refused save, a 422 with the posted values and messages. */
+/**
+ * The correction form; on a refused save, a 422 with the posted values and messages.
+ * `maxDate` stops the date picker at today on the staff clock (staffEdit refuses a later
+ * new date), or at the entry's own date when the phone sent one ahead of it.
+ */
 async function renderEdit(req, res, entry, { values, errors = {} } = {}) {
   if (Object.keys(errors).length) res.status(422);
+  const today = await staffToday();
   return render(res, 'edit', {
     title: 'Correct a field entry',
     entry,
+    maxDate: entry.visitDate > today ? entry.visitDate : today,
     numbers: await editableNumbers(entry, values),
     values: values ?? { visitDate: entry.visitDate, note: entry.note ?? '', expectedVersion: entry.version },
     errors,
