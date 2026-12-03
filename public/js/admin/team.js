@@ -109,6 +109,10 @@ function wireDraft(form) {
         say('Your draft could not be saved. Use Save draft.');
         return;
       }
+            // NOTE: any 2xx counts as saved here. The server answers {saved: false, replied:
+            // true} when this author has replied since the page was drawn (another tab), and
+            // the text is then not kept although the line says "Draft saved." See the
+            // team-activity findings.
       saved = body;
       say(body.trim() ? 'Draft saved.' : '');
     } catch (err) {
