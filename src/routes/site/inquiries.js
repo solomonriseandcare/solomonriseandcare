@@ -37,8 +37,9 @@
 // router (routes/public.js). So the GET middleware below runs for every public page
 // request that reaches the site routers, and the page view that follows (public.js)
 // finds res.locals.inquiryForm ready. Anyone may post the form: no sign-in, CSRF token
-// checked app-wide, rate limits from middleware/rateLimits.js (inquiryForm: 5 accepted
-// posts an hour per IP, 3 an hour per address, 30 posts an hour per IP in all).
+// checked app-wide, rate limits from middleware/rateLimits.js (inquiryForm: 20 accepted
+// posts an hour per network address, DECISIONS §129, was 5; 3 an hour per email
+// address; 30 posts an hour per network address in all, send-backs included).
 //
 // Privacy: the visitor's IP is stored only as a salted hash (audit.js hashIp) on the
 // inquiry; the answers sent back for fixing live in the visitor's own session for at
@@ -424,7 +425,8 @@ router.post('/inquiries', inquiryForm, async (req, res) => {
     const stamp = stampCheck === null || stampCheck === 'too_fast' ? submittedStamp : undefined;
     req.session.inquiryForm = { path: sourcePage, values: stickyValues(body), errors, stamp, at: Date.now() };
     await saveSession(req);
-    // Stored nothing: the 5-an-hour and 3-an-hour form limits hand this post back.
+    // Stored nothing: the per-network (20 an hour since §129, once 5) and 3-an-hour
+    // per-address form limits hand this post back.
     res.locals.formSentBack = true;
     return res.redirect(303, `${sourcePage}#inquiry-errors`);
   };
