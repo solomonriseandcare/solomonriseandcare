@@ -16,7 +16,11 @@
 </div>
 <% } -%>
 
-<% if (locals.figures && figures.length) { -%>
+<%# At a glance only once a figure has a value above 0 and its as-of date (review finding:
+    with no approved real figures it read 0 / 0 / 0 with no date, "SRCA has done nothing").
+    The website editor still shows it, so its heading and figures can be reached. -%>
+<% const glanceShown = Boolean(locals.figures && figures.length && (editMode || figures.some((f) => f.asOf && /[1-9]/.test(String(f.value ?? ''))))); -%>
+<% if (glanceShown) { -%>
 <section class="impact-figures impact-figures--light reports-glance" aria-labelledby="reports-glance-heading">
   <div class="wrap">
     <%- cms.text('reports.glance.heading', { tag: 'h2', attrs: { id: 'reports-glance-heading', class: 'reports-glance__heading' } }) %>

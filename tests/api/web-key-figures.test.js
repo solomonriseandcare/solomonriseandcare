@@ -119,6 +119,32 @@ describe('the default (key_figures code default)', () => {
   });
 });
 
+// Review finding (integration): Reports and documents' At a glance shows only once a
+// figure has a value above 0 and its as-of date; with none it is left out, not 0 / 0 / 0.
+describe('Reports and documents: At a glance', () => {
+  test('with an approved figure above 0 the block shows the three figures', async () => {
+    const page = html(await request.get('/about/reports').expect(200));
+    assert.ok(page.querySelector('.reports-glance'), 'At a glance is there');
+    assert.deepEqual(numbers(page), ['0', '7', '3']);
+  });
+
+  test('with no approved figure behind any slot the block is left out', async () => {
+    await makeMetric('kf_none');
+    const slots = SETTING_DEFAULTS.key_figures.map((f) => ({ ...f, metric: 'kf_none', pillar: null }));
+    await db('settings').insert({ key: 'key_figures', value: JSON.stringify(slots) }).onConflict('key').merge();
+    clearSettingsCache();
+    try {
+      const page = html(await request.get('/about/reports').expect(200));
+      assert.equal(page.querySelector('.reports-glance'), null, 'no 0 / 0 / 0 block');
+      assert.deepEqual(numbers(page), []);
+      assert.ok(page.querySelector('main'), 'the page itself still renders');
+    } finally {
+      await db('settings').where({ key: 'key_figures' }).del();
+      clearSettingsCache();
+    }
+  });
+});
+
 describe('an admin changes a figure (POST /admin/website/key-figures)', () => {
   let a;
   let csrf;
