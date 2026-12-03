@@ -41,7 +41,8 @@
 //   - src/services/data.js (Data → Tables): setInquirySpam, editNote, addNote and
 //     clearInquiryLookups when staff edit the reference tables or rows by hand.
 //   - src/admin/inquiries-screen.js and src/services/notify.js: inquiryCounts for the
-//     tab count, the sidebar badge and the weekly summary.
+//     Messages tab count and the weekly summary. (The sidebar badge counts with its own
+//     SQL, services/badges.js INQUIRIES_WAITING_WHERE, written to the same rule.)
 //
 // Tables read: inquiry_types, pillars, support_types, giving_ranges, projects (with
 // focus_areas and pillars, for the form's project list), crm_records, crm_contacts,
@@ -956,8 +957,9 @@ export async function getMessage(id, { now } = {}) {
  * answered yet (`waiting`) and those past the reply limit (`overdue`), counted per
  * inquiry. Example inquiries count only while show_example_data is on; `examplesLeftOut`
  * says how many the list shows beyond the counts. Archived messages are never counted.
- * Callers: inquiries-screen.js (the Messages tab count), notify.js (the badge and the
- * weekly summary email). Read-only.
+ * Callers: inquiries-screen.js (the Messages tab count) and notify.js (the weekly
+ * summary email). The sidebar badge is counted by services/badges.js with the same
+ * rule in its own SQL (INQUIRIES_WAITING_WHERE). Read-only.
  * @returns {Promise<{waiting: number, overdue: number, examplesLeftOut: {waiting: number, overdue: number}, days: number}>}
  */
 export async function inquiryCounts({ now } = {}) {
