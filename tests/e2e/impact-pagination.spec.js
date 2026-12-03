@@ -160,6 +160,18 @@ function pagingTests() {
 test.describe('on a phone', () => {
   pagingTests();
 
+  test('Home’s "See all projects" still opens page 1 of the list', async ({ page }) => {
+    await page.goto('/');
+    const button = page.locator('[data-cms-key="home.outro.see_projects"]');
+    await expect(button).toHaveAttribute('href', '/about/impact#our-work');
+    // The button sits at the end of the map tour; following its address is what a click does.
+    await page.goto(await button.getAttribute('href'));
+    expect(where(page)).toBe('/about/impact#our-work');
+    await expect(cards(page)).toHaveCount(12);
+    await expect(pager(page).locator('[aria-current="page"]')).toHaveText('Page 11');
+    await expect(page.locator('#impact-projects-heading')).toBeInViewport();
+  });
+
   test('at 320 px wide nothing scrolls sideways and every pager link is 44 px each way', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     for (const path of ['/about/impact?page=2', '/about/impact?tag=education&page=2']) {
