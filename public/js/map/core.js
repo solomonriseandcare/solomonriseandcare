@@ -116,6 +116,9 @@ export function flight(a, b) {
  return cache[key];
 }
 // The prototype's camera expressed as a MapLibre camera: centre in lon/lat, zoom from the visible width.
+// Web Mercator shows 360° in 512 px at zoom 0, so the zoom that fits dlon degrees
+// across W pixels is log2(360·W / (512·dlon)). Mercator stretches latitude a little
+// at 9°S, which is why MapLibre and the canvas line up closely but not exactly.
 export function toML(c) { const [lon, lat] = unproj(c[0], c[1]), dlon = c[2] / (CX * K); return {center: [lon, lat], zoom: Math.log2(360 * W / (512 * dlon))}; }
 
 /* ---------- State for a scroll position ---------- */
@@ -144,6 +147,10 @@ export function evalState(p) {
 /* ---------- Magnetic stops (§7.4) ---------- */
 // The prototype read the scroll direction from a script-wide `dir`; it belongs to the
 // page's scroll listener (tour.js), so it arrives as an argument: 1 down, -1 up.
+// Returns the progress value to glide to, or null to stay. Inside the middle 80 % of a
+// hold, stay; at its edges, pull back to its centre. During a flight, go on to the next
+// stop (or the outro) when scrolling down, back to the previous one when scrolling up.
+// The very start of the intro and the end of the outro are left alone.
 export function snapTarget(p, dir) {
  const u = p * T, seg = segAt(u), t = (u - seg.start) / seg.len;
  if (p <= 0 || p >= 1) return null;

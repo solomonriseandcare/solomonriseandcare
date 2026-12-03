@@ -668,7 +668,11 @@ function labelOf(r) {
   return `${KIND_LABELS[r.kind]} with no description yet`;
 }
 
-/** A library row as the API and the screens see it (camelCase, no bytes). */
+/**
+ * A library row as the API and the screens see it (camelCase, no bytes). The URLs are
+ * /media/:id addresses, so whoever opens one still goes through routes/media.js's
+ * visibility check: an item in this list is not, by itself, permission to see it.
+ */
 function toItem(r) {
   const lock = lockOf(r);
   const isPdf = r.mime_type === 'application/pdf';
@@ -789,6 +793,9 @@ const USE_KIND_LABELS = Object.freeze({
  * @returns {Promise<Array<{kind: string, kindLabel: string, id: number, label: string, href: string|null, live: boolean, draft: boolean}>>}
  */
 export async function mediaUses(conn, mediaId) {
+  // Website places first (consent.js knows the versioned kinds), then each kind of
+  // record that points at a file by its own column. `live` marks what visitors see now;
+  // Replace and framing look only at those, Delete refuses on any entry at all.
   const out = (await mediaUsage(conn, [mediaId])).map((u) => ({ ...u, kindLabel: USE_KIND_LABELS[u.kind] ?? 'Website' }));
   const docs = await conn('public_documents').where({ media_id: mediaId }).orderBy('id').select('id', 'title', 'is_published');
   for (const d of docs) {
