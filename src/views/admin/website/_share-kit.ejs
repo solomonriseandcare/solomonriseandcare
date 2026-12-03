@@ -59,18 +59,21 @@
     <p class="field__help">Three sizes: square for posts, tall for Stories and TikTok, wide for link previews. Each shows the full logo, a headline, the website address and, if you choose, one of the three impact figures with its date.</p>
     <ul class="share-kit__flyers">
 <% for (const f of Object.values(k.flyers)) { -%>
+<%   const sizeName = { square: 'square', tall: 'tall', link: 'wide' }[f.size]; -%>
       <li class="share-kit__flyer" data-flyer-size="<%= f.size %>">
         <img class="share-kit__flyer-img" src="<%= f.saved ? `/media/${f.saved.mediaId}?size=full` : f.file %>" alt="" width="<%= f.width %>" height="<%= f.height %>" loading="lazy">
-        <p><strong><%= { square: 'Square', tall: 'Tall', link: 'Wide' }[f.size] %></strong> (<%= f.width %> × <%= f.height %>) · <%= f.saved ? `saved ${new Date(f.saved.savedAt ?? Date.now()).toISOString().slice(0, 10)}` : 'the one that comes with the website' %></p>
+        <p><strong><%= { square: 'Square', tall: 'Tall', link: 'Wide' }[f.size] %></strong> (<%= f.width %> × <%= f.height %>) · <%= f.saved ? `saved ${f.savedDay}` : 'the one that comes with the website' %></p>
 <% if (f.stale) { -%>
         <p class="notice notice--warning share-kit__stale" data-flyer-stale>Out of date: the figure on this flyer has changed. Make it again.</p>
 <% } -%>
 <% if (canPublish) { -%>
         <form method="post" action="/admin/website/share-kit/flyers?_csrf=<%= encodeURIComponent(String(csrfToken)) %>" enctype="multipart/form-data" class="share-kit__upload">
           <input type="hidden" name="size" value="<%= f.size %>">
-          <label class="field__label" for="flyer-file-<%= f.size %>">Upload your own (PNG or JPEG)</label>
+<%# The size in each control's name (visually hidden), so the three file pickers and
+    three Upload buttons say which flyer they replace (WCAG 2.4.6). -%>
+          <label class="field__label" for="flyer-file-<%= f.size %>">Upload your own<span class="visually-hidden"> <%= sizeName %> flyer</span> (PNG or JPEG)</label>
           <input class="control" id="flyer-file-<%= f.size %>" type="file" name="file" accept="image/png,image/jpeg" required>
-          <button type="submit" class="button button--small">Upload</button>
+          <button type="submit" class="button button--small">Upload<span class="visually-hidden"> <%= sizeName %> flyer</span></button>
         </form>
 <% } -%>
       </li>

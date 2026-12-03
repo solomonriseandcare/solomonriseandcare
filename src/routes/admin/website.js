@@ -402,10 +402,16 @@ async function shareKitLocals(req) {
   // The CMS helpers this request already has (public words in admin mode), so the
   // caption shown here is exactly what visitors get.
   const cms = req.res?.locals?.cms ?? helpersFor(req);
-  const [kit, figures, photos] = await Promise.all([getSetting('share_kit'), keyFigures(), flyerPhotoChoices()]);
+  const [kit, figures, photos, tz] = await Promise.all([getSetting('share_kit'), keyFigures(), flyerPhotoChoices(), getSetting('staff_time_zone')]);
   const caption = captionOf(cms.value('global.share.text'), cms.value('global.share.hashtags'));
   const host = new URL(config.publicOrigin).host;
-  const flyers = flyerStatus(kit, figures);
+  // Each saved flyer's day as staff count days (YYYY-MM-DD in the staff time zone, as
+  // other admin screens date things), not the UTC day of its savedAt: a flyer saved at
+  // 08:30 in Honiara (UTC+11) is saved that day, not the day before.
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const flyers = Object.fromEntries(
+    Object.entries(flyerStatus(kit, figures)).map(([size, f]) => [size, { ...f, savedDay: f.saved ? day.format(new Date(f.saved.savedAt ?? Date.now())) : null }]),
+  );
   return {
     kit,
     caption,

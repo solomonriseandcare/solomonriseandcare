@@ -209,6 +209,42 @@ describe('Projects on the website: a stale pin saves nothing', () => {
   });
 });
 
+describe('Share kit', () => {
+  test('a saved flyer’s day is the staff time zone’s, not UTC’s', async () => {
+    const kit = await getSetting('share_kit');
+    const tz = await getSetting('staff_time_zone');
+    try {
+      await setSetting('staff_time_zone', 'Pacific/Guadalcanal', null);
+      // 08:30 on 3 December in Honiara is 21:30 on 2 December UTC.
+      await setSetting('share_kit', { ...kit, flyers: { ...kit.flyers, tall: { mediaId: randomUUID(), figureId: null, figureValue: null, asOf: null, savedAt: '2026-12-02T21:30:00.000Z' } } }, null);
+      clearSettingsCache();
+      const page = parse((await request.get('/admin/website?page=share-kit').set('Cookie', people.editor.cookie).expect(200)).text);
+      const tall = page.querySelector('[data-flyer-size="tall"]');
+      assert.match(tall.text, /saved 2026-12-03/);
+      assert.doesNotMatch(tall.text, /saved 2026-12-02/);
+    } finally {
+      await setSetting('share_kit', kit, null);
+      await setSetting('staff_time_zone', tz, null);
+      clearSettingsCache();
+    }
+  });
+
+  test('each flyer’s upload controls say which size they replace', async () => {
+    const page = parse((await request.get('/admin/website?page=share-kit').set('Cookie', people.editor.cookie).expect(200)).text);
+    const forms = page.querySelectorAll('form.share-kit__upload');
+    assert.equal(forms.length, 3);
+    const labels = forms.map((f) => f.querySelector('label').text.replace(/\s+/g, ' ').trim());
+    const buttons = forms.map((f) => f.querySelector('button[type="submit"]').text.replace(/\s+/g, ' ').trim());
+    assert.equal(new Set(labels).size, 3, `three different labels: ${labels.join(' | ')}`);
+    assert.equal(new Set(buttons).size, 3, `three different buttons: ${buttons.join(' | ')}`);
+    assert.deepEqual(buttons, ['Upload square flyer', 'Upload tall flyer', 'Upload wide flyer']);
+    for (const f of forms) {
+      const hidden = f.querySelector('label .visually-hidden');
+      assert.ok(hidden, 'the size is visually hidden in the label');
+    }
+  });
+});
+
 describe('two overlapping publishes', () => {
   test('a lock-order deadlock between them is retried, so both succeed', async () => {
     const keys = ['about.meta.title', 'about.meta.description', 'about.hero.title'];
