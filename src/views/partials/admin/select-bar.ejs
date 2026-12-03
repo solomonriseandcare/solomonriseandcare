@@ -19,6 +19,15 @@
   filled in by select-more.js); actions that need a fresh sign-in code go through the
   list's GET confirmation page (partials/admin/bulk-confirm.ejs). No inline style or
   script (CSP).
+
+  Included by views/admin/inquiries/messages.ejs and contacts.ejs, projects/index.ejs
+  and deleted.ejs, and board/problems.ejs. Draws nothing at all when bulk.usable is
+  false (the person may do none of the actions, e.g. a View only account).
+  Why the boxes use the form attribute: the boxes live in table rows, which already sit
+  inside other markup, and a <form> cannot be nested or wrap table rows; form="<id>"
+  joins each box to the one bar form wherever it is.
+  Accessibility: each box's name is "Choose <item name>" (visually hidden); the count is
+  a polite status region; the bar is a form named "Chosen <items>".
 %><%
   const b = bulk;
   const part = locals.part ?? 'bar';
@@ -38,6 +47,7 @@
 <% } else if (part === 'box') { %>
 <label class="select-box" data-select-cell="<%= formId %>"<%= on ? '' : ' hidden' %>><input type="checkbox" class="select-box__input" name="ids" value="<%= id %>" form="<%= formId %>" data-select-item><span class="visually-hidden">Choose <%= name %></span></label>
 <% } else { %>
+<%# The bar: posts _csrf, back, the ticked ids (joined from the rows), the clicked button's action, and `to` for Move. -%>
 <form class="bulk-bar" id="<%= formId %>" method="post" action="<%= b.post %>" aria-label="Chosen <%= many %>" data-bulk-bar data-noun-one="<%= b.noun.one %>" data-noun-many="<%= many %>"<%= on ? '' : ' hidden' %>>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <input type="hidden" name="back" value="<%= b.back %>">
@@ -52,6 +62,7 @@
     <button type="submit" class="button" name="action" value="<%= b.move.value %>" data-bulk-action><%= b.move.label %></button>
   </span>
   <% } %>
+<%# data-confirm holds the generic question ("the chosen messages"); select-more.js swaps in the count from data-confirm-template. -%>
   <% for (const a of b.actions) { %>
   <button type="submit" class="button<%= a.kind === 'danger' ? ' button--danger' : '' %>" name="action" value="<%= a.value %>" data-bulk-action<% if (a.confirm) { %> data-confirm="<%= confirmText(a.confirm) %>" data-confirm-template="<%= a.confirm %>" data-confirm-title="<%= a.label %>?" data-confirm-label="<%= a.label %>"<% } %>><% if (a.icon) { %><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#<%= a.icon %>"></use></svg><% } %><%= a.label %></button>
   <% } %>

@@ -2,6 +2,13 @@
   The filters that are on, each removable on its own, and "Clear all filters"
   (DECISIONS §60). Plain links, so they work without JavaScript and can be reached by
   keyboard. Locals: chips [{key, label, value, removeHref}], clearHref, idPrefix.
+
+  Built by src/admin/filters.js filterChips (Activity, Data → Indicators) or the
+  Inquiries route's own helper. Included inside the list's toolbar form, where shell.js
+  wireToolbars counts the chips for the phone's "Filters (N on)" button. Draws nothing
+  when no filter is on. The ✕ is decoration (aria-hidden); screen readers hear
+  "(remove this filter)" instead. idPrefix keeps the label's id unique when a page has
+  two toolbars.
 %>
 <% if (chips.length) { %>
 <div class="filter-chips" data-filter-chips>

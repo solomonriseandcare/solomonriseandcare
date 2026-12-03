@@ -12,6 +12,15 @@
           names   optional: the chosen items' names, in order (at most 100)
           message optional: what will happen (default choice.words.message)
           button  optional: the button's words (default choice.words.button)
+
+  Included by the confirmation views of Messages (views/admin/inquiries/bulk-confirm),
+  Contacts, All projects and Recently deleted (views/admin/projects/bulk-confirm), from
+  GET <list>/bulk/confirm. Every value in the hidden fields comes from the checked
+  choice (bulkConfirmChoice re-validated the ids, action and parameters from the
+  address), so the page can only repeat a choice the POST would accept. The CSRF token
+  is in the form body only.
+  Accessibility: Cancel carries autofocus, so a person who presses Enter by habit goes
+  back to the list rather than deleting.
 %><%
   const c = choice;
   const n = c.ids.length;
@@ -20,6 +29,7 @@
   const message = locals.message ?? c.words?.message ?? '';
   const names = Array.isArray(locals.names) ? locals.names : [];
 %>
+<%# The same fields the list's bar posts, plus confirmed=1 (bulk.js freshCodeOk). -%>
 <form class="card bulk-confirm" method="post" action="<%= post %>">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <input type="hidden" name="action" value="<%= c.action %>">
@@ -28,6 +38,7 @@
   <input type="hidden" name="back" value="<%= c.back %>">
   <input type="hidden" name="confirmed" value="1">
   <% if (message) { %><p class="bulk-confirm__message"><%= message %></p><% } %>
+<%# What will change, by name, so the person checks the list before confirming. -%>
   <% if (names.length) { %>
   <h2 class="bulk-confirm__heading">The <%= nounWords %></h2>
   <ul class="bulk-confirm__list">

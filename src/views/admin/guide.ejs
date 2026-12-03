@@ -2,6 +2,13 @@
   The Admin guide, rendered from docs/ADMIN_GUIDE.md by src/routes/admin/guide.js.
   guideHtml is produced by that file's escape-first renderer, which is why it is the
   one value here output unescaped.
+
+  Locals: guideTitle (the file's "# Title"), guideHtml (the body, its h1 removed),
+  contents (the level-2 headings: {id, text}).
+  Layout of the page: the shared page header with the title (tabs, help link and
+  actions turned off: this page is the help), a "Topics" list linking to each h2 by
+  its id, then the guide. Each heading carries the id a screen's "Help with this
+  screen" link points at, so the browser scrolls straight to it.
 %>
 <article class="guide">
   <%- include('../partials/admin/page-header', { title: guideTitle, tabs: false, help: false, actions: [], lede: null, back: null, meta: null }) %>

@@ -6,6 +6,8 @@
       emptyAction: { href: '/admin/inquiries/contacts/new', label: 'Add a contact', icon: 'plus' } })
   Prefixed names so they never collide with the including page's own locals.
   emptyAction.icon (optional): a sprite icon drawn before the label (never a typed +).
+  emptyAction is drawn as the primary button, because on an empty list it is the next
+  step. Every value is escaped by EJS; the icon name is a sprite id from icons.ejs.
 %>
 <div class="empty-state">
   <p class="empty-state__title"><%= emptyTitle %></p>

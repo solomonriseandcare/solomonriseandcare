@@ -3,6 +3,12 @@
   and help are announced with the box, and the box is marked invalid).
   Locals: id, name, label, value, error, help, type ('text'), maxlength, required,
   autocomplete ('off'), inputmode, rows (a number makes it a textarea).
+
+  Included by the University board's forms (problem, milestone, application,
+  new-project) and other simple forms. The label is a real <label for>, so clicking it
+  focuses the box; the help and the error are joined to the box by aria-describedby,
+  help first. Every value is escaped, including inside the textarea. autocomplete
+  defaults to 'off' because these are staff records, not the person's own details.
 %><%
   const describedIds = [locals.help ? `${id}-help` : null, locals.error ? `${id}-error` : null].filter(Boolean).join(' ');
 %>

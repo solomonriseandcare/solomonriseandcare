@@ -10,6 +10,24 @@
 // Cross-area links: every place outside an area that links into it calls
 // `adminLinks.<area>.<builder>()` (MASTER_PLAN §0 rule 3), so an area moving from an
 // interim to a final address edits only its own module.
+//
+// Who asks what:
+//   src/admin/shell.js        adminShellFor (every /admin request) and applyBadges
+//   src/middleware/errors.js  whoCanOpen and adminHomeFor, for the admin 403 page
+//   src/routes/admin/dashboard.js  adminHomeFor (a Website editor is sent to the Website)
+//   src/routes/auth.js        adminHomeFor, where to land after sign-in
+//   src/admin/redirects.js    ADMIN_NAV (sidebar order) and adminLinks (redirect targets)
+//   services (dashboard.js, activity.js, field-help-intake.js, approvals-website.js)
+//                             adminLinks, so links in cards, activity rows and emails
+//                             follow an area when it moves
+//   views                     the shell model only (sidebar.ejs, phone-bar.ejs,
+//                             page-header.ejs); they never call can() themselves
+//
+// Locked items (final polish D4, R23, Julian: "All the other tabs should just be
+// blocked out so they can't click those"): an admin-site account sees every area, and
+// the ones its role cannot open are drawn locked, not left out, so staff learn the
+// whole admin and know who to ask. The lock is only a picture: each route still has
+// its own requireCan guard, so typing the address still answers 403.
 
 import { can, ROLE_LABELS, ROLE_ORDER } from '../middleware/roles.js';
 import * as dashboard from './nav/dashboard.js';
@@ -43,8 +61,13 @@ import * as guide from './nav/guide.js';
  *   removes the flag when the route answers)
  */
 
+// The sidebar order is this array's order (brief §2.1): six everyday areas, then (group
+// 'more', after the divider) the rest. Each module exports `item` (a NavItem) and
+// `links` (its link builders).
 const MODULES = [dashboard, inquiries, projects, website, board, team, activity, data, spending, settings, guide];
 
+// Deep-freezes one area's item and fills the optional lists with [] so every caller can
+// iterate them without checks. Frozen so no request can change the shared model.
 const freezeItem = (i) =>
   Object.freeze({
     ...i,
@@ -77,7 +100,11 @@ export const BADGE_TEXT = Object.freeze({
 
 const BY_KEY = new Map(ADMIN_NAV.map((i) => [i.key, i]));
 
-/** May this person open the item? Any one of its capabilities is enough. */
+/**
+ * May this person open the item? Any one of its capabilities is enough. This only
+ * decides how the sidebar draws the item (link or locked); the area's routes enforce
+ * their own requireCan guards whatever this says.
+ */
 export function canOpen(user, item) {
   return item.capabilities.some((c) => can(user, c));
 }
@@ -89,15 +116,23 @@ export function navItem(key) {
   return item;
 }
 
+// A path without its query, hash and trailing slashes ('/admin/projects/?x=1' →
+// '/admin/projects'); '/' stays '/'.
 const trimPath = (p) => {
   const path = String(p ?? '').split(/[?#]/)[0];
   return path.length > 1 ? path.replace(/\/+$/, '') : path;
 };
+// Is `p` the base address or below it? The '/' check stops '/admin/projects-old' from
+// counting as part of '/admin/projects'.
 const under = (p, base) => p === base || p.startsWith(`${base}/`);
 
 /**
  * The area a path belongs to: the item whose href or alias is the longest prefix of
- * it. The Dashboard owns /admin itself only.
+ * it. The Dashboard owns /admin itself only (its item is `exact`); otherwise every
+ * admin page would fall under it. Longest prefix wins, so Inquiries' alias
+ * '/admin/website/emails' beats the Website's '/admin/website'. null for an address no area
+ * claims (the sidebar then marks nothing current).
+ * @param {string} urlPath  the full path, query allowed
  * @returns {Readonly<NavItem>|null}
  */
 export function areaForPath(urlPath) {
@@ -123,10 +158,12 @@ export function areaForPath(urlPath) {
  * The tabs this person sees in an area, with the current one marked: the longest tab
  * href the path falls under, else the tab whose href is the area's own (the root tab
  * owns every page of the area no other tab claims). [] when fewer than two are visible.
+ * Unlike sidebar items, a tab the person cannot open is left out, not drawn locked.
  * @returns {Array<{key: string, label: string, href: string, current: boolean, badge: BadgeKey|null}>}
  */
 export function tabsFor(user, item, urlPath) {
   const visible = item.tabs.filter((t) => !t.pending && t.capabilities.some((c) => can(user, c)));
+  // A single tab is just the page itself, so no tab strip.
   if (visible.length < 2) return [];
   const p = trimPath(urlPath);
   let current = null;
@@ -149,6 +186,8 @@ export function tabsFor(user, item, urlPath) {
  * @returns {string|null}
  */
 export function adminHomeFor(user) {
+  // 'admin.home' is the capability every admin-site role has (roles.js); field-only
+  // accounts and visitors lack it.
   if (!can(user, 'admin.home')) return null;
   const first = ADMIN_NAV.find((i) => canOpen(user, i));
   return first ? first.href : navItem('settings').href;
@@ -162,24 +201,36 @@ export function adminHomeFor(user) {
  * @returns {string|null}
  */
 export function whoCanOpen(capabilities) {
+  // Ask can() about a pretend account holding one role at a time, so the answer always
+  // follows the real §4 table rather than a copy of it.
   const roles = ROLE_ORDER.filter((r) => r !== 'field' && capabilities.some((c) => can({ roles: [r] }, c)));
   if (!roles.length) return null;
   const words = roles.map((r) => (r === 'admin' ? 'admins' : `${ROLE_LABELS[r]} accounts`));
+  // "A", "A and B", "A, B and C"; then a capital first letter for the start of a sentence.
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
   return `${list[0].toUpperCase()}${list.slice(1)}`;
 }
 
-/** How the admin names this person's role: the most powerful one they hold. */
+/**
+ * How the admin names this person's role: the most powerful one they hold (ROLE_ORDER
+ * runs from most to least powerful), as shown under their name in the sidebar. '' for
+ * someone with no known role.
+ */
 export function roleLabel(user) {
   const roles = user?.roles ?? [];
   const key = ROLE_ORDER.find((r) => roles.includes(r));
   return key ? ROLE_LABELS[key] : '';
 }
 
-/** 'Julian Miles' → 'JM'; 'julian@example.org' → 'J'. */
+/**
+ * The sidebar avatar's letters: 'Julian Miles' → 'JM'; 'julian@example.org' → 'J'.
+ * At most two words are used. [...s] splits by code point, so a name that starts with
+ * an emoji or a letter outside the basic plane is not cut in half.
+ */
 export function initials(text) {
   const s = String(text ?? '').trim();
   if (!s) return '?';
+  // An account without a display name shows its email address: one letter only.
   if (s.includes('@')) return ([...s][0] ?? '?').toUpperCase();
   return s
     .split(/\s+/)
@@ -205,10 +256,18 @@ export function initials(text) {
 /**
  * What the layout needs to draw the shell for this person and page. Badge counts are
  * filled in later by applyBadges (src/admin/shell.js prepareAdminLayout).
+ * Called on every /admin request by adminShellLocals, before the role guard, so `user`
+ * may be null (a visitor) or a field-only account: both get no sidebar items, and
+ * `me` (null for a visitor) and canUseFieldApp let the layout point a field worker to
+ * the field app. Pure: no database.
+ * @param {object|null} user  req.user ({roles, displayName, email})
+ * @param {string} urlPath    the request's full path ('/admin/projects/12')
  * @returns {AdminShell}
  */
 export function adminShellFor(user, urlPath) {
   const current = areaForPath(urlPath);
+  // The current area is only marked (and its tabs only drawn) when this person may open
+  // it; on a 403 page for a locked area, nothing is marked current.
   const mayOpenCurrent = Boolean(current && canOpen(user, current));
   // Every area, the ones this person cannot open drawn locked (final polish D4, R23:
   // "All the other tabs should just be blocked out so they can't click those"). Someone
@@ -224,6 +283,8 @@ export function adminShellFor(user, urlPath) {
           group: i.group,
           locked,
           current: !locked && mayOpenCurrent && current.key === i.key,
+          // A locked item never shows a count: its number would leak work the person
+          // cannot see (badges.js also skips counts the person may not act on).
           badges: locked ? [] : i.badges,
           badge: null,
         };
@@ -250,15 +311,23 @@ export function adminShellFor(user, urlPath) {
       : null,
     canUseAdmin: can(user, 'admin.home'),
     canUseFieldApp: can(user, 'field.use'),
+    // Set by applyBadges when some count is above zero.
     attention: false,
   };
 }
 
+// A badge never grows wider than three characters; the full number is in the words.
 const badgeDisplay = (n) => (n > 99 ? '99+' : String(n));
 
 /**
  * The shell with the badge counts this person sees (counts: {inquiries, entries,
- * stories, applications, help}, each a number or null). Returns a new object.
+ * stories, help}, each a number or null; services/badges.js badgeCounts). Returns a
+ * new object; the input is not changed. A sidebar item may sum several counts (Projects:
+ * entries to review plus stories to confirm) and its spoken words list each part
+ * ("3 to review, 1 story to confirm"). A tab shows only its own count. A null count
+ * (the person may not see that source) adds nothing.
+ * The 'applications' key is still known to BADGE_TEXT, but badges.js no longer counts
+ * it (the board's Applications page was removed, R28), so it is always null.
  */
 export function applyBadges(shell, counts) {
   if (!shell || !counts) return shell;
