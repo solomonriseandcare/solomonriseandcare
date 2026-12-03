@@ -8035,3 +8035,63 @@ stays as the section cited describes it.
    recorded the opt-in; capitalised words are removed from story text before Claude.
 10. The privacy page's words about Claude stay as built: story text is sent "without names"
     (`src/content/pages/privacy.js`, `docs/PRIVACY_POLICY.md`).
+
+## 151. The field app is called Rise On The Go (Julian, 2026-12-03)
+
+Julian named the field app "Rise On The Go", in exactly that casing. It is a name, so the
+Pijin words use it as it is. The rename rides in field app 2.2.1, which was not deployed
+yet, so `APP_VERSION` is not bumped again.
+
+- **Where people see it.** The manifest's `name`; the page title and strings.json
+  `app.name` in English and Pijin, which app.js uses for the tab title, the sign-in gate's
+  heading and its top bar; the staff sign-in page ("Sign in to the SRCA admin or Rise On The
+  Go."), the admin's one-time notice for an account that can't use it, and the footer link
+  field staff see once signed in. In the admin, wherever staff are told to open or use it,
+  or where something comes from it or shows in it: the sidebar ("Open Rise On The Go" and
+  the field-only note), Team (the Field staff role's help, "Also works in Rise On The Go",
+  "+ Rise On The Go" in role names and so in invite emails and Activity, the person card's
+  project line and last-active place), the project page's field team and progress notes,
+  Stories (the From column and the untitled story's title), Businesses, Recently deleted
+  and bulk delete, the Contact us line in Settings → Notifications, the headings of Team →
+  Field app help, the staff alert email's sentence, the error page's button ("Go to Rise On
+  The Go"), the server's error messages, and the Data screen's descriptions and column
+  names ("Rise On The Go version", "Language in Rise On The Go"). The Admin guide and the
+  README name it for staff. CMS blocks nobody edited follow the new defaults at the next
+  boot (cms.js `refreshUntouched`); a block staff already edited keeps their words.
+- **`short_name` is "Rise".** The home screen shows `short_name`, and Android cuts launcher
+  labels at about 12 characters: the full name (14) would read "Rise On The…". "Rise" is
+  its first word and the one SRCA's own name ("Rise & Care") shares.
+- **Phones that already have it.** A phone that installed the app from Chrome picks up the
+  new name with Chrome's own manifest update check, which can take a day or more. The
+  sideloaded Android (TWA) app keeps its old launcher label until Julian rebuilds it with
+  Bubblewrap (he holds the keystore); `twa/` was not touched (`docs/REDESIGN_HANDOVER.md`,
+  Known limits).
+- **What deliberately did not change.**
+  - Addresses and what phones store: `/field/` and the manifest's `id`, `start_url` and
+    `scope`; the Android package id `org.solomonriseandcare.field` (`TWA_PACKAGE_NAME`,
+    assetlinks); the IndexedDB name `srca-field`, the shell caches `srca-field-shell-v*`,
+    the BroadcastChannel `srca-field`, meta keys, `data-testid`s, CSS classes, log fields
+    and code identifiers. Changing any of them would strand a phone's saved work or its
+    installed app: a migration, not a rename.
+  - "Field staff" (the role) and "field" as an adjective (field entries, field team, field
+    visits). "SRCA" and "admin" (the overall system's name is undecided); `app.logo` stays
+    "SRCA".
+  - **"Field app help"**, the name of Team's help inbox, with its messages, replies, alert
+    email subject ("Field app help: a message from …"), Notifications choice, Activity and
+    Data labels. It names an admin feature, and the Admin guide's heading "Answering field
+    app help" makes the anchor (`answering-field-app-help`) the screen's help link opens;
+    renaming it would move that anchor and a dozen labels at once. The sentences on those
+    screens that name the app now say Rise On The Go. Julian can rename the inbox later.
+  - The Admin guide's headings "How field staff use the field app" and "Answering field app
+    help": the screens link to their anchors and tests pin them. Their text names the app.
+  - The phone's "This account can't use the field app." (`gate.forbidden`,
+    `banner.forbidden`): `docs/RUNBOOK.md` quotes it for support, and the runbook is not
+    this change's to edit. Rename both in one change when the runbook can follow.
+  - Stored text: audit reasons ("From a field app help message") and the change note
+    "Confirmed from the field app" on a confirmed story's version, so new rows read like
+    old ones (and `db/` is not touched); earlier sections of this file, which are history.
+  - Code comments and test titles, which use "the field app" as a description.
+- **Tests.** `tests/api/field-name.test.js` checks the manifest's name and short_name,
+  `app.name` in both languages, the page title and the sign-in and footer defaults, and that
+  the addresses, the package id and the IndexedDB, cache and channel names did not change.
+  The tests that pinned the old words follow the new ones.
