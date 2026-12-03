@@ -2,8 +2,9 @@
   Website → Reports & documents (final polish R-DOCS): every document, laid out as the
   public page lays them out (section, then year, newest first, then position), with its
   actions. Works without JavaScript: each action is a small form (POST, CSRF field) that
-  answers 303 back to the row (#doc-<id>); public/js/admin/website-documents.js keeps
-  focus on the button that was pressed. Every button's name ends with ": {title}"
+  answers 303 back to the row (#doc-<id>: the row is not focusable, so the browser only
+  moves its Tab starting point there and the next Tab reaches the row's first link);
+  public/js/admin/website-documents.js puts focus back on the button that was pressed. Every button's name ends with ": {title}"
   (visually hidden), so a screen-reader list of buttons says which document each is for.
   Locals: sections [{category, text, yearly, documents, years}], total, published,
   canEdit, canPublish, focus, pdfMb.
@@ -46,7 +47,7 @@
 <% } -%>
     <ul class="web-docs__list" aria-labelledby="<%= g.id %>">
 <% for (const d of g.documents) { -%>
-      <li class="web-docs__item" id="doc-<%= d.id %>" tabindex="-1" data-doc-row="<%= d.id %>">
+      <li class="web-docs__item" id="doc-<%= d.id %>" data-doc-row="<%= d.id %>">
         <p class="web-docs__name"><a href="<%= d.url %>"><%= d.title %></a></p>
 <%
   const meta = [d.categoryLabel, d.periodLabel || (d.year != null ? String(d.year) : null)].filter(Boolean);

@@ -8,12 +8,19 @@
 const list = document.querySelector('[data-web-docs]');
 const focus = list?.dataset.focus;
 const row = location.hash.startsWith('#doc-') ? document.getElementById(location.hash.slice(1)) : null;
-if (row && focus) {
+function focusPressed() {
   const partner = { up: 'down', down: 'up', publish: 'unpublish', unpublish: 'publish' }[focus];
-  const target = row.querySelector(`[data-doc-action="${focus}"]`) ?? row.querySelector(`[data-doc-action="${partner}"]`) ?? row;
-  target.focus();
+  const target = row.querySelector(`[data-doc-action="${focus}"]`) ?? row.querySelector(`[data-doc-action="${partner}"]`);
+  target?.focus();
   // The address keeps the row but drops ?focus, so a reload doesn't move focus again.
   history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
+}
+if (row && focus) {
+  // The browser handles the #doc-<id> fragment after the page has loaded, and that
+  // moves focus to the page itself; focus the button once it has.
+  const later = () => setTimeout(focusPressed, 0);
+  if (document.readyState === 'complete') later();
+  else window.addEventListener('load', later, { once: true });
 }
 
 // A refused form: the summary has autofocus; this covers browsers that skip it.
