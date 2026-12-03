@@ -130,6 +130,20 @@ describe('project indicators', () => {
     assert.ok(await db('audit_log').where({ action: 'metric.unretire', entity_id: String(removed) }).first());
   });
 
+  // Julian 2026-12-03: a new indicator says how it counts when it is made.
+  test('+ Add a new indicator: How it counts (Active right now = latest; none chosen = running total)', async () => {
+    const active = `Stations working ${process.pid}`;
+    const total = `Stations installed ${process.pid}`;
+    const id = await newProject({ 'newIndLabel-1': active, 'newIndUnit-1': 'stations', 'newIndCount-1': 'active_now', 'newIndLabel-2': total, 'newIndUnit-2': 'stations' });
+    const ids = (await db('project_indicators').where({ project_id: id }).orderBy('sort_order').pluck('metric_definition_id')).map(Number);
+    const rows = await db('metric_definitions').whereIn('id', ids).select('id', 'aggregation', 'period');
+    const by = new Map(rows.map((r) => [Number(r.id), r]));
+    assert.equal(by.get(ids[0]).aggregation, 'latest');
+    assert.equal(by.get(ids[0]).period, 'all_time');
+    assert.equal(by.get(ids[1]).aggregation, 'sum');
+    assert.equal(by.get(ids[1]).period, 'all_time');
+  });
+
   test('setProjectIndicators refuses an id that is not an indicator, inside the caller’s transaction', async () => {
     const id = await newProject();
     await assert.rejects(

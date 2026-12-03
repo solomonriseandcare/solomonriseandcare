@@ -66,7 +66,7 @@
     ...(page.website.featured ? [{ text: '★ Featured', kind: 'dark' }] : []),
     ...(p.isExample ? [{ text: 'Example', kind: 'example' }] : []),
   ];
-  const sec = { page, values, errors, ro, isNew, isDraft };
+  const sec = { page, values, errors, ro, isNew, isDraft, countingStyles: locals.countingStyles ?? [] };
   const back = deleted ? { href: '/admin/projects/deleted', label: 'Recently deleted' } : isDraft ? { href: '/admin/projects/drafts', label: 'Drafts' } : { href: '/admin/projects', label: 'All projects' };
   const followers = Number(page.followers ?? 0);
   const dateWords = (d) => new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));

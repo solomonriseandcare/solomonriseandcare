@@ -203,6 +203,54 @@ describe('indicators', () => {
     assert.equal((await metric(hours.id)).value_type, 'decimal');
   });
 
+  // Julian 2026-12-03: "when creating the new indicator they should be able to indicate
+  // running total or active right now. shouldn't have to go into data to do that".
+  test('+ New indicator: How it counts sets running total (sum) or active right now (latest); a bad choice is refused', async () => {
+    const list = await page(admin, '/admin/projects/tags').expect(200);
+    assert.match(list.text, /How it counts/);
+    assert.match(list.text, /name="counting" value="running_total" checked/);
+    assert.match(list.text, /name="counting" value="active_now"/);
+
+    const active = `Example stations working ${tick()}`;
+    await form(admin, '/admin/projects/indicators', { label: active, unit: 'stations', counting: 'active_now' }).expect(303);
+    const a = await db('metric_definitions as md').join('metric_definition_versions as v', 'v.id', 'md.published_version_id').where('v.label', active).first('md.*');
+    assert.equal(a.aggregation, 'latest');
+    assert.equal(a.period, 'all_time');
+    const audit = await db('audit_log').where({ action: 'metric.create', entity_id: String(a.id) }).first();
+    assert.equal((typeof audit.after === 'string' ? JSON.parse(audit.after) : audit.after).aggregation, 'latest');
+
+    const total = await metrics.createIndicator({ label: `Example served ${tick()}`, unit: 'people', counting: 'running_total' }, { user: admin });
+    assert.equal((await metric(total.id)).aggregation, 'sum');
+
+    const bad = `Example bad ${tick()}`;
+    await form(admin, '/admin/projects/indicators', { label: bad, unit: 'things', counting: 'whatever' }).expect(303);
+    assert.match(await flashOf(admin), /Choose how it counts/);
+    assert.equal(await db('metric_definition_versions').where({ label: bad }).first(), undefined);
+  });
+
+  test('Rename: Over what time is on the indicator page; changing it takes it off the website; leaving it out keeps it', async () => {
+    const m = await metrics.createIndicator({ label: `Period indicator ${tick()}`, unit: 'people' }, { user: admin });
+    const label = (await metrics.getIndicator(m.id)).label;
+    await metrics.updateIndicator(m.id, { label, unit: 'people', aggregation: 'sum', definitionText: 'Example meaning written for the test.' }, { user: admin });
+    await metrics.setIndicatorOnWebsite(m.id, true, { user: admin });
+
+    const edit = await page(admin, `/admin/projects/indicators/${m.id}`).expect(200);
+    assert.match(edit.text, /Over what time/);
+    assert.match(edit.text, /name="period" value="all_time" checked/);
+    const expectedUpdatedAt = /name="expectedUpdatedAt" value="([^"]+)"/.exec(edit.text)[1];
+    await form(admin, `/admin/projects/indicators/${m.id}`, { label, unit: 'people', aggregation: 'sum', period: 'year', definitionText: 'Example meaning written for the test.', expectedUpdatedAt }).expect(303);
+    let row = await metric(m.id);
+    assert.equal(row.period, 'year');
+    assert.equal(row.approved_at, null, 'a period change clears the approval');
+
+    await metrics.updateIndicator(m.id, { label, unit: 'people', aggregation: 'sum', definitionText: 'Example meaning written for the test.' }, { user: admin });
+    row = await metric(m.id);
+    assert.equal(row.period, 'year', 'no period posted keeps the saved one');
+
+    const viewerPage = await page(viewer, `/admin/projects/indicators/${m.id}`).expect(200);
+    assert.match(viewerPage.text, /Over what time/);
+  });
+
   test('Remove retires an indicator with numbers (they stay; it leaves the public results) and deletes an unused one', async () => {
     const used = await metrics.createIndicator({ label: `Used indicator ${tick()}`, unit: 'people' }, { user: admin });
     await metrics.updateIndicator(used.id, { label: (await metrics.getIndicator(used.id)).label, unit: 'people', aggregation: 'sum', definitionText: 'Example meaning written for the test.' }, { user: admin });

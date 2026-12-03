@@ -308,7 +308,7 @@ function initTags(form) {
  *   is rebuilt from the ticked rows on every change, keeping the choice when it is
  *   still offered. The server checks the same rule again.
  * - "+ Add a new indicator" (admins with metrics.edit): "Add another" copies the first
- *   blank row with the next number (newIndLabel-2, newIndUnit-2, newIndReq-2 …), up to
+ *   blank row with the next number (newIndLabel-2, newIndUnit-2, newIndCount-2, newIndReq-2 …), up to
  *   10 rows (NEW_INDICATORS_MAX in services/projects.js, which refuses more).
  * @param {HTMLFormElement} form the project form
  */
@@ -358,11 +358,12 @@ function initIndicators(form) {
       // A copy of the first row, renumbered: each input's name and id end in -n, and
       // each label's for= follows, so labels stay tied to their fields.
       const copy = holder.querySelector('[data-new-ind-row]').cloneNode(true);
-      for (const el of copy.querySelectorAll('input')) {
+      for (const el of copy.querySelectorAll('input, select')) {
         const base = el.name.replace(/-\d+$/, '');
         el.name = `${base}-${n}`;
         el.id = `${base}-${n}`;
         if (el.type === 'checkbox') el.checked = false;
+        else if (el.tagName === 'SELECT') el.selectedIndex = 0;
         else el.value = '';
       }
       for (const label of copy.querySelectorAll('label[for]')) label.htmlFor = label.htmlFor.replace(/-\d+$/, `-${n}`);

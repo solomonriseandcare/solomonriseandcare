@@ -69,6 +69,7 @@ import { safeBack } from '../../admin/review-helpers.js';
 import { CHECKIN_DEFAULT_NAMES, CHECKIN_TYPE_LABELS, CHECKIN_TYPES, SCHEDULE_CHOICES, defaultCheckinName } from '../../services/checkins.js';
 import { projectTabsFor } from '../../admin/review-helpers.js';
 import { loadProjectSections } from './projects-review.js';
+import { countingChoices } from '../../services/metrics.js';
 
 const router = Router();
 // Each guard answers 403 before the handler runs when the person lacks the capability.
@@ -459,6 +460,8 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     values,
     errors,
     stale,
+    // "+ Add a new indicator": How it counts (running total or active right now).
+    countingStyles: countingChoices(),
     checkinChoices: {
       types: CHECKIN_TYPES.map((key) => ({ key, label: CHECKIN_TYPE_LABELS[key] })),
       every: Object.entries(SCHEDULE_CHOICES).map(([key, c]) => ({ key, label: c.label })),

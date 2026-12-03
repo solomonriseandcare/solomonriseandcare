@@ -3,7 +3,8 @@
   projects use each, Rename, + New and Remove (retire when in use, delete when not),
   and each indicator's On website switch. Removed items are listed under "Removed"
   with Bring back.
-  Locals: tabs, tags, retiredTags, indicators, retiredIndicators, canEditTags,
+  Locals: tabs, tags, retiredTags, indicators, retiredIndicators, countingStyles (the
+  New indicator form's "How it counts"), canEditTags,
   canEditIndicators, canApprove.
   Drawn by routes/admin/projects-tags.js for GET /admin/projects/tags (projects.view).
   Tags need projects.edit, indicators metrics.edit, and the On website switch
@@ -70,6 +71,13 @@
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <div class="field"><label class="field__label" for="ind-new-label">Name</label><input class="control" id="ind-new-label" name="label" type="text" maxlength="80" required></div>
         <div class="field"><label class="field__label" for="ind-new-unit">Counted in</label><span class="field__help" id="ind-new-unit-help">For example people, wash stations, hours.</span><input class="control" id="ind-new-unit" name="unit" type="text" maxlength="40" required aria-describedby="ind-new-unit-help"></div>
+        <fieldset class="fieldset">
+          <legend class="fieldset__legend">How it counts</legend>
+          <% countingStyles.forEach((c, n) => { %>
+          <span class="rev-choice"><input type="radio" id="ind-new-count-<%= c.key %>" name="counting" value="<%= c.key %>"<%= n === 0 ? ' checked' : '' %> aria-describedby="ind-new-count-<%= c.key %>-help"><label for="ind-new-count-<%= c.key %>"><%= c.label %></label></span>
+          <span class="field__help" id="ind-new-count-<%= c.key %>-help"><%= c.help %></span>
+          <% }) %>
+        </fieldset>
         <button type="submit" class="button button--primary">Add indicator</button>
       </form>
     </details>
