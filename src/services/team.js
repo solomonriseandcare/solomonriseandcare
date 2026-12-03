@@ -214,8 +214,9 @@ const PEOPLE_COLUMNS = [
 /**
  * One row per account with its role keys and how many projects it is assigned to. LEFT
  * JOINs keep people with no role yet (invited accounts); the FILTER drops the null that a
- * person with no roles would otherwise put in the array. project_count counts every
- * assignment, including projects that are drafts or in Recently deleted.
+ * person with no roles would otherwise put in the array. project_count counts the
+ * assignments to projects that are not in Recently deleted (drafts count: an admin may
+ * assign staff before launch). A deleted project's assignment rows stay for Restore.
  * @returns {import('knex').Knex.QueryBuilder}
  */
 function peopleQuery() {
@@ -226,7 +227,7 @@ function peopleQuery() {
     .select(
       ...PEOPLE_COLUMNS,
       db.raw(`coalesce(array_agg(r.key order by r.key) filter (where r.key is not null), '{}') as roles`),
-      db.raw('(select count(*)::int from project_assignments pa where pa.user_id = u.id) as project_count'),
+      db.raw('(select count(*)::int from project_assignments pa join projects p on p.id = pa.project_id where pa.user_id = u.id and p.deleted_at is null) as project_count'),
     );
 }
 
@@ -290,11 +291,11 @@ export async function listPeople() {
  *
  * "Entries sent" counts field_reports by submitted_by: all of them, then those sent back
  * (needs_changes) and those waiting (pending_review). Sign-in set-up says whether this
- * account must use a sign-in code: for an active account services/users.js mfaRequired
- * decides (always for staff; for field-only accounts the require_mfa_for_field setting,
- * off by default, DECISIONS §44 and §130); for an invited or deactivated account the
- * panel assumes the usual rule (staff yes, field staff no). The three reads run in
- * parallel.
+ * account must use a sign-in code: services/users.js mfaRequired decides for every
+ * status (always for staff and for anyone with a code app; for field-only accounts the
+ * require_mfa_for_field setting, off by default, DECISIONS §44 and §130). It is asked
+ * with the roles shown (an invited person's are their invite's, which is what accepting
+ * checks; a deactivated account keeps its user_roles). The three reads run in parallel.
  * @param {number|string} id
  */
 export async function getPerson(id) {
@@ -304,9 +305,9 @@ export async function getPerson(id) {
   const invite = row.status === 'invited' ? ((await latestInvites([normalizeEmail(row.email)])).get(normalizeEmail(row.email)) ?? null) : null;
   const person = toPerson(row, invite);
   const [projects, entries, needed] = await Promise.all([
-        // Assigned projects by name. Drafts and Recently deleted projects stay listed (the
-        // assignment rows remain; the field app itself only offers live projects).
-    db('project_assignments as pa').join('projects as p', 'p.id', 'pa.project_id').where('pa.user_id', person.id).orderByRaw('lower(p.name)').select('p.id', 'p.name'),
+        // Assigned projects by name, leaving out Recently deleted (their assignment rows
+        // remain for Restore). Drafts stay listed: staff may be assigned before launch.
+    db('project_assignments as pa').join('projects as p', 'p.id', 'pa.project_id').where('pa.user_id', person.id).whereNull('p.deleted_at').orderByRaw('lower(p.name)').select('p.id', 'p.name'),
     db('field_reports')
       .where('submitted_by', person.id)
       .first(
@@ -314,7 +315,7 @@ export async function getPerson(id) {
         db.raw("(count(*) filter (where status = 'needs_changes'))::int as sent_back"),
         db.raw("(count(*) filter (where status = 'pending_review'))::int as waiting"),
       ),
-    person.status === 'active' ? mfaRequired({ id: person.id, roles: person.roles, mfaEnabled: person.mfaEnabled }) : Promise.resolve(!person.fieldOnly),
+    mfaRequired({ id: person.id, roles: person.shownRoles, mfaEnabled: person.mfaEnabled }),
   ]);
   return {
     ...person,

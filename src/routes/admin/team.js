@@ -149,12 +149,17 @@ function flash(req, type, message) {
  * is emailed a link that was rolled back.
  *
  * The email's {link} is the only place the raw token ever appears: the database keeps
- * only its SHA-256 hash, so a link that was not emailed cannot be shown again later.
+ * only its SHA-256 hash, so a link that was not emailed cannot be shown again later, and
+ * no screen ever shows it (it is never put in the session or the flash either). Nothing
+ * retries a held staff invite, so the words point at the control that does: Send new
+ * invite on their row.
  * Outcomes (services/email.js sendEmail's status): sent; held (mail not ready, house rule
  * 19: MAIL_FROM blank or Amazon SES not ready, e.g. a sandbox refusing an unverified
- * address); logged (EMAIL_MODE=log on a developer's machine, or a reserved example
- * address such as @example.org); anything else (failed) is an error message. The invite
- * itself stays valid in every case, and Send new invite makes a fresh one.
+ * address); logged (EMAIL_MODE=log on a developer's machine, where the text is in the
+ * server log; or, on a live server, a reserved example address such as @example.org,
+ * which sendEmail marks with an error and never logs the text of); anything else
+ * (failed) is an error message. The invite itself stays valid in every case, and Send
+ * new invite makes a fresh one.
  * @returns {Promise<{type: string, message: string}>}
  */
 async function emailInvite(req, invite, { email, roleKeys }) {
@@ -172,12 +177,16 @@ async function emailInvite(req, invite, { email, roleKeys }) {
   });
   if (result.status === 'sent') return { type: 'success', message: `Email sent to ${email}.` };
   // House rule 19 (email-mail requests 12): mail not ready is not an error.
-    // NOTE: the "held" words ask the admin to copy the link, but no screen shows it (only
-    // the email carried the token). See the team-activity findings.
   if (result.status === 'held') {
-    return { type: 'info', message: `Link created for ${email}. Email isn't set up yet, so it was not sent; copy the link.` };
+    return {
+      type: 'info',
+      message: `Link created for ${email}, but email isn't set up yet, so it was not sent. When email is working, choose Send new invite on their row.`,
+    };
   }
   if (result.status === 'logged') {
+    // A live server (EMAIL_MODE=ses) logs an example address without its text and says
+    // so in result.error; only a developer's log mode writes the message out.
+    if (result.error) return { type: 'info', message: `${email} is an example address that can't receive email, so nothing was sent.` };
     return {
       type: 'info',
       message: `Link created for ${email}. Email sending is not switched on here, so the message was written to the server log instead of being sent.`,
@@ -185,7 +194,7 @@ async function emailInvite(req, invite, { email, roleKeys }) {
   }
   return {
     type: 'error',
-    message: `The link for ${email} was created, but the email could not be sent. Try sending it again in a few minutes.`,
+    message: `The link for ${email} was created, but the email could not be sent. Use Send new invite in a few minutes.`,
   };
 }
 
@@ -372,14 +381,21 @@ const ACTIONS = {
     },
   },
     // Reactivate: back to active. services/users.js refuses an account that never set a
-    // password (an invite still pending: 409 invite_pending, shown as the flash).
+    // password (an invite still pending: 409 invite_pending, shown as the flash). The
+    // words follow mfaRequired, as Sign out all devices does: a field account that uses no
+    // code (DECISIONS §44) comes back with its password alone. `u.signInNeedsCode` is
+    // filled in by the confirmation page only; the panel reads just the button.
   enable: {
     mfa: true,
     applies: (u) => u.status === 'disabled',
     confirm: (u) => ({
       title: 'Reactivate',
       heading: `Reactivate ${u.name}'s account?`,
-      lines: [`${u.name} will be able to sign in again with their password and sign-in code.`],
+      lines: [
+        u.signInNeedsCode === false
+          ? `${u.name} will be able to sign in again with their password (this account doesn't use a sign-in code).`
+          : `${u.name} will be able to sign in again with their password and sign-in code.`,
+      ],
       button: 'Reactivate',
       danger: false,
     }),
@@ -666,11 +682,14 @@ router.post('/team/:id/roles', canManage, recentMfa, async (req, res) => {
   }
 
   // Someone invited but not signed up yet gets the invite again, with the new role
-  // (the roles are granted when the invite is accepted).
+  // (the roles are granted when the invite is accepted). "Sent again" only when the
+  // email went out; otherwise the invite has the new role and emailInvite says why no
+  // email was sent.
   if (user.status === 'invited') {
     const invite = await createInvite({ email: user.email, roles: next, invitedBy: req.user.id }, req);
     const outcome = await emailInvite(req, invite, { email: user.email, roleKeys: next });
-    flash(req, outcome.type, `Invite sent again with the new role (${roleText(next)}). ${outcome.message}`);
+    const lead = outcome.type === 'success' ? `Invite sent again with the new role (${roleText(next)}).` : `The invite now has the new role (${roleText(next)}).`;
+    flash(req, outcome.type, `${lead} ${outcome.message}`);
     return res.redirect(303, `/admin/team?person=${user.id}#person`);
   }
 
