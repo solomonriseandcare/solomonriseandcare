@@ -29,7 +29,8 @@
 //   id="site-editor-data"> (read once into DATA below): the page list (views), the
 //   current view id, link destinations, the {token} names, the address of editor.css,
 //   frameSrc (/{path}?edit=1, or ?preview=1 for someone who may only look), previewSrc
-//   (/{path}?preview=1&ribbon=0) and canEdit / canPublish. Those two flags only decide
+//   (/{path}?preview=1&ribbon=0), staffTz (the staff time zone, for the dates in
+//   Earlier versions) and canEdit / canPublish. Those two flags only decide
 //   which buttons are drawn; the API checks website.view / website.edit /
 //   website.publish again on every request (routes/api/admin/content.js), and the words
 //   of emails need more (guardEmailWords there).
@@ -93,10 +94,20 @@ const FIELD_DATA_SOURCES = new Set(['metric', 'project', 'business', 'pin', 'che
 const TOKEN = /\{([a-z_]+)\}/g;
 
 const enc = encodeURIComponent;
-// Dates in the version list are shown in the browser's own time zone and language
-// (undefined locale): they say when someone saved, for the person reading. Server-side
-// dates for staff use STAFF_TZ; here the reader's clock is the right one.
-const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+// Dates in Earlier versions (when a version was saved, when a list item was removed) are
+// on the admin's one clock, as every other admin screen prints them (src/admin/format.js
+// dateTimeFormat): "Dec 2, 2026, 8:07 PM" in the staff time zone the route sends
+// (DATA.staffTz), so Activity and this list agree whichever zone the reader is in. A
+// zone this browser does not know falls back to its own clock rather than breaking the
+// editor.
+const when = (() => {
+  const opts = { dateStyle: 'medium', timeStyle: 'short' };
+  try {
+    return new Intl.DateTimeFormat('en-US', { ...opts, timeZone: DATA.staffTz || undefined });
+  } catch {
+    return new Intl.DateTimeFormat('en-US', opts);
+  }
+})();
 const formatWhen = (d) => (d ? when.format(new Date(d)) : '');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // Ids for label/for and aria-describedby pairs. Unique for the life of the page, so a
