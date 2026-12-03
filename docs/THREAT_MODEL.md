@@ -382,10 +382,23 @@ Controls:
   trigger `field_reports_self_approval_admin_only` refuses it even through SQL. Every admin
   self-approval is flagged (`after.ownEntry`) and listed by its own Activity filter, so
   the second pair of eyes is replaced by a record anyone can check.
+- **Indicator adjustments and field removals** (DECISIONS §158): an adjustment can quietly
+  lower (or raise) a public number with no single entry to point at. Only admins
+  (`metrics.approve`, with a recent MFA code) can make one, only on Sum, non-percent
+  indicators, with a reason of at least 10 characters; it waits in Review like any entry
+  and counts only once approved. By Julian's choice the specification's second approver
+  (D2) was not built: an admin may approve their own adjustment under the self-approval
+  rule above, so the record replaces the second pair of eyes: the `report.adjust` audit row,
+  the self-approval flag, an **Adjustment** badge and the reason on every admin screen that
+  lists the entry. One that would take a project below 0 is refused, and every Sum figure is
+  floored at 0. The database trigger `field_metric_values_sign_rules` refuses a minus number
+  except on an adjustment or on an indicator an admin set to allow removals; a phone can
+  never send or edit an adjustment.
 - Tests: `tests/api/content-api.test.js`, `tests/api/versions.test.js`,
   `tests/api/website-undo.test.js`, `tests/api/review-photos.test.js`, `tests/api/pins.test.js`, `tests/api/stories.test.js`,
   `tests/api/businesses.test.js`, `tests/api/review.test.js`,
-  `tests/api/public-results.test.js`.
+  `tests/api/public-results.test.js`, `tests/api/adjustments-admin.test.js`,
+  `tests/api/adjustments-calc.test.js`, `tests/api/field-removals.test.js`.
 
 Residual risk:
 

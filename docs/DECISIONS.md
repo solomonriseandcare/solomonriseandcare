@@ -8439,3 +8439,51 @@ migration and no schema change (`metric_definitions.aggregation` and `period` al
   next to How entries add up, so nobody needs Data → Tables for it. Like the other counting
   settings, changing it takes the indicator off the website until it is switched on again;
   a caller that doesn't send it keeps the saved period.
+
+## 158. Indicator adjustments and field removals (Julian, 2026-12-03)
+
+Julian asked on 2026-12-03 for a way to lower an indicator when no single entry is wrong (for
+example "6 households were counted twice across the October visits. Take 6 off."), and for
+field workers to record things removed or lost. Built from `docs/specs/admin-adjustments.md`
+with two changes Julian chose: an admin may approve their own adjustment under the existing
+rule (no second approver, so no `adjustments_need_second_approver` setting), and field workers
+may record minus numbers on indicators that allow them. One migration,
+`db/migrations/2026-12-05-adjustments-removals.sql` (dated after the final polish so it sorts
+after it; `server.js` refuses to start without it), and field app 2.2.3.
+
+- **Schema.** `metric_definitions.allows_removals` (default false; a CHECK allows it only on a
+  Sum indicator). `field_reports.entry_type` gains `'adjustment'`. The trigger
+  `field_metric_values_sign_rules` allows a number below 0 only on an adjustment or on an
+  indicator that allows removals, and holds an adjustment to one non-zero number on a Sum,
+  non-percent indicator.
+- **Adjust (admins, `metrics.approve`, recent MFA).** On Data → Indicators (each eligible
+  indicator and each of its project rows), on "Where does this number come from?" and on the
+  indicator's page (`services/adjustments.js`, `routes/admin/adjustments.js`). Only for Sum,
+  non-percent, live, non-example indicators and live projects (example projects while example
+  data is shown). The form asks for Project, **Take off** or **Add**, Amount (above 0, whole
+  for an integer indicator), Applies to (not after today) and Reason (10 to 2000 characters);
+  a live preview shows the project's figure and SRCA's total before and after. An adjustment
+  that would take the project's approved total below 0 (all time, and in the indicator's
+  month, quarter or year containing the date) is refused, checked under a lock on the
+  project. It is a `field_reports` row (`pending_review`, made by the admin) with one signed
+  number, audited as `report.adjust`, and goes through Review like any entry: badge
+  "Adjustment", the signed number ("−6 people"), the reason and who made it. While an
+  indicator has an adjustment waiting, sent back or approved it cannot stop being added up or
+  become a percent (422 `has_adjustments`).
+- **How figures count them.** Approved adjustments add their signed value into Sum figures
+  (public, project, pillar, goal progress, business figures, Data → Indicators, exports).
+  They never set an "As of" date, the newest period, a project's "Last update" or its entry
+  count, and are never picked as a Latest or Highest value; a monthly, quarterly or yearly
+  figure counts one only when its date is in that period. A figure made only of adjustments
+  has no value, and every Sum is floored at 0. The website does not label them. The views
+  keep their columns and tell adjustments apart by `field_reports.entry_type`. Exports list
+  them with Kind "Adjustment" and the reason in Notes.
+- **Field removals.** On an indicator's page, **Field workers can record removals (minus
+  numbers)**, offered only when entries add up and the unit is not a percent; switching
+  aggregation away from Sum turns it off in the same save. With it on, field app 2.2.3 shows a
+  **Removed / lost** switch under that indicator's number; the number is sent with a minus
+  sign and shows as "−2 … (removed)" on the phone and "Removed" in the admin site. The server
+  refuses a minus number on any other indicator (422 `below_zero`). Field-worker minus numbers
+  are ordinary entries: they count, set dates and counts like any entry. Adjustments never
+  reach a phone, and a phone cannot send or edit one. Correcting an entry in the admin site
+  accepts a minus number under the same rules.
