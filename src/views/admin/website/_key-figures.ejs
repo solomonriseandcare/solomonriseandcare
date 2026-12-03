@@ -5,6 +5,12 @@
   without JavaScript; the Website editor's figure panel does the same); others see the
   choice read-only. Indicators not approved for the website are listed but disabled.
   Locals: keyFigures (keyFigureSlots()), indicators, pillars, canManageSettings, csrfToken.
+  Included by index.ejs under Projects on the website; each form posts to
+  POST /admin/website/key-figures and comes back to #key-figures (the route accepts
+  only a /admin/website address as `back`). An indicator not yet public stays
+  selectable only while it is the current choice, so a saved figure is never shown
+  as something else. Each Save button's hidden text names its figure, so a
+  screen-reader list of buttons is not three identical "Save"s.
 -%>
 <section class="web-figures" id="key-figures" aria-labelledby="web-figures-title">
   <h2 id="web-figures-title" class="web-projects__title">The three impact figures</h2>

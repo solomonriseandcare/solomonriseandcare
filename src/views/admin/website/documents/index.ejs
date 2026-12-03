@@ -8,6 +8,11 @@
   (visually hidden), so a screen-reader list of buttons says which document each is for.
   Locals: sections [{category, text, yearly, documents, years}], total, published,
   canEdit, canPublish, focus, pdfMb.
+  Rendered by GET /admin/website/documents (src/routes/admin/website-documents.js,
+  website.view). Put on / Take off the website needs website.publish; Edit, Move and
+  Delete need website.edit; each route checks again. Delete asks first through the
+  shared confirm dialog (data-confirm), and keeps the PDF in the library.
+  The page header carries the Website item's two tabs (currentTab: 'documents').
 %>
 <%
   const word = (n, one, many) => `${n} ${n === 1 ? one : many}`;

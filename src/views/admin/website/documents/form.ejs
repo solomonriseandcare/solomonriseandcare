@@ -7,6 +7,12 @@
   Locals: doc (null when adding), values, errors, sections (DOCUMENT_SECTIONS), files
   (PDFs already uploaded), pdfMb, yearMin, yearMax, action, readOnly (View only: every
   control disabled and no Save button; R-DOCS Accept 4).
+  Rendered by src/routes/admin/website-documents.js for /admin/website/documents/new
+  and /admin/website/documents/:id/edit, and again with errors after a refused POST.
+  `ids` maps each field to its element id so the error summary's links, the
+  aria-describedby lists and the error paragraphs all agree; `described()` joins a
+  field's help and error ids. The PDF itself is checked on the server (size, type,
+  no password, scripts or forms: services/pdf-safety.js), never trusted from here.
 %>
 <%
   const v = values ?? {};

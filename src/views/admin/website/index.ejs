@@ -12,6 +12,14 @@
   Projects on the website is a form that works without JavaScript (_projects.ejs).
   Locals: groups [{id, label, views}], current (view), editorData (for the script),
   projects, errors, values (Projects on the website), canEdit, canPublish, plural.
+  Rendered by render() in src/routes/admin/website.js, for GET /admin/website and for a
+  refused POST /admin/website/projects (422), with the admin layout.
+  CSP: no inline script or style. The script's data travels as JSON in a
+  <script type="application/json"> (jsonForScript escapes "<"), and the page script is
+  an external module chosen by the view's kind.
+  Accessibility: the page list is a <details> (open on wide screens, a disclosure on
+  phones), the current page has aria-current, a change dot has a visually hidden count,
+  the toolbar's status line is role="status", and the dialogs are native <dialog>s.
 %>
 <%- include('../../partials/admin/page-header', { title: 'Website', help: 'publishing-an-update' }) %>
 
@@ -42,6 +50,9 @@
 
   <section class="web-main" aria-labelledby="web-view-title">
     <h2 id="web-view-title" class="visually-hidden"><%= current.label %></h2>
+<%# The toolbar differs by view: Share kit and Projects save live at once (no Publish);
+    a page view has Draft/Live, the unpublished count (filled by editor.js), Preview and
+    Publish (only for website.publish). -%>
     <div class="web-toolbar" data-editor-toolbar>
 <% if (current.kind === 'share-kit') { -%>
       <p class="web-toolbar__hint">Changes here show on the website as soon as you save.</p>
@@ -68,6 +79,9 @@
 <% } -%>
 <% } -%>
     </div>
+<%# The middle column. A page view loads the real public page in an iframe with ?edit=1
+    (a viewer gets ?preview=1: drafts shown, nothing editable); a words view is drawn
+    by editor.js from the content API. -%>
     <div class="web-canvas web-canvas--<%= current.kind %>" data-editor-stage>
 <% if (current.kind === 'page' || current.kind === 'chrome') { -%>
       <iframe class="web-frame" data-editor-frame title="<%= current.label %>, with your unpublished changes" src="<%= editorData.frameSrc %>"></iframe>
@@ -85,6 +99,8 @@
     </div>
   </section>
 
+<%# The right column: help for Share kit, the map order for Projects, else the editing
+    panel editor.js fills when a part is chosen (tabindex="-1" so it can take focus). -%>
 <% if (current.kind === 'share-kit') { -%>
   <aside class="web-panel" aria-labelledby="share-help-title">
     <h2 id="share-help-title" class="web-panel__title">About sharing</h2>
@@ -114,6 +130,8 @@
 
 <noscript><p class="notice notice--warning">Editing pages needs JavaScript. Projects on the website works without it.</p></noscript>
 
+<%# Publish: editor.js asks POST /api/admin/content/publish with dryRun first and shows
+    the summary (changes, problems, warnings) here; "Publish now" sends it for real. -%>
 <dialog class="editor-dialog" data-publish-dialog aria-labelledby="publish-dialog-title">
   <form method="dialog" class="editor-dialog__form">
     <h2 id="publish-dialog-title" data-publish-title>Publish changes</h2>

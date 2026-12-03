@@ -11,6 +11,12 @@
     - the QR code of the link.
   Locals: shareKit (shareKitLocals() in src/routes/admin/website.js), canPublish,
   csrfToken.
+  Included by index.ejs for the Share kit view. Forms: POST /admin/website/share-kit
+  (link and buttons) and, per flyer, POST /admin/website/share-kit/flyers (multipart,
+  so the CSRF token rides in the action's query string). The flyer maker's data is
+  JSON in a <script type="application/json"> with "<" escaped, so a headline can never
+  close the script tag; flyers.js reads it and un-hides the maker (hidden without
+  JavaScript, since it needs a canvas). The QR code is an <img> of a same-site SVG.
 -%>
 <% const k = shareKit; const over = k.xCount > k.xLimit; -%>
 <div class="share-kit">
