@@ -12,6 +12,12 @@
 // This file starts a child `node --watch-path=<empty temp folder>` (watch mode, without
 // restarting on our own edits) over a small script using the pool, and checks its
 // answers. It needs no database.
+//
+// How the child is checked: the script it runs hashes once (the first job on a new
+// worker, where the stray message used to arrive), compares a wrong and a right
+// password, runs three compares and three hashes in parallel, and prints one RESULT line
+// of JSON. The parent reads that line, stops the child and checks every answer; a child
+// that never answers fails after 45 s. The temporary folder is removed afterwards.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

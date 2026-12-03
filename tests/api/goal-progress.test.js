@@ -2,6 +2,14 @@
 // goal shows "105 of 150 …" from APPROVED entries only: the total for an indicator
 // that adds up, else the latest approved value; capped at 100 %; example entries only
 // while example data is shown; "Ongoing since {year}" otherwise.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() inserts two bare user rows (invited, no roles needed) that stand
+// in for the entries' author and reviewer. metric(), project() and entry() insert rows directly with the
+// exact values a test needs, and goalProgressFor() is called directly.
+// Why it matters: "105 of 150 wash stations" is shown to donors. It must count only
+// approved entries, and add up only numbers that can be added (a latest-value number
+// like staff count is read, not summed).
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,8 +19,11 @@ import { createTestApp } from '../helpers/app.js';
 const { db } = await createTestApp();
 const { goalProgressFor, goalText, goalDateText } = await import('../../src/services/progress.js');
 
+// The user ids made in before(): the entries' author (field) and reviewer.
 const ctx = {};
 
+// An indicator with a first published version; "wash" gets the label the words test
+// reads.
 async function metric(key, { aggregation = 'sum', unit = 'stations' } = {}) {
   const [m] = await db('metric_definitions').insert({ key, unit, value_type: 'integer', aggregation, period: 'all_time', is_public: false }).returning('id');
   const [v] = await db('metric_definition_versions').insert({ metric_definition_id: m.id, version_no: 1, label: key === 'wash' ? 'Wash stations built' : `Label ${key}`, definition_text: '' }).returning('id');
@@ -20,6 +31,8 @@ async function metric(key, { aggregation = 'sum', unit = 'stations' } = {}) {
   return m.id;
 }
 
+// A project, optionally working toward a goal on one indicator (also linked as one of
+// its indicators, as the project page saves it).
 async function project(slug, goal = null, { isExample = false } = {}) {
   const [type] = await db('project_types').orderBy('id').limit(1).select('id');
   const [focus] = await db('focus_areas').where({ key: 'water' }).select('id');
@@ -35,6 +48,7 @@ async function project(slug, goal = null, { isExample = false } = {}) {
   return p.id;
 }
 
+// An entry with one value, approved unless told otherwise.
 async function entry(projectId, metricId, value, { status = 'approved', visitDate = '2026-06-01', isExample = false } = {}) {
   const id = randomUUID();
   await db('field_reports').insert({

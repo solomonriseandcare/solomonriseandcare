@@ -1,6 +1,16 @@
 // checkPublicPdf (src/services/pdf-safety.js; final polish R-DOCS "PDF safety"): what a
 // PDF put on the public website may not contain, and how hard the check looks. The
 // upload and publish paths that call it are tests/api/reports-documents.test.js.
+//
+// How it sets up: nothing to set up. The file needs no database or app: checkPublicPdf()
+// is a pure function over the file's bytes, and tests/helpers/pdf-fixtures.js builds the
+// PDFs (clean, tagged or not, with each kind of active content, encrypted, zip bombs,
+// damaged) in memory. refusedWith() checks a refusal has the shape the upload form shows
+// (422, a code, the file field and a readable message).
+// Why it matters: a PDF on the public site is opened by visitors' own PDF readers. One
+// carrying JavaScript, a launch action or an embedded file could attack them from SRCA's
+// name, and a crafted file could hang the server while it is checked, so the check
+// must be strict and finish in bounded time and memory.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +18,8 @@ import zlib from 'node:zlib';
 import { ACTIVE_NAMES, INFLATE_BUDGET, MAX_NAMES, MAX_STREAMS, checkPublicPdf } from '../../src/services/pdf-safety.js';
 import { activePdfs, buildPdf, cleanPdf, encryptedPdf, inflatingPdf, inflatingPdfStreamed, inflatingText, unreadablePdfs } from '../helpers/pdf-fixtures.js';
 
+// The refusal shape the upload form relies on, and a one-page PDF whose catalog carries
+// a given entry.
 const refusedWith = (code) => (e) => e.status === 422 && e.code === code && e.details?.field === 'file' && typeof e.message === 'string' && e.message.length > 20;
 const catalogWith = (entry) => buildPdf([`<< /Type /Catalog /Pages 2 0 R ${entry} >>`, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>']);
 

@@ -6,6 +6,12 @@
 // main thread's event-loop delay while a burst of compares runs, first the old way (as
 // a control that proves the measurement can see a stall) and then through the pool,
 // which must keep the loop free. It needs no database.
+//
+// How it sets up: nothing beyond importing the pool. The timing test is a measurement,
+// so it uses a control: the same burst run on the main thread must visibly stall the
+// loop (over 150 ms), proving the timer can see a stall, before the pool's run is held
+// to under 100 ms and a third of the control. A slow or busy machine raises both
+// numbers together, which keeps the comparison fair.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';

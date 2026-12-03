@@ -3,6 +3,14 @@
 // rows, and the business-day maths skips an SB holiday; US rows stored before the
 // switch are kept and no longer read. The gate (HOLIDAYS_FETCH off) is in
 // holidays-gate.test.js; "auto" outside production is foundation-config.test.js.
+//
+// How it sets up: createTestApp({ env: { HOLIDAYS_FETCH: 'on' } }) starts this file's app
+// with fetching on (it is off in every other file). Every call to the holidays API
+// goes to node:test's mock of the global fetch, restored after each test, which answers
+// with the canned SB list below. only() replaces the holidays table's rows and clears
+// the holiday cache, so each test starts from exactly the rows it names.
+// Why it matters: SRCA works in Solomon Islands time and on its public holidays. Reply
+// deadlines and overdue flags must skip those days, not US ones.
 
 import { test, describe, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,6 +32,7 @@ const answer = (year) => [
   { date: `${year}-06-08`, name: 'Temotu Province Day', countryCode: 'SB', nationalHoliday: false, subdivisionCodes: ['SB-TE'], holidayTypes: ['Public'] },
 ];
 
+// Make the holidays table hold exactly these rows, and clear the cached calendar.
 async function only(rows) {
   await db('holidays').del();
   if (rows.length) await db('holidays').insert(rows);

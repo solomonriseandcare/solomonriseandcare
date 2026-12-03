@@ -2,6 +2,15 @@
 // as site_image media (SVG, seed-only) so they also appear in the media library"):
 // db/seed.sql carries the scenes art.js draws today, and each one is a usable website
 // image that visitors are served, with the scene's own description as its alt text.
+//
+// How it sets up: createTestApp() builds this file's own database from schema and seed
+// (the illustrations are seed rows). scripts/art-export.mjs is imported for its
+// functions only: illustrationFiles() draws the six scenes the way the map does, and
+// seedSection() is the SQL block seed.sql should hold for them. Rows are matched to
+// scenes by the SHA-256 of their SVG, so a scene that changed without re-running the
+// export is caught.
+// Why it matters: the map's illustrations must also be pickable in the media library,
+// described for screen readers, and servable on their own (each file a complete SVG).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
