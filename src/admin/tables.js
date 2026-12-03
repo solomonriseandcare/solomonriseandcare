@@ -1153,7 +1153,7 @@ T.push({
     update: true,
     delete: true,
   },
-  deleteHow: 'The message and the replies recorded with it are deleted for good (the reply emails were already sent).',
+  deleteHow: 'The message and the replies recorded with it are deleted for good (the reply emails were already sent). A picture sent with it is removed too.',
   columns: [
     uuidKey(),
     ref('user_id', 'Sent by', 'users', { required: true, fixed: true }),

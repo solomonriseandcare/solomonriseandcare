@@ -1939,6 +1939,36 @@ const HOOKS = {
     },
   },
 
+  // A field app help message: deleted for good with its replies (they cascade), and the
+  // picture sent with it goes in the same transaction. The picture is a private
+  // help_picture nothing else links to (the library never lists one), so leaving it would
+  // keep a photo, often of a person, that no screen shows or can remove. It is marked
+  // deleted and kept for the record, like a board row's files (boardDeleteHook).
+  field_help_messages: {
+    previewDelete: async (ctx) => ({ blockers: await findBlockers(ctx.t, ctx.key) }),
+    async delete(ctx) {
+      const blockers = await findBlockers(ctx.t, ctx.key);
+      if (blockers.length) throw new HttpError(409, 'in_use', blockerSentence(ctx.t, blockers), { blockers });
+      let removed = false;
+      try {
+        await db.transaction(async (trx) => {
+          if (ctx.before.media_id) {
+            const n = await trx('media').where({ id: ctx.before.media_id, kind: 'help_picture' }).whereNull('deleted_at').update({ deleted_at: trx.fn.now(), updated_at: trx.fn.now() });
+            if (n) {
+              removed = true;
+              await audit(ctx.req, { action: 'media.delete', entityType: 'media', entityId: ctx.before.media_id, reason: `Removed with ${ctx.t.one} ${keyString(ctx.t, ctx.before)} on the Data screen.` }, trx);
+            }
+          }
+          const n = await trx(ctx.t.name).where(ctx.key).del();
+          if (!n) throw notFound(ctx.t);
+        });
+      } catch (err) {
+        throw dbError(ctx.t, err);
+      }
+      return { soft: false, message: `${capital(ctx.t.one)} deleted.${removed ? ' Its picture was removed with it and kept for the record.' : ''}` };
+    },
+  },
+
   // University board rows that hold files: deleted with their board files (boardDeleteHook).
   applications: boardDeleteHook(async (trx, id) => [
     ...(await trx('application_files').where({ application_id: id }).pluck('media_id')),
