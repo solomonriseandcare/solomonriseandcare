@@ -109,10 +109,15 @@ function wireDraft(form) {
         say('Your draft could not be saved. Use Save draft.');
         return;
       }
-            // NOTE: any 2xx counts as saved here. The server answers {saved: false, replied:
-            // true} when this author has replied since the page was drawn (another tab), and
-            // the text is then not kept although the line says "Draft saved." See the
-            // team-activity findings.
+      // The answer is {saved, deleted, replied}. replied: this author has sent a reply
+      // since the page was drawn (in another tab, say), so the server kept nothing. Say
+      // so, and leave `saved` as it was: the text is not on the server.
+      const out = await res.json().catch(() => null);
+      if (leaving) return;
+      if (out?.replied) {
+        say('You have replied since this page was opened, so this text was not kept as a draft. Reload the page to continue.');
+        return;
+      }
       saved = body;
       say(body.trim() ? 'Draft saved.' : '');
     } catch (err) {
