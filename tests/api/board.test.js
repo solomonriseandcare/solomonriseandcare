@@ -14,6 +14,19 @@
 //     applications agree; every change is audited;
 //   - final polish R55: the board's CRM lines are flagged board_only.
 
+// What the board is: universities apply to solve an "open problem" SRCA posts
+// (open_problems). Admins score each application against the problem's rubric
+// (rubric_criteria, review_scores), decide, then fund the work in milestones, each
+// released after the team's progress report is accepted. Teams use a private portal
+// reached by an emailed link; only a hash of that link's token is stored.
+//
+// Set-up: one database for the file (plain seed). Sessions come from signedInCookie().
+// Applications are inserted straight into the tables as the public form would store
+// them (the form itself is tested with the portal). Board emails go through the
+// normal email service: in EMAIL_MODE=log they are only written to email_log (status
+// 'logged'), which tests read; tests that need the link inside an email swap in a fake
+// SES client. The after() hook restores the email transport and the example-data
+// setting. Nothing leaves the machine (scripts/offline.mjs).
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -38,6 +51,8 @@ async function session(roles) {
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 
+// "Today" as the database sees it (srca_today(), the staff day), so date maths in
+// these tests agrees with the service's own.
 const today = async () => (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -49,6 +64,8 @@ const auditRows = (action, entityId) => db('audit_log').where({ action, entity_i
 let pillarId;
 let admin;
 let admin2;
+// Names kept from before final polish R23: `editor` and `editor2` are admins now (only
+// admins score), and `websiteEditor` is the real editor role, used to check refusals.
 let editor;
 let websiteEditor;
 let editor2;
@@ -130,6 +147,8 @@ after(async () => {
 
 // ---------------------------------------------------------------------------------
 
+// Access: the board holds applicants' names, plans and money, so only admins open it.
+// The service checks the role too, so a script or job cannot skip the screen's rule.
 describe('who may do what (§4)', () => {
   test('a viewer or a Website editor cannot open the board; admins can', async () => {
     const p = await problemWithRubric();
@@ -185,6 +204,9 @@ describe('who may do what (§4)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// A problem cannot open without a scoring criterion, its address (slug) stays fixed
+// when the title changes, and a criterion that already holds scores cannot be removed
+// or have its maximum lowered below a given score (that would corrupt the averages).
 describe('open problems and their scoring guide', () => {
   test('a new problem is a draft; it opens only once it has a criterion; dates are staff-time days', async () => {
     const opens = addDays(await today(), 1);
@@ -242,6 +264,9 @@ describe('open problems and their scoring guide', () => {
 
 // ---------------------------------------------------------------------------------
 
+// A reviewer with a conflict must not influence the result. It is enforced three times:
+// the page hides the form, the service refuses, and a database trigger refuses a score
+// written straight into review_scores (the Data screen's path).
 describe('conflict of interest blocks scoring (§4 note 2)', () => {
   test('ticking the box blocks the scoring form, the service and the database', async () => {
     const p = await problemWithRubric();
@@ -293,6 +318,9 @@ describe('conflict of interest blocks scoring (§4 note 2)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// Each submitted review scores (sum of weight x score/max) / sum of weights; the shown
+// score is the average over submitted reviews. Drafts and conflicts never count. The
+// worked numbers in the comments below are the expected results.
 describe('the weighted score (§9.10)', () => {
   test('appears once a review is submitted; drafts and conflicts never count', async () => {
     const p = await problemWithRubric();
@@ -335,6 +363,10 @@ describe('the weighted score (§9.10)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// A decision happens once. It issues a fresh portal link (the old one stops working),
+// emails the team, notes it on the CRM contact (flagged board_only so viewers never
+// see it) and is audited. The decision note is read on the private portal page, never
+// copied into the email. A missing lead email must not undo a saved decision.
 describe('decisions (admin only)', () => {
   test('approve: once, emailed with a fresh portal link, noted on the CRM record, audited', async () => {
     const p = await problemWithRubric();
@@ -487,6 +519,10 @@ describe('decisions (admin only)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// A milestone's life: planned, report_due (14 days before its date, set by the daily
+// 07:00 job or at save time if already close), report_submitted, approved, then
+// funds_released; or cancelled. Committed and released totals follow it. The job must
+// be idempotent: a rerun emails nobody twice.
 describe('milestones (§9.10) and the daily job (§12)', () => {
   test('the job is registered daily, in staff time', async () => {
     await loadJobs();
@@ -626,6 +662,9 @@ describe('milestones (§9.10) and the daily job (§12)', () => {
 
 // ---------------------------------------------------------------------------------
 
+// The "waiting for you" count and the per-problem list must agree, and example
+// applications drop out when example data is hidden (§2.3). Each test first withdraws
+// every open application so the count starts from zero.
 describe('the board’s waiting line on Open problems (DECISIONS §62; final polish R28)', () => {
   const problemsPage = async (who) => (await page(who, '/admin/board/problems').expect(200)).text;
   const waitingCount = async (who) => Number(/data-card="applications-to-review"><strong data-waiting-count>(\d+)</.exec(await problemsPage(who))?.[1]);

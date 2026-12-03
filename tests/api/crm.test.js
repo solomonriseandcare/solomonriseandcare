@@ -11,6 +11,17 @@
 //   - roles: viewers read with no forms, every POST 403; field accounts 403;
 //   - every Inquiries page has no inline script or style.
 
+// Set-up: one database for the file (plain seed). Sessions come from signedInCookie();
+// form() posts as a browser form with the CSRF header. Inquiries are created through
+// crm.receiveInquiry(), the same service the public forms call, so the tests start
+// from real intake rows. Email: by default the app's EMAIL_MODE is log (nothing is
+// sent); tests that need to see an email swap in a fake SES client with
+// setEmailTransportForTests() and read the commands it was given, then restore the
+// default in finally or after(). The network itself is blocked by scripts/offline.mjs.
+//
+// Tables touched: crm_records (a contact), crm_contacts (a person who wrote in),
+// crm_contact_emails and crm_contact_phones (all their addresses), inquiries (each
+// message), crm_notes (the timeline: replies, calls, notes), email_log and audit_log.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from 'node-html-parser';
@@ -28,6 +39,8 @@ const { setEmailTransportForTests } = await import('../../src/services/email.js'
 let seq = 0;
 const unique = (label) => `${label}-${process.pid}-${++seq}`;
 
+// A signed-in session with its CSRF token. displayName matters: replies are signed
+// with the sender's name, and one test checks the signature.
 async function session(roles, displayName = `Inq ${roles.join(' ')} ${++seq}`) {
   const { id, cookie } = await signedInCookie(roles, { displayName });
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -37,6 +50,8 @@ const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 
 let rangeId;
+// A complete public-form submission, as the Get involved form would send it, with a
+// fresh email each time so tests never land on each other's contacts by accident.
 function inquiry(over = {}) {
   seq += 1;
   return {
@@ -76,6 +91,9 @@ const emailsOf = (recordId) => db('crm_contact_emails').where({ record_id: recor
 const phonesOf = (recordId) => db('crm_contact_phones').where({ record_id: recordId }).orderBy('id').select('id', 'phone', 'is_primary');
 
 /** The contact form's fields for a contact as it is now (every row kept), plus `over`. */
+// The Contacts form posts every row it shows (email.<id>, phone.<id>, mainEmail...)
+// plus expectedUpdatedAt for the stale-form check, so a test that changes one thing
+// must send the rest unchanged, as a browser would.
 async function contactForm(recordId, over = {}) {
   const r = await db('crm_records').where({ id: recordId }).first();
   const body = { name: r.display_name, kind: r.relationship_type, status: r.status, notes: r.notes ?? '', expectedUpdatedAt: new Date(r.updated_at).toISOString() };
@@ -93,6 +111,12 @@ async function contactForm(recordId, over = {}) {
 // ---------------------------------------------------------------------------------
 // Intake by any email (brief 2.5)
 
+// Brief 2.5's matching rule: a form joins the contact that holds its email address (any
+// of its addresses, compared without case or spaces), and otherwise starts a new one.
+// There is deliberately no fuzzy duplicate detection: two contacts with the same
+// organisation name stay separate, because guessing wrong would mix two people's
+// private messages. The last test checks the two intake emails (team alert and
+// thank-you) and that the alert links to the message without copying its text.
 describe('intake: every form creates a contact or adds to the one its address belongs to', () => {
   test('a new address makes a contact with that address as its main email', async () => {
     const out = await crm.receiveInquiry(inquiry({ email: '  New.Person@Example.org ', phone: '+677 555 0101' }));
@@ -224,6 +248,8 @@ describe('intake: every form creates a contact or adds to the one its address be
 });
 
 /** updateContact input: every current row kept, plus one address added or one row removed. */
+// The same as contactForm, but in the shape the service takes (for tests that call
+// contacts.updateContact directly rather than posting the form).
 async function contactFormInput(recordId, { add, remove } = {}) {
   const r = await db('crm_records').where({ id: recordId }).first();
   const emails = (await emailsOf(recordId)).map((e) => ({ key: String(e.id), value: e.email, remove: e.id === remove }));
@@ -234,6 +260,8 @@ async function contactFormInput(recordId, { add, remove } = {}) {
 // ---------------------------------------------------------------------------------
 // Messages
 
+// The Messages tab: the list order, the filters (Message type, Donor type), the waiting
+// count on the tab, and the message page itself.
 describe('Messages', () => {
   let a;
   let b;
@@ -313,6 +341,10 @@ describe('Messages', () => {
 // ---------------------------------------------------------------------------------
 // Replying
 
+// Replying sends a real email through the crm_reply template, signed with the admin's
+// own name, keeps it on the timeline, marks the message answered and moves a New
+// contact to Contacted. Each refusal must leave nothing behind: no note, no answered
+// stamp, the typed text kept in the box. The fake SES client records each send.
 describe('reply by email, signed with the sender’s name', () => {
   let sent;
   before(() => {
@@ -447,6 +479,10 @@ describe('reply by email, signed with the sender’s name', () => {
 // ---------------------------------------------------------------------------------
 // Late after the reply limit in working days
 
+// The reply-time promise. A message is Late once the reply limit (5 working days by
+// default) has passed, counted in the staff time zone with weekends and holidays left
+// out. `now` is passed in explicitly so the test does not depend on today's date. The
+// after() hook puts the time-zone setting back for the rest of the file.
 describe('late after 5 working days', () => {
   const MON_NOV_23 = new Date('2026-11-23T17:00:00Z'); // 10:00 in Denver
   const TUE_DEC_1 = new Date('2026-12-01T19:00:00Z');
@@ -494,6 +530,10 @@ describe('late after 5 working days', () => {
 // ---------------------------------------------------------------------------------
 // Contacts
 
+// The Contacts tab: search, the single Save for name, kind, emails and phones (with
+// Main, Make main and remove), stale-form protection, the history, adding by hand and
+// the privacy delete, which removes the contact and everything they sent, including
+// their email records, and keeps only counts in the activity history.
 describe('Contacts', () => {
   test('search finds a name, a second email and a phone number by its digits', async () => {
     const tag = unique('find');
@@ -631,6 +671,10 @@ describe('Contacts', () => {
 // ---------------------------------------------------------------------------------
 // Roles, CSP and old addresses
 
+// Roles (§4): viewers read Inquiries but get no forms and a 403 for every change; field
+// accounts cannot open it. University board lines on a contact's history are hidden
+// from anyone without board.view. Also the strict CSP rule (no inline script, style or
+// handlers) and the redirect rows that keep old /admin/crm links working.
 describe('who may do what', () => {
   test('viewers read the three tabs with no forms, and every change is 403', async () => {
     const out = await crm.receiveInquiry(inquiry());
