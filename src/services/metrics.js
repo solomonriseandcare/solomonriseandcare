@@ -29,7 +29,8 @@
 //
 // Who calls it:
 //   * src/routes/admin/projects-tags.js: Tags & indicators (list, new, rename, remove,
-//     bring back, the On website switch). Admins only for changes (metrics.edit).
+//     bring back, the On website switch). Admins only for changes (metrics.edit; the
+//     switch needs metrics.approve, also admins only).
 //   * src/routes/admin/metrics.js: "Where does this number come from?" (metricSources),
 //     for admins and View only (metrics.view).
 //   * src/routes/public.js, services/pins.js, public-safe.js, project-follow.js and
@@ -153,7 +154,8 @@ function parseId(id) {
 /**
  * The person making a change: opts.user, else the request's user. Every write needs
  * one for its audit row, so a missing user is a 401, not a silent anonymous change.
- * Role checks (metrics.edit) are the routes' job; this only proves someone signed in.
+ * Role checks (metrics.edit, metrics.approve) are the routes' job; this only proves
+ * someone signed in.
  */
 function actorOf(opts) {
   const user = opts.user ?? opts.req?.user;
@@ -767,7 +769,7 @@ export async function restoreIndicator(id, opts = {}) {
 /**
  * The On website switch: on = approve when not approved yet (needs SRCA's own
  * published meaning) and is_public; off = not public (the approval stays).
- * Caller: Tags & indicators (admins, metrics.edit). Turning it on twice is a no-op; a
+ * Caller: Tags & indicators (admins, metrics.approve). Turning it on twice is a no-op; a
  * retired indicator must be brought back first (409). The approver recorded is the
  * admin who switched it on. Audit: metric.show_on_website / metric.hide_from_website.
  * @returns {Promise<{onWebsite: boolean, changed: boolean}>}
