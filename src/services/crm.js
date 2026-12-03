@@ -13,7 +13,8 @@
 //   3. The inquiry, its areas of work and its support types are inserted, pointing at the
 //      person who wrote (crm_contacts), made on first contact from that address.
 // Then, after commit (nobody is emailed about a rolled-back inquiry): the thank-you reply
-// when Automatic emails has it on, and the new-inquiry alert to the team inbox and every
+// when its switch is on (auto_reply_enabled, Settings → Organization since final polish
+// R8), and the new-inquiry alert to the team inbox and every
 // staff member who has it switched on (services/notify.js). Both carry as little personal
 // data as possible.
 //
@@ -656,7 +657,7 @@ async function greetingFallback() {
 }
 
 /**
- * The thank-you reply (when Automatic emails has it on) and the new-inquiry alert. Sent
+ * The thank-you reply (when its switch, auto_reply_enabled, is on) and the new-inquiry alert. Sent
  * after the inquiry is committed. sendEmail never throws for delivery problems and logs
  * every attempt in email_log. Minimal data (§15): the visitor's email carries only their
  * name, when it reads like one; staff get the kind and a link, never the message.
@@ -668,7 +669,8 @@ async function sendInquiryEmails({ inquiryId, name, email, typeLabel }) {
   const related = { type: 'inquiry', id: inquiryId };
   const out = { autoReply: null, notifications: [] };
   try {
-    // The "Thank-you reply" switch on Inquiries → Automatic emails.
+    // The automatic thank-you switch, on Settings → Organization since final polish R8
+    // (it used to be on Inquiries → Automatic emails).
     const autoReplyOn = await getSetting('auto_reply_enabled');
     // The alert links into the admin; the link alone reveals nothing without a sign-in.
     const link = `${config.publicBaseUrl}/admin/inquiries/messages/${inquiryId}`;
