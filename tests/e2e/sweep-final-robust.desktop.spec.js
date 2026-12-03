@@ -53,10 +53,12 @@ async function doubleClick(page, button) {
 
 test('Send reply clicked twice while the first is on its way: one request, one email', async ({ page }) => {
   await signIn(page, 'admin');
+  // One already answered, if the seed has one, so the reply changes as little as
+  // possible for later specs (one more reply note and email).
   const [message] = await query(
     `select i.id, i.record_id from inquiries i
       where not i.is_spam and exists (select 1 from crm_contact_emails e where e.record_id = i.record_id)
-      order by i.id limit 1`,
+      order by (i.first_staff_response_at is null), i.id limit 1`,
   );
   expect(message, 'the demo seed has a message from a contact with an address').toBeTruthy();
   const [{ before }] = await query(`select count(*)::int as before from email_log where template_key = 'crm_reply' and related_type = 'crm_record' and related_id = $1`, [String(message.record_id)]);
