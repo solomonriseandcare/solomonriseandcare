@@ -23,6 +23,8 @@ const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padSt
  * photo never sends, so the output is checked once here rather than trusted.
  */
 function exifSegment(bytes) {
+  // A JPEG is a list of segments after its 2-byte start marker: 0xFF, a marker byte, then
+  // a 2-byte big-endian length that counts itself. Walk them until the image data starts.
   let i = 2;
   while (i + 4 < bytes.length && bytes[i] === 0xff) {
     const marker = bytes[i + 1];

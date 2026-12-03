@@ -155,6 +155,7 @@ export async function update(store, key, change) {
     const r = os.get(key);
     r.onsuccess = () => {
       next = change(r.result);
+      // Stores with a keyPath take the key from the record; meta has none and needs it given.
       if (next === undefined) os.delete(key);
       else os.put(next, os.keyPath ? undefined : key);
     };

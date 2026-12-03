@@ -125,6 +125,8 @@ export function toMicro(value) {
   const negative = s.startsWith('-');
   const [int, frac = ''] = s.replace('-', '').split('.');
   const digits = frac.padEnd(7, '0');
+  // Whole micro-degrees from the first six decimals, then round on the seventh. Working on
+  // the digits as text avoids binary floating point (0.1 + 0.2 style) errors.
   let micro = Number(int) * 1e6 + Number(digits.slice(0, 6));
   if (Number(digits[6]) >= 5) micro += 1;
   return negative && micro !== 0 ? -micro : micro;
