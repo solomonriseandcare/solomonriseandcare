@@ -55,7 +55,7 @@ export const MAX_PATH_LENGTH = 200;
 
 // The fixed public pages (src/routes/public.js), with a copy for the case where that
 // export is ever renamed, so counting never stops the site from starting.
-const FIXED_FALLBACK = ['/', '/about', '/about/impact', '/about/accountability', '/contact', '/get-involved', '/get-involved/donate', '/get-involved/universities', '/privacy', '/accessibility'];
+const FIXED_FALLBACK = ['/', '/about', '/about/impact', '/about/accountability', '/about/reports', '/contact', '/get-involved', '/get-involved/donate', '/get-involved/universities', '/share', '/privacy', '/accessibility'];
 const FIXED_PATHS = new Set(publicRoutes.FIXED_PUBLIC_PATHS ?? publicRoutes.PUBLIC_PAGE_PATHS ?? FIXED_FALLBACK);
 
 // What page_view_counts' CHECK accepts. An address it would refuse is never buffered:
@@ -364,15 +364,20 @@ export async function dashboardViews({ days = 7, now = new Date() } = {}) {
 // ---------------------------------------------------------------------------------
 // Page names (admin words, not public website text)
 
+// One name for every page in routes/public.js PAGES (FIXED_PUBLIC_PATHS), as the
+// Website editor's page list names it (services/website-editor.js). A page left out
+// shows as its bare address in Spending & traffic's "Most-viewed pages".
 const FIXED_LABELS = Object.freeze({
   '/': 'Home',
   '/about': 'About',
   '/about/impact': 'Our impact',
   '/about/accountability': 'Accountability',
+  '/about/reports': 'Reports and documents',
   '/contact': 'Contact',
   '/get-involved': 'Get involved',
   '/get-involved/donate': 'Donate',
   '/get-involved/universities': 'University board',
+  '/share': 'Share page',
   '/privacy': 'Privacy',
   '/accessibility': 'Accessibility',
 });

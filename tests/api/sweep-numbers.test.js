@@ -294,3 +294,17 @@ describe('the quarterly report counts stories by staff calendar days', () => {
   });
 });
 
+// ---------------------------------------------------------------------------------
+// 5. Page names in Spending & traffic
+
+describe('Most-viewed pages names every fixed public page', () => {
+  test('Reports and documents and the Share page have names, as every other fixed page', async () => {
+    const { pageLabels } = await import('../../src/services/pageViews.js');
+    const { FIXED_PUBLIC_PATHS } = await import('../../src/routes/public.js');
+    const labels = await pageLabels(['/about/reports', '/share']);
+    assert.equal(labels.get('/about/reports'), 'Reports and documents');
+    assert.equal(labels.get('/share'), 'Share page');
+    const all = await pageLabels([...FIXED_PUBLIC_PATHS]);
+    assert.deepEqual(FIXED_PUBLIC_PATHS.filter((p) => !all.has(p)), [], 'no fixed page shows as a bare address');
+  });
+});
