@@ -177,7 +177,9 @@ describe('Accept 2: uploads that are refused leave nothing behind', () => {
 
 // ---------------------------------------------------------------------------------
 describe('Accept 3: fields', () => {
-  const next = new Date().getUTCFullYear() + 1;
+  // The newest year the upload check allows, taken from the same function: the staff
+  // clock's year + 1, which differs from the UTC year for some hours around New Year.
+  const next = media.documentYearMax();
   test('the year is required for a yearly section and not for a standing one', async () => {
     const res = await api(people.admin, 'post', '/api/admin/documents').field('title', 'No year').field('category', 'annual_report').attach('file', cleanPdf(), { filename: 'a.pdf', contentType: 'application/pdf' }).expect(400);
     assert.deepEqual(res.body.error.details.fields.map((f) => f.path), ['periodYear']);
