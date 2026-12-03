@@ -5,7 +5,8 @@
 // under its kind and year with "PDF, … KB" in the link's name; Move up; Take off and
 // it is gone. The same flow runs with JavaScript off and keyboard only. A wrong-type
 // upload shows its error with focus on the summary. Axe (WCAG 2.0/2.1/2.2 A and AA) on
-// the list, the form with errors and Accountability at 390 and 1440 px.
+// the list, the form with errors and Accountability at 390 and 1440 px, with documents
+// of three kinds so the section's jump list (and at 1440 px its two columns) is checked.
 // Since DECISIONS §151 (Julian, 2026-12-03) the public list is Accountability's Reports
 // and documents section (#reports-and-documents), not a page of its own: the old
 // address /about/reports lands there, and the Website editor edits the section's words
@@ -54,11 +55,11 @@ const pdfFile = (name) => ({ name, mimeType: 'application/pdf', buffer: cleanPdf
 // The keyboard is used for every field (focus + type) because the JavaScript-off pass
 // must prove the form needs no mouse; only the file and the date box are set directly,
 // since a file chooser and a native date picker cannot be driven by typing.
-async function addDocument(page, { title, year = '2025', date = '2025-06-30', description }) {
+async function addDocument(page, { title, category = 'financial_statement', year = '2025', date = '2025-06-30', description }) {
   await page.locator('#doc-file').setInputFiles(pdfFile(`${title}.pdf`));
   await page.locator('#doc-title').focus();
   await page.keyboard.type(title);
-  await page.locator('#doc-category-financial_statement').focus();
+  await page.locator(`#doc-category-${category}`).focus();
   await page.keyboard.press('Space');
   await page.locator('#doc-year').focus();
   await page.keyboard.type(year);
@@ -182,10 +183,15 @@ for (const w of WIDTHS) {
   test(`axe at ${w.viewport.width} px: the list, the form with errors, the public page`, async ({ browser, baseURL }) => {
     const { context, page } = await staff(browser, baseURL, { viewport: w.viewport });
     try {
-      // At least one document, published, so the list and the page have rows.
-      await page.goto('/admin/website/documents/new');
-      const id = await addDocument(page, { title: `Axe ${w.name} ${Date.now().toString(36)}`, description: 'For the accessibility check.' });
-      await rowButton(page, id, 'Put on the website');
+      // Published documents of three kinds, so the list and the page have rows and
+      // Accountability draws the jump list (JUMP_LIST_FROM) and, at 1440 px, its sticky
+      // two-column layout: axe checks those too.
+      const stamp = Date.now().toString(36);
+      for (const category of ['financial_statement', 'governance', 'policy']) {
+        await page.goto('/admin/website/documents/new');
+        const id = await addDocument(page, { title: `Axe ${w.name} ${category} ${stamp}`, category, description: 'For the accessibility check.' });
+        await rowButton(page, id, 'Put on the website');
+      }
       await axe(page, `the list at ${w.viewport.width}`);
 
       await page.goto('/admin/website/documents/new');
@@ -199,6 +205,14 @@ for (const w of WIDTHS) {
         const v = await visitor.newPage();
         await v.goto('/about/accountability');
         await expect(v.locator('#reports-and-documents .reports-section').first()).toBeVisible();
+        const jump = v.locator('#reports-and-documents nav.reports-jump');
+        await expect(jump).toBeVisible();
+        await expect(jump.getByRole('link')).not.toHaveCount(0);
+        if (w.viewport.width >= 960) {
+          // The jump list beside the documents, not above them.
+          const [list, kinds] = await Promise.all([jump.boundingBox(), v.locator('#reports-and-documents .reports-sections').boundingBox()]);
+          expect(list.x + list.width).toBeLessThanOrEqual(kinds.x);
+        }
         await axe(v, `/about/accountability at ${w.viewport.width}`);
       } finally {
         await visitor.close();
