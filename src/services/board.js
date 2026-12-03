@@ -53,7 +53,7 @@ import { sendEmail } from './email.js';
 import { dayIn, startOfDayIn } from './holidays.js';
 import { createProject, slugify } from './projects.js';
 import { LIVE_PROJECT_SQL } from './project-state.js';
-import { issueToken } from './portal.js';
+import { hashToken, issueToken } from './portal.js';
 import { getSetting } from './settings.js';
 
 // Log lines from this file carry component=board, so they can be filtered in the
@@ -1452,20 +1452,40 @@ function emailWord(helpers, { key, fallback }) {
  * (email_log status) is reported back. Data is minimal (§15): the greeting name only
  * when it reads like one, the problem's title, the outcome and the link; notes and
  * comments are read on the private page, not in the inbox.
+ *
+ * The link is replaced only when an email carries it: with no address on file nothing
+ * is issued, and when no message went out (failed, held or capped) the team's previous
+ * link is put back, so it keeps working and "Email me a new link" from it still sends
+ * one (sweep F1).
  * @param {number} applicationId
  * @param {Array<{templateKey: string, data: object|((helpers) => object), related: {type: string, id: number}}>} messages
- * @returns {Promise<Array<{status: 'logged'|'sent'|'failed'|'capped', error?: string}>>}
+ * @returns {Promise<Array<{status: 'logged'|'sent'|'failed'|'capped'|'held'|'suppressed', error?: string}>>}
  */
 async function emailTeam(applicationId, messages) {
   let prepared;
+  // The link this call issued and the one it replaced, so a batch that sent nothing
+  // can put the old one back (restoreLink below).
+  let rotation;
   try {
-    // The lead contact's name and email, and the problem's title: all an email needs.
+    // The lead contact's name and email, the problem's title (all an email needs), and
+    // the team's current link (its hash and expiry), kept in case nothing is sent.
     const row = await db('applications as a')
       .join('crm_contacts as c', 'c.id', 'a.contact_id')
       .join('open_problems as p', 'p.id', 'a.problem_id')
       .where('a.id', applicationId)
-      .first('c.name', 'c.email', 'p.title');
+      .first('c.name', 'c.email', 'p.title', 'a.access_token_hash as oldHash', 'a.access_token_expires_at as oldExpiresAt');
+    // A lead contact whose address was removed in Contacts has none: say so for each
+    // message rather than let sendEmail's input check throw after the commit (FA-5).
+    // Checked before a link is issued, so the team's current link keeps working.
+    // (`row` is undefined for an application that does not exist: the TypeError is
+    // caught below as "could not be prepared".)
+    if (!row.email) {
+      // Logged without any address (there is none, and none may be logged anyway).
+      log.warn({ applicationId }, 'board: the team has no email address on file');
+      return messages.map(() => ({ status: 'failed', error: NO_TEAM_ADDRESS }));
+    }
     const helpers = helpersFor({ cmsContent: await loadContent() });
+    const name = greetingName(row.name) ?? helpers.value(GREETING_FALLBACK_KEY);
     // Only a hash of each link is stored (§9.10), so an email can't repeat the link the
     // team already has: the portal service, which owns the token rules, issues a new
     // one and the previous link stops working.
@@ -1480,26 +1500,15 @@ async function emailTeam(applicationId, messages) {
     // applications.access_token_hash. A replaced link opens the portal's "This link no
     // longer works" page, which says why and emails a fresh link to the lead contact.
     //
-    // Note the order: the link is replaced here, before the address is checked and
-    // before any send is tried. When no email goes out (the lead contact has no
-    // address, or the send fails, is held or capped), the team's previous link has
-    // already stopped working and no email carries the new one; and because the new
-    // link is less than a day old, "Email me a new link" from the old link's page
-    // (portal.js requestNewLink, NEW_LINK_COOLDOWN_HOURS) sends nothing for 24 hours.
-    const { url: link } = await issueToken(applicationId);
-    const name = greetingName(row.name) ?? helpers.value(GREETING_FALLBACK_KEY);
+    // Issued last, after everything that could fail before a send, so a "could not be
+    // prepared" result never leaves the team without a working link.
+    const { token, url: link } = await issueToken(applicationId);
+    rotation = { hash: hashToken(token), oldHash: row.oldHash, oldExpiresAt: row.oldExpiresAt };
     prepared = { to: row.email, base: { name, problem: row.title, link }, helpers };
   } catch (err) {
     // Message text only: the error may quote the address, which never goes to the log.
     log.error({ error: { message: String(err?.message ?? '').slice(0, 200), code: err?.code }, applicationId }, 'board: could not prepare the email to the team');
     return messages.map(() => ({ status: 'failed', error: 'The email could not be prepared.' }));
-  }
-  // A lead contact whose address was removed in Contacts has none: say so for each
-  // message rather than let sendEmail's input check throw after the commit (FA-5).
-  if (!prepared.to) {
-    // Logged without any address (there is none, and none may be logged anyway).
-    log.warn({ applicationId }, 'board: the team has no email address on file');
-    return messages.map(() => ({ status: 'failed', error: NO_TEAM_ADDRESS }));
   }
   const results = [];
   for (const m of messages) {
@@ -1516,7 +1525,27 @@ async function emailTeam(applicationId, messages) {
       results.push({ status: 'failed', error: 'The email could not be sent.' });
     }
   }
+  // Only 'sent' and 'logged' mean an email went out (sendEmail's contract). When none
+  // did, no email carries the new link, so the team's previous one is put back.
+  // Nothing retries a held board email later, so the new link is never needed again.
+  if (!results.some((r) => r.status === 'sent' || r.status === 'logged')) await restoreLink(applicationId, rotation);
   return results;
+}
+
+/**
+ * Put an application's previous portal link back after an emailTeam batch that sent
+ * nothing. Guarded by the hash emailTeam issued: if another email or "Email me a new
+ * link" has replaced the link since, that newer link stays. Never throws (the decision
+ * is saved either way); a failure is logged without the link.
+ */
+async function restoreLink(applicationId, rotation) {
+  try {
+    await db('applications')
+      .where({ id: applicationId, access_token_hash: rotation.hash })
+      .update({ access_token_hash: rotation.oldHash, access_token_expires_at: rotation.oldExpiresAt });
+  } catch (err) {
+    log.error({ error: { message: String(err?.message ?? '').slice(0, 200), code: err?.code }, applicationId }, 'board: could not put the team’s previous link back');
+  }
 }
 
 /** The emailTeam result's words when the lead contact has no address (FA-5). */

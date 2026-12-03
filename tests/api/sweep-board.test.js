@@ -1,0 +1,156 @@
+// Regression tests for the overnight sweep's University board findings (fix(board)
+// commits, 2026-12-02). Each test failed before its fix:
+//   F1  an email to the team that did not go out (no address, SES not ready) used to
+//       replace the team's link anyway, and the 24-hour cooldown then kept "Email me a
+//       new link" from sending one;
+//   F2  two "Add the project and link it" posts at once made two projects;
+//   F3  Publish or Reopen after the closing day said "open" while the website took no
+//       applications;
+//   F4  a score saved while an admin lowered the criterion's maximum stayed above it;
+//   F5  a report review and a team's re-post took the same two row locks in opposite
+//       orders and could deadlock (40P01, an error page);
+//   F6  a refused post on the application page whose form was no longer drawn (the
+//       state changed) came back as a 409 page with no message;
+//   F7  a lead contact with no email address drew an empty, nameless mailto: link.
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp();
+const board = await import('../../src/services/board.js');
+const portal = await import('../../src/services/portal.js');
+const { setEmailTransportForTests } = await import('../../src/services/email.js');
+
+let seq = 0;
+const unique = (label) => `${label}-${process.pid}-${++seq}-${randomBytes(2).toString('hex')}`;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function session(roles) {
+  const { id, cookie } = await signedInCookie(roles, { displayName: `Sweep ${roles.join(' ')} ${++seq}` });
+  const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
+  return { id, cookie, csrf: res.body.csrfToken, user: { id, roles, displayName: `Sweep ${roles.join(' ')}` } };
+}
+const page = (who, url) => request.get(url).set('Cookie', who.cookie);
+const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
+
+const today = async () => (await db.raw('select srca_today()::text as d')).rows[0].d;
+const addDays = (iso, n) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+let pillarId;
+let admin;
+
+/** An open problem with one criterion (weight 2, out of 5); `closesIn` is an SQL interval. */
+async function problemWithRubric({ closesIn = '30 days', status = 'open' } = {}) {
+  const [p] = await db('open_problems')
+    .insert({
+      slug: unique('problem'),
+      title: `Sweep problem ${seq}`,
+      summary: 's',
+      details: 'd',
+      pillar_id: pillarId,
+      applications_open_at: db.raw("now() - interval '40 days'"),
+      applications_close_at: db.raw(`now() + interval '${closesIn}'`),
+      status,
+    })
+    .returning('id');
+  const [c] = await db('rubric_criteria').insert({ problem_id: p.id, name: 'Fit', weight: 2, max_score: 5, sort_order: 1 }).returning('id');
+  return { id: p.id, criterionId: c.id };
+}
+
+/** An application whose current link is `token`, issued three days ago. */
+async function application(problemId, { email = `${unique('lead')}@example.org`, status } = {}) {
+  const [record] = await db('crm_records').insert({ display_name: unique('U'), record_kind: 'organization', relationship_type: 'university', country_code: 'US' }).returning('id');
+  const [contact] = await db('crm_contacts').insert({ record_id: record.id, name: 'Ana Lead', email, is_primary: true }).returning('id');
+  const { token, hash } = portal.newToken();
+  const [a] = await db('applications')
+    .insert({
+      problem_id: problemId,
+      record_id: record.id,
+      contact_id: contact.id,
+      team_name: unique('Team'),
+      university_name: 'U',
+      program: 'IS',
+      team_size: 4,
+      proposal_summary: 'p',
+      requested_amount_usd: 1500,
+      proposed_start: '2027-01-01',
+      proposed_end: '2027-06-01',
+      access_token_hash: hash,
+      // A link expires 90 days after it is issued, so this one is three days old: past
+      // requestNewLink's 24-hour cooldown.
+      access_token_expires_at: db.raw("now() + interval '87 days'"),
+      ...(status ? { status } : {}),
+    })
+    .returning('id');
+  return { id: a.id, token, contactId: contact.id, email };
+}
+
+before(async () => {
+  ({ id: pillarId } = await db('pillars').orderBy('id').first('id'));
+  admin = await session(['admin']);
+});
+
+after(() => setEmailTransportForTests());
+
+// ---------------------------------------------------------------------------------
+
+describe('F1: an email to the team that did not go out leaves the team’s link working', () => {
+  test('no address on file: the old link still opens the page, and a new one can be asked for', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await db('crm_contacts').where({ id: app.contactId }).update({ email: null });
+    const out = await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+    assert.equal(out.email.status, 'failed');
+    assert.equal(out.email.error, board.NO_TEAM_ADDRESS);
+    assert.deepEqual(await portal.findByToken(app.token), { state: 'valid', applicationId: app.id });
+    // Staff add the address back, as the flash says; "Email me a new link" then sends one.
+    await db('crm_contacts').where({ id: app.contactId }).update({ email: app.email });
+    const { count } = await portal.requestNewLink({ token: app.token, email: app.email });
+    assert.equal(count, 1);
+  });
+
+  test('SES not ready (held): the old link is put back', async () => {
+    setEmailTransportForTests({
+      mode: 'ses',
+      sesClient: {
+        send: async () => {
+          const e = new Error('Email address is not verified.');
+          e.name = 'MessageRejected';
+          throw e;
+        },
+      },
+    });
+    try {
+      const p = await problemWithRubric();
+      const app = await application(p.id, { email: `${unique('lead')}@university-test.edu` });
+      const out = await board.decideApplication(app.id, { decision: 'decline', note: 'Not this time.' }, { user: admin.user });
+      assert.equal(out.email.status, 'held');
+      assert.equal((await portal.findByToken(app.token)).state, 'valid');
+    } finally {
+      setEmailTransportForTests();
+    }
+  });
+
+  test('an email that went out still replaces the link (DECISIONS §38)', async () => {
+    const sent = [];
+    setEmailTransportForTests({ mode: 'ses', sesClient: { send: async (cmd) => (sent.push(cmd.input), { MessageId: 'sweep-1' }) } });
+    try {
+      const p = await problemWithRubric();
+      const app = await application(p.id, { email: `${unique('lead')}@university-test.edu` });
+      const out = await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+      assert.equal(out.email.status, 'sent');
+      assert.equal((await portal.findByToken(app.token)).state, 'unknown');
+      const token = /\/get-involved\/universities\/my\/([A-Za-z0-9_-]+)/.exec(sent[0].Content.Simple.Body.Text.Data)?.[1];
+      assert.deepEqual(await portal.findByToken(token), { state: 'valid', applicationId: app.id });
+    } finally {
+      setEmailTransportForTests();
+    }
+  });
+});
