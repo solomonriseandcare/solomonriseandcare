@@ -68,6 +68,7 @@ export async function readFigure(page, metricId) {
   };
 }
 
+// The formatter behind siteDay() below.
 const SITE_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /**

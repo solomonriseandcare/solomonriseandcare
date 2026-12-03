@@ -62,6 +62,7 @@ export async function selectMoreKeyboard(page, { path, action, to, ticks = 2, di
   const toggle = page.locator('button[data-select-toggle]');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('form[data-bulk-bar]')).toBeHidden();
+  // Start the Tab walk from the top of the page, as a keyboard user arriving would.
   await page.locator('body').focus();
   await tabTo(page, 'button[data-select-toggle]');
   await page.keyboard.press('Space');

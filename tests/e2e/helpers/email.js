@@ -25,6 +25,7 @@ import { readTarget } from './target.js';
 // them; a few seconds covers emails sent after the response (portal "new link").
 const WAIT_MS = 15_000;
 
+// The private page's token: 43 base64url characters, which is 32 random bytes.
 const PORTAL_PATH = /\/get-involved\/universities\/my\/[A-Za-z0-9_-]{43}/;
 
 /** Every email the server logged in EMAIL_MODE=log, oldest first. */
