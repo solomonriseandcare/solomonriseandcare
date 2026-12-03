@@ -400,7 +400,7 @@ export async function reviewEntry(reportId, form, opts = {}) {
   if (!row) throw new HttpError(404, 'not_found', 'That field entry was not found.');
   if (row.status === 'pending_review' || row.status === 'needs_changes') {
     if (row.entry_type === 'story') {
-      throw new HttpError(409, 'story_needs_consent', 'A story from the field app is confirmed on the Stories tab, with the consent of the person it is about.');
+      throw new HttpError(409, 'story_needs_consent', 'A story from Rise On The Go is confirmed on the Stories tab, with the consent of the person it is about.');
     }
     return { kind: 'approved', ...(await approveEntry(rid.data, form, opts)) };
   }

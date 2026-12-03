@@ -899,7 +899,7 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
       href: toConfirm ? `/admin/projects/stories/confirm/${r.id}` : `/admin/entries/${r.id}`,
       projectId: r.project_id,
       projectName: r.project_name,
-      title: about ? `Story about ${about}` : 'Story from the field app',
+      title: about ? `Story about ${about}` : 'Story from Rise On The Go',
       excerpt: excerptOf(r.note),
       from: { source: 'field', name: r.sent_by_name ?? 'Unknown' },
       aboutName: about,

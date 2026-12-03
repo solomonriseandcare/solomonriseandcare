@@ -656,7 +656,7 @@ export async function assignFieldStaff(projectId, userId, opts = {}) {
   const candidates = await fieldTeamCandidates();
   const person = candidates.find((c) => c.id === uid.data);
   if (!person) {
-    throw new HttpError(422, 'invalid_input', 'Only people who can use the field app can join a field team. Give them the Field staff role in Team first.', { field: 'userId' });
+    throw new HttpError(422, 'invalid_input', 'Only people who can use Rise On The Go can join a field team. Give them the Field staff role in Team first.', { field: 'userId' });
   }
   return db.transaction(async (trx) => {
     refuseDeleted(await lockProject(trx, id));
@@ -1810,7 +1810,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
         if (current.has(uid)) continue;
         const person = byId.get(uid);
         if (!person) {
-          throw new HttpError(422, 'invalid_input', 'Only people who can use the field app can join a field team. Give them the Field staff role in Team first.', { field: 'teamUserIds' });
+          throw new HttpError(422, 'invalid_input', 'Only people who can use Rise On The Go can join a field team. Give them the Field staff role in Team first.', { field: 'teamUserIds' });
         }
         teamChanged = (await assignFieldStaffIn(trx, id, person, opts)) || teamChanged;
       }

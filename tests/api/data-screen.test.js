@@ -908,7 +908,7 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     // An entry in a field worker's name, which its maker could then approve.
     const made = await api(admin, 'post', '/api/admin/data/field_reports').send({ project_id: fx.projA, entry_type: 'visit', submitted_by: fx.field1, device_created_at: '2026-11-02T01:00:00Z', visit_date: '2026-11-02', gps_status: 'skipped', client_app_version: 'made-up' });
     refused(made, 'entry made on the Data screen');
-    assert.match(made.body.error.message, /come from the field app/);
+    assert.match(made.body.error.message, /come from Rise On The Go/);
     assert.equal(await db('field_reports').where({ client_app_version: 'made-up' }).first('id'), undefined);
   });
 

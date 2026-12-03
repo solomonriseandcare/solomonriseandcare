@@ -16,7 +16,7 @@
 %><% const e = (k) => errors[k]; %>
 <section class="card proj-sec" id="team" aria-labelledby="team-h">
   <h2 class="proj-sec__title" id="team-h" tabindex="-1">Field team</h2>
-  <p class="field__help proj-sec__help" id="proj-team-help">These people see the project in the field app.</p>
+  <p class="field__help proj-sec__help" id="proj-team-help">These people see the project in Rise On The Go.</p>
   <div id="proj-team" data-team<%- e('teamUserIds') ? ' aria-describedby="proj-team-error"' : '' %>>
     <ul class="item-list proj-team" data-team-list aria-label="On the team">
       <% for (const m of page.team) { %>
@@ -42,7 +42,7 @@
         </li>
         <% } %>
       </ul>
-      <% } else { %><p class="muted">Everyone who uses the field app is already on it. Invite field staff in Team.</p><% } %>
+      <% } else { %><p class="muted">Everyone who uses Rise On The Go is already on it. Invite field staff in Team.</p><% } %>
     </details>
     <% } %>
     <p class="visually-hidden" aria-live="polite" data-team-live></p>

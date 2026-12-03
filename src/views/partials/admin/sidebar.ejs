@@ -46,14 +46,14 @@
     <% }) %>
   </nav>
   <% } else if (shell?.canUseFieldApp) { %>
-  <p class="side-note">This account is for the field app. <a href="/field/">Open the field app</a></p>
+  <p class="side-note">This account is for Rise On The Go. <a href="/field/">Open Rise On The Go</a></p>
   <% } %>
 <%# The foot: View the website, Open the field app, then the person and Sign out. -%>
   <% if (user) { %>
   <div class="side-me">
     <ul class="side-me__links">
       <li><a class="side-me__link" href="/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-website"></use></svg><span>View the website</span></a></li>
-      <% if (shell?.canUseFieldApp) { %><li><a class="side-me__link" href="/field/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-phone"></use></svg><span>Open the field app</span></a></li><% } %>
+      <% if (shell?.canUseFieldApp) { %><li><a class="side-me__link" href="/field/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-phone"></use></svg><span>Open Rise On The Go</span></a></li><% } %>
     </ul>
     <div class="side-me__top">
       <% if (me?.accountHref) { %>

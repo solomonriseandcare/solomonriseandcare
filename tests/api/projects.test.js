@@ -207,7 +207,7 @@ describe('field team', () => {
     const project = await create(people.editor);
     const res = await form(people.editor, '/admin/projects', pageForm({ team: [String(people.viewer.id)] }));
     assert.equal(res.status, 422);
-    assert.match(res.text, /Only people who can use the field app can join a field team/);
+    assert.match(res.text, /Only people who can use Rise On The Go can join a field team/);
     const fresh = await db('projects').where({ id: project.id }).first();
     const ok = await form(people.editor, `/admin/projects/${project.id}`, pageForm({ name: project.name, team: [String(people.field.id)], expectedUpdatedAt: fresh.updated_at.toISOString() }));
     assert.equal(ok.status, 303);
