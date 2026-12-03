@@ -612,8 +612,9 @@ const formError = (status, code, message, field) => new HttpError(status, code, 
  * in step), then the name, kind and notes, then the status (its own note and audit row).
  * The crm.record_update audit row names the changed columns, never their values.
  * Throws 409 'stale_contact', 409 'email_taken', 422 for a row problem (with
- * details.field = 'email.<key>' or 'phone.<key>' so the page marks that row), or a
- * ZodError.
+ * details.field = 'email.<key>' or 'phone.<key>' so the page marks that row), 422
+ * 'duplicate' on '_form' for a number the contact already holds on a row the form did
+ * not post, or a ZodError.
  * @returns {Promise<{changed: string[]}>}
  */
 export async function updateContact(id, input, opts = {}, retried = false) {
@@ -650,6 +651,12 @@ export async function updateContact(id, input, opts = {}, retried = false) {
     });
   } catch (err) {
     if (isEmailClash(err) && !retried) return updateContact(id, input, opts, true);
+    // A backstop: a number this contact already holds on a row the form did not post
+    // (a crafted or partial post) still meets the per-contact digits index. It reads as
+    // a form problem, not a 500.
+    if (err?.code === '23505' && err?.constraint === 'ux_crm_contact_phones_record_digits') {
+      throw formError(422, 'duplicate', 'This contact already has that number.', '_form');
+    }
     throw err;
   }
 }
@@ -753,9 +760,10 @@ async function saveEmails(trx, rid, v, changed) {
  * Apply the phone rows (compared by digits). The same steps as saveEmails, simpler:
  * a number may be on several contacts, so there is no clash check with other contacts.
  * Within one contact each number is unique by its digits (the index
- * ux_crm_contact_phones_record_digits). There is no parking step like saveEmails has,
- * so moving a number from one row to another in a single Save meets that index while
- * the other row still holds it (sweep finding: an unhandled 23505, a 500 page).
+ * ux_crm_contact_phones_record_digits), and that index is checked row by row, so when
+ * more than one row is edited every edited row is first parked on a placeholder, as
+ * saveEmails does: a number can then move between rows in one Save (two swapped, or
+ * a→b while b→c) without meeting the index.
  * The person rows' phone follows a removal or an edit (matched by digits).
  */
 async function savePhones(trx, rid, v, changed) {
@@ -789,11 +797,27 @@ async function savePhones(trx, rid, v, changed) {
       .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(r.phone)])
       .update({ phone: null, updated_at: trx.fn.now() });
   }
+  // Numbers may move between this contact's rows in one Save. With more than one edit,
+  // every edited row (and the person rows holding its number) first takes a placeholder
+  // of its own: "moving " and twenty zeros before the row id, at most 40 characters,
+  // whose digits no real number has. The person rows are then matched on the
+  // placeholder, so a swap leaves each person with their own row's new number.
+  if (edits.length > 1) {
+    for (const e of edits) {
+      const parked = `moving ${'0'.repeat(20)}${e.row.id}`;
+      await trx('crm_contact_phones').where({ id: e.row.id }).update({ phone: parked });
+      await trx('crm_contacts')
+        .where({ record_id: rid })
+        .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(e.row.phone)])
+        .update({ phone: parked });
+      e.from = parked;
+    }
+  }
   for (const e of edits) {
     await trx('crm_contact_phones').where({ id: e.row.id }).update({ phone: e.phone });
     await trx('crm_contacts')
       .where({ record_id: rid })
-      .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(e.row.phone)])
+      .whereRaw("regexp_replace(phone, '[^0-9]', '', 'g') = ?", [phoneDigits(e.from ?? e.row.phone)])
       .update({ phone: e.phone, updated_at: trx.fn.now() });
   }
   const keyToId = new Map(existing.map((p) => [String(p.id), p.id]));

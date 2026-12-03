@@ -1,0 +1,133 @@
+// Inquiries: regressions from the overnight sweep (area "inbox").
+//   - the contact's one Save: numbers moved between a contact's phone rows (a swap, or
+//     a→b while b→c) are kept, not a 500 from the per-contact digits index, and each
+//     person row follows its own row's number; a number the contact already holds on
+//     a row the form did not post is a 422, not a 500.
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { parse } from 'node-html-parser';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp();
+const crm = await import('../../src/services/crm.js');
+const contacts = await import('../../src/services/crm-contacts.js');
+const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const { setEmailTransportForTests } = await import('../../src/services/email.js');
+
+let seq = 0;
+const unique = (label) => `${label}-${process.pid}-${++seq}`;
+
+async function session(roles, displayName = `Sweep ${roles.join(' ')} ${++seq}`) {
+  const { id, cookie } = await signedInCookie(roles, { displayName });
+  const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
+  return { id, cookie, csrf: res.body.csrfToken, displayName };
+}
+const page = (who, url) => request.get(url).set('Cookie', who.cookie);
+const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
+
+let rangeId;
+function inquiry(over = {}) {
+  seq += 1;
+  return {
+    type: 'funder',
+    name: 'Sweep Tester',
+    email: `${unique('sweep')}@example.org`,
+    countryCode: 'US',
+    region: 'UT',
+    organization: `Sweep Foundation ${seq}`,
+    role: 'Program officer',
+    pillarKeys: ['education'],
+    supportKeys: ['funding'],
+    givingRangeId: rangeId,
+    message: `A question for the sweep (${seq}).`,
+    consent: true,
+    sourcePage: '/get-involved',
+    ...over,
+  };
+}
+
+let admin;
+before(async () => {
+  await resetRateLimits();
+  [{ id: rangeId }] = await db('giving_ranges').orderBy('sort_order').limit(1).select('id');
+  admin = await session(['admin'], 'Sweep Admin');
+});
+after(() => setEmailTransportForTests());
+
+const emailsOf = (recordId) => db('crm_contact_emails').where({ record_id: recordId }).orderBy('id').select('id', 'email', 'is_primary');
+const phonesOf = (recordId) => db('crm_contact_phones').where({ record_id: recordId }).orderBy('id').select('id', 'phone', 'is_primary');
+
+/** updateContact input with every current row kept; `phones` replaces the phone rows. */
+async function contactInput(recordId, { phones, addEmail } = {}) {
+  const r = await db('crm_records').where({ id: recordId }).first();
+  const emails = (await emailsOf(recordId)).map((e) => ({ key: String(e.id), value: e.email, remove: false }));
+  if (addEmail) emails.push({ key: 'n1', value: addEmail, remove: false });
+  const current = (await phonesOf(recordId)).map((p) => ({ key: String(p.id), value: p.phone, remove: false }));
+  return { name: r.display_name, kind: r.relationship_type, status: r.status, notes: r.notes ?? '', emails, mainEmail: null, phones: phones ?? current, mainPhone: null };
+}
+
+// ---------------------------------------------------------------------------------
+// Phones moved between a contact's rows in one Save
+
+describe('the contact Save: numbers moved between phone rows', () => {
+  /** A contact with two numbers, two person rows each holding one of them. */
+  async function twoPhones(one, two) {
+    const out = await crm.receiveInquiry(inquiry({ phone: one }));
+    const input = await contactInput(out.recordId);
+    input.phones.push({ key: 'n1', value: two, remove: false });
+    await contacts.updateContact(out.recordId, input, { user: { id: admin.id } });
+    const [second] = await db('crm_contacts').insert({ record_id: out.recordId, name: 'Second Person', phone: two }).returning('id');
+    return { ...out, secondPersonId: second.id ?? second };
+  }
+
+  test('two numbers swapped are kept, each person follows their own row', async () => {
+    const c = await twoPhones('111 111', '222 222');
+    const before = await phonesOf(c.recordId);
+    assert.deepEqual(before.map((p) => p.phone), ['111 111', '222 222']);
+    const phones = before.map((p) => ({ key: String(p.id), value: p.phone === '111 111' ? '222 222' : '111 111', remove: false }));
+    const out = await contacts.updateContact(c.recordId, await contactInput(c.recordId, { phones }), { user: { id: admin.id } });
+    assert.ok(out.changed.includes('phones'));
+    assert.deepEqual(
+      (await phonesOf(c.recordId)).map((p) => [p.id, p.phone]),
+      before.map((p) => [p.id, p.phone === '111 111' ? '222 222' : '111 111']),
+      'each row now holds the other number',
+    );
+    assert.equal((await db('crm_contacts').where({ id: c.contactId }).first()).phone, '222 222', 'the first person follows the first row');
+    assert.equal((await db('crm_contacts').where({ id: c.secondPersonId }).first()).phone, '111 111', 'the second person follows the second row');
+  });
+
+  test('a chain (a→b while b→c) is kept', async () => {
+    const c = await twoPhones('111 111', '222 222');
+    const before = await phonesOf(c.recordId);
+    const phones = before.map((p) => ({ key: String(p.id), value: p.phone === '111 111' ? '222 222' : '333 333', remove: false }));
+    await contacts.updateContact(c.recordId, await contactInput(c.recordId, { phones }), { user: { id: admin.id } });
+    assert.deepEqual((await phonesOf(c.recordId)).map((p) => p.phone), ['222 222', '333 333']);
+    assert.equal((await db('crm_contacts').where({ id: c.contactId }).first()).phone, '222 222');
+    assert.equal((await db('crm_contacts').where({ id: c.secondPersonId }).first()).phone, '333 333');
+  });
+
+  test('the swap through the page answers 303, not a 500', async () => {
+    const c = await twoPhones('+677 444 0001', '+677 444 0002');
+    const r = await db('crm_records').where({ id: c.recordId }).first();
+    const body = { name: r.display_name, kind: r.relationship_type, status: r.status, notes: r.notes ?? '', expectedUpdatedAt: new Date(r.updated_at).toISOString() };
+    for (const e of await emailsOf(c.recordId)) body[`email.${e.id}`] = e.email;
+    for (const p of await phonesOf(c.recordId)) body[`phone.${p.id}`] = p.phone.endsWith('1') ? '+677 444 0002' : '+677 444 0001';
+    await form(admin, `/admin/inquiries/contacts/${c.recordId}`, body).expect(303);
+    assert.deepEqual((await phonesOf(c.recordId)).map((p) => p.phone), ['+677 444 0002', '+677 444 0001']);
+  });
+
+  test('a number the contact holds on a row the form left out is a 422, not a 500', async () => {
+    const c = await twoPhones('555 1000', '555 2000');
+    const [first] = await phonesOf(c.recordId);
+    // Only the first row is posted, changed to the second row's number.
+    const phones = [{ key: String(first.id), value: '555-2000', remove: false }];
+    await assert.rejects(contacts.updateContact(c.recordId, await contactInput(c.recordId, { phones }), { user: { id: admin.id } }), (err) => {
+      assert.equal(err.status, 422);
+      assert.equal(err.code, 'duplicate');
+      return true;
+    });
+    assert.deepEqual((await phonesOf(c.recordId)).map((p) => p.phone), ['555 1000', '555 2000'], 'nothing changed');
+  });
+});
