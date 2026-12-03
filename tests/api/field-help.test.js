@@ -7,6 +7,16 @@
 // shared by the team, and an unsent reply is kept on the server as its author's own
 // draft. Messages are inserted the way the field app's intake stores them (the intake
 // itself is the field app's test).
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). The admin signs in through the real pages (signIn(): sign-in form, then
+// the MFA code), so the session and CSRF token are real. Email goes to a stand-in SES
+// client that records each message; setting failNext makes the next send throw, to prove
+// a failed reply stores nothing. Messages are inserted straight into
+// field_help_messages, as the field app's intake would leave them.
+// Why it matters: Contact us is how a field worker who is locked out or stuck reaches
+// SRCA. A reply must really reach them before the message counts as answered, and only
+// admins (who manage accounts) may read these messages, which can hold phone numbers.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,6 +47,7 @@ before(() =>
 );
 after(() => email.setEmailTransportForTests());
 
+// A user with these roles, signed in through the real sign-in and MFA pages.
 async function person(roles, opts = {}) {
   const user = await createUser({ roles, ...opts });
   const a = agent();
@@ -44,6 +55,7 @@ async function person(roles, opts = {}) {
   return { user, a };
 }
 let seq = 0;
+// A Contact us message from the field worker, inserted as the intake stores it.
 async function message(userId, over = {}) {
   const id = randomUUID();
   await db('field_help_messages').insert({
@@ -57,6 +69,7 @@ async function message(userId, over = {}) {
   });
   return id;
 }
+// Audit rows for one action on one entity, oldest first.
 const auditRows = (action, entityId) => db('audit_log').where({ action, entity_id: String(entityId) }).orderBy('id');
 
 let admin;
@@ -66,6 +79,7 @@ before(async () => {
   worker = await createUser({ roles: ['field'], displayName: 'John Kiko', mfa: false, email: `john-${process.pid}@solomonriseandcare.org` });
 });
 
+// Field app help is for admins only: Website editors and viewers get 403.
 describe('who can open it', () => {
   test('admins only', async () => {
     const id = await message(worker.id);
@@ -84,6 +98,7 @@ describe('who can open it', () => {
   });
 });
 
+// The list order (pinned, then New, then newest) and what one message shows.
 describe('the list and a message', () => {
   test('New first, then newest; the panel shows who, message, phone, picture, when and status', async () => {
     const answered = await message(worker.id, { status: 'answered', answered_at: new Date(), answered_by: admin.user.id, message: 'The photo would not send' });
@@ -147,6 +162,8 @@ describe('the list and a message', () => {
   });
 });
 
+// Reply sends the email first and stores the reply only once it was sent, so the list
+// never claims an answer nobody received.
 describe('Reply, status and Send new invite', () => {
   test('a reply is emailed first, then stored, answered and audited', async () => {
     const id = await message(worker.id);
@@ -236,6 +253,8 @@ describe('Reply, status and Send new invite', () => {
 // ---------------------------------------------------------------------------------
 // Final polish R24: read and unread, Pin, and reply drafts per author
 
+// Read state and Pin are shared by the whole team (R24): one admin's action is what
+// everyone sees, so two people don't answer the same message.
 describe('Mark as unread and Pin, shared by the team (R24)', () => {
   test('opening a message marks it read for everyone; Mark as unread goes back to the list, where it stays unread', async () => {
     const id = await message(worker.id);
@@ -293,6 +312,8 @@ describe('Mark as unread and Pin, shared by the team (R24)', () => {
   });
 });
 
+// An unsent reply is saved on the server as its author's own draft, so closing the
+// dialog loses nothing. Another admin never sees or overwrites it.
 describe('reply drafts, per author, on the server (R24)', () => {
   const json = (who, id, body, token) => who.a.post(`/admin/team/help/${id}/draft`).set('X-CSRF-Token', token).send({ body });
 

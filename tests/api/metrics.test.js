@@ -5,6 +5,18 @@
 // (§9.7 provenance). The Numbers we count screens went (brief 2.13: Projects → Tags &
 // indicators, tests/api/tags-indicators.test.js), so the gate is tested on the
 // services those screens and the field app share.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin, a second admin standing in for the old editor
+// and reviewer roles (R23), a viewer and a field worker, and makes a school project with
+// the worker on its team. Numbers reach the public results only through approved field
+// entries, so approvedEntry() posts an entry through the real field API and approves it,
+// the way real numbers arrive. act() calls the metrics services the way the removed
+// screens did and keeps a refusal's message, so a test can check what a person would
+// have been told.
+// Why it matters: a public figure is a promise to donors. It may show only when an
+// admin has approved what it counts and how, and changing how it is counted must take it
+// off the website until approved again.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,6 +38,7 @@ async function session(roles) {
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 
+// The metric row by key, and the metrics service the tests call.
 const metric = (key) => db('metric_definitions').where({ key }).first();
 const M = await import('../../src/services/metrics.js');
 let asAdmin;
@@ -42,6 +55,7 @@ async function act(fn) {
     return null;
   }
 }
+// Shortcuts for the actions an admin takes on a number, each through act().
 const approve = (id) => act(() => M.approveMetric(id, asAdmin));
 const unapprove = (id) => act(() => M.removeMetricApproval(id, asAdmin));
 const settings = (id, body) => act(() => M.updateMetricSettings(id, body, { ...asAdmin, expectedUpdatedAt: body.expectedUpdatedAt }));
@@ -51,6 +65,7 @@ async function text(id, { action, ...body }) {
     return action === 'publish' ? M.publishMetricText(id, asAdmin) : null;
   });
 }
+// The public figure for a metric, or undefined when the gate keeps it off the website.
 const publicResult = (id) => db('v_public_results').where({ metric_definition_id: id }).first();
 
 /** The settings form as the page sends it, from the stored row. */
@@ -130,6 +145,8 @@ before(async () => {
   await db('project_assignments').insert({ project_id: project, user_id: worker.id });
 });
 
+// §4: admins change and approve; viewers read; a Website editor can't open the
+// indicator screens at all since R23.
 describe('who may do what (§4)', () => {
   test('admins and viewers can read an indicator; only admins change or approve it; a Website editor opens neither (R23)', async () => {
     const people = await metric('people_served');
@@ -151,6 +168,9 @@ describe('who may do what (§4)', () => {
   });
 });
 
+// The gate in front of v_public_results (§21.1 #6): only an approved, public metric
+// with a real published meaning reaches the public, and a counting change removes the
+// approval.
 describe('approval gate (§5.3 v_public_results, §21.1 #6)', () => {
   test('a placeholder meaning cannot be approved', async () => {
     const m = await metric('attendance');
@@ -238,6 +258,8 @@ describe('approval gate (§5.3 v_public_results, §21.1 #6)', () => {
   });
 });
 
+// A number's wording is versioned like website text: a draft never changes the
+// published wording until it is published, and old versions can be restored.
 describe('adding a number and its text versions (§9.6, §5.1)', () => {
   test('a new number gets a key from its name, published text, and starts off the website', async () => {
     await act(() => M.createMetric({ label: 'Wells repaired', definitionText: 'Example meaning for the test.', unit: 'wells', valueType: 'integer', aggregation: 'sum', period: 'all_time', pillarId: '' }, asAdmin));
@@ -273,6 +295,8 @@ describe('adding a number and its text versions (§9.6, §5.1)', () => {
   });
 });
 
+// "Where does this number come from?": the list of entries behind a public figure must
+// be exactly the ones the figure counts.
 describe('where a number comes from (§9.7 provenance)', () => {
   test('lists exactly the approved entries the public figure uses', async () => {
     const [{ id }] = await db('metric_definitions')

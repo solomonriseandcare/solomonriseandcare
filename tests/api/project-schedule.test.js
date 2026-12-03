@@ -5,6 +5,17 @@
 // saved by the page's one Save. An edit keeps past check-ins on an earlier version of the
 // rule, Remove keeps them too, every other check-in stays, an old schedule none of the
 // five is kept "as now", and a viewer only reads them.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin and a viewer with signedInCookie(), makes the
+// accounts the service-level calls act as, reads the organization's "today"
+// (staffToday()) and picks a school project type and the Malaita province. Tests post
+// the project page's real form fields: basics() for the project and ckFields() for the
+// Check-ins rows (ckAdd-n for a new row, ckId-n for a saved one, ckRemove-n to remove).
+// Why it matters: each check-in row becomes a rule (project_checkin_rules) and its
+// dated check-ins (checkins), which the field app turns into To do. Editing a rule must
+// never rewrite what workers already sent, so a change makes a new version of the rule
+// and leaves past check-ins on the old one.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +33,7 @@ let refs;
 let today;
 const daysFrom = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
 
+// A signed-in staff member plus their CSRF token, read from the session API.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -31,6 +43,8 @@ const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 
 let seq = 0;
+// The project page's basic fields, valid by default: an active school project that
+// started 70 days ago.
 function basics(overrides = {}) {
   seq += 1;
   return {
@@ -62,6 +76,7 @@ function ckFields(rows) {
   return out;
 }
 
+// Create a project through + New project with these check-in rows; returns its id.
 async function addViaPage(who, rows, overrides = {}) {
   const res = await form(who, '/admin/projects', { ...basics(overrides), ...ckFields(rows) });
   assert.equal(res.status, 303, `created (got ${res.status}: ${res.text?.match(/<div class="notice notice--error[\s\S]*?<\/div>/)?.[0] ?? ''})`);
@@ -86,6 +101,8 @@ async function savedRows(projectId) {
   return (await projectCheckins(projectId)).rows.map((r) => ({ id: r.id, name: r.name, type: r.type, every: r.every, startOn: r.startOn }));
 }
 
+// The project's rules that are still in the plan (an edit or Remove sets is_active
+// false on the old version).
 const activeRules = (projectId) => db('project_checkin_rules').where({ project_id: projectId, is_active: true }).orderBy(['sort_order', 'id']).select('*');
 
 before(async () => {
@@ -101,6 +118,8 @@ before(async () => {
   };
 });
 
+// The five "how often" choices, the two types (Entry, Story) and the defaults a new
+// project gets.
 describe('types and how often', () => {
   test('several check-ins of different types and a one-time one, in one Save', async () => {
     const start = daysFrom(today, -70);
@@ -207,6 +226,8 @@ describe('types and how often', () => {
   });
 });
 
+// An edit never rewrites history: past check-ins stay on an earlier, inactive version
+// of the rule, and only upcoming ones are re-dated.
 describe('editing keeps the past', () => {
   test('changing one check-in\'s type keeps its past check-ins on an earlier version; the others stay as they are', async () => {
     const start = daysFrom(today, -70);
@@ -356,6 +377,8 @@ describe('editing keeps the past', () => {
   });
 });
 
+// Remove ends a rule but keeps its past check-ins (they may hold entries), and a page
+// that did not send the Check-ins section changes nothing.
 describe('removing', () => {
   test('Remove ends one check-in and keeps its past check-ins; the rest stay in the plan', async () => {
     const start = daysFrom(today, -70);
@@ -407,6 +430,7 @@ describe('removing', () => {
   });
 });
 
+// Rows the page refuses, each with its message on the row itself and nothing saved.
 describe('refusals', () => {
   test('a day before the project starts, a wrong type or how often: 422 on the row, nothing saved', async () => {
     const id = await addViaPage(people.editor, [{ type: 'entry', every: 'month', startOn: daysFrom(today, -70) }]);
@@ -498,6 +522,8 @@ describe('refusals', () => {
   });
 });
 
+// The "what workers are asked now" summary on the page, built from the same rules the
+// field app reads.
 describe('what workers are asked now', () => {
   test('one line per check-in: late first, then due, then next', async () => {
     const start = daysFrom(today, -70);

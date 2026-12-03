@@ -1,6 +1,15 @@
 // Website page views counted by the site itself (brief 2.10, brief §5.3 "page-view
 // counting with no personal data"): only public pages that were shown, by a browser,
 // to someone not signed in; stored as (path, day, views) and nothing else; no cookie.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). Before each test the in-memory buffer is reset and page_view_counts is
+// emptied, so each test counts from zero. Pages are requested with an ordinary desktop
+// browser User-Agent (UA), since bots and headless browsers are not counted. Views are
+// buffered in memory and saved in batches, so stored() flushes the buffer before reading
+// the table.
+// Why it matters: SRCA wanted visitor numbers without tracking anyone (no cookie, no IP,
+// no third-party analytics). The table holds only an address, a day and a count.
 
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,14 +20,17 @@ const { request, db } = await createTestApp();
 const pv = await import('../../src/services/pageViews.js');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+// A GET as an ordinary browser would send it.
 const get = (url) => request.get(url).set('User-Agent', UA);
 
+// Flush the buffered views, then read page_view_counts as { path: views }.
 async function stored() {
   await pv.flushPageViews();
   const rows = await db('page_view_counts').select('path', db.raw('day::text as day'), 'views').orderBy(['path', 'day']);
   return Object.fromEntries(rows.map((r) => [r.path, r.views]));
 }
 
+// A published project, for the record-page counts.
 async function makeProject(slug) {
   const [type] = await db('project_types').orderBy('id').limit(1).select('id');
   const focus = await db('focus_areas').orderBy('id').first('id');
@@ -34,6 +46,7 @@ beforeEach(async () => {
   await db('page_view_counts').del();
 });
 
+// What a view stores: path, day and count only, with no cookie or session created.
 describe('what is stored', () => {
   test('page_view_counts holds the address, the day and the count, nothing about visitors', async () => {
     const cols = await db('information_schema.columns').where({ table_schema: 'public', table_name: 'page_view_counts' }).pluck('column_name');
@@ -71,6 +84,8 @@ describe('what is stored', () => {
   });
 });
 
+// What is never counted: anything not a public page a person saw (HEAD, POST, staff
+// pages, the API, files), missing pages, bots and prefetches, and signed-in staff.
 describe('what is not counted', () => {
   test('HEAD, POST, staff pages, the API, files, media and the field app', async () => {
     await request.head('/').set('User-Agent', UA);
@@ -104,6 +119,8 @@ describe('what is not counted', () => {
   });
 });
 
+// Views are buffered in memory and written in batches, so a busy page costs one write
+// per batch. A failed write keeps the counts, and the buffer has a size cap.
 describe('batching', () => {
   test('views wait in memory and one save adds them; later saves add to the same row', async () => {
     await get('/contact').expect(200);
@@ -154,6 +171,8 @@ describe('batching', () => {
   });
 });
 
+// The pure rules: the SRCA day (Solomon Islands time), which paths count, bot detection
+// and how an inquiry's source page is named.
 describe('the rules', () => {
   test('the SRCA day is Solomon Islands time (UTC+11)', () => {
     assert.equal(pv.pageViewDay(new Date('2026-11-30T14:00:00Z')), '2026-12-01');
@@ -191,6 +210,7 @@ describe('the rules', () => {
   });
 });
 
+// Reading the counts for the Data and Dashboard screens.
 describe('reading the counts', () => {
   test('daily views fill missing days with zero; top pages and projects have names', async () => {
     await makeProject('reef-school');

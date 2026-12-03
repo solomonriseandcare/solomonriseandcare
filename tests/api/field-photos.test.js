@@ -1,6 +1,18 @@
 // Field photo uploads, PUT /api/field/photos/:id (§10.4, §11.2, §15 uploads): photo
 // idempotency (§21.1 #2), byte-level type and EXIF checks, and the consent rule for
 // photos of people (§2.5).
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in two field workers with signedInCookie(), puts both on a
+// new project and has the first post an entry, so every photo test has a post to attach
+// to. Photos are real JPEG files from tests/fixtures (a clean one, one with EXIF GPS, a
+// thumbnail and a PNG) or made in memory by make-fixtures.mjs. Uploads go to the real
+// PUT /api/field/photos/:id route as multipart, the way the phone's sync sends them; one
+// test opens a raw socket instead, because supertest always sends a whole body.
+// Why it matters: phones upload over weak mobile networks and retry. A retry must never
+// make a second copy, a half-sent photo must never be stored, and a photo must never
+// reach the server still carrying the GPS position or a person's picture without
+// consent.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +27,8 @@ import { makeJpeg, withExifGps } from '../fixtures/make-fixtures.mjs';
 const { app, request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
+// The fixture photos and a sha256 helper: the phone sends each photo's SHA-256 with it,
+// and the server checks it against the bytes it received.
 const fixture = (name) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
 const CLEAN = fixture('photo-clean.jpg');
 const EXIF = fixture('photo-exif-gps.jpg');
@@ -25,6 +39,7 @@ const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 let seq = 0;
 
+// A project with these accounts on its field team.
 async function projectFor(...members) {
   seq += 1;
   const type = await db('project_types').where({ name: 'Small business' }).first();
@@ -45,6 +60,9 @@ async function projectFor(...members) {
   return p.id;
 }
 
+// The field app's two calls for one photo: postReport() sends the entry the photo
+// belongs to, and put() uploads the photo, its thumbnail and its meta (JSON, as a text
+// field or as a file part).
 function field(cookie) {
   const send = (method, url) => request[method](url).set('Cookie', cookie).set('X-SRCA-Client', 'field');
   return {
@@ -97,6 +115,8 @@ function field(cookie) {
   };
 }
 
+// The meta the phone sends with a photo, valid by default: no people in it, so no
+// consent is needed.
 const metaFor = (reportId, photo = CLEAN, extra = {}) => ({
   reportId,
   sha256: sha(photo),
@@ -109,6 +129,7 @@ const metaFor = (reportId, photo = CLEAN, extra = {}) => ({
   ...extra,
 });
 
+// Count rows in a table, for "nothing was stored" checks.
 const count = async (table, where) => Number((await db(table).where(where).count({ n: '*' }))[0].n);
 
 let worker;
@@ -123,6 +144,9 @@ before(async () => {
   reportId = await me.postReport(await projectFor(worker, other));
 });
 
+// §21.1 #2: the phone chooses each photo's id, so a resend of the same photo (same id,
+// same bytes) is acknowledged without a second copy, and the same id with other bytes is
+// a conflict.
 describe('photo idempotency (§21.1 #2)', () => {
   test('same id and SHA-256 sent twice: one row, and the repeat is a 200', async () => {
     const id = randomUUID();
@@ -205,6 +229,8 @@ describe('a connection that drops mid-upload (§10.7 rule 5.3)', () => {
   });
 });
 
+// What lands in the database: a pending-review media row, its bytes and thumbnail, with
+// the size read from the JPEG itself rather than trusted from the phone.
 describe('what is stored', () => {
   test('a field photo row, pending review, with its bytes and thumbnail', async () => {
     const id = randomUUID();
@@ -255,6 +281,9 @@ describe('D8: a project made a draft or deleted after its post was accepted', ()
   });
 });
 
+// Byte checks: anything that can hide a location or a name (EXIF, IPTC, a second image
+// after the end marker, metadata chunks in PNG and WebP) is refused, because §2.7 keeps
+// exact places off the public site and a photo can carry one.
 describe('byte checks (§10.4, §15)', () => {
   test('a JPEG that still has EXIF (GPS) is refused with 422 and nothing is stored', async () => {
     const id = randomUUID();
@@ -376,6 +405,8 @@ describe('byte checks (§10.4, §15)', () => {
   });
 });
 
+// §2.5: a photo with people in it is usable only with each person's consent, unless the
+// worker marks it for staff only (kept internal).
 describe('people in photos need consent (§2.5, §10.3)', () => {
   test('people, no consent and not kept internal → 422', async () => {
     const id = randomUUID();
@@ -422,6 +453,7 @@ describe('people in photos need consent (§2.5, §10.3)', () => {
   });
 });
 
+// A photo belongs to one post, and only its author's post.
 describe('the post a photo belongs to', () => {
   test("a photo for a post that hasn't arrived is a 404; for someone else's post a 403", async () => {
     const missing = await me.put(randomUUID(), { meta: metaFor(randomUUID()) }).expect(404);

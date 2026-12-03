@@ -2,6 +2,14 @@
 // indicators in order with their Required switch, retired ones left out, and the
 // required ids an entry must give. The example build's indicators come from
 // seed-demo.sql phase 8 (the migration's rule: required unless the number adds up).
+//
+// How it sets up: createTestApp({ files: ['seed-demo.sql'] }) builds this file's own
+// database with the example build, whose projects already have indicators (phase 8).
+// The service is called directly. The one test that changes data puts it back in a
+// finally block, and the transaction check rolls its change back.
+// Why it matters: the field app asks for exactly these indicators on the Entry form and
+// the server refuses an entry missing a required one, so both must read the same list,
+// in the same order, with retired indicators left out.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +18,9 @@ import { createTestApp } from '../helpers/app.js';
 const { db } = await createTestApp({ files: ['seed-demo.sql'] });
 const { listProjectIndicators, requiredIndicatorIds } = await import('../../src/services/indicators.js');
 
+// The read API on the example build's own rows: order, the Required switch, retired
+// indicators, and reading inside a caller's transaction (the project page's Save reads
+// its own uncommitted changes).
 describe('indicators read API', () => {
   test('each project’s indicators in order, every asked-for project a key', async () => {
     const projects = await db('projects').orderBy('id').pluck('id');

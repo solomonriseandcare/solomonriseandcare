@@ -9,6 +9,19 @@
 // saves; two identical check-ins are refused, but not old ones a start move carries
 // along; and a one-time check-in whose day passed before workers were asked says so on
 // its row, in words true for the project's status.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin and a viewer with signedInCookie() (a session
+// row written directly, MFA already passed) and makes an admin and a field worker
+// account for the service-level calls. "today" is staffToday(), the organization's own
+// date, so the tests agree with the server about which days are past. Most tests drive
+// the real project page: they post the same form fields the page sends (basics() plus
+// ckFields()), and asScript() copies what the page's browser script does to the rows
+// when the project's start moves. dataEdit() goes through the Data screen's service
+// instead, so both ways of editing a project are held to the same rules.
+// Why it matters: a check-in is what tells field workers what to send and when. A day
+// moved into the past must never silently ask workers for something they can no longer
+// send on time, and a check-in that already has an entry must keep its history.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,6 +41,8 @@ const daysFrom = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400
 const NEVER_ASKED = /Workers were never asked for this: its day had already passed\. Move it to today or a later day to ask them, or remove it\./;
 const NEVER_ASKED_NOT_ACTIVE = /Workers were never asked for this: its day had already passed\. Move it to a later day to ask them once the project is Active, or remove it\./;
 
+// A signed-in staff member plus their CSRF token, read from the session API, for the
+// form posts below.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -35,9 +50,12 @@ async function session(roles) {
 }
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
 const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
+// The page's error notice, for assertion messages that show why a Save was refused.
 const errorBox = (res) => res.text?.match(/<div class="notice notice--error[\s\S]*?<\/div>/)?.[0] ?? '';
 
 let seq = 0;
+// The project page's basic fields, valid by default: an active school project in
+// Malaita that started 70 days ago, so check-ins both before and after today exist.
 function basics(overrides = {}) {
   seq += 1;
   return {
@@ -69,6 +87,7 @@ function ckFields(rows) {
   return out;
 }
 
+// Create a project through + New project with these check-in rows; returns its id.
 async function addViaPage(who, rows, overrides = {}) {
   const res = await form(who, '/admin/projects', { ...basics(overrides), ...ckFields(rows) });
   assert.equal(res.status, 303, `created (got ${res.status}: ${errorBox(res)})`);
@@ -109,6 +128,8 @@ async function savedRows(projectId) {
 const asScript = (rows, oldStart, newStart) =>
   rows.map((r) => (r.done || r.keep || !(r.startOn === oldStart || r.startOn < newStart) ? r : { ...r, startOn: newStart }));
 
+// Shortcuts for reading what a Save really wrote: the project's current (active) rules,
+// one rule by name, and a rule's check-ins in date order with their skip state.
 const activeRules = (projectId) => db('project_checkin_rules').where({ project_id: projectId, is_active: true }).orderBy(['sort_order', 'id']).select('*');
 const ruleNamed = async (projectId, name) => (await activeRules(projectId)).find((r) => r.name === name);
 const checkinsOf = (ruleId) => db('checkins').where({ rule_id: ruleId }).orderBy(['due_date', 'id']).select('id', 'due_date', 'skipped_at', 'skipped_reason');
@@ -130,7 +151,11 @@ async function dataEdit(projectId, changes) {
   return updateProject(projectId, { ...base, ...changes }, { user: people.adminUser });
 }
 
-/** An entry field staff sent for a check-in (waiting for review, so it covers it). */
+/**
+ * An entry field staff sent for a check-in, inserted directly. Approved unless a status
+ * is given; an entry waiting for review covers its check-in too, and a rejected one
+ * opens it again.
+ */
 async function sendEntry(projectId, checkinId, status = 'approved') {
   const reportId = randomUUID();
   await db('field_reports').insert({
@@ -162,6 +187,7 @@ before(async () => {
   };
 });
 
+// A one-time check-in whose day is today is asked today, however the row got there.
 describe('a one-time check-in left on today is asked today', () => {
   test('a repeating check-in made one-time for today', async () => {
     const id = await addViaPage(people.editor, [{ name: 'Weekly visit', type: 'entry', every: 'week', startOn: daysFrom(today, -70) }]);
@@ -207,6 +233,9 @@ describe('a one-time check-in left on today is asked today', () => {
   });
 });
 
+// Moving a one-time check-in to a past day is the risky edit: workers would never be
+// asked for it. The page accepts it only when the open check-in moves with it (so the
+// history stays one row) and refuses it onto a day its own check-in was skipped.
 describe('a one-time check-in moved to a day already past', () => {
   test('with no check-in yet (more than 60 days ahead): refused on its row, nothing changes', async () => {
     const id = await addViaPage(people.editor, [{ name: 'Final report', type: 'entry', every: 'once', startOn: daysFrom(today, 90) }]);
@@ -326,6 +355,9 @@ describe('a one-time check-in moved to a day already past', () => {
   });
 });
 
+// The same rule for a brand-new one-time check-in, per project status: past days are
+// written only when the Save (or a planned project's first switch to Active) really
+// writes them, otherwise the row is refused.
 describe('a new one-time check-in on a day already past, whatever the project\'s status', () => {
   test('a paused project: refused (resuming would never ask it)', async () => {
     const id = await addViaPage(people.editor, [{ name: 'Weekly visit', type: 'entry', every: 'week', startOn: daysFrom(today, -70) }]);
@@ -409,6 +441,9 @@ describe('a new one-time check-in on a day already past, whatever the project\'s
   });
 });
 
+// A one-time check-in that already has an entry keeps its due day when the project's
+// start moves, so the record of what was sent and when stays true, even after the entry
+// is rejected and the check-in opens again.
 describe('a sent one-time check-in when the project\'s start moves', () => {
   test('its row keeps the day it was due, and a rejected entry later leaves its check-in there', async () => {
     const start = daysFrom(today, -70);
@@ -644,6 +679,9 @@ describe('a sent one-time check-in when the project\'s start moves', () => {
   });
 });
 
+// Two identical check-ins (same name in any case, type, schedule and day) would ask
+// workers twice for the same thing. New duplicates are refused; ones saved before this
+// rule existed never block the page.
 describe('two identical check-ins', () => {
   test('a new row the same as a saved one (name in any case, type, how often and day): refused on its row', async () => {
     const start = daysFrom(today, -70);
@@ -726,6 +764,9 @@ describe('two identical check-ins', () => {
   });
 });
 
+// A one-time check-in whose day passed before workers were ever asked has no check-in
+// row at all. Its row on the page says so, with advice that fits the project's status,
+// so staff are not misled into thinking it was asked.
 describe('a one-time check-in never asked', () => {
   test('its row says so, and how to ask it; the date field points to the note', async () => {
     const id = await addViaPage(people.editor, [

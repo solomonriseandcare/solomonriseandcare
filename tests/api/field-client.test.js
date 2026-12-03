@@ -2,6 +2,16 @@
 // phone checks offline before anything is saved (form-rules.js), the entries the
 // screens show (entries.js), To do and the project tags (todo.js), and the words in
 // both languages (strings.json, strings.js). Brief §1.2-§1.8.
+//
+// How it sets up: nothing to set up. These modules are the same ES module files the
+// phone loads from public/field/, imported straight into Node; they touch no DOM,
+// IndexedDB, network or database, so the file needs no test database and no app. Each
+// test hands the functions plain objects shaped like the bootstrap answer and the
+// phone's drafts and outbox. The date is fixed (TODAY) so "late" and "due" never depend
+// on the day the suite runs.
+// Why it matters: the phone checks a post offline before saving it. If the phone's
+// rules drift from the server's, a worker's entry waits in the outbox as "couldn't
+// send" for ever, so many tests here mirror a server rule tested in field-forms.test.js.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,9 +29,12 @@ import { t, setLanguage, isDraft, LANGUAGES, allStrings } from '../../public/fie
 import * as formRules from '../../public/field/form-rules.js';
 import * as todo from '../../public/field/todo.js';
 
+// FIELD_DIR is read by the shell tests at the end (which files the app ships); TODAY is
+// the fixed "today" every date rule below is judged against.
 const FIELD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'field');
 const TODAY = '2026-12-01';
 
+// form-rules.js: what the phone refuses before a post is saved, mirroring the server.
 describe('form-rules.js: the Entry, Story and Contact us forms', () => {
   const indicators = [
     { metricId: 1, label: 'Children', valueType: 'integer', required: true },
@@ -147,6 +160,9 @@ describe('form-rules.js: the Entry, Story and Contact us forms', () => {
   });
 });
 
+// entries.js: which entries each screen lists and how they are labelled (statuses,
+// units, the Fix count). The phone merges three sources: what the server sent, what is
+// still in the outbox, and what was refused.
 describe('entries.js: what the project screens and Your entries show', () => {
   const user = { id: 7, displayName: 'John Kiko' };
   const server = [
@@ -252,6 +268,9 @@ describe('entries.js: what the project screens and Your entries show', () => {
   });
 });
 
+// todo.js: the To do list and project tags are built on the phone from the bootstrap's
+// check-ins and the local outbox, so they stay right offline (an entry still on the
+// phone already covers its check-in).
 describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)', () => {
   const projects = [
     { id: 1, name: 'A', checkins: [{ id: 11, dueDate: '2026-11-10', state: 'overdue', schedule: 'monthly', every: 1 }, { id: 12, dueDate: '2026-11-20', state: 'overdue', schedule: 'monthly', every: 1 }] },
@@ -359,6 +378,8 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
   });
 });
 
+// field app 2.1.1 behaviour that must survive: the × on the form, posts SRCA refused,
+// and drafts left behind by the 1.0 app on phones that updated mid-work.
 describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0 app', () => {
   // A project with an Entry check-in that asks for a number which is not one of the
   // project's indicators (8), a Photos check-in and a Story one.
@@ -540,6 +561,9 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
   // went too (build-session finding 6 is moot; the test above keeps its link).
 });
 
+// field app 2.2.0: the Photos form is gone, so old Photos drafts and addresses must land
+// on the Entry form; and a phone that has not synced for 30 days forgets exact places
+// (privacy on a lost or shared phone, R46).
 describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day wipe', () => {
   test('a Photos draft becomes the project\'s Entry draft; with one there, its photos join it (draftsV3)', () => {
     const photosDraft = { key: '5:9:photos', userId: 5, projectId: 9, form: 'photos', mode: 'new', photos: [{ id: 'p1' }, { id: 'p2' }], checkinIds: [92], consents: { c1: { id: 'c1' } }, metrics: {}, note: '', updatedAt: 2 };
@@ -646,6 +670,8 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
   });
 });
 
+// strings.json holds every word the field app shows, in English and a draft Pijin. Both
+// languages must have the same keys and tokens, or a screen shows a raw key.
 describe('strings.json: English and the Pijin draft (brief §1.8)', () => {
   const data = allStrings();
   const tokens = (v) => JSON.stringify(v).match(/\{\w+\}/g)?.sort() ?? [];

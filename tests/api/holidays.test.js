@@ -4,6 +4,17 @@
 // refresh reads the current API, falls back to the legacy one, and when both fail
 // (fetch is mocked, never the real network) keeps what is stored, or counts weekends
 // only, without throwing.
+//
+// How it sets up: createTestApp() builds this file's own database with HOLIDAYS_FETCH=on
+// (it is off in other tests) because this file tests the refresh itself. Every call to
+// the holidays API goes to a mocked global fetch (node:test's mock), restored after each
+// test, so the real network is never used. Calendars for the pure maths are built with
+// makeCalendar() in a fixed zone (America/Denver), so results don't depend on where the
+// suite runs. The first test runs before any holiday is stored, to prove the last
+// resort (weekends only) works.
+// Why it matters: "late" on an inquiry and "overdue" in the weekly summary count
+// working days. Counting a public holiday as a working day would mark a reply late
+// that wasn't, and a failure of the outside API must never break those pages.
 
 import { test, describe, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +30,8 @@ const { createUser } = await import('../helpers/auth.js');
 
 afterEach(() => mock.restoreAll());
 
+// A calendar in a fixed zone for the pure maths, so results never depend on the
+// machine running the suite.
 const DENVER = 'America/Denver';
 const cal = (extra = {}) => holidays.makeCalendar({ tz: DENVER, ...extra });
 
@@ -44,9 +57,11 @@ const V3_2026 = [
 const forYear = (list, year) => list.map((h) => ({ ...h, date: `${year}${h.date.slice(4)}` }));
 const yearOf = (url) => Number(/\/(\d{4})(?:\/|$)/.exec(url)[1]);
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+// Which API a mocked fetch was asked: the current one (v4) or the legacy one (v3).
 const isV4 = (url) => String(url).startsWith(holidays.HOLIDAYS_API);
 const isV3 = (url) => String(url).startsWith(holidays.HOLIDAYS_LEGACY_API);
 
+// The holidays stored for one year, as date text and name.
 async function storedIn(year) {
   return db('holidays')
     .where({ country_code: holidays.HOLIDAY_COUNTRY })
@@ -56,6 +71,7 @@ async function storedIn(year) {
 }
 
 let admin;
+// Change a setting as an admin and clear the settings cache, so the next read sees it.
 async function setSetting(key, value) {
   admin ??= await createUser({ roles: ['admin'] });
   await settings.setSetting(key, value, admin);
@@ -93,6 +109,9 @@ test('with no holidays stored and the API down, business days count weekends onl
 
 // ---------------------------------------------------------------------------------
 
+// The pure business-day maths on a calendar built for the test: weekends, holidays, the
+// working-week setting, the staff day boundary, and the SQL cut-off that must select
+// exactly the inquiries the JavaScript rule calls overdue.
 describe('business-day maths', () => {
   test('weekends are skipped both ways, and the start day itself never counts', () => {
     const c = cal();
@@ -178,6 +197,7 @@ describe('business-day maths', () => {
   });
 });
 
+// The live calendar reads stored holidays and settings from the database.
 describe('the live calendar', () => {
   test('a stored holiday and the settings apply to the async helpers', async (t) => {
     // The instants below are written for a Denver office (the seed's zone is the Solomon
@@ -213,6 +233,8 @@ describe('the live calendar', () => {
 
 // ---------------------------------------------------------------------------------
 
+// The daily refresh: current API first, the legacy one as a fallback, and when both
+// fail (or are slow) the stored holidays stay in use and nothing throws.
 describe('refreshHolidays (fetch mocked)', () => {
   test('stores this year and next from the current API: nationwide public holidays only, once', async () => {
     const calls = [];

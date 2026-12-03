@@ -2,6 +2,15 @@
 // template and credit: the field bootstrap's settings.mapTiles and the admin Location
 // partial's data attributes. The field app's own responses allow the tile origin in
 // img-src. (Config parsing and the public CSP are tests/api/map-tiles.test.js.)
+//
+// How it sets up: createTestApp() starts this file's app with a test tile template and
+// credit (MAP_TILES_URL and MAP_TILES_ATTRIBUTION, blank in every other file). The
+// bootstrap is read as a field worker signed in with signedInCookie(); the Location
+// partial is rendered straight from its EJS file, once as an editor, once as a viewer
+// and once with a validation error.
+// Why it matters: the satellite map is a staff tool. The template (which holds the
+// provider's key) goes only to signed-in staff clients, never into a header, and the
+// picker must stay accessible (errors tied to their boxes) and CSP-clean.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

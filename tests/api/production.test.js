@@ -13,6 +13,18 @@
 // the temporary *.elasticbeanstalk.com name); the §15 CSP plus frame-src 'self'; no
 // X-Powered-By; the HTTP → HTTPS redirect, which leaves health checks alone; /media
 // with nosniff, the stored Content-Type and a sandboxing CSP.
+//
+// How it sets up: createTestApp() builds this file's own database (and the helpers
+// write users into it); its own in-process app is not used for HTTP here.
+// startProduction() spawns a second Node process that runs the SERVER snippet below
+// (what server.js does, without the background jobs) with productionEnv(), waits for
+// it to print "READY <port>", and registers a teardown that stops it with SIGTERM before
+// the database is dropped. Requests are plain fetch() calls with the headers the load
+// balancer adds (viaAlb). The child inherits this process's environment, so the
+// outbound block from scripts/offline.mjs still applies to it.
+// Why it matters: the security settings that only switch on in production (Secure
+// cookies, HSTS, the HTTPS redirect, __Host- cookie names) can't be seen in the other
+// tests, and a mistake in them would be found only after launch.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -96,6 +108,7 @@ async function startProduction(extra) {
 /** What the load balancer forwards for a visitor on https (or http). */
 const viaAlb = (proto = 'https') => ({ 'X-Forwarded-Proto': proto, 'X-Forwarded-For': '203.0.113.20, 10.42.0.17' });
 
+// The production cookie names: the session and the visitor's form token.
 const SID = '__Host-srca.sid';
 const CSRF = '__Host-srca.csrf';
 
@@ -111,6 +124,7 @@ function sessionCookie(res, name = SID) {
   return { value: pair.slice(name.length + 1), attrs, raw };
 }
 
+// Hours until a parsed cookie expires, for the idle-limit checks.
 const hoursLeft = (cookie) => (Date.parse(cookie.attrs.expires) - Date.now()) / 3_600_000;
 
 const origin = await startProduction({ PUBLIC_BASE_URL: PUBLIC_URL });
@@ -143,6 +157,8 @@ async function signInSteps(user) {
   return { ...steps, afterMfa: sessionCookie(mfa), location: mfa.headers.get('location') };
 }
 
+// Headers every production response carries: the §15 CSP, nosniff, HSTS, and no
+// X-Powered-By (which would name the framework).
 describe('production: headers on every response', () => {
   test('the §15 CSP plus frame-src, nosniff, no X-Powered-By, HSTS for a year', async () => {
     for (const path of ['/', '/login', '/api/health', '/no-such-page', '/fonts/figtree-400.woff2']) {
@@ -156,6 +172,9 @@ describe('production: headers on every response', () => {
   });
 });
 
+// §17.6: the load balancer forwards http requests too, so the app redirects them to
+// https on the configured host (never one taken from the request's Host header), while
+// the health check, which comes without X-Forwarded-Proto, is answered directly.
 describe('production: HTTPS fallback (§15, §17.6)', () => {
   test('a request the load balancer received over http is sent to https on the configured host', async () => {
     const get = await hit('/about?x=1', { headers: viaAlb('http') });
@@ -177,6 +196,10 @@ describe('production: HTTPS fallback (§15, §17.6)', () => {
   });
 });
 
+// The session cookie in production: a __Host- name (only this exact host can set it),
+// HttpOnly, Secure and SameSite=Lax; a new session id after each sign-in step (so a
+// fixed session can't be taken over), and different idle limits for staff and field
+// accounts.
 describe('production: the session cookie (§15)', () => {
   // __Host-: the browser accepts the cookie only Secure, for Path=/ and with no Domain.
   const assertHostCookie = (cookie) => {
@@ -251,6 +274,8 @@ describe('production: the session cookie (§15)', () => {
   });
 });
 
+// /media in production: the stored Content-Type with nosniff and a sandboxing CSP, so
+// an uploaded file can never run as a page on SRCA's own address.
 describe('production: media (§11.4, §15)', () => {
   test('a public file: nosniff, its stored Content-Type, a sandboxing CSP', async () => {
     const row = await db('media as m').join('v_media_public_usable as u', 'u.media_id', 'm.id').first('m.id', 'm.mime_type');
@@ -302,6 +327,8 @@ describe('production: the satellite tile host in the CSP (field app and admin on
   });
 });
 
+// HSTS tells browsers to use https for a year. It is sent only on the real custom
+// domain, so a mistake on the temporary Beanstalk name can't lock browsers out of it.
 describe('HSTS only when config.hsts is set (§15 "once the custom domain works")', () => {
   const run = promisify(execFile);
   const hstsFor = async (env) => {

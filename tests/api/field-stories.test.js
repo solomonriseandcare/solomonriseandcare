@@ -2,6 +2,17 @@
 // field app arrive as stories waiting for consent): every story with its project,
 // source and consent; a field story is confirmed with the consent of the person it is
 // about (the story consent gate, §2.5), and only then can it go on the website.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin (named `editor` in the tests: since R23 only
+// admins work on projects) and a viewer, makes a field worker account and a published
+// project. fieldStory() inserts a story the way the field app's post leaves it (an
+// entry of type story waiting for consent), and consent() a consent record, so each
+// test starts from exactly the state it needs. Confirming goes through the real
+// confirm page's POST.
+// Why it matters: a story is about a real person, often by name. It may reach the
+// website only with that person's recorded consent to a story (§2.5), and the name of
+// who it is about stays staff-only.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,6 +32,7 @@ let editorUser;
 let projectId;
 let projectSlug;
 
+// A signed-in staff member plus their CSRF token, read from the session API.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -56,6 +68,8 @@ before(async () => {
   projectId = p.id;
 });
 
+// A story from the field app, inserted as the post stores it: waiting, with the first
+// name of the person it is about.
 async function fieldStory({ note = 'An example story from the field: the new tank saves two hours a day.', aboutName = 'Example Mary', by = fieldUser.id } = {}) {
   const [r] = await db('field_reports')
     .insert({
@@ -75,6 +89,8 @@ async function fieldStory({ note = 'An example story from the field: the new tan
   return r.id;
 }
 
+// A consent record for an adult, allowing a story (not a photo or the name) unless told
+// otherwise.
 async function consent(overrides = {}) {
   const [c] = await db('consent_records')
     .insert({
@@ -94,8 +110,11 @@ async function consent(overrides = {}) {
   return c.id;
 }
 
+// POST the confirm page as staff would, with the story's title and text.
 const confirmForm = (who, reportId, body) => form(who, `/admin/projects/stories/confirm/${reportId}`, { expectedVersion: 1, title: 'A tank at home', body: 'The new tank saves two hours a day.', ...body });
 
+// A field story lands on the Stories tab as "To confirm", not in the entries review
+// queue, because what it needs is consent, not a number check.
 describe('a field story waits for consent on the Stories tab', () => {
   test('listed as To confirm, counted in the Stories badge, not in To review', async () => {
     const before = await review.countsForTabs();
@@ -129,6 +148,9 @@ describe('a field story waits for consent on the Stories tab', () => {
   });
 });
 
+// The consent gate: only a consent that allows stories confirms one; confirming
+// approves the entry and makes a draft story, and staff can't approve their own story
+// unless they are an admin (then it is flagged in the audit trail).
 describe('confirming consent (the story consent gate, §2.5)', () => {
   test('with a consent that allows stories: the entry is approved and the story is a draft with that consent', async () => {
     const r = await fieldStory();
@@ -208,6 +230,8 @@ describe('confirming consent (the story consent gate, §2.5)', () => {
   });
 });
 
+// The On website switch: a story goes public only while its consent is on file, and a
+// withdrawn consent keeps it off.
 describe('the On website switch needs consent on file', () => {
   test('on and off from the tab; a withdrawn consent can’t go back on', async () => {
     const r = await fieldStory();

@@ -4,6 +4,16 @@
 // with 304. Since the redesign (DECISIONS-OVERNIGHT "bootstrap superset") the answer
 // keeps every key older shells read and adds the new app's: field-bootstrap-v2 cases
 // at the end of this file.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in a field worker with signedInCookie() and builds three
+// projects with project(): a school the worker is on (check-ins overdue, due, soon,
+// later, skipped and from a rule taken out of the plan), a small business the worker is
+// on, and a project the worker is not on. "today" is the database's srca_today(), the
+// day the server judges by. Requests carry X-SRCA-Client: field, as the phone sends.
+// Why it matters: the bootstrap is everything the phone holds offline. What it leaves
+// out the worker can't see; what it includes leaves the server, so it must never carry
+// a colleague's waiting entry, staff-only words, GPS or another team's project.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +32,10 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400
 const metricId = async (key) => (await db('metric_definitions').where({ key }).first('id')).id;
 let seq = 0;
 
+// A project with its team, optional business profile and check-in rules. Each rule's
+// `due` maps a name to a day offset from today; the ids of the check-ins made are
+// returned under those names (school.checkins.overdue and so on), so tests can refer to
+// them by meaning.
 async function project({ typeName = 'School / education', members = [], business = null, rules = [] }) {
   seq += 1;
   const type = await db('project_types').where({ name: typeName }).first();
@@ -72,6 +86,7 @@ async function project({ typeName = 'School / education', members = [], business
   return { id: p.id, checkins };
 }
 
+// GET the bootstrap as the field app does.
 const get = (cookie, url = '/api/field/bootstrap') => request.get(url).set('Cookie', cookie).set('X-SRCA-Client', 'field');
 
 let worker;
@@ -103,6 +118,8 @@ before(async () => {
   notMine = await project({ rules: [{ name: 'Someone else', due: { theirs: 0 } }] });
 });
 
+// The documented answer shape. Older shells still installed on phones read some keys, so
+// the answer is a superset: keys are added, never removed or renamed.
 describe('shape (§11.2)', () => {
   test('top level, user, settings, metric definitions and entry-type defaults', async () => {
     const { body } = await get(worker.cookie).expect(200).expect('Content-Type', /json/);
@@ -157,6 +174,9 @@ describe('shape (§11.2)', () => {
   });
 });
 
+// Which check-ins the phone is told about: overdue, due and upcoming within 14 days,
+// never skipped ones or ones from a rule taken out of the plan. Due states are judged
+// on the staff time zone's day, not the server's (R22).
 describe('check-ins sent (§10.2, §11.2)', () => {
   test('overdue, due and upcoming within the window; overdue first; not skipped, untracked or later ones', async () => {
     const { body } = await get(worker.cookie).expect(200);
@@ -279,6 +299,8 @@ describe('check-ins sent (§10.2, §11.2)', () => {
   });
 });
 
+// The phone revalidates the bootstrap on every sync. A strong ETag lets an unchanged
+// answer come back as a bodiless 304, which saves data on slow mobile networks.
 describe('ETag and 304', () => {
   test('a strong ETag, revalidated every time; the same tag gets a bodiless 304', async () => {
     const first = await get(worker.cookie).expect(200);
@@ -324,6 +346,8 @@ describe('ETag and 304', () => {
   });
 });
 
+// ?since= limits myReports to recent changes so a sync stays small; projects and
+// check-ins are always sent in full.
 describe('since and settings', () => {
   test('since limits myReports to posts changed after it; a bad value is a 400', async () => {
     const all = await get(worker.cookie).expect(200);
@@ -361,6 +385,7 @@ describe('since and settings', () => {
 // indicators, the photo strip, entries (privacy and caps), To do and prefs.
 // ---------------------------------------------------------------------------------
 
+// An entry inserted directly on a project, by a given worker, in a given state.
 async function entryRow(projectId, by, { status = 'approved', entryType = 'visit', visitOffset = -1, note = null, aboutName = null, reviewComment = null, reviewer = null } = {}) {
   const [r] = await db('field_reports')
     .insert({
@@ -385,6 +410,7 @@ async function entryRow(projectId, by, { status = 'approved', entryType = 'visit
   return r.id;
 }
 
+// A photo attached to an entry, inserted directly.
 async function photoOf(reportId, by, takenAt = new Date()) {
   const id = randomUUID();
   const sha = Buffer.alloc(32, seq++).toString('hex');

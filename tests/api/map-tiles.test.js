@@ -6,6 +6,13 @@
 // printing it; only the tile ORIGIN reaches a header, and only on /field and /admin
 // responses; nothing public ever carries the template, its host or its key; the field
 // service worker keeps no tile cache (the provider's terms forbid offline caching).
+//
+// How it sets up: createTestApp() starts this file's app with a test tile template and
+// credit in MAP_TILES_URL and MAP_TILES_ATTRIBUTION (both are blanked for every other
+// test file), so the staff CSP and pages carry a tile host here. Start-up rules are
+// checked by loading src/config.js in a child process with chosen variables
+// (configWith()), because config is read once per process. PUBLIC_CSP and STAFF_CSP are
+// the exact headers expected on public and staff responses.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,6 +28,8 @@ const { request, db } = await createTestApp({ env: { MAP_TILES_URL: TEMPLATE, MA
 const { default: config, ROOT_DIR, ESRI_ATTRIBUTION, DEFAULT_STAFF_TZ } = await import('../../src/config.js');
 const { imgSrcTail, STAFF_MAP_PATH } = await import('../../src/middleware/csp.js');
 
+// The §15 policy every public response carries, and the staff one, which only adds the
+// tile host to img-src.
 const PUBLIC_CSP =
   "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: blob:;font-src 'self';" +
   "connect-src 'self';worker-src 'self' blob:;child-src blob:;frame-src 'self';frame-ancestors 'self';" +
@@ -48,6 +57,8 @@ async function configWith(env) {
   }
 }
 
+// Parsing and validating the tile settings at boot. The template holds the provider's
+// key, so an error names the setting and never prints its value.
 describe('MAP_TILES_URL and MAP_TILES_ATTRIBUTION (src/config.js)', () => {
   test('unset: no satellite map', async () => {
     const out = await configWith({ MAP_TILES_URL: '', MAP_TILES_ATTRIBUTION: '' });
@@ -93,6 +104,8 @@ describe('MAP_TILES_URL and MAP_TILES_ATTRIBUTION (src/config.js)', () => {
   });
 });
 
+// The CSP differs by path: only /field and /admin (and what is under them) may load
+// images from the tile host.
 describe('the per-path CSP (src/middleware/csp.js)', () => {
   test('STAFF_MAP_PATH: /field and /admin and what is under them, nothing that only starts the same', () => {
     for (const p of ['/field', '/field/', '/field/sw.js', '/admin', '/admin/projects/12', '/ADMIN/x']) assert.ok(STAFF_MAP_PATH.test(p), p);
@@ -133,6 +146,8 @@ describe('the per-path CSP (src/middleware/csp.js)', () => {
   });
 });
 
+// The tile template, its host and its key never appear on a public page or API, and the
+// field service worker never caches tiles (the provider's terms).
 describe('nothing public carries the tile template, its host or its key', () => {
   test('public pages and public APIs', async () => {
     const project = await db('projects').where({ is_published: true }).first('slug');
@@ -154,6 +169,8 @@ describe('nothing public carries the tile template, its host or its key', () => 
   });
 });
 
+// The other settings that came with the redesign: sender, Reply-To, Cost Explorer and the
+// staff time zone.
 describe('the other redesign settings (src/config.js)', () => {
   test('defaults: sender contact@, no name or Reply-To, Cost Explorer off outside production, Honiara time', async () => {
     const out = await configWith({ MAIL_FROM: '', MAIL_FROM_NAME: '', MAIL_REPLY_TO: '', COST_EXPLORER: '' });

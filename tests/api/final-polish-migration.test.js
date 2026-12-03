@@ -8,6 +8,18 @@
 // a fresh build of db/schema.sql (columns, constraints, indexes, triggers, views,
 // functions and grants). Also: the lock timeout is the file's first statement, and the
 // trigger's behaviour after the migration (tests/api/db-public-views.test.js has the rest).
+//
+// How it sets up: this file does not start the app. useTestDb() builds its own
+// database from schema, seed and the example build (seed-demo.sql), which is the state
+// after the migration. before() records that state's catalog (catalog(): columns,
+// constraints, indexes, triggers, views, functions, grants), then preMigrationState()
+// takes away everything the migration adds and puts back what it changed, and inserts
+// the rows its data steps must fix. The tests then run the migration file through a
+// superuser connection exactly as psql would and compare the catalog with the fresh
+// build. The tests run in order and share that one database.
+// Why it matters: production is upgraded by running this file on a database full of
+// real data. If the migrated database differs in any way from a fresh build, the code
+// (tested against fresh builds) would meet a schema it was never tested on.
 
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,8 +41,11 @@ target.pathname = `/${name}`;
 const su = new pg.Client({ connectionString: target.toString() });
 await su.connect();
 registerTeardown(() => su.end());
+// Read through the superuser connection.
 const q = async (sql, params) => (await su.query(sql, params)).rows;
 
+// The exact wording of two old CRM notes the data step must recognise and flag as
+// board_only.
 const BOARD_NOTE = 'University board: Ana Admin approved the application from “Team” for “Problem”. The lead contact was emailed a new link to the team’s page.';
 const PORTAL_NOTE = 'Sent by the team: applied to the open problem “Clean water” (application #12).';
 const fx = {};
@@ -66,6 +81,8 @@ async function catalog() {
   return rows.map((r) => r.x);
 }
 
+// Undo the migration: drop what it adds, restore the old views, CHECK and email_log
+// statuses, and insert the rows its data steps must change (fx keeps their ids).
 async function preMigrationState() {
   await q(`
     drop view v_project_goal_progress, v_project_latest_photo, v_media_public_usable, v_business_figures,
@@ -150,6 +167,8 @@ async function preMigrationState() {
 /** Run the whole file as psql does (its BEGIN/COMMIT, SET LOCAL ROLE srca_owner). */
 const migrate = () => su.query(FILE);
 
+// The rows the data steps touch, read the same way before and after each run, so a
+// second run can be shown to change nothing.
 const dataSnapshot = async () => ({
   settings: await q(`select key, value from settings order by key`),
   contacts: await q(`select id, newsletter_opt_in_source from crm_contacts where id = any($1) order by id`, [[fx.opted, fx.notOpted]]),
