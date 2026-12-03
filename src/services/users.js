@@ -1211,7 +1211,10 @@ export async function setUserStatus(userId, status, req) {
     if (!row) throw new HttpError(404, 'not_found', 'That person was not found.');
     if (row.status === status) return getUser(userId, trx);
     // No password yet means they never accepted an invite: there is nothing to sign in
-    // with, so "active" would be a lie. Note that disabling such an account is not refused.
+    // with, so "active" would be a lie. Disabling such an account is refused by the
+    // database instead (CHECK users_active_needs_name_and_password: only an 'invited' row
+    // may lack a name and password); Data → Tables turns that into a form message, and
+    // Team offers Withdraw invite rather than Deactivate for invited people.
     if (status === 'active' && !row.password_hash) {
       throw new HttpError(409, 'invite_pending', 'This person has not accepted their invite yet. Send them a new invite instead.');
     }
