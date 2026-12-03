@@ -449,6 +449,8 @@ router.get(`${PORTAL_PATH}/:token`, async (req, res) => {
     errors: linkSticky?.errors ?? {},
     email: linkSticky?.email ?? '',
   };
+  // One lookup by the token's hash. 'valid' draws the page; 'expired' and 'unknown' share
+  // the 410 page below.
   const found = await findByToken(req.params.token);
   if (found.state !== 'valid') {
     // Unknown, replaced and expired links get one answer: telling them apart helps
@@ -518,6 +520,8 @@ router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, portalPost, 
   const errors = {};
   if (!body) errors.body = 'body';
   else if (body.length > REPORT_LIMITS.body) errors.body = 'body_long';
+  // multer's refusals first (a file over 10 MB, or more than 3 files), then each file's own
+  // checks. Every message is a CMS key under universities.portal.report.errors.
   if (req.uploadError === 'LIMIT_FILE_SIZE') errors.files = 'file_size';
   else if (req.uploadError) errors.files = 'files_count';
   else {
@@ -534,6 +538,8 @@ router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, portalPost, 
     }
   }
 
+  // Send the report back for fixing: the text (never the files, which a browser can't be
+  // given back) and the messages, in the session under the token's hash, for one showing.
   const sendBack = async (errs) => {
     req.session.portalForm = {
       tokenHash: hashToken(req.params.token),
@@ -568,6 +574,7 @@ router.post(`${PORTAL_PATH}/:token/new-link`, portalLink, async (req, res) => {
   privatePage(res);
   const email = emailSchema.safeParse(req.body?.email);
   if (!email.success) {
+    // A badly typed address: back to the form on the same page, keyed by the token's hash.
     req.session.portalLinkForm = {
       tokenHash: hashToken(req.params.token),
       email: typeof req.body?.email === 'string' ? req.body.email.slice(0, 255) : '',
