@@ -61,9 +61,8 @@ const canPublish = requireCan('website.publish');
 const HOME = '/admin/website/documents';
 const rowHref = (id, focus) => `${HOME}${focus ? `?focus=${focus}` : ''}#doc-${id}`;
 const ID_RE = /^\d{1,15}$/;
-// The Admin guide's Website section until the docs phase adds a Reports & documents
-// heading (NOTES/lanes/web-docs-requests.md); then this names that heading.
-const GUIDE = 'website';
+// The Admin guide's "Reports & documents" heading (docs/ADMIN_GUIDE.md, under Website).
+const GUIDE = 'reports-documents';
 
 const flash = (req, type, message) => {
   req.session.flash = { type, message };
