@@ -3,9 +3,14 @@
   above the history with the panel's locals (c, perms, fmt, csrfToken), and rendered
   as its own page by src/routes/admin/inquiries-email-prefs.js (standalone: true).
   Per person: "Gets news: Yes (ticked the box on {date}) / Yes (spoken yes recorded by
-  {staff} on {date}) / No", what they asked to stop, and for staff with crm.edit
+  {staff} on {date}) / No / No (they asked to stop)", what they asked to stop, and for
+  staff with crm.edit
   Record a spoken yes, Stop news and Record an unsubscribe request; then each
   "Follows {project} since {date}" with Stop.
+  A `news` or `all` stop wins over newsletter_opt_in: someone who stopped news and later
+  ticked the news box on a form still gets no news (sendEmail checks the stop), so the
+  panel says "No (they asked to stop)" and offers Record a spoken yes with "They asked
+  for news again", the only way to lift the stop.
   Locals: emailPrefs (contactEmailPrefs(), from the route; when the Contacts route does
   not pass it yet, the panel links to the page instead), standalone.
 -%>
@@ -27,14 +32,16 @@
 <% } else if (!prefs.people.length) { -%>
   <p class="muted">No people on this contact.</p>
 <% } else { -%>
-<% for (const p of prefs.people) { const stops = Object.entries(STOP_WORDS).filter(([k]) => p.stopped[k]); -%>
+<% for (const p of prefs.people) { const stops = Object.entries(STOP_WORDS).filter(([k]) => p.stopped[k]); const newsStopped = p.stopped.news || p.stopped.all; -%>
   <div class="inq-email-prefs__person">
 <% if (prefs.people.length > 1) { -%>
     <p class="inq-email-prefs__name"><strong><%= p.name %></strong><% if (p.email) { %> (<%= p.email %>)<% } %></p>
 <% } -%>
     <dl class="details-list inq-kv">
       <div><dt>Gets news</dt><dd>
-<% if (!p.news.on) { -%>
+<% if (newsStopped) { -%>
+        No (they asked to stop)
+<% } else if (!p.news.on) { -%>
         No
 <% } else if (p.news.source === 'staff') { -%>
         Yes (spoken yes recorded by <%= p.news.by ?? 'a former staff member' %><% if (p.news.at) { %> on <%= fmt.date(p.news.at) %><% } %>)
@@ -68,7 +75,7 @@
 <% if (perms.canEdit && p.email) { -%>
     <details class="inq-details"<% if (standalone) { %> open<% } %>>
       <summary>Record a choice about emails<span class="visually-hidden"> for <%= p.name %></span></summary>
-<% if (!p.news.on) { const needsAgain = p.stopped.news || p.stopped.all; -%>
+<% if (!p.news.on || newsStopped) { const needsAgain = newsStopped; -%>
       <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/news">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="back" value="<%= back %>">

@@ -23,18 +23,25 @@
 //   - bad links count per IP (20 per 15 minutes); past that, a bad link gets 429 while a
 //     good one still works;
 //   - a good link is never throttled per IP; it may act at most 10 times an hour (it can
-//     only ever stop its own emails, so the cap only bounds database writes); a repeat
-//     simply answers 200;
+//     only ever stop its own emails, so the cap only bounds database writes), counted
+//     separately for one-click POSTs and for each of the page's two buttons, so a mail
+//     program's repeated one-click POSTs never block the person's own "Stop all";
+//   - a one-click POST over that cap simply answers 200 (it already acted); a button
+//     press over it gets 429 "Please wait", never the "Done" page for a stop that did
+//     not run;
 //   - below the limit, a one-click POST answers 200 "OK" whether or not the token was
-//     good, so the answer tells a guesser nothing.
+//     good, so the answer tells a guesser nothing, and it answers 200 even when the
+//     stop itself fails (the error is logged): a mail program gets the documented answer.
 
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
 import config from '../../config.js';
 import db from '../../db.js';
+import logger from '../../logger.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../services/audit.js';
+import { loggableError } from '../../services/email.js';
 import { readToken, MAX_TOKEN_LENGTH } from '../../services/email-links.js';
 import { applyUnsubscribe } from '../../services/email-suppress.js';
 import { NOTIFY_KINDS, turnOffNotification } from '../../services/preferences.js';
@@ -47,7 +54,7 @@ const MINUTE = 60_000;
 
 /** Bad links per IP before they are refused with 429. */
 export const FAILURE_LIMIT = Object.freeze({ max: 20, windowMs: 15 * MINUTE });
-/** How often one good link may act in an hour. */
+/** How often one good link may act in an hour (one-click, and each button, apart). */
 export const TOKEN_LIMIT = Object.freeze({ max: 10, windowMs: 60 * MINUTE });
 const MAX_TRACKED = 50_000;
 
@@ -155,14 +162,24 @@ router.post('/unsubscribe/:token', async (req, res) => {
 
   if (req.oneClickUnsubscribe === true) {
     const token = checkToken(req);
-    if (token && !bump(tokenUses, tokenKey(raw), TOKEN_LIMIT)) await apply(req, token, 'this', 'one_click');
+    if (token && !bump(tokenUses, `${tokenKey(raw)}:one_click`, TOKEN_LIMIT)) {
+      try {
+        await apply(req, token, 'this', 'one_click');
+      } catch (err) {
+        logger.error({ error: loggableError(err), category: token.category ?? null, kind: token.kind ?? null }, 'unsubscribe: a one-click stop failed');
+      }
+    }
     return res.status(200).type('text/plain').send('OK');
   }
 
   const token = checkToken(req);
   if (!token) return renderInvalid(res);
   const scope = req.body?.scope === 'all' && token.type === 'public' ? 'all' : 'this';
-  if (!bump(tokenUses, tokenKey(raw), TOKEN_LIMIT)) await apply(req, token, scope, 'link');
+  // Never the "Done" page for a stop that did not run.
+  if (bump(tokenUses, `${tokenKey(raw)}:${scope}`, TOKEN_LIMIT)) {
+    throw new HttpError(429, 'rate_limited', 'Too many attempts. Please wait a few minutes and try again.');
+  }
+  await apply(req, token, scope, 'link');
   const about = await describe(token);
   return res.renderPage(VIEW, { title: res.locals.cms.value(`${WORDS}.done_heading`), state: 'done', scope, about, words: WORDS }, { layout: 'bare' });
 });

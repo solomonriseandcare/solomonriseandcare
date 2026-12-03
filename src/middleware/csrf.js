@@ -242,9 +242,11 @@ function readOneClickMultipart(req) {
       if (parts.length !== 2 || !parts[1].startsWith('--')) return finish(false);
       const [head, ...rest] = parts[0].replace(/^\r?\n/, '').split(/\r?\n\r?\n/);
       const value = rest.join('\n\n').replace(/\r?\n$/, '');
-      const named = /^content-disposition:\s*form-data;\s*name="List-Unsubscribe"\s*$/im.test(head);
-      const otherHeaders = head.split(/\r?\n/).filter((l) => l && !/^content-disposition:/i.test(l));
-      finish(named && otherHeaders.length === 0 && value === ONE_CLICK_VALUE);
+      // Exactly one header line in the part, and it names the field (decision 7): a
+      // second Content-Disposition, or any other header, is not the one-click body.
+      const lines = head.split(/\r?\n/).filter(Boolean);
+      const named = lines.length === 1 && /^content-disposition:\s*form-data;\s*name="List-Unsubscribe"\s*$/i.test(lines[0]);
+      finish(named && value === ONE_CLICK_VALUE);
     });
   });
 }

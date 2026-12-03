@@ -56,6 +56,21 @@ describe('what the panel shows', () => {
     assert.match(await prefsPage(no.recordId), /Gets news<\/dt><dd>\s*No\s*<\/dd>/);
   });
 
+  test('a stop wins over a later ticked box: “No (they asked to stop)”, and a spoken yes with “They asked for news again” lifts it', async () => {
+    // They stopped news, then ticked the news box on a form (the form sets the opt-in again).
+    const p = await makePerson(db, { optIn: true });
+    await suppress(db, { emailHash: links.emailHash(p.email), category: 'news', source: 'link' });
+    const html = await prefsPage(p.recordId);
+    assert.match(html, /Gets news<\/dt><dd>\s*No \(they asked to stop\)\s*<\/dd>/);
+    assert.match(html, /Record a spoken yes/);
+    assert.match(html, /They asked for news again/);
+    assert.equal(await newsStatus(p.email), 'suppressed', 'and indeed no news goes');
+    await post(p.recordId, { person: p.contactId, action: 'spoken_yes', askedAgain: '1' }).expect(303);
+    assert.deepEqual(await stopsOf(p.email), []);
+    assert.match(await prefsPage(p.recordId), /Yes \(spoken yes recorded by Mere Staff on [^)]+\)/);
+    assert.equal(await newsStatus(p.email), 'logged');
+  });
+
   test('the Contacts panel links to the email choices', async () => {
     const p = await makePerson(db);
     const panel = await staff.get(`/admin/inquiries/contacts/${p.recordId}`).expect(200);

@@ -15,7 +15,7 @@ import { makePerson, makeRealProject, follow } from './email-mail-fixtures.js';
 const { request, agent, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const links = await import('../../src/services/email-links.js');
 const email = await import('../../src/services/email.js');
-const { resetUnsubscribeLimits, FAILURE_LIMIT } = await import('../../src/routes/site/unsubscribe.js');
+const { resetUnsubscribeLimits, FAILURE_LIMIT, TOKEN_LIMIT } = await import('../../src/routes/site/unsubscribe.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
 const ONE_CLICK = 'List-Unsubscribe=One-Click';
@@ -223,6 +223,62 @@ describe('bad links', () => {
     await oneClick(links.makePublicToken({ email: late, category: 'news' })).expect(200);
     await request.get(`/unsubscribe/${links.makePublicToken({ email: late, category: 'automatic' })}`).expect(200);
     assert.deepEqual(await suppressions(links.emailHash(late)), [{ category: 'news', projectId: null, source: 'one_click' }]);
+  });
+});
+
+describe('a project deleted for good (purged from Recently deleted)', () => {
+  /** A bare published project, followed by a new person, with their link; then purged. */
+  async function purgedProjectLink() {
+    const [type] = await db('project_types').orderBy('id').limit(1).select('id');
+    const [focus] = await db('focus_areas').orderBy('id').limit(1).select('id');
+    const [province] = await db('provinces').orderBy('id').limit(1).select('id');
+    const slug = `purged-${process.pid}-${Math.floor(Math.random() * 1e9)}`;
+    const [row] = await db('projects')
+      .insert({ slug, name: 'Purged tank', project_type_id: type.id, focus_area_id: focus.id, province_id: province.id, area_label: 'Test area', start_date: '2026-01-05', is_published: true })
+      .returning('id');
+    const projectId = Number(row.id);
+    const p = await makePerson(db);
+    await follow(db, { projectId, contactId: p.contactId, since: new Date() });
+    const token = links.makePublicToken({ email: p.email, category: 'project_updates', projectId });
+    await db('projects').where({ id: projectId }).del();
+    return { p, token, projectId };
+  }
+
+  test('its update links still work: the page, “Stop these”, and one-click all answer 200, and no row points at it', async () => {
+    const { p, token, projectId } = await purgedProjectLink();
+    assert.equal(await activeFollows(p.contactId), 0, 'the follow went with the project');
+    await request.get(`/unsubscribe/${token}`).expect(200);
+    const done = await pressButton(token, 'this');
+    assert.equal(done.status, 200);
+    assert.match(done.text, /data-cms-key="emails\.unsubscribe_page\.done_heading"/);
+    const res = await oneClick(token).expect(200);
+    assert.equal(res.text, 'OK');
+    assert.equal(Number((await db('email_suppressions').where({ project_id: projectId }).count('* as n').first()).n), 0);
+    // “Stop all” from the same link still stops everything for the address.
+    await pressButton(token, 'all').then((r) => assert.equal(r.status, 200));
+    assert.deepEqual(await suppressions(links.emailHash(p.email)), [{ category: 'all', projectId: null, source: 'link' }]);
+  });
+});
+
+describe('the per-link limit never claims a stop that did not run', () => {
+  test('ten one-clicks do not use up the page’s “Stop all”; a button pressed too often gets 429, not “Done”', async () => {
+    const p = await makePerson(db, { optIn: true });
+    const token = links.makePublicToken({ email: p.email, category: 'news' });
+    for (let i = 0; i < TOKEN_LIMIT.max + 1; i += 1) await oneClick(token).expect(200);
+    const all = await pressButton(token, 'all');
+    assert.equal(all.status, 200);
+    assert.match(all.text, /You won’t get news or automatic emails from SRCA any more/);
+    assert.deepEqual(await suppressions(links.emailHash(p.email)), [
+      { category: 'news', projectId: null, source: 'one_click' },
+      { category: 'all', projectId: null, source: 'link' },
+    ]);
+    // The same button past its own limit: told to wait, never told it worked.
+    const q = await makePerson(db);
+    const other = links.makePublicToken({ email: q.email, category: 'automatic' });
+    for (let i = 0; i < TOKEN_LIMIT.max; i += 1) assert.equal((await pressButton(other, 'this')).status, 200);
+    const over = await pressButton(other, 'this');
+    assert.equal(over.status, 429);
+    assert.doesNotMatch(over.text, /data-cms-key="emails\.unsubscribe_page\.done_heading"/);
   });
 });
 

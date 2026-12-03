@@ -40,7 +40,12 @@
 //     when no account is named. Category `account`: never suppressed, but capped, so a
 //     stranger guessing passwords cannot flood an inbox;
 //   - project updates 3 a day to one address (one email per project per evening, so a
-//     person following three projects gets all three) and 200 an hour in all;
+//     person following three projects gets all three) and 200 an hour in all. "A day"
+//     is a 20-hour window (PROJECT_UPDATE_WINDOW_HOURS), shorter than the 24 hours
+//     between two evening runs: with 24 hours, yesterday's sends (a few hundred
+//     milliseconds into that run) would still count at the same moment of today's run.
+//     The job (services/project-follow.js) sends the most-behind follows first, so a
+//     follower of four projects gets the capped one first the next evening;
 //   - the quarterly report: per hour, the report's own throttle (1 a second by
 //     default, 3,600 an hour), and a daily ceiling (QUARTERLY_DAILY_MAX) that leaves at
 //     least half of SES's 24-hour quota for account mail even at the quota SRCA will be
@@ -70,6 +75,11 @@ export const SECURITY_ALERT_TEMPLATES = Object.freeze(['lockout_alert', 'lockout
 export const QUARTERLY_DAILY_MAX = 25_000;
 /** Per hour: the report's default throttle of one email a second (R14). */
 export const QUARTERLY_HOURLY_MAX = 3_600;
+/**
+ * The project updates' per-address window: shorter than the 24 hours between two runs
+ * of the evening job (18:00 staff time), so one run's sends never count in the next.
+ */
+export const PROJECT_UPDATE_WINDOW_HOURS = 20;
 
 /**
  * template key → { perAddress?: {max, hours}, overall?: {max, hours}, sharedWith?: keys }.
@@ -93,7 +103,7 @@ export const EMAIL_CAPS = Object.freeze({
   wrong_code_alert: { perRelated: { max: 3, hours: 1 }, perAddress: { max: 3, hours: 1 }, sharedWith: ['lockout_alert', 'wrong_code_alert'] },
   lockout_alert_admin: { perRelated: { max: 3, hours: 1 }, sharedWith: ['lockout_alert_admin', 'wrong_code_alert_admin'] },
   wrong_code_alert_admin: { perRelated: { max: 3, hours: 1 }, sharedWith: ['lockout_alert_admin', 'wrong_code_alert_admin'] },
-  project_update: { perAddress: { max: 3, hours: 24 }, overall: { max: 200, hours: 1 } },
+  project_update: { perAddress: { max: 3, hours: PROJECT_UPDATE_WINDOW_HOURS }, overall: { max: 200, hours: 1 } },
   quarterly_report: { perAddress: { max: 2, hours: 24 }, overall: { max: QUARTERLY_HOURLY_MAX, hours: 1 }, daily: { max: QUARTERLY_DAILY_MAX, hours: 24 } },
 });
 

@@ -3,7 +3,11 @@
 // is lost and nothing is sent twice; the "Send project updates" switch and the "mail not
 // ready" hold; the 7-day catch-up cap; the first email's line; and, by string search on
 // the email as sent, never a note, GPS, review comment, private figure or unapproved
-// entry, and never for an example, draft, deleted or hidden project.
+// entry, and never for an example, draft, deleted or hidden project. Also (review
+// fixes): a name typed into a form is greeted only when it reads like a name; each
+// approved photo's own address is listed; one email SES refuses does not stop the
+// others, while an account-wide refusal does; and a follower of more projects than the
+// per-address cap gets the capped one first on the next evening.
 
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +20,8 @@ const email = await import('../../src/services/email.js');
 const caps = await import('../../src/services/emailCaps.js');
 const links = await import('../../src/services/email-links.js');
 const { suppress } = await import('../../src/services/email-suppress.js');
-const { sendProjectUpdates, stopFollow } = await import('../../src/services/project-follow.js');
+const { sendProjectUpdates, stopFollow, REJECTED_IN_A_ROW } = await import('../../src/services/project-follow.js');
+const { default: config } = await import('../../src/config.js');
 const { loadJobs, listJobs } = await import('../../src/jobs.js');
 
 let project;
@@ -34,10 +39,41 @@ const watermark = async (id) => (await db('project_followers').where({ id }).fir
 const entryLines = (text) => (text.match(/^\d{1,2} \w+ 20\d\d: /gm) ?? []).length;
 
 /** A follower of the real project with the watermark at `since`. */
-async function follower(since) {
-  const p = await makePerson(db, { name: 'Ana Follower' });
+async function follower(since, { name = 'Ana Follower' } = {}) {
+  const p = await makePerson(db, { name });
   const id = await follow(db, { projectId: project.id, contactId: p.contactId, since: at(since) });
   return { ...p, followerId: id };
+}
+
+/** Another live, published, non-example project, whose entries use the real one's template. */
+async function bareProject(name) {
+  const [type] = await db('project_types').orderBy('id').limit(1).select('id');
+  const [focus] = await db('focus_areas').orderBy('id').limit(1).select('id');
+  const [province] = await db('provinces').orderBy('id').limit(1).select('id');
+  const slug = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${process.pid}`;
+  const [row] = await db('projects')
+    .insert({ slug, name, project_type_id: type.id, focus_area_id: focus.id, province_id: province.id, area_label: 'Test area', start_date: '2026-01-05', is_published: true })
+    .returning(['id', 'name', 'slug']);
+  return { id: Number(row.id), name: row.name, slug: row.slug, template: { ...project.template, project_id: row.id }, metricId: project.metricId };
+}
+
+/** A stand-in SES that refuses (error `name`) the addresses `refuse` says, and counts every call. */
+function refusingSes(name, refuse = () => true) {
+  const calls = [];
+  return {
+    calls,
+    async send(command) {
+      const to = command.input.Destination.ToAddresses[0];
+      calls.push(to);
+      if (refuse(to)) {
+        const err = new Error('Email address is not verified.');
+        err.name = name;
+        throw err;
+      }
+      sent.push(command.input);
+      return { MessageId: `m-${sent.length}` };
+    },
+  };
 }
 
 before(async () => {
@@ -185,17 +221,11 @@ describe('going live and mail not ready (D5, house rule 19)', () => {
     email.setEmailTransportForTests({ mode: 'ses', sesClient: ses, from: '' });
     assert.equal((await run('2026-11-19T07:00:00Z')).held, 'mail_not_ready');
     assert.equal(await watermark(f.followerId), '2026-11-18T07:00:00.000Z');
-    // SES refuses (sandbox): held part-way, nothing moves.
-    const refusing = {
-      async send() {
-        const err = new Error('Email address is not verified.');
-        err.name = 'MessageRejected';
-        throw err;
-      },
-    };
-    email.setEmailTransportForTests({ mode: 'ses', sesClient: refusing });
+    // SES refuses (sandbox): this follower waits, nothing moves.
+    email.setEmailTransportForTests({ mode: 'ses', sesClient: refusingSes('MessageRejected') });
     const r = await run('2026-11-19T07:10:00Z');
-    assert.equal(r.held, 'mail_not_ready');
+    assert.equal(r.rejected, 1);
+    assert.equal(r.deferred, 1);
     assert.equal(await watermark(f.followerId), '2026-11-18T07:00:00.000Z');
     assert.equal((await db('email_log').where({ to_email: f.email }).first()).status, 'held');
     email.setEmailTransportForTests({ mode: 'ses', sesClient: ses });
@@ -205,7 +235,125 @@ describe('going live and mail not ready (D5, house rule 19)', () => {
   });
 });
 
+describe('one refused email, and SES refusing everything (house rule 19)', () => {
+  test('SES refusing one follower’s email (MessageRejected) defers only that follower; the next one is sent, and the refused one goes last next time', async () => {
+    const refused = await follower('2026-09-01T07:00:00Z');
+    const next = await follower('2026-09-01T07:00:00Z');
+    await approveEntry(db, project, at('2026-09-01T09:00:00Z'));
+    const ses1 = refusingSes('MessageRejected', (to) => to === refused.email);
+    email.setEmailTransportForTests({ mode: 'ses', sesClient: ses1 });
+    const r = await run('2026-09-02T07:00:00Z');
+    assert.deepEqual(ses1.calls, [refused.email, next.email], 'tried in order, and the run went on');
+    assert.equal(r.held, null);
+    assert.equal(r.rejected, 1);
+    assert.equal(r.sent, 1);
+    assert.equal(mailsTo(next.email).length, 1);
+    assert.equal(await watermark(refused.followerId), '2026-09-01T07:00:00.000Z', 'the refused follower waits');
+    assert.equal(await watermark(next.followerId), '2026-09-02T07:00:00.000Z');
+    // The next evening the refused follower (oldest watermark) is still tried after the others.
+    await approveEntry(db, project, at('2026-09-02T09:00:00Z'));
+    const ses2 = refusingSes('MessageRejected', () => false);
+    email.setEmailTransportForTests({ mode: 'ses', sesClient: ses2 });
+    await run('2026-09-03T07:00:00Z');
+    assert.deepEqual(ses2.calls, [next.email, refused.email]);
+    assert.equal(entryLines(mailsTo(refused.email)[0]), 2, 'nothing lost: both days in one email');
+    await stopAll();
+  });
+
+  test('an account-wide refusal (sending paused) stops the run at once; every follower waits', async () => {
+    const people = [];
+    for (let i = 0; i < 3; i += 1) people.push(await follower('2026-09-05T07:00:00Z'));
+    await approveEntry(db, project, at('2026-09-05T09:00:00Z'));
+    const ses1 = refusingSes('SendingPausedException');
+    email.setEmailTransportForTests({ mode: 'ses', sesClient: ses1 });
+    const r = await run('2026-09-06T07:00:00Z');
+    assert.equal(ses1.calls.length, 1);
+    assert.equal(r.held, 'mail_not_ready');
+    assert.equal(r.deferred, 3);
+    for (const p of people) assert.equal(await watermark(p.followerId), '2026-09-05T07:00:00.000Z');
+    await stopAll();
+  });
+
+  test(`${REJECTED_IN_A_ROW} refusals in a row (the sandbox refuses everything) stop the run`, async () => {
+    const people = [];
+    for (let i = 0; i < REJECTED_IN_A_ROW + 2; i += 1) people.push(await follower('2026-09-08T07:00:00Z'));
+    await approveEntry(db, project, at('2026-09-08T09:00:00Z'));
+    const ses1 = refusingSes('MessageRejected');
+    email.setEmailTransportForTests({ mode: 'ses', sesClient: ses1 });
+    const r = await run('2026-09-09T07:00:00Z');
+    assert.equal(ses1.calls.length, REJECTED_IN_A_ROW);
+    assert.equal(r.held, 'mail_not_ready');
+    assert.equal(r.rejected, REJECTED_IN_A_ROW);
+    assert.equal(r.deferred, people.length);
+    for (const p of people) assert.equal(await watermark(p.followerId), '2026-09-08T07:00:00.000Z');
+    await stopAll();
+  });
+});
+
+describe('the per-address cap over consecutive evenings', () => {
+  test('a follower of four projects gets three a day, and the capped one goes first the next evening', async () => {
+    const projects = [project, await bareProject('Cap test well'), await bareProject('Cap test school'), await bareProject('Cap test clinic')];
+    const p = await makePerson(db, { name: 'Busy Follower' });
+    const follows = [];
+    for (const pr of projects) follows.push(await follow(db, { projectId: pr.id, contactId: p.contactId, since: at('2026-09-12T07:00:00Z') }));
+    for (const pr of projects) await approveEntry(db, pr, at('2026-09-12T09:00:00Z'));
+    caps.setEmailCapsForTests(true);
+    const r1 = await run('2026-09-13T07:00:00Z');
+    assert.equal(r1.sent, 3);
+    assert.equal(r1.capped, 1);
+    const capped = [];
+    for (const id of follows) if ((await watermark(id)) === '2026-09-12T07:00:00.000Z') capped.push(id);
+    assert.equal(capped.length, 1);
+    // The next evening, 24 hours later. Yesterday's sends happened a little later in that
+    // run than today's checks (here a minute), which a 24-hour window still counted.
+    await db('email_log')
+      .where({ to_email: p.email, template_key: 'project_update' })
+      .update({ created_at: db.raw("now() - interval '24 hours' + interval '1 minute'") });
+    for (const pr of projects) await approveEntry(db, pr, at('2026-09-13T09:00:00Z'));
+    sent.length = 0;
+    const r2 = await run('2026-09-14T07:00:00Z');
+    assert.equal(r2.sent, 3, 'yesterday’s three do not count today');
+    assert.equal(r2.capped, 1);
+    assert.equal(await watermark(capped[0]), '2026-09-14T07:00:00.000Z', 'yesterday’s capped follow went first');
+    const cappedProject = projects[follows.indexOf(capped[0])];
+    const first = sent[0].Content.Simple.Body.Text.Data;
+    assert.match(first, new RegExp(`/projects/${cappedProject.slug}`));
+    assert.equal(entryLines(first), 2, 'both days, nothing dropped');
+    caps.setEmailCapsForTests(false);
+    await stopAll();
+  });
+});
+
 describe('who gets one, and what it can say', () => {
+  test('a name typed into a form is greeted only when it reads like a name', async () => {
+    const spam = await follower('2026-09-16T07:00:00Z', { name: 'WIN $500 at evil-prize.example now' });
+    const link = await follower('2026-09-16T07:00:00Z', { name: 'https://evil.example/x' });
+    const real = await follower('2026-09-16T07:00:00Z', { name: 'Ana Tuhaika' });
+    await approveEntry(db, project, at('2026-09-16T09:00:00Z'));
+    await run('2026-09-17T07:00:00Z');
+    for (const f of [spam, link]) {
+      const [mail] = mailsTo(f.email);
+      assert.match(mail, /^Hello there,/);
+      assert.doesNotMatch(mail, /evil/);
+    }
+    assert.match(mailsTo(real.email)[0], /^Hello Ana Tuhaika,/);
+    await stopAll();
+  });
+
+  test('each approved, usable photo is listed by its own address; never an unapproved one', async () => {
+    const f = await follower('2026-09-19T07:00:00Z');
+    const entry = await approveEntry(db, project, at('2026-09-19T09:00:00Z'));
+    const photo = (review) => ({ kind: 'field_photo', mime_type: 'image/jpeg', width: 800, height: 600, byte_size: 1000, sha256: randomUUID().replace(/-/g, '').padEnd(64, '0'), people_in_photo: 'none', review_status: review, report_id: entry });
+    const [ok] = await db('media').insert(photo('approved')).returning('id');
+    const [pending] = await db('media').insert(photo('pending')).returning('id');
+    await run('2026-09-20T07:00:00Z');
+    const [mail] = mailsTo(f.email);
+    assert.ok(mail.includes(`${config.publicBaseUrl}/media/${ok.id}`), 'the approved photo, as an absolute link');
+    assert.match(mail, /1 new photo/);
+    assert.ok(!JSON.stringify(sent).includes(pending.id), 'never the unapproved photo');
+    await stopAll();
+  });
+
   test('suppressed and stopped followers are skipped', async () => {
     const quiet = await follower('2026-11-21T07:00:00Z');
     const stopped = await follower('2026-11-21T07:00:00Z');
