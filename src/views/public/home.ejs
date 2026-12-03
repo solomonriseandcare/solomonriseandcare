@@ -3,8 +3,11 @@
 
     The tour is the Appendix C prototype ported (§7): partials/public/tour-stage.ejs is
     its sticky stage and public/js/map/tour.js drives it. Everything a visitor reads is a CMS block
-    (home.js) or a pin record, rendered here first so the page reads without
-    JavaScript (§7.1 "No-JS fallback") and so the script's first frame matches it.
+    (home.js) or a pin record. The CMS words are rendered here first, so the page reads
+    without JavaScript (§7.1 "No-JS fallback") and the script's first frame matches
+    it; the pin records travel as JSON (#pins-data) and tour.js draws them. (The
+    server-drawn Featured projects list left Home on 2026-12-01, commit 2dd0d60; the
+    no-JavaScript way to the projects is now Our impact.)
 
     Locals (src/routes/public.js homeData):
       pinsData     the GeoJSON FeatureCollection GET /api/public/map-pins answers

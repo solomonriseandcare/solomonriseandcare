@@ -2118,7 +2118,9 @@ body.bare:has(.auth) .auth {
  * Donate, the University project board, Privacy and Accessibility.
  * ------------------------------------------------------------------------------- */
 
-/* Home's hero and Featured projects are the tour's (tour.css, phase 5). */
+/* Home's hero is the tour's (tour.css, phase 5); its Featured projects list left the
+   page on 2026-12-01, and the headline figures below the tour use the rules further
+   down (.impact-figures--light). */
 .section__more {
   margin-top: 24px;
 }
