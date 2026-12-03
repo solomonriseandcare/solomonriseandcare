@@ -4,6 +4,17 @@
 // team changes audited, the goal tied to the project's indicators, the check-ins
 // (several, of different types: tests/api/project-schedule.test.js has the rest), the
 // stale-form lock, and the 301s of the removed screens.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin, a Website editor and a viewer with
+// signedInCookie() (a session row written directly), makes two field workers to put on
+// teams, reads the organization's "today" (staffToday()) and picks a school project
+// type, the Malaita province and a live tag from the seed. Every test then drives the
+// real pages: pageForm() is the full set of fields the project page posts, valid by
+// default, and each test overrides only what it is about.
+// Why it matters: the project page saves nine sections in one POST. If any part fails
+// nothing may be written (all or nothing), the exact spot must never leave the staff
+// side, and two people editing the same project must not overwrite each other.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +29,7 @@ const people = {};
 let refs;
 let today;
 
+// A signed-in staff member plus their CSRF token, read from the session API.
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
@@ -30,6 +42,9 @@ const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).set
 const daysFrom = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
 
 let seq = 0;
+// Everything the project page posts, as a browser would send it. The *Sent markers
+// ("teamSent", "indicatorsSent", "websiteSent") tell the server those sections were on
+// the page, so an empty list means "none ticked" rather than "not shown".
 function pageForm(overrides = {}) {
   seq += 1;
   return {
@@ -54,6 +69,7 @@ function pageForm(overrides = {}) {
   };
 }
 
+// Create a project through + New project and return its row.
 async function createViaPage(who, overrides) {
   const res = await form(who, '/admin/projects', pageForm(overrides));
   assert.equal(res.status, 303, `created (got ${res.status}: ${res.text?.slice(0, 300)})`);
@@ -61,6 +77,8 @@ async function createViaPage(who, overrides) {
   return db('projects').where({ id }).first();
 }
 
+// A new indicator (metric definition with a published first version), made directly so
+// a test can tick it on a project.
 async function metric(key, { aggregation = 'sum', unit = 'stations' } = {}) {
   const [m] = await db('metric_definitions').insert({ key, unit, value_type: 'integer', aggregation, period: 'all_time', is_public: false }).returning('id');
   const [v] = await db('metric_definition_versions').insert({ metric_definition_id: m.id, version_no: 1, label: `Label ${key}`, definition_text: '' }).returning('id');
@@ -82,6 +100,8 @@ before(async () => {
   };
 });
 
+// + New project: one Save creates the project and everything ticked on the form in one
+// transaction. Only admins may create projects (R23).
 describe('+ New project', () => {
   test('one Save creates the project with its tags, a new tag, indicators, a new indicator, team, check-ins and goal', async () => {
     const m1 = await metric(`wash_${process.pid}_a`);
@@ -180,6 +200,8 @@ describe('+ New project', () => {
   });
 });
 
+// An existing project's page: its sections, read-only view for viewers, team changes
+// in the audit trail, the stale-form lock (409) and the all-or-nothing Save.
 describe('a project’s page', () => {
   let project;
   before(async () => {
@@ -310,6 +332,8 @@ describe('a project’s page', () => {
   });
 });
 
+// The All projects list: what staff see at a glance (tags, team, progress, whether it
+// is on the website).
 describe('All projects', () => {
   test('lists tags, team initials with hidden names, progress and website state', async () => {
     const m = await metric(`list_${process.pid}`);
@@ -337,6 +361,8 @@ describe('All projects', () => {
   });
 });
 
+// Screens removed in the redesign answer 301 to their new place, so bookmarks and links
+// in old emails still work.
 describe('old addresses (brief 2.13)', () => {
   test('answer 301 with the new place', async () => {
     const [p] = await db('projects').orderBy('id').limit(1).select('id');
@@ -363,6 +389,8 @@ describe('old addresses (brief 2.13)', () => {
   });
 });
 
+// The Website section: the cover picture is chosen from the project's approved photos
+// and published at once, with framing (DECISIONS §62) saved on the picture.
 describe('the Website section', () => {
   test('the cover is chosen from the project’s approved photos, published at once, with its framing', async () => {
     const project = await createViaPage(people.admin);

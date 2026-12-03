@@ -27,9 +27,9 @@ const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const checkinsSvc = await import('../../src/services/checkins.js');
 
-// "Today" comes from the database (srca_today(), the organization's own time zone), not
-// from the test machine's clock, so due and overdue days match what the server decides
-// even when the two clocks are on different dates.
+// seq keeps slugs unique. "Today" comes from the database (srca_today(), the
+// organization's own time zone), not from the test machine's clock, so due and overdue
+// days match what the server decides even when the two clocks are on different dates.
 let seq = 0;
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

@@ -33,9 +33,9 @@ const pinsService = await import('../../src/services/pins.js');
 const { HttpError } = await import('../../src/middleware/errors.js');
 
 const people = {};
+
 // A signed-in staff member with their CSRF token and the { id, roles } user object the
 // services take as the actor.
-
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
