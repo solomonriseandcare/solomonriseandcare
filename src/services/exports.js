@@ -392,10 +392,13 @@ const SPECS = Object.freeze({
           conn.raw(`(select count(*)::int from field_reports fr where fr.project_id = p.id and fr.status = 'pending_review') as waiting`),
           conn.raw(`(select max(fr.visit_date)::text from field_reports fr where fr.project_id = p.id and fr.status = 'approved') as last_update`),
           // Each indicator's approved result, by its own rule: sum, max, or the latest value.
+          // A summed percentage is averaged (one decimal), never added, by the same unit test
+          // as v_public_results and Data → Indicators (indicator-readings.js), so the file
+          // never shows 170% where the screens show 85%.
           conn.raw(`(select jsonb_object_agg(x.metric_id::text, x.total) from (
               select v.metric_definition_id as metric_id,
                      case md.aggregation
-                       when 'sum' then sum(v.value)
+                       when 'sum' then case when lower(btrim(md.unit)) in ('percent', '%') then trim_scale(round(avg(v.value), 1)) else sum(v.value) end
                        when 'max' then max(v.value)
                        else (array_agg(v.value order by fr.visit_date desc, fr.received_at desc))[1]
                      end as total
@@ -403,7 +406,7 @@ const SPECS = Object.freeze({
                 join field_reports fr on fr.id = v.report_id and fr.status = 'approved'
                 join metric_definitions md on md.id = v.metric_definition_id
                where fr.project_id = p.id
-               group by v.metric_definition_id, md.aggregation) x) as metric_totals`),
+               group by v.metric_definition_id, md.aggregation, md.unit) x) as metric_totals`),
         )
         .orderBy([{ column: 'p.name' }, { column: 'p.id' }]),
     columns: ({ metrics, progress }) => [
