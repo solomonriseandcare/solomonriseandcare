@@ -545,7 +545,8 @@ router.get('/board/applications/:id', canView, async (req, res, next) => {
 
 /**
  * One POST on the application page: run it, flash its message and return to the part
- * of the page that changed, or redraw the page with the form's problem.
+ * of the page that changed, or redraw the page with the form's problem (a 409, the
+ * state having changed, with the reason in the page's error status line instead).
  */
 function applicationAction(form, action, { anchor } = {}) {
   return async (req, res, next) => {
@@ -559,6 +560,16 @@ function applicationAction(form, action, { anchor } = {}) {
     } catch (err) {
       const errors = formErrors(err);
       if (!errors) throw err;
+      // A 409 means the state changed under the form (another admin decided, released
+      // the funds, reviewed the report): the page is redrawn as it is now, and that form
+      // is usually no longer drawn, so its own notice would never show. The reason goes
+      // in the page's error status line instead (an alert, announced), as an error
+      // flash that renderPage shows on this response and clears (sweep F6). Nothing
+      // typed is worth keeping after a state change.
+      if (err instanceof HttpError && err.status === 409) {
+        flash(req, 'error', err.message);
+        return renderApplication(req, res, req.params.id, null, 409);
+      }
       return renderApplication(req, res, req.params.id, { form: formName, errors, values: req.body ?? {} }, err instanceof HttpError ? err.status : 422);
     }
   };

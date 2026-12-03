@@ -40,7 +40,9 @@
 
 <%#
   The team and how to reach them. The lead contact's address is shown to staff here
-  only; the CRM record link needs crm.view. A submission's work link was checked as
+  only, and a contact whose address was removed in Contacts (FA-5) gets a sentence
+  instead of an empty, nameless mailto: link (sweep F7); the CRM record link needs
+  crm.view. A submission's work link was checked as
   http(s) when it was sent (and the schema CHECK refuses anything else), so it can't
   be a javascript: link; rel="noopener noreferrer" keeps the other site from reaching
   back.
@@ -53,7 +55,7 @@
     <dt>University</dt><dd><%= app.universityName %></dd>
     <dt>Program</dt><dd><%= app.program %></dd>
     <dt>Faculty advisor</dt><dd><%= app.facultyAdvisor || 'None given' %></dd>
-    <dt>Lead contact</dt><dd><%= app.contact.name %><% if (app.contact.role) { %>, <%= app.contact.role %><% } %><br><a href="mailto:<%= app.contact.email %>"><%= app.contact.email %></a></dd>
+    <dt>Lead contact</dt><dd><%= app.contact.name %><% if (app.contact.role) { %>, <%= app.contact.role %><% } %><br><% if (app.contact.email) { %><a href="mailto:<%= app.contact.email %>"><%= app.contact.email %></a><% } else { %>No email address on file. <span class="field__help">Add one under Inquiries → Contacts, or the team can’t be emailed.</span><% } %></dd>
     <dt>In the CRM</dt>
     <dd><% if (canSeeCrm) { %><a href="/admin/inquiries/contacts/<%= app.recordId %>" data-crm-record><%= app.recordName %></a><% } else { %><%= app.recordName %><% } %><br><span class="field__help">Replies, calls and notes with this team are kept on its contact in Inquiries.</span></dd>
     <% if (app.isSubmission) { %>

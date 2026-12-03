@@ -287,3 +287,46 @@ describe('F5: a report review and a team’s re-post at the same moment', () => 
     assert.equal((await db('milestones').where({ id: m.id }).first('status')).status, 'approved');
   });
 });
+
+// ---------------------------------------------------------------------------------
+
+describe('F6: a refused post whose form is no longer drawn says why', () => {
+  test('cancelling a milestone whose funds were released: 409 with the reason in an alert', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id, { status: 'approved' });
+    const [m] = await db('milestones')
+      .insert({ application_id: app.id, seq: 1, title: 'Paid one', due_date: '2027-01-01', amount_usd: 10, status: 'funds_released', released_at: db.fn.now(), release_reference: 'TT-1' })
+      .returning('id');
+    const res = await form(admin, `/admin/board/applications/${app.id}/milestones/${m.id}/cancel`, {}).expect(409);
+    assert.match(res.text, /role="alert"[^>]*>\s*<div class="toast toast--error"[^>]*>\s*<p class="toast__text">The funds for this milestone were released, so it can’t be cancelled\.<\/p>/);
+    assert.equal((await db('milestones').where({ id: m.id }).first('status')).status, 'funds_released');
+  });
+
+  test('a second decision: 409 with the reason in an alert', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+    const res = await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'decline', note: 'Changed my mind.' }).expect(409);
+    assert.match(res.text, /class="toast__text">A decision has already been made on this application/);
+    // The message is shown once, on this page only.
+    const next = await page(admin, `/admin/board/applications/${app.id}`).expect(200);
+    assert.doesNotMatch(next.text, /A decision has already been made on this application/);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('F7: a lead contact with no email address', () => {
+  test('no empty mailto: link; the page says the address is missing', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await db('crm_contacts').where({ id: app.contactId }).update({ email: null });
+    const res = await page(admin, `/admin/board/applications/${app.id}`).expect(200);
+    assert.doesNotMatch(res.text, /href="mailto:"/);
+    assert.match(res.text, /No email address on file/);
+    // With an address the link is there as before.
+    await db('crm_contacts').where({ id: app.contactId }).update({ email: app.email });
+    const withAddress = await page(admin, `/admin/board/applications/${app.id}`).expect(200);
+    assert.match(withAddress.text, new RegExp(`<a href="mailto:${app.email}">${app.email}</a>`));
+  });
+});
