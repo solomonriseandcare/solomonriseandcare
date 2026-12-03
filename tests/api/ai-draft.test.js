@@ -267,7 +267,7 @@ describe('words for the admin', () => {
   });
 });
 
-// Late review (fp/email-report findings 4, 5, 16, 17, 20): the number check can't be
+// Late review (late-findings-email-report.json, in its order: 4, 5, 16, 17, 19): the number check can't be
 // talked round by "Month N" counts, separated years, other scripts' digits, fractions or
 // Roman numerals; a real project name with a number may be quoted; a goal's target date
 // is not an as-of date; names in story text and token look-alikes never reach Claude.

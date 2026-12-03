@@ -350,7 +350,7 @@ describe('a capped send, a sending cap, mail not ready and a crash', () => {
   });
 });
 
-// Late review (fp/email-report findings 1, 2, 3, 6, 8, 15, 18, 21): the news switch and
+// Late review (late-findings-email-report.json, in its order: 1, 2, 3, 6, 8, 15, 18, 20): the news switch and
 // Stop end a send within one email; one address over its own cap does not hold up the
 // rest; an address sendEmail would refuse is never tried; the greeting is neutral for a
 // name typed into the website's form; the preview line is the email's preheader; the
