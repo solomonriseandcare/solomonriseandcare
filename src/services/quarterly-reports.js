@@ -39,7 +39,7 @@ import { collectFacts, forAi } from './public-safe.js';
 import { getSetting } from './settings.js';
 import { staffToday } from './due-state.js';
 import { MADE_BY_ITS_FIRST_INQUIRY } from './crm-model.js';
-import { digestParts, renderEmail, sendEmail } from './email.js';
+import { digestParts, isReservedAddress, renderEmail, sendEmail } from './email.js';
 import { QUARTERLY_TEST_PREFIX_KEY } from '../content/pages/emails.js';
 import {
   AI_MODEL,
@@ -521,8 +521,6 @@ export async function latestAiRequest(reportId) {
 // ---------------------------------------------------------------------------------
 // Recipients
 
-// Reserved example domains (RFC 2606/6761) can never receive mail (as in email.js).
-const RESERVED = /@(?:[^@]+\.)?(?:example\.(?:com|org|net)|[^@]*\.(?:example|test|invalid|localhost))$/i;
 const SPAM_ONLY = `(coalesce(${MADE_BY_ITS_FIRST_INQUIRY}, false) and not exists (select 1 from inquiries g where g.record_id = r.id and not g.is_spam))`;
 const EMAIL_HASH_SQL = "encode(sha256(convert_to(lower(btrim(c.email::text)), 'UTF8')), 'hex')";
 
@@ -550,7 +548,7 @@ export async function listRecipients(conn = db) {
     )
     .orderByRaw('lower(c.email::text), c.id')
     .select(conn.raw('distinct on (lower(c.email::text)) c.id, c.email::text as email, c.name'));
-  return rows.filter((r) => !RESERVED.test(r.email)).map((r) => ({ contactId: Number(r.id), email: r.email, name: r.name }));
+  return rows.filter((r) => !isReservedAddress(r.email)).map((r) => ({ contactId: Number(r.id), email: r.email, name: r.name }));
 }
 
 /**

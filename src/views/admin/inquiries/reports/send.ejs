@@ -4,7 +4,6 @@
   exact number of people and can cap this send (the rest get it with a later Send).
   Locals: tabs, report, numbers {total, done, remaining, failed}, blockers, errors, cap, base.
 %>
-<link rel="stylesheet" href="<%= asset('/css/admin-reports.css') %>">
 <%- include('../_header', { tabs }) %>
 <section class="card inq-form-card qr-confirm" aria-labelledby="qr-confirm-title">
   <p class="inq-back"><a class="page-header__back" href="<%= base %>/<%= report.id %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg><%= report.title %></a></p>

@@ -4,7 +4,6 @@
   the example Q4 2026 draft (src/services/quarterly-reports.js ensureExampleReport).
   Locals: tabs, reports, quarters, errors, values, fmt.
 %><% const tone = { draft: '', drafting: ' badge--waiting', sending: ' badge--waiting', sent: ' badge--ok', cancelled: ' badge--off' }; %>
-<link rel="stylesheet" href="<%= asset('/css/admin-reports.css') %>">
 <%- include('../_header', { tabs }) %>
 
 <div class="qr-layout qr-layout--list">

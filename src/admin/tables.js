@@ -1868,8 +1868,7 @@ T.push({
   about: 'The quarterly reports emailed to people who asked for news, and how each send went.',
   key: ['id'],
   title: ['title'],
-  // href: /admin/inquiries/reports once email/report adds the screen (integration).
-  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries' },
+  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries/reports' },
   actions: { create: REPORTS_ELSEWHERE, update: REPORTS_ELSEWHERE, delete: REPORTS_ELSEWHERE },
   columns: [
     idKey(),
@@ -1908,8 +1907,7 @@ T.push({
   about: 'Every request to draft a quarterly report with AI: when, by whom, the result and the tokens used. Never the text.',
   key: ['id'],
   title: ['purpose', 'created_at'],
-  // href: /admin/inquiries/reports once email/report adds the screen (integration).
-  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries' },
+  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries/reports' },
   actions: { create: AI_ELSEWHERE, update: AI_ELSEWHERE, delete: AI_ELSEWHERE },
   columns: [
     idKey(),

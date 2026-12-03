@@ -709,14 +709,6 @@ export const HISTORIC_ACTIONS = Object.freeze(new Set(['crm.merge']));
 export const PLANNED_ACTIONS = Object.freeze(
   new Set([
     'auth.unlock',
-    'project.follow',
-    'project.unfollow',
-    'crm.news_consent',
-    'email.unsubscribe',
-    'quarterly_report.create',
-    'quarterly_report.ai_draft',
-    'quarterly_report.test_send',
-    'quarterly_report.send',
     'share.flyer_save',
     'document.reorder',
   ]),
