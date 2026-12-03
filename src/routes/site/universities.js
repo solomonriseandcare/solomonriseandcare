@@ -25,6 +25,14 @@
 // for a request that was always going to be refused (harden note F2). At most a few
 // public uploads are held in memory at once, per instance; the rest wait their turn.
 
+// Loaded by app.js with the other public site routers (src/routes/site). Visitors are not
+// signed in: CSRF uses the visitor token (an HttpOnly cookie plus its HMAC in the form),
+// and for the two multipart forms the token rides in the action address
+// (?_csrf=…), because the CSRF check runs before multer has read the body.
+//
+// Rate limits (middleware/rateLimits.js): applicationBeforeUpload and applicationPerEmail
+// (the application form), portalPost (20 an hour per IP, 10 per link, for reports) and
+// portalLink (3 an hour per IP and per email, for "Email me a new link").
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -60,6 +68,8 @@ const router = Router();
 // Answers sent back for fixing are kept this long at most (as on the inquiry form).
 const STICKY_MS = 30 * 60 * 1000;
 
+// Wait for the session to be written before redirecting, so the next page finds the
+// answers that were sent back.
 const saveSession = (req) => new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
 
 /** Take what a send-back left for this page, once; drop it when stale or for another page. */
@@ -150,6 +160,8 @@ function privatePage(res) {
  * (§2.6), and the state is stored only for US universities.
  */
 export const APPLY_FIELDS = Object.freeze([
+  // 'closed' and 'changed' are not boxes: they are the form-level messages for a problem
+  // that stopped taking applications, or changed kind, while the team was filling it in.
   'closed',
   'changed',
   'name',
@@ -171,11 +183,15 @@ export const APPLY_FIELDS = Object.freeze([
   'consent',
 ]);
 
+// Zod helpers for the posted form (every value is a string). text: trimmed, capped.
+// ticked: a checkbox. longText: a textarea, CRLF turned into one newline first.
 const text = (max) => z.preprocess((v) => (v == null ? '' : typeof v === 'string' ? v.trim() : v), z.string().max(max));
 const ticked = z.preprocess((v) => v === '1' || v === 'on' || v === 'yes' || v === 'true', z.boolean());
 // A textarea posts line breaks as CRLF while the browser counts each as one character.
 const longText = (max) => z.preprocess((v) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : v ?? ''), z.string().max(max));
 
+// A dollar amount with up to two decimals (numeric(12,2)), and a 'YYYY-MM-DD' day that
+// really exists on the calendar.
 const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isRealDay = (s) => DAY.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
@@ -213,6 +229,8 @@ const applySchema = (kind) => z
   })
   .superRefine((v, ctx) => {
     const apply = kind === 'application';
+    // Each problem is recorded by field name only; applyErrorsFrom turns it into the name of
+    // a CMS message (Website → Forms), so every word the applicant reads is the owner's.
     const issue = (field) => ctx.addIssue({ code: 'custom', path: [field], message: field });
     for (const field of ['name', 'team_name', 'university', 'program', 'proposal_summary']) if (!v[field]) issue(field);
     if (!z.email().safeParse(v.email).success) issue('email');
@@ -240,6 +258,7 @@ function applyErrorsFrom(error) {
   return out;
 }
 
+// The messages in page order, so the error list at the top follows the form.
 const inOrder = (errors) => Object.fromEntries(APPLY_FIELDS.filter((f) => errors[f]).map((f) => [f, errors[f]]));
 
 /** The applicant's own answers to put back, trimmed to size (never the file). */
@@ -271,6 +290,10 @@ async function problemOf(req) {
   return problem;
 }
 
+// GET /get-involved/universities/apply/:slug: one problem's page with its form. Open and
+// closed problems have a page (a closed one says it is not taking applications and loads
+// no script); drafts, archived and unknown slugs are a 404. A form that was sent back
+// shows its messages and answers once (takeSticky).
 router.get(`${APPLY_PATH}/:slug`, async (req, res) => {
   const problem = await problemOf(req);
   const sticky = takeSticky(req, 'applyForm', (k) => k.slug === problem.slug);
@@ -307,6 +330,11 @@ async function acceptingProblem(req, res, next) {
   return next();
 }
 
+// POST /get-involved/universities/apply/:slug (multipart): the application itself.
+// Order matters: the problem must accept applications, then the per-IP limits, then
+// multer reads the upload (at most 10 MB, in memory), then the per-email limit, then the
+// checks below. Every refusal is a 303 back to the form with the answers kept (never
+// the file); success is a 303 to the Universities page with the CMS thank-you.
 router.post(`${APPLY_PATH}/:slug`, acceptingProblem, applicationBeforeUpload, applyUpload, applicationPerEmail, async (req, res) => {
   const { problem } = res.locals;
   const body = req.body ?? {};
@@ -351,6 +379,11 @@ router.post(`${APPLY_PATH}/:slug`, acceptingProblem, applicationBeforeUpload, ap
   }
 
   const v = parsed.data;
+  // §15's spam rules that need only this post (services/spam.js spamCheck): the hidden
+  // honeypot box filled in, a missing, altered, expired or too-fast render stamp (sent
+  // within 3 seconds of the page being drawn), a link in the name, or too many links in
+  // the proposal. A spam reason does not refuse the post: the service records it as a
+  // flagged inquiry and the visitor sees the same thank-you, so a script learns nothing.
   const spamReason = spamCheck({
     honeypot: body[SPAM_RULES.honeypotField],
     timestamp: body[SPAM_RULES.timestampField],
@@ -401,6 +434,10 @@ router.post(`${APPLY_PATH}/:slug`, acceptingProblem, applicationBeforeUpload, ap
 
 const REPORT_FIELDS = Object.freeze(['not_open', 'body', 'files']);
 
+// GET /get-involved/universities/my/:token: the applicant's private page. Never cached
+// or indexed (privatePage). A link that is unknown, replaced or expired gets one 410 page
+// with "Email me a new link"; a working one shows the application, its decision note,
+// milestones and report forms.
 router.get(`${PORTAL_PATH}/:token`, async (req, res) => {
   privatePage(res);
   const { cms } = res.locals;
@@ -450,6 +487,7 @@ async function workingLink(req, res, next) {
   return next();
 }
 
+// The milestone id from the address: a positive whole number, or 404.
 const milestoneParam = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
 /**
@@ -466,6 +504,11 @@ async function reportUploadIfOpen(req, res, next) {
   return (state.open ? reportUpload : reportFieldsOnly)(req, res, next);
 }
 
+// POST …/my/:token/milestones/:milestoneId/report (multipart): a progress report. Order:
+// the rate limits, a working link, the milestone belongs to this application and takes
+// a report now (else the files are skipped unread), then the checks below and
+// portal.submitProgressReport. Every answer is a 303 back to the milestone on the
+// private page.
 router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, portalPost, workingLink, reportUploadIfOpen, async (req, res) => {
   const milestoneId = milestoneParam.safeParse(req.params.milestoneId);
   if (!milestoneId.success) throw new HttpError(404, 'not_found', 'That milestone is not part of this application.');
@@ -478,6 +521,8 @@ router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, portalPost, 
   if (req.uploadError === 'LIMIT_FILE_SIZE') errors.files = 'file_size';
   else if (req.uploadError) errors.files = 'files_count';
   else {
+    // The same upload checks the service repeats (type by magic bytes, size, no EXIF or other
+    // hidden metadata), done here first so the answer is a message under the file box.
     for (const f of files) {
       try {
         validateUpload(f.buffer, { allowed: REPORT_LIMITS.types, maxBytes: REPORT_LIMITS.fileBytes, label: 'file' });
@@ -512,8 +557,13 @@ router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, portalPost, 
   return res.redirect(303, `${page}#milestone-${milestoneId.data}`);
 });
 
+// The address typed into "Email me a new link": trimmed, at most 254 characters, an
+// email's shape.
 const emailSchema = z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().max(254).pipe(z.email()));
 
+// POST …/my/:token/new-link: "Email me a new link". Rate limited (portalLink). A badly
+// typed address comes back to the form; otherwise the answer is always the same flash
+// and the same redirect, whatever matched (see requestNewLink).
 router.post(`${PORTAL_PATH}/:token/new-link`, portalLink, async (req, res) => {
   privatePage(res);
   const email = emailSchema.safeParse(req.body?.email);

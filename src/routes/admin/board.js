@@ -22,6 +22,15 @@
 // Removing a criterion and cancelling a milestone have their own confirmation pages
 // (§9.1 "every destructive action asks for confirmation").
 
+// Mounted under /admin by app.js, which loads every router in src/routes/admin (so every
+// path below starts /admin/board), behind the staff sign-in, the admin-site role check
+// and the CSRF check app.js puts in front of them. Each handler is async: Express 5 sends a
+// thrown error (an HttpError from a service, a 404) to the error page, so only form
+// problems are caught here.
+//
+// Tables: none directly. Everything goes through services/board.js (and
+// services/projects.js for "Or create one"), which reads and writes the board tables and
+// the audit log.
 import { Router } from 'express';
 import { ZodError } from 'zod';
 import config from '../../config.js';
@@ -74,6 +83,8 @@ import {
 import { dateTimeFormat } from '../../admin/format.js';
 import { bulkBarLocals, bulkList, bulkRequest, bulkSummary, finishBulk, freshCodeOk, needsFreshCode, runBulk, safeBulkBack } from '../../admin/bulk.js';
 
+// The three gates (middleware/auth.js requireCan): 403 for anyone without the capability.
+// All three are admins' alone today (D4), but each route asks for the one it needs.
 const router = Router();
 const canView = requireCan('board.view');
 const canScore = requireCan('board.score');
@@ -82,10 +93,18 @@ const canManage = requireCan('board.manage');
 // ---------------------------------------------------------------------------------
 // Helpers
 
+/**
+ * Render a view from src/views/admin/board inside the admin layout (sidebar, header,
+ * flash). renderPage adds the shared locals (csrfToken, asset(), the CMS helpers).
+ */
 function render(res, view, locals) {
   return res.renderPage(`admin/board/${view}`, locals, { layout: 'admin' });
 }
 
+/**
+ * A one-time message shown at the top of the next page (the session's flash), after a
+ * 303 redirect: success, info or error.
+ */
 function flash(req, type, message) {
   req.session.flash = { type, message };
 }
@@ -126,6 +145,7 @@ async function formatter() {
   };
 }
 
+// "1 score", "3 scores".
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What happened to an email to the team, for the flash after a decision or review. */
@@ -142,6 +162,8 @@ function emailSentence(email) {
 // ---------------------------------------------------------------------------------
 // Open problems and their rubrics
 
+// The badge colour for each application status in a problem's list, and the words for
+// "your review" in its Status column.
 const APPLICATION_TONE = { submitted: 'badge--new', under_review: 'badge--waiting', approved: 'badge--ok', completed: 'badge--ok', declined: 'badge--off', withdrawn: 'badge--off' };
 const MY_REVIEW_TEXT = { none: 'Not started', draft: 'Draft saved', submitted: 'Submitted', conflict: 'Conflict of interest' };
 
@@ -202,6 +224,10 @@ function unarchivedAsDrafts(n = 0) {
 const archivedView = (req) => req.query?.show === 'archived';
 const problemsHref = (archived) => (archived ? '/admin/board/problems?show=archived' : '/admin/board/problems');
 
+// GET /admin/board/problems (board.view): the board's home. Lists the problems in use, or
+// the Archived ones with ?show=archived, with the waiting line (applications and
+// progress reports waiting for this person) and the money totals. Four reads at once;
+// for admins in the Archived view, a fifth says what each Unarchive brings back.
 router.get('/board/problems', canView, async (req, res) => {
   const archived = archivedView(req);
   const [all, fmt, waiting, totals] = await Promise.all([listProblems(), formatter(), waitingCounts(req.user), boardTotals()]);
@@ -266,9 +292,15 @@ router.post('/board/problems/bulk', canView, bulkRequest('problems'), async (req
   return res.redirect(303, req.bulk.back);
 });
 
+// POST /admin/board/problems/:id/status (board.manage): a row's Publish, Close, Reopen,
+// Archive or Unarchive button. Body: status (or 'unarchive') and back (the view to return
+// to). Audited by the service. A refusal (no criterion, no dates, already decided) comes
+// back as an error flash on the list; a 404 or a 500 goes to the error page.
 router.post('/board/problems/:id/status', canManage, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   // Back to the view the button was pressed in (Open problems or Archived), never elsewhere.
+  // Only the list's own addresses are accepted as `back`, so the field can't be used to
+  // redirect somewhere else (open redirect).
   const back = safeBulkBack(req.body?.back, bulkList('problems'));
   try {
     if (req.body?.status === UNARCHIVE) {
@@ -325,8 +357,12 @@ const problemValues = (p) => ({
   status: p.status,
 });
 
+// GET /admin/board/problems/new (board.manage): the empty problem form, Draft ticked.
 router.get('/board/problems/new', canManage, (req, res) => renderProblemForm(req, res, { values: { status: 'draft' } }));
 
+// POST /admin/board/problems (board.manage): create a problem, then go to its page's
+// scoring guide, since it needs a criterion before it can open. A refused form comes back
+// with 422, the messages next to the boxes and what was typed kept.
 router.post('/board/problems', canManage, async (req, res) => {
   try {
     const id = await createProblem(req.body, { req });
@@ -339,12 +375,17 @@ router.post('/board/problems', canManage, async (req, res) => {
   }
 });
 
+// GET /admin/board/problems/:id (board.view): one problem with its applications, its
+// form (admins) and its scoring guide. A non-numeric :id falls through to the next route
+// (next()), so /board/problems/new is never read as an id.
 router.get('/board/problems/:id', canView, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const problem = await getProblem(req.params.id);
   return renderProblemForm(req, res, { problem, values: problemValues(problem) });
 });
 
+// POST /admin/board/problems/:id (board.manage): save the problem form. A refusal keeps
+// the typed values and answers with the service's status (409, 422) or 422.
 router.post('/board/problems/:id', canManage, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   try {
@@ -381,6 +422,8 @@ function criterionAction(form, action) {
   };
 }
 
+// The rubric's four forms (board.manage), each through criterionAction: add a criterion,
+// change one, move one up or down, and remove one (after its confirmation page).
 router.post(
   '/board/problems/:id/criteria',
   canManage,
@@ -417,6 +460,9 @@ router.post(
   ),
 );
 
+// GET …/criteria/:cid/remove (board.manage): the confirmation page (§9.1). A criterion
+// reviewers already scored can't be removed; the page then explains why and offers only
+// Back.
 router.get('/board/problems/:id/criteria/:cid/remove', canManage, async (req, res, next) => {
   if (!isId(req.params.id) || !isId(req.params.cid)) return next();
   const { criterion, blocked } = await criterionRemoval(req.params.id, req.params.cid);
@@ -464,6 +510,7 @@ async function renderApplication(req, res, id, problem = null, status = 200) {
   const user = req.user;
   const [app, fmt] = await Promise.all([getApplication(id, { user }), formatter()]);
   const manage = can(user, 'board.manage');
+  // The project list is only read when the Project form will be drawn (admins, funded team).
   const projects = manage && app.funded ? await projectChoices({ currentId: app.projectId }) : [];
   res.status(status);
   return render(res, 'application', {
@@ -490,6 +537,7 @@ async function renderApplication(req, res, id, problem = null, status = 200) {
   });
 }
 
+// GET /admin/board/applications/:id (board.view): one application's page.
 router.get('/board/applications/:id', canView, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   return renderApplication(req, res, req.params.id);
@@ -516,6 +564,9 @@ function applicationAction(form, action, { anchor } = {}) {
   };
 }
 
+// The application page's forms. Each names its form (so a refusal redraws that form's
+// messages) and the part of the page to return to.
+// POST …/review (board.score): save or submit this person's review.
 router.post(
   '/board/applications/:id/review',
   canScore,
@@ -530,6 +581,8 @@ router.post(
   ),
 );
 
+// POST …/conflict (board.score): tick or untick the conflict-of-interest box. An unticked
+// checkbox sends nothing, so a missing `conflict` means "withdraw".
 router.post(
   '/board/applications/:id/conflict',
   canScore,
@@ -549,6 +602,8 @@ router.post(
   ),
 );
 
+// POST …/decision (board.manage): Approve or Decline, once; the team is emailed. The flash
+// says what happened to the email (emailSentence).
 router.post(
   '/board/applications/:id/decision',
   canManage,
@@ -562,6 +617,8 @@ router.post(
   ),
 );
 
+// POST …/publish (board.manage): show or hide the team among the funded teams on the
+// public Universities page.
 router.post(
   '/board/applications/:id/publish',
   canManage,
@@ -576,6 +633,8 @@ router.post(
   ),
 );
 
+// POST …/project (board.manage): link the funded team to a live project, or remove the
+// link with an empty choice.
 router.post(
   '/board/applications/:id/project',
   canManage,
@@ -590,6 +649,7 @@ router.post(
   ),
 );
 
+// POST …/complete (board.manage): approved → completed, once no milestone is open.
 router.post(
   '/board/applications/:id/complete',
   canManage,
@@ -605,6 +665,10 @@ router.post(
 
 // --- A new project for the team (§9.10 "or create one")
 
+/**
+ * The "new project for this team" form, with the project types and provinces to choose
+ * from (projects.referenceLists).
+ */
 async function renderNewProject(req, res, app, values, errors = {}, status = 200) {
   const lists = await referenceLists();
   res.status(status);
@@ -618,6 +682,8 @@ async function renderNewProject(req, res, app, values, errors = {}, status = 200
   });
 }
 
+// What the new-project form starts with: a name made from the team and the problem, and
+// the team's proposed dates.
 const projectStarter = (app) => ({
   name: `${app.teamName}: ${app.problem.title}`.slice(0, 120),
   projectTypeId: '',
@@ -628,8 +694,11 @@ const projectStarter = (app) => ({
   endDate: app.proposedEnd ?? '',
 });
 
+// Adding a project needs both capabilities: the board's own and the Projects one.
 const canCreateProject = [canManage, requireCan('projects.edit')];
 
+// GET …/new-project: the form. Only a funded team (409 otherwise); a team already linked
+// goes back to its Project section instead.
 router.get('/board/applications/:id/new-project', canCreateProject, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const app = await getApplication(req.params.id, { user: req.user });
@@ -638,6 +707,8 @@ router.get('/board/applications/:id/new-project', canCreateProject, async (req, 
   return renderNewProject(req, res, app, projectStarter(app));
 });
 
+// POST …/new-project: create the project (projects.createProject: planned, unpublished,
+// with its check-in plan) and link it. A refused form comes back with what was typed.
 router.post('/board/applications/:id/new-project', canCreateProject, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   try {
@@ -654,6 +725,8 @@ router.post('/board/applications/:id/new-project', canCreateProject, async (req,
 
 // --- Milestones
 
+// POST …/milestones (board.manage): add a milestone to an approved application. One due
+// within 14 days is Report due at once and the team is emailed; the flash says so.
 router.post(
   '/board/applications/:id/milestones',
   canManage,
@@ -669,6 +742,9 @@ router.post(
   ),
 );
 
+/**
+ * The milestone's edit form, with the application for its header.
+ */
 async function renderMilestone(req, res, milestone, values, errors = {}, status = 200) {
   res.status(status);
   const app = await getApplication(milestone.applicationId, { user: req.user });
@@ -682,6 +758,9 @@ async function renderMilestone(req, res, milestone, values, errors = {}, status 
   });
 }
 
+// GET …/milestones/:mid/edit (board.manage): the edit form. getMilestone checks the
+// milestone belongs to the application in the address (404 otherwise). One the team has
+// already reported on goes back with an error flash.
 router.get('/board/applications/:id/milestones/:mid/edit', canManage, async (req, res, next) => {
   if (!isId(req.params.id) || !isId(req.params.mid)) return next();
   const m = await getMilestone(req.params.id, req.params.mid);
@@ -692,6 +771,7 @@ router.get('/board/applications/:id/milestones/:mid/edit', canManage, async (req
   return renderMilestone(req, res, m, { title: m.title, description: m.description ?? '', dueOn: m.dueOn, amountUsd: String(Number(m.amountUsd)) });
 });
 
+// POST …/milestones/:mid (board.manage): save the edit form.
 router.post('/board/applications/:id/milestones/:mid', canManage, async (req, res, next) => {
   if (!isId(req.params.id) || !isId(req.params.mid)) return next();
   const m = await getMilestone(req.params.id, req.params.mid);
@@ -706,6 +786,8 @@ router.post('/board/applications/:id/milestones/:mid', canManage, async (req, re
   }
 });
 
+// GET …/milestones/:mid/cancel (board.manage): the confirmation page, with an optional
+// reason that goes into the audit row. A final milestone gets an explanation instead.
 router.get('/board/applications/:id/milestones/:mid/cancel', canManage, async (req, res, next) => {
   if (!isId(req.params.id) || !isId(req.params.mid)) return next();
   const m = await getMilestone(req.params.id, req.params.mid);
@@ -732,6 +814,8 @@ router.get('/board/applications/:id/milestones/:mid/cancel', canManage, async (r
   });
 });
 
+// POST …/milestones/:mid/cancel (board.manage). getMilestone first, so the milestone must
+// belong to the application in the address.
 router.post(
   '/board/applications/:id/milestones/:mid/cancel',
   canManage,
@@ -746,6 +830,8 @@ router.post(
   ),
 );
 
+// POST …/milestones/:mid/release (board.manage): record the day and reference of a
+// payment made outside the app (§2.4: no money moves here).
 router.post(
   '/board/applications/:id/milestones/:mid/release',
   canManage,
@@ -762,6 +848,9 @@ router.post(
 
 // --- Progress reports
 
+// POST …/reports/:rid/review (board.manage): Accept the progress report or Request
+// changes; the team is emailed. The report must belong to the application in the address,
+// or 404, so one team's page can't be used to review another team's report.
 router.post(
   '/board/applications/:id/reports/:rid/review',
   canManage,
