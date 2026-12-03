@@ -5,7 +5,11 @@
 // `hooks` is filled by app.js (navigation, redraw, sync), so the screen modules can
 // call back into the shell without importing it.
 
-import { S, getAll, meta } from './idb.js';
+import { S, tx, getAll, meta } from './idb.js';
+// Page only, never imported by sync.js: a module added to the service worker's import
+// graph stopped Chromium from starting the updated worker ("ServiceWorker cannot be
+// started"), so the worker's graph stays sw.js → sync.js → idb.js, version.js.
+import { placesExpired, hasPlace, withoutPlace, withoutMapKey } from './places.js';
 import { outboxFor, queueSummary } from './sync.js';
 import { mergeEntries, initialsOf } from './entries.js';
 import { localCoverage, todoItems } from './todo.js';
@@ -43,7 +47,10 @@ export const state = {
   storage: 'ok',
   gps: { status: 'idle' },
   search: '',
-  mineFilter: 'all',
+  /** Your entries: which of the three groups are open (meta mineOpen; all on first use). */
+  mineOpen: { fix: true, waiting: true, approved: true },
+  /** When a 30-day wipe took the exact places off this phone (wipeStalePlaces, below). */
+  placesWiped: null,
 };
 
 /** Callbacks app.js provides: go(hash), back(), render(), reload(), syncNow(), signOut(). */
@@ -88,7 +95,7 @@ export function derive() {
 }
 
 export async function load() {
-  const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncAt', 'lastSyncedAt', 'nextRetryAt', 'lastHelpPhone']);
+  const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncAt', 'lastSyncedAt', 'nextRetryAt', 'lastHelpPhone', 'mineOpen', 'placesWiped']);
   state.user = m.user ?? null;
   state.authState = m.authState ?? 'ok';
   // No stored bootstrap (signed out, a session the server ended): forget the one in
@@ -100,6 +107,8 @@ export async function load() {
   state.lastSyncedAt = m.lastSyncedAt ?? 0;
   state.nextRetryAt = m.nextRetryAt ?? 0;
   state.lastHelpPhone = m.lastHelpPhone ?? null;
+  state.placesWiped = m.placesWiped ?? null;
+  if (m.mineOpen && typeof m.mineOpen === 'object') state.mineOpen = { ...state.mineOpen, ...m.mineOpen };
   if (!state.user) {
     Object.assign(state, { projects: [], serverEntries: [], history: [], drafts: [], outbox: { reports: [], photos: [], help: [] }, entries: [], todo: [] });
     state.summary = await queueSummary(null);
@@ -121,4 +130,34 @@ export async function load() {
   state.outbox = outbox;
   state.summary = summary;
   derive();
+}
+
+/**
+ * A phone that has not synced for 30 days (places.js): the projects' exact points and
+ * addresses and the satellite map key leave IndexedDB on the next open; the outboxes,
+ * drafts and everything else stay, and meta placesWiped makes the Projects home say so
+ * in one line until the next download brings them back (applyBootstrap).
+ * @param {number} [now] ms
+ * @returns {Promise<boolean>} true when something was wiped
+ */
+export async function wipeStalePlaces(now = Date.now()) {
+  const m = await meta.getMany(['lastSyncedAt', 'lastSyncAt', 'bootstrap']);
+  if (!placesExpired(m, now)) return false;
+  let wiped = false;
+  await tx([S.projects, S.meta], 'readwrite', (s) => {
+    const all = s[S.projects].getAll();
+    all.onsuccess = () => {
+      for (const p of all.result) {
+        if (!hasPlace(p)) continue;
+        s[S.projects].put(withoutPlace(p));
+        wiped = true;
+      }
+    };
+    if (m.bootstrap?.settings?.mapTiles) {
+      s[S.meta].put(withoutMapKey(m.bootstrap), 'bootstrap');
+      wiped = true;
+    }
+  });
+  if (wiped) await meta.set('placesWiped', now);
+  return wiped;
 }
