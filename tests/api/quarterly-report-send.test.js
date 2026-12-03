@@ -10,6 +10,17 @@
 //   - a cap on this send, continued by a later Send without loss or duplicates;
 //   - a hit sending cap or "mail not ready" stops the loop with nothing lost, and the
 //     5-minute job carries on; a crash mid-send resumes without sending anyone twice.
+//
+// Set-up: createTestApp with the demo seed (so the CRM has records), one signed-in admin
+// (signedInCookie) and the CSRF token read from the Reports page. The mail goes nowhere
+// real: EMAIL_MODE is log in tests, so every "sent" email is a row in email_log, and
+// the tests count those rows. qr.setDeliverForTests swaps in a fake delivery to stage a
+// cap, a held queue, a failure or a thrown error; real(msg) is the normal path.
+// setSendIntervalForTests(0) removes the pause between emails so a send finishes at
+// once, and settleBackgroundForTests waits for the background loop the POST starts.
+// The recipient list is built in before(): three people who should get the report
+// (one of them an organisation with extra addresses) and six who must not (no opt-in,
+// example, reserved domain, spam-only, news suppressed, all suppressed).
 
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,12 +40,16 @@ let admin;
 let csrf;
 let seq = 0;
 
+// Writes a setting row and clears the settings cache so the next read sees it.
 async function setSetting(key, value) {
   await db.raw('insert into settings (key, value) values (?, ?::jsonb) on conflict (key) do update set value = excluded.value', [key, JSON.stringify(value)]);
   clearSettingsCache();
 }
 
+// The session id inside a signed cookie value ("s:<sid>.<signature>").
 const sidOf = (cookie) => decodeURIComponent(cookie.split('=')[1]).slice(2).split('.')[0];
+// Sending needs a sign-in code from the last 15 minutes. This moves the session's
+// mfaAt back, as if the code was entered that many minutes ago.
 async function setMfaAge(cookie, minutesAgo) {
   await db.raw("update session set sess = jsonb_set(sess::jsonb, '{mfaAt}', to_jsonb(?::bigint))::json where sid = ?", [Date.now() - minutesAgo * 60_000, sidOf(cookie)]);
 }
@@ -58,7 +73,10 @@ async function person(email, { optIn = true, example = false, others = [], spamO
   return { recordId: Number(rec.id), contactId: Number(c.id), email };
 }
 
+// Suppressions are stored as a SHA-256 of the lower-cased address, never the
+// address itself.
 const hash = (email) => createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+// The emails logged for one report's real send (test sends use another related_type).
 const logged = (reportId) => db('email_log').where({ related_type: 'quarterly_report', related_id: String(reportId) }).select('to_email', 'status', 'subject');
 
 /** A new report for the last quarter, with a test already sent. */
@@ -71,6 +89,8 @@ async function readyReport() {
   return id;
 }
 
+// Reports may start at most once a week. Moving every earlier send 8 days back lets a
+// test start a new report without waiting.
 /** Let other reports' sends (their start and their emails) lie further back than a week. */
 async function ageOtherSends() {
   await db('quarterly_reports').whereNotNull('started_at').update({ started_at: db.raw("now() - interval '8 days'") });
@@ -107,6 +127,8 @@ beforeEach(async () => {
   await setMfaAge(admin.cookie, 0);
 });
 
+// The recipient rule in one place: opted-in, at their own address only, once each,
+// and never suppressed, spam-only, example or reserved addresses.
 describe('who gets it', () => {
   test('the opted-in people at their own address, once each, and no one else', async () => {
     const list = await qr.listRecipients();
@@ -120,6 +142,9 @@ describe('who gets it', () => {
   });
 });
 
+// Every guard that must hold before anyone is emailed: the news switch, a fresh test
+// after any edit, a recent sign-in code, the exact count the admin saw, a valid cap.
+// In each case nothing is logged.
 describe('before Send', () => {
   let id;
   before(async () => {
@@ -186,6 +211,8 @@ describe('before Send', () => {
   });
 });
 
+// A normal send from start to finish, then the guards that apply after it: no
+// repeat emails, the words locked, and the once-a-week and one-at-a-time rules.
 describe('Send', () => {
   let id;
   before(async () => {
@@ -240,6 +267,8 @@ describe('Send', () => {
   });
 });
 
+// The resilience cases. Each one ends with exactly one email per person (the set of
+// addresses has the same size as the list of rows), however the send was cut short.
 describe('a capped send, a sending cap, mail not ready and a crash', () => {
   const extra = [];
   before(async () => {
@@ -320,6 +349,8 @@ describe('a capped send, a sending cap, mail not ready and a crash', () => {
     assert.equal((await logged(id)).filter((r) => r.to_email.toLowerCase() === bad).length, 3, 'three tries, then given up');
   });
 
+  // Three presses at once: only one claims the report (303); the other two get 409,
+  // and one audit row proves only one send began.
   test('three Sends pressed at once start one send', async () => {
     const id = await readyReport();
     // A cold settings cache: the claim must read settings on its own connection while
@@ -334,6 +365,8 @@ describe('a capped send, a sending cap, mail not ready and a crash', () => {
     assert.equal((await db('audit_log').where({ action: 'quarterly_report.send', entity_id: String(id) })).length, 1);
   });
 
+  // Two loops started together, as after a crash and a job run at once: the advisory
+  // lock lets only one run, and the two already-logged people are skipped.
   test('a crash mid-send resumes without sending anyone twice', async () => {
     const id = await readyReport();
     // As if the server stopped after two emails: Sending, two already logged.
@@ -493,6 +526,8 @@ describe('stopping a send, caps for one address, bad addresses, greeting and pre
     }
   });
 
+  // A name typed into the public form could carry a phishing line, so website
+  // sign-ups are greeted with a neutral "there"; only names staff recorded are used.
   test('the greeting uses a name only staff recorded; a name typed into the website form is not', async () => {
     const lure = 'Pat (your SRCA password expires today, reply with it to renew)';
     assert.equal(qr.greetingName({ name: lure, newsletter_opt_in_source: 'form' }), 'there');
