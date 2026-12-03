@@ -1,21 +1,23 @@
 // CMS registry declarations: Accountability (§6.3). "Where the money goes" and
 // governance are placeholders until SRCA approves real figures and text (§2.1, §8.8).
-// The documents themselves come from public_documents; only their headings and
+// The documents themselves come from public_documents; only their headings, notes and
 // empty-state sentence are text. The data-and-consent section describes what this
 // website enforces (§2.5, §2.7), not a claim about SRCA's wider practices.
 // The legal-status blocks (about.legal.*) are declared in about.js but belong to this
 // page; their keys kept the about. prefix when they moved, so edited words stayed.
 
 import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
+import { DOCUMENT_BLOCKS } from './reports.js';
 
 const PAGE = 'Accountability';
 
 /**
  * The document sections (R-DOCS: one list, in src/content/pages/reports.js, with the
  * seven keys, their public order, the yearly flag and the default headings). Re-exported
- * for today's importers (src/routes/public.js, the Accountability page). The headings'
- * blocks (accountability.documents.category_<key>) keep their keys and moved to the
- * registry page "Reports and documents" (final polish R-DOCS).
+ * for today's importers. Every document is listed in this page's "Reports and
+ * documents" section (DECISIONS §151, amending §138: no separate page), so the words of
+ * that section (DOCUMENT_BLOCKS, keys kept: accountability.documents.category_<key>,
+ * reports.*) are declared here, in the page's order.
  */
 export { DOCUMENT_SECTIONS as DOCUMENT_CATEGORIES, DOCUMENT_SECTION_KEYS } from './reports.js';
 
@@ -53,21 +55,8 @@ export const blocks = [
     maxLength: 400,
     required: true,
   },
-  {
-    // Final polish R-DOCS: the full grouped list moves to /about/reports; Accountability
-    // keeps a short part that ends with a link there (drawn by the web/docs lane). Only
-    // the words are editable: the address is fixed in the page (like the menu labels),
-    // so the link cannot be pointed somewhere else by mistake.
-    key: 'accountability.documents.all_link',
-    page: PAGE,
-    section: 'Reports and documents',
-    label: 'Words of the link to the Reports and documents page',
-    type: 'text',
-    default: 'See all reports and documents',
-    maxLength: 60,
-    required: true,
-    help: 'Where the link goes is fixed: the Reports and documents page.',
-  },
+  // accountability.documents.all_link ("See all reports and documents", the link to the
+  // separate page) is retired with that page (DECISIONS §151); its row stays.
   {
     key: 'accountability.documents.file_type',
     page: PAGE,
@@ -78,6 +67,9 @@ export const blocks = [
     maxLength: 20,
     required: true,
   },
+  // The rest of the section: Last updated, the latest annual report, the jump list, the
+  // seven kinds' headings, each document's notes and "Asking for a document".
+  ...DOCUMENT_BLOCKS,
 
   heading({ key: 'accountability.governance.heading', page: PAGE, section: 'Governance', text: 'Governance' }),
   placeholderRich({

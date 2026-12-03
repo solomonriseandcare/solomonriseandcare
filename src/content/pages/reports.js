@@ -1,28 +1,49 @@
-// CMS registry declarations: Reports and documents (/about/reports; final polish R-DOCS,
-// Julian's item 34, 2026-12-02). The documents themselves come from public_documents;
-// only the page's headings, notes and the sentence around each file are text.
+// The words of Accountability's "Reports and documents" section and the one list of
+// document sections (final polish R-DOCS, Julian's item 34, 2026-12-02; DECISIONS §138).
+// The documents themselves come from public_documents; only the headings, notes and the
+// sentence around each file are text.
+//
+// Since 2026-12-03 (Julian: "reports and documents wasn't supposed to be its own tab, it
+// is supposed to be where this screenshot is in the accountability section"; DECISIONS
+// §151) the full list is a section of Accountability, not a page of its own:
+// /about/reports answers 301 to /about/accountability#reports-and-documents. So these
+// blocks are filed under the registry page "Accountability" (the Website editor edits
+// them there) and accountability.js declares them in the page's order, at the
+// "Reports and documents" section; this file only builds them (DOCUMENT_BLOCKS) and
+// exports no `blocks` of its own. Every key is the one it had before (syncRegistry
+// moves a stored row to its new page and section at boot, keeping its words).
+//
+// Retired with the separate page (their rows and history stay in content_blocks, as
+// for any retired key, §49): reports.meta.title, reports.meta.description,
+// reports.hero.title, reports.hero.intro, reports.hero.image (the page's own top),
+// reports.glance.heading (the three impact numbers stay on Home and Our impact) and
+// reports.empty_note (Accountability's own accountability.documents.empty_note is the
+// empty state).
 //
 // The one list of document sections lives here (R-DOCS "One list of sections"): the
 // seven public_documents.category keys in public order, whether a section is grouped by
 // year, and each heading's default. accountability.js re-exports it for today's
-// importers; the admin form, the zod enum, the public page and the database CHECK
-// (db/migrations/2026-12-04-final-polish.sql) name the same seven keys.
+// importers; the admin form, the zod enum, Accountability's section and the database
+// CHECK (db/migrations/2026-12-04-final-polish.sql) name the same seven keys.
 //
 // The heading blocks keep their old keys (accountability.documents.category_<key>), so
-// wording SRCA already edited on production stays; they moved here from Accountability.
-// Two defaults changed (annual_report: "Annual reports" -> "Annual and impact reports";
-// legal: "Legal documents" -> "Registration and legal filings"); syncRegistry changes a
-// default only where nobody edited the block.
+// wording SRCA already edited on production stays. Two defaults changed in R-DOCS
+// (annual_report: "Annual reports" -> "Annual and impact reports"; legal: "Legal
+// documents" -> "Registration and legal filings"); syncRegistry changes a default only
+// where nobody edited the block.
 //
-// Foundation (F7) wrote the words; the web/docs lane draws the page
-// (src/views/public/reports.ejs, src/services/public-documents.js).
-//
-// Only published documents reach the public page; the admin list
-// (src/views/admin/website/documents/index.ejs) shows every one with its state.
+// Drawn by src/views/public/accountability.ejs (data: accountabilityDocuments in
+// src/services/public-documents.js). Only published documents reach the public page;
+// the admin list (src/views/admin/website/documents/index.ejs) shows every one with its
+// state.
 
-import { pageBasics, heroImage } from './_page.js';
-
-const PAGE = 'Reports and documents';
+const PAGE = 'Accountability';
+// The parts of Accountability these blocks belong to. The first is the section the
+// page's own heading and empty sentence are in (accountability.js), so the Website
+// editor shows the documents summary beside these words (editor.js isDocs).
+const PART = 'Reports and documents';
+const KINDS = 'Kinds of document';
+const ASK = 'Asking for a document';
 
 /**
  * The document sections in public order (R-DOCS §1 "SRCA's sections").
@@ -54,48 +75,26 @@ export const DOCUMENT_SECTIONS = Object.freeze(
 /** The seven category keys, in public order. */
 export const DOCUMENT_SECTION_KEYS = Object.freeze(DOCUMENT_SECTIONS.map((s) => s.category));
 
-export const blocks = [
-  ...pageBasics({
-    prefix: 'reports',
-    page: PAGE,
-    title: 'Reports and documents',
-    description: 'Solomon Rise & Care Association’s (SRCA) annual reports, financial statements, registration papers and policies.',
-    heading: 'Reports and documents',
-    image: heroImage('accountability'),
-  }).map((b) =>
-    b.key === 'reports.hero.intro'
-      ? {
-          ...b,
-          default: 'SRCA publishes its reports and official papers here, so donors, partners and communities can see how it is run and how its money is used.',
-        }
-      : b,
-  ),
-
+/**
+ * The section's blocks after its heading and empty sentence, in the page's order;
+ * accountability.js spreads them into its own `blocks`.
+ */
+export const DOCUMENT_BLOCKS = Object.freeze([
   {
     key: 'reports.updated',
     page: PAGE,
-    section: 'Top of page',
+    section: PART,
     label: 'Line saying when a document was last added',
     type: 'text',
     default: 'Last updated {date}',
     maxLength: 60,
     required: true,
-    help: 'Keep {date}: it becomes the day the newest document went on the website.',
-  },
-  {
-    key: 'reports.glance.heading',
-    page: PAGE,
-    section: 'At a glance',
-    label: 'Heading above the three key figures',
-    type: 'text',
-    default: 'At a glance',
-    maxLength: 60,
-    required: true,
+    help: 'Keep {date}: it becomes the day the newest document went on the website. Shown only when a document is on the website.',
   },
   {
     key: 'reports.latest.heading',
     page: PAGE,
-    section: 'Latest annual report',
+    section: PART,
     label: 'Heading above the newest annual report',
     type: 'text',
     default: 'Latest annual report',
@@ -106,42 +105,20 @@ export const blocks = [
   {
     key: 'reports.jump.heading',
     page: PAGE,
-    section: 'Sections',
-    label: 'Heading of the list of links to each section',
+    section: PART,
+    label: 'Heading of the list of links to each kind of document',
     type: 'text',
-    default: 'On this page',
+    // Was "On this page" on the separate page; inside one section of Accountability the
+    // links only reach this section's kinds.
+    default: 'In this section',
     maxLength: 60,
     required: true,
+    help: 'Shown when documents of three or more kinds are on the website.',
   },
-
-  // One heading per section, in public order (keys kept from Accountability).
-  ...DOCUMENT_SECTIONS.map(({ category, text }) => ({
-    key: `accountability.documents.category_${category}`,
-    page: PAGE,
-    section: 'Sections',
-    label: `Heading above the "${text}" documents`,
-    type: 'text',
-    default: text,
-    maxLength: 60,
-    required: true,
-    help: 'Shown only when at least one document of this kind is on the website.',
-  })),
-  ...DOCUMENT_SECTIONS.map(({ category, text }) => ({
-    key: `reports.section.${category}.intro`,
-    page: PAGE,
-    section: 'Sections',
-    label: `Optional sentence under the "${text}" heading`,
-    type: 'text',
-    default: '',
-    maxLength: 200,
-    required: false,
-    help: 'Optional. Leave it empty to show the documents straight after the heading.',
-  })),
-
   {
     key: 'reports.item.file',
     page: PAGE,
-    section: 'Each document',
+    section: PART,
     label: 'Note after each document’s title: its file type and size',
     type: 'text',
     default: 'PDF, {size}',
@@ -152,7 +129,7 @@ export const blocks = [
   {
     key: 'reports.item.date',
     page: PAGE,
-    section: 'Each document',
+    section: PART,
     label: 'The date on each document',
     type: 'text',
     default: 'Dated {date}',
@@ -161,37 +138,50 @@ export const blocks = [
     help: 'Keep {date}: it becomes the date on the document, or the day it went on the website.',
   },
 
-  {
-    // One formatted-text block with its link to Contact (as accountability.documents.empty_note).
-    key: 'reports.empty_note',
+  // One heading per kind, in public order (keys kept from Accountability), then the
+  // optional sentence under each.
+  ...DOCUMENT_SECTIONS.map(({ category, text }) => ({
+    key: `accountability.documents.category_${category}`,
     page: PAGE,
-    section: 'Sections',
-    label: 'Sentence shown when no documents are on the website',
-    type: 'rich_text',
-    default: '<p>SRCA’s reports and documents will be published here. To ask for a copy of a report now, <a href="/contact">contact us</a>.</p>',
-    maxLength: 400,
+    section: KINDS,
+    label: `Heading above the "${text}" documents`,
+    type: 'text',
+    default: text,
+    maxLength: 60,
     required: true,
-  },
+    help: 'Shown only when at least one document of this kind is on the website.',
+  })),
+  ...DOCUMENT_SECTIONS.map(({ category, text }) => ({
+    key: `reports.section.${category}.intro`,
+    page: PAGE,
+    section: KINDS,
+    label: `Optional sentence under the "${text}" heading`,
+    type: 'text',
+    default: '',
+    maxLength: 200,
+    required: false,
+    help: 'Optional. Leave it empty to show the documents straight after the heading.',
+  })),
+
   {
     key: 'reports.request.heading',
     page: PAGE,
-    section: 'Asking for a document',
+    section: ASK,
     label: 'Heading of the part about asking for a document',
     type: 'text',
     default: 'Asking for a document',
     maxLength: 60,
     required: true,
+    help: 'Shown after the documents once one is on the website.',
   },
   {
     key: 'reports.request.body',
     page: PAGE,
-    section: 'Asking for a document',
+    section: ASK,
     label: 'How to ask for a document that is not listed',
     type: 'rich_text',
     default: '<p>Older reports and other documents are available on request. To ask for one, <a href="/contact">contact us</a>.</p>',
     maxLength: 600,
     required: true,
   },
-];
-
-export const lists = [];
+].map((b) => Object.freeze(b)));
