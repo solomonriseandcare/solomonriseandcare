@@ -447,3 +447,200 @@ describe('the Website section', () => {
     assert.deepEqual(Object.values(await db('media').where({ id: second }).first('focal_x', 'focal_y')), [null, null]);
   });
 });
+
+// Verification fixes (lane C, 2026-12-02): the cover's framing is saved only when the
+// person changed it, a refused Save keeps a cover chosen through "upload one", a cover
+// radio group that posts nothing keeps the cover, and framing numbers out of range are
+// refused in the app's own words.
+describe('the Website section after the release check', () => {
+  let project;
+  let cover;
+  let upload;
+  const ids = {};
+
+  before(async () => {
+    project = await createViaPage(people.admin);
+    const reportId = randomUUID();
+    await db('field_reports').insert({
+      id: reportId, project_id: project.id, entry_type: 'visit', submitted_by: people.field.id, device_created_at: new Date(), visit_date: today,
+      gps_status: 'skipped', status: 'approved', reviewed_by: people.admin.id, reviewed_at: new Date(), client_app_version: 'test',
+    });
+    const media = async (row) =>
+      (await db('media')
+        .insert({ mime_type: 'image/jpeg', width: 800, height: 600, byte_size: 100, sha256: randomUUID().replaceAll('-', '').padEnd(64, 'a'), people_in_photo: 'none', review_status: 'approved', ...row })
+        .returning('id'))[0].id;
+    cover = await media({ kind: 'field_photo', alt_text: 'The wash station', report_id: reportId, uploaded_by: people.field.id });
+    // A library picture, as "upload one" (the media picker) gives: not one of the project's photos.
+    upload = await media({ kind: 'site_image', alt_text: 'A picture uploaded for the cover' });
+    ids.unusable = await media({ kind: 'site_image', alt_text: 'Not reviewed yet', review_status: 'pending' });
+    const fresh = await db('projects').where({ id: project.id }).first();
+    await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: cover, expectedUpdatedAt: fresh.updated_at.toISOString() })).expect(303);
+  });
+
+  const fresh = () => db('projects').where({ id: project.id }).first();
+  const liveCover = async () => (await db('project_versions').where({ id: (await fresh()).published_version_id }).first()).cover_media_id;
+  const focal = async (id) => Object.values(await db('media').where({ id }).first('focal_x', 'focal_y'));
+  const save = async (fields) => {
+    const p = await fresh();
+    return form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: p.name, expectedUpdatedAt: p.updated_at.toISOString(), ...fields }));
+  };
+  // The framing fields as the page posts them for the saved cover.
+  const framingFields = (x, y, wasX, wasY) => ({ coverMediaId: cover, coverFramingSent: '1', coverFramingFor: cover, coverFocalX: x, coverFocalY: y, coverFocalXWas: wasX, coverFocalYWas: wasY });
+
+  test('the page carries the framing as drawn, beside the numbers', async () => {
+    await db('media').where({ id: cover }).update({ focal_x: 25, focal_y: 75 });
+    const html = (await page(people.admin, `/admin/projects/${project.id}`).expect(200)).text;
+    assert.match(html, /name="coverFocalXWas" value="25" data-focal-was="x"/);
+    assert.match(html, /name="coverFocalYWas" value="75" data-focal-was="y"/);
+    await db('media').where({ id: cover }).update({ focal_x: null, focal_y: null });
+  });
+
+  test('a Save that leaves the framing alone keeps framing set elsewhere since the page was opened', async () => {
+    // The page was opened with the usual framing; someone frames the cover elsewhere.
+    await db('media').where({ id: cover }).update({ focal_x: 15, focal_y: 85 });
+    const res = await save({ summary: 'Only the summary changed.', ...framingFields('', '', '', '') });
+    assert.equal(res.status, 303, res.text?.slice(0, 300));
+    assert.deepEqual(await focal(cover), [15, 85], 'the framing set elsewhere is kept');
+    assert.equal(await db('audit_log').where({ action: 'media.update', entity_id: cover }).whereRaw("reason = 'Framing set on a project page'").first('id'), undefined, 'nothing recorded as this person’s framing');
+  });
+
+  test('a Save that changes the framing over a framing set elsewhere is refused as stale; nothing is saved', async () => {
+    const before = await fresh();
+    // Drawn as 15/85 … but someone set 40/40 meanwhile.
+    await db('media').where({ id: cover }).update({ focal_x: 40, focal_y: 40 });
+    const res = await save({ summary: 'Should not stick.', ...framingFields('30', '70', '15', '85') });
+    assert.equal(res.status, 409);
+    // Nobody saved this project: the headline says what changed.
+    assert.match(res.text, /<p>Someone else changed the cover picture’s framing while you were working. Your changes are below and were not saved. Reload to see it.<\/p>/);
+    assert.doesNotMatch(res.text, /Someone else saved this project/);
+    assert.match(res.text, /id="proj-framing-error">Someone else changed this picture’s framing while you were working. Reload the page to see it.</);
+    assert.deepEqual(await focal(cover), [40, 40]);
+    assert.equal((await fresh()).updated_at.getTime(), before.updated_at.getTime(), 'nothing else saved either');
+    // Typed and drawn framing stay on the page for the person to see.
+    assert.match(res.text, /id="proj-focal-x"[^>]*value="30"/);
+    assert.match(res.text, /name="coverFocalXWas" value="15"/);
+  });
+
+  test('a changed framing over the framing the page drew is saved', async () => {
+    const res = await save(framingFields('30', '70', '40', '40'));
+    assert.equal(res.status, 303);
+    assert.deepEqual(await focal(cover), [30, 70]);
+    // Back to the usual framing, drawn as 30/70.
+    assert.equal((await save(framingFields('', '', '30', '70'))).status, 303);
+    assert.deepEqual(await focal(cover), [null, null]);
+  });
+
+  test('framing numbers out of range, fractions and words are refused in plain words', async () => {
+    for (const bad of ['150', '-5', '12.5', 'abc', '1e9']) {
+      const res = await save(framingFields(bad, '50', '', ''));
+      assert.equal(res.status, 422, bad);
+      assert.match(res.text, /<p class="field__error" id="proj-framing-error">Use a whole number from 0 to 100.<\/p>/, bad);
+      assert.doesNotMatch(res.text, /Too big|Too small|expected number|Invalid input/, bad);
+      // The summary links to the box itself.
+      assert.match(res.text, /<a href="#proj-focal-x">Use a whole number from 0 to 100.<\/a>/, bad);
+    }
+    const y = await save({ ...framingFields('50', '101', '', '') });
+    assert.match(y.text, /<a href="#proj-focal-y">Use a whole number from 0 to 100.<\/a>/);
+    assert.deepEqual(await focal(cover), [null, null]);
+  });
+
+  test('after a refused Save, a cover chosen through "upload one" is still offered and chosen, with its framing', async () => {
+    const res = await save({ coverMediaId: upload, coverFramingSent: '1', coverFramingFor: upload, coverFocalX: '150', coverFocalY: '20', coverFocalXWas: '', coverFocalYWas: '' });
+    assert.equal(res.status, 422);
+    assert.match(res.text, new RegExp(`<input type="radio" name="coverMediaId" value="${upload}" checked data-cover-radio`), 'the uploaded picture is offered, checked');
+    assert.match(res.text, /<input type="radio" name="coverMediaId" value="" data-cover-radio>/, '“No cover” is there, not checked');
+    assert.match(res.text, new RegExp(`data-cover-framing="${upload}"`), 'the framing is the uploaded picture’s');
+    assert.match(res.text, new RegExp(`name="coverFramingFor" value="${upload}"`));
+    assert.equal(await liveCover(), cover, 'nothing saved');
+    // Fixed and saved again: the uploaded picture is the cover, framed.
+    const ok = await save({ coverMediaId: upload, coverFramingSent: '1', coverFramingFor: upload, coverFocalX: '60', coverFocalY: '20', coverFocalXWas: '', coverFocalYWas: '' });
+    assert.equal(ok.status, 303);
+    assert.equal(await liveCover(), upload);
+    assert.deepEqual(await focal(upload), [60, 20]);
+    // Back to the project's photo for the tests after this one.
+    assert.equal((await save({ coverMediaId: cover })).status, 303);
+  });
+
+  test('a refused Save with a picture the website can’t show offers the saved cover again', async () => {
+    const res = await save({ coverMediaId: ids.unusable });
+    assert.equal(res.status, 422);
+    assert.match(res.text, /can’t be shown on the website/);
+    assert.doesNotMatch(res.text, new RegExp(`value="${ids.unusable}"`));
+    assert.match(res.text, new RegExp(`<input type="radio" name="coverMediaId" value="${cover}" checked data-cover-radio`), 'the saved cover is chosen: what the next Save keeps');
+  });
+
+  // Second review (2026-12-02): after a refused Save the page must draw the cover it
+  // chose with that picture's own framing, so posting the page back as drawn changes
+  // nothing. These post back exactly what the re-drawn page shows.
+  const framingOnPage = (html) => {
+    const get = (re) => re.exec(html)?.[1];
+    return {
+      coverMediaId: get(/<input type="radio" name="coverMediaId" value="([^"]*)" checked data-cover-radio/),
+      coverFramingSent: '1',
+      coverFramingFor: get(/name="coverFramingFor" value="([^"]*)"/),
+      coverFocalX: get(/id="proj-focal-x"[^>]*value="([^"]*)"/),
+      coverFocalY: get(/id="proj-focal-y"[^>]*value="([^"]*)"/),
+      coverFocalXWas: get(/name="coverFocalXWas" value="([^"]*)"/),
+      coverFocalYWas: get(/name="coverFocalYWas" value="([^"]*)"/),
+    };
+  };
+  const framingAudits = async () => Number((await db('audit_log').where({ action: 'media.update', entity_id: cover }).count({ n: '*' }).first()).n);
+
+  test('a picture the website can’t show, framed and refused: the saved cover comes back with its own framing', async () => {
+    for (const [x, y] of [[30, 40], [null, null]]) {
+      await db('media').where({ id: cover }).update({ focal_x: x, focal_y: y });
+      const audits = await framingAudits();
+      const refused = await save({ coverMediaId: ids.unusable, coverFramingSent: '1', coverFramingFor: ids.unusable, coverFocalX: '70', coverFocalY: '70', coverFocalXWas: '', coverFocalYWas: '' });
+      assert.equal(refused.status, 422);
+      const drawn = framingOnPage(refused.text);
+      const shown = (v) => (v == null ? '' : String(v));
+      assert.deepEqual(drawn, {
+        coverMediaId: cover,
+        coverFramingSent: '1',
+        coverFramingFor: cover,
+        coverFocalX: shown(x),
+        coverFocalY: shown(y),
+        coverFocalXWas: shown(x),
+        coverFocalYWas: shown(y),
+      }, 'the saved cover, with its own framing (not the refused picture’s 70/70)');
+      // Saved again as drawn: the cover's framing is not touched.
+      const again = await save(drawn);
+      assert.equal(again.status, 303, again.text?.slice(0, 300));
+      assert.deepEqual(await focal(cover), [x, y]);
+      assert.equal(await framingAudits(), audits, 'nothing recorded as this person’s framing');
+    }
+  });
+
+  test('a refused Save whose cover radio group posted nothing: the next Save leaves the cover’s framing alone', async () => {
+    await db('media').where({ id: cover }).update({ focal_x: 30, focal_y: 70 });
+    const audits = await framingAudits();
+    // No radio checked (the page's script turns the framing fields off then), and the
+    // Save refused for something else.
+    const refused = await save({ name: '' });
+    assert.equal(refused.status, 422);
+    const drawn = framingOnPage(refused.text);
+    assert.deepEqual(drawn, { coverMediaId: cover, coverFramingSent: '1', coverFramingFor: cover, coverFocalX: '30', coverFocalY: '70', coverFocalXWas: '30', coverFocalYWas: '70' });
+    const again = await save(drawn);
+    assert.equal(again.status, 303, again.text?.slice(0, 300));
+    assert.deepEqual(await focal(cover), [30, 70], 'not reset to the usual framing');
+    assert.equal(await framingAudits(), audits);
+    await db('media').where({ id: cover }).update({ focal_x: null, focal_y: null });
+  });
+
+  test('a cover radio group that posts nothing keeps the cover; only “No cover” clears it', async () => {
+    // Every other field as the page posts it, but no radio checked.
+    const kept = await save({ summary: 'A Save with no cover radio checked.' });
+    assert.equal(kept.status, 303);
+    assert.equal(await liveCover(), cover, 'the cover stays');
+    // The same after a refused Save: the page shows the saved cover chosen.
+    const refused = await save({ name: '' });
+    assert.equal(refused.status, 422);
+    assert.match(refused.text, new RegExp(`<input type="radio" name="coverMediaId" value="${cover}" checked data-cover-radio`));
+    // "No cover" posts an empty value: the cover is cleared.
+    const cleared = await save({ coverMediaId: '' });
+    assert.equal(cleared.status, 303);
+    assert.equal(await liveCover(), null);
+    const html = (await page(people.admin, `/admin/projects/${project.id}`).expect(200)).text;
+    assert.match(html, /<input type="radio" name="coverMediaId" value="" checked data-cover-radio>/);
+  });
+});

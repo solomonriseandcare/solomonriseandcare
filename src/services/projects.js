@@ -686,6 +686,18 @@ function exactCoordinate(min, max, name, example) {
 
 const requiredId = (message) => z.coerce.number({ error: message }).int(message).positive(message).max(Number.MAX_SAFE_INTEGER, message);
 
+// A cover's framing number from the page: '' is the usual framing (null). One message
+// for every way it can be wrong (not a number, a fraction, below 0, above 100), the
+// words the Photos & files API uses (media.js libraryUpdateSchema), never Zod's own.
+const FOCAL_MESSAGE = 'Use a whole number from 0 to 100.';
+const focalNumber = z.preprocess(
+  (v) => (v == null || String(v).trim() === '' ? null : Number(String(v).trim())),
+  z.number(FOCAL_MESSAGE).int(FOCAL_MESSAGE).min(0, FOCAL_MESSAGE).max(100, FOCAL_MESSAGE).nullable(),
+);
+// The framing as the page drew it (coverFocalXWas): a hidden copy, compared with what is
+// posted to tell a reframe from an untouched picture. Anything odd counts as not sent.
+const focalWas = z.preprocess((v) => (v === undefined ? undefined : v == null || String(v).trim() === '' ? null : Number(String(v).trim())), z.number().int().min(0).max(100).nullable().optional().catch(undefined));
+
 const CHECKIN_EVERY = Object.freeze([...Object.keys(SCHEDULE_CHOICES), 'current']);
 
 /** One check-in row of the page (parseProjectPageForm), its words checked in projectPageSchema. */
@@ -755,9 +767,13 @@ export const projectPageSchema = z
     isPublished: flag.default(false),
     featured: flag.default(false),
     cardText: z.preprocess((v) => (v == null ? '' : String(v).trim()), z.string().max(280, 'Use at most 280 characters for the map card.')),
-    coverMediaId: z.preprocess((v) => (v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable()),
-    coverFocalX: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
-    coverFocalY: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
+    // The cover radio group: '' (or 'none') is the explicit "No cover"; a group that
+    // posts nothing (no radio checked, an older page) leaves the cover as it is.
+    coverMediaId: z.preprocess((v) => (v === undefined ? undefined : v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable().optional()),
+    coverFocalX: focalNumber.optional(),
+    coverFocalY: focalNumber.optional(),
+    coverFocalXWas: focalWas,
+    coverFocalYWas: focalWas,
     coverFramingSent: flag.default(false),
     // The picture the framing fields were drawn for (the page's script follows the
     // picture chosen); the framing is saved only onto that picture.
@@ -854,6 +870,8 @@ export function parseProjectPageForm(body = {}) {
     coverMediaId: b.coverMediaId,
     coverFocalX: b.coverFramingUsual === '1' ? '' : b.coverFocalX,
     coverFocalY: b.coverFramingUsual === '1' ? '' : b.coverFocalY,
+    coverFocalXWas: b.coverFocalXWas,
+    coverFocalYWas: b.coverFocalYWas,
     coverFramingSent: b.coverFramingSent,
     coverFramingFor: b.coverFramingFor,
   };
@@ -1047,11 +1065,32 @@ export async function unassignFieldStaffIn(trx, projectId, userId, opts = {}) {
  * Pictures the cover can be: this project's photos the public may see (field photos
  * of its approved entries, v_media_public_usable), and the current cover whatever it
  * is, newest first. Uploads are added by the page (media picker) and become the cover
- * on Save.
+ * on Save; after a refused Save the page asks for the one chosen again (`extraId`),
+ * offered last (where the page had added it) when the public may see it.
+ * @param {number|null} projectId null: a new project (no photos yet)
+ * @param {{currentId?: string|null, extraId?: string|null, trx?: import('knex').Knex.Transaction}} [opts]
  * @returns {Promise<Array<{id: string, thumbUrl: string, alt: string, current: boolean, focalX: number|null, focalY: number|null}>>}
  */
-export async function projectCoverChoices(projectId, { currentId = null, trx } = {}) {
+export async function projectCoverChoices(projectId, { currentId = null, extraId = null, trx } = {}) {
   const conn = trx ?? db;
+  const out = projectId == null ? [] : await projectPhotoChoices(conn, projectId, currentId);
+  if (currentId && !out.some((c) => c.id === currentId)) {
+    const cur = await conn('media').where({ id: currentId }).whereNull('deleted_at').first('id', 'alt_text', 'focal_x', 'focal_y');
+    if (cur) out.unshift({ id: cur.id, thumbUrl: `/media/${cur.id}?size=thumb`, fullUrl: `/media/${cur.id}?size=full`, alt: cur.alt_text || 'The current cover picture', current: true, focalX: cur.focal_x ?? null, focalY: cur.focal_y ?? null });
+  }
+  if (extraId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(extraId) && !out.some((c) => c.id === extraId)) {
+    const extra = await conn('media as m')
+      .join('v_media_public_usable as u', 'u.media_id', 'm.id')
+      .where('m.id', extraId)
+      .whereNull('m.deleted_at')
+      .whereIn('m.kind', ['site_image', 'field_photo'])
+      .first('m.id', 'm.alt_text', 'm.focal_x', 'm.focal_y');
+    if (extra) out.push({ id: extra.id, thumbUrl: `/media/${extra.id}?size=thumb`, fullUrl: `/media/${extra.id}?size=full`, alt: extra.alt_text || 'The new cover picture', current: false, focalX: extra.focal_x ?? null, focalY: extra.focal_y ?? null });
+  }
+  return out;
+}
+
+async function projectPhotoChoices(conn, projectId, currentId) {
   const rows = await conn('media as m')
     .join('v_media_public_usable as u', 'u.media_id', 'm.id')
     .join('field_reports as r', 'r.id', 'm.report_id')
@@ -1062,12 +1101,7 @@ export async function projectCoverChoices(projectId, { currentId = null, trx } =
     .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
     .limit(24)
     .select('m.id', 'm.alt_text', 'm.focal_x', 'm.focal_y');
-  const out = rows.map((r) => ({ id: r.id, thumbUrl: `/media/${r.id}?size=thumb`, fullUrl: `/media/${r.id}?size=full`, alt: r.alt_text || 'Photo from a field entry', current: r.id === currentId, focalX: r.focal_x ?? null, focalY: r.focal_y ?? null }));
-  if (currentId && !out.some((c) => c.id === currentId)) {
-    const cur = await conn('media').where({ id: currentId }).whereNull('deleted_at').first('id', 'alt_text', 'focal_x', 'focal_y');
-    if (cur) out.unshift({ id: cur.id, thumbUrl: `/media/${cur.id}?size=thumb`, fullUrl: `/media/${cur.id}?size=full`, alt: cur.alt_text || 'The current cover picture', current: true, focalX: cur.focal_x ?? null, focalY: cur.focal_y ?? null });
-  }
-  return out;
+  return rows.map((r) => ({ id: r.id, thumbUrl: `/media/${r.id}?size=thumb`, fullUrl: `/media/${r.id}?size=full`, alt: r.alt_text || 'Photo from a field entry', current: r.id === currentId, focalX: r.focal_x ?? null, focalY: r.focal_y ?? null }));
 }
 
 // ---------------------------------------------------------------------------------
@@ -1560,7 +1594,9 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     const working = isNew ? null : (await getDraft('project', id, { trx })) ?? (await getLive('project', id, { trx }));
     const summaryBefore = working?.summary ?? null;
     const coverBefore = working?.coverMediaId ?? null;
-    const coverAfter = data.websiteSent ? data.coverMediaId : coverBefore;
+    // A cover radio group that posts nothing (no radio checked) changes nothing; only
+    // the explicit "No cover" (an empty value) clears the cover.
+    const coverAfter = data.websiteSent && data.coverMediaId !== undefined ? data.coverMediaId : coverBefore;
     if ((data.summary ?? null) !== summaryBefore || coverAfter !== coverBefore || (isNew && (data.summary || coverAfter))) {
       await saveDraft('project', id, { summary: data.summary ?? null, coverMediaId: coverAfter }, { trx, user, req: opts.req, changeNote: 'Saved on the project page' });
       if (can(user, 'website.publish')) {
@@ -1577,9 +1613,18 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     // The cover's framing (PR #8): the picture's own focal point, used wherever it is cropped.
     // Only onto the picture the framing was drawn for: the page's script follows the
     // picture chosen, a new cover included (coverFramingFor); without it, the saved cover.
+    // The page also posts the framing as it drew it (coverFocalXWas/YWas): a Save puts
+    // the framing on the picture only when the person changed it, so an untouched one
+    // never undoes framing set elsewhere since the page was opened (Projects on the
+    // website, another person's Save). Changed here and there too: refused as stale.
+    // A page that sends no copy (an older one) saves the numbers as before.
     const framedPicture = data.coverFramingFor ?? coverBefore;
-    if (data.websiteSent && data.coverFramingSent && coverAfter && coverAfter === framedPicture && data.coverFocalX !== undefined) {
-      if (await setPictureFraming(trx, coverAfter, data.coverFocalX ?? null, data.coverFocalY ?? null, { req: opts.req, user, reason: 'Framing set on a project page' })) {
+    const wanted = framingPoint(data.coverFocalX ?? null, data.coverFocalY ?? null);
+    const drawn = data.coverFocalXWas === undefined ? undefined : framingPoint(data.coverFocalXWas, data.coverFocalYWas ?? null);
+    const reframed = drawn === undefined || !sameFraming(wanted, drawn);
+    if (data.websiteSent && data.coverFramingSent && coverAfter && coverAfter === framedPicture && data.coverFocalX !== undefined && reframed) {
+      const framingOpts = { req: opts.req, user, reason: 'Framing set on a project page', expected: drawn };
+      if (await setPictureFraming(trx, coverAfter, wanted?.x ?? null, wanted?.y ?? null, framingOpts)) {
         framingChanged = true;
         if (before) changed.push('framing');
       }
@@ -1629,26 +1674,48 @@ export async function saveProjectPage(projectId, input, opts = {}) {
 }
 
 /**
+ * A framing point as a picture stores it: null for the usual framing (both empty), else
+ * {x, y} with an empty one on the other's centre line (50), as setPictureFraming saves.
+ * @param {number|null|undefined} x
+ * @param {number|null|undefined} y
+ * @returns {{x: number, y: number}|null}
+ */
+export function framingPoint(x, y) {
+  if (x == null && y == null) return null;
+  return { x: x ?? 50, y: y ?? 50 };
+}
+
+/** Whether two framing points (framingPoint's shape) are the same. */
+export const sameFraming = (a, b) => (a == null ? b == null : b != null && a.x === b.x && a.y === b.y);
+
+/**
  * A picture's own framing (DECISIONS §62: media.focal_x / focal_y, used wherever the
  * picture appears: project cards, the map tour, the project's banner, and website
  * images with no framing of their own), set from a project screen inside the caller's
  * transaction and audited as media.update, like Photos & files did. Both null = the
  * usual framing; one alone sits on the other's centre line. The caller clears the CMS
  * snapshot after commit (cms.clearCache), as saveProjectPage does.
+ *
+ * `expected` (framingPoint's shape, null for the usual framing) is the framing the
+ * screen showed: when the picture's framing is no longer that (someone set it elsewhere
+ * since), nothing is saved and a 409 `stale_update` says so (`staleMessage`).
  * @param {import('knex').Knex.Transaction} trx
  * @param {string} mediaId
  * @param {number|null} focalX % from the left, 0-100
  * @param {number|null} focalY % from the top, 0-100
- * @param {{req?: object, user?: object, reason?: string}} [opts]
+ * @param {{req?: object, user?: object, reason?: string, expected?: {x: number, y: number}|null, staleMessage?: string}} [opts]
  * @returns {Promise<boolean>} whether it changed
  */
-export async function setPictureFraming(trx, mediaId, focalX, focalY, { req, user, reason } = {}) {
+export async function setPictureFraming(trx, mediaId, focalX, focalY, { req, user, reason, expected, staleMessage } = {}) {
   const ok = (v) => v == null || (Number.isInteger(v) && v >= 0 && v <= 100);
   if (!ok(focalX) || !ok(focalY)) throw new HttpError(422, 'invalid_input', 'Use a whole number from 0 to 100.', { field: 'focalX' });
   const fx = focalX == null && focalY == null ? null : (focalX ?? 50);
   const fy = fx == null ? null : (focalY ?? 50);
   const m = await trx('media').where({ id: mediaId }).whereNull('deleted_at').forUpdate().first('id', 'focal_x', 'focal_y', 'kind');
   if (!m || m.kind === 'document' || (m.focal_x === fx && m.focal_y === fy)) return false;
+  if (expected !== undefined && !sameFraming(framingPoint(m.focal_x, m.focal_y), expected)) {
+    throw new HttpError(409, 'stale_update', staleMessage ?? 'Someone else changed this picture’s framing while you were working. Reload the page to see it.', { field: 'coverFocalX' });
+  }
   await trx('media').where({ id: m.id }).update({ focal_x: fx, focal_y: fy });
   await audit(
     auditRequest(req, user),

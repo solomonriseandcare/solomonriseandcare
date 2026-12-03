@@ -95,8 +95,11 @@ describe('framing is saved with the image, as a draft, and published like any ch
   });
 
   test('values are checked: whole numbers 0–100, both or neither; viewers can’t frame', async () => {
-    await send(people.editor, 'put', block(KEY), { focalX: 101, focalY: 50 }).expect(400);
-    await send(people.editor, 'put', block(KEY), { focalX: 12.5, focalY: 50 }).expect(400);
+    // Every way a number can be wrong gets the same plain words, never Zod's own.
+    for (const focalX of [101, -1, 12.5, '50', 'abc']) {
+      const res = await send(people.editor, 'put', block(KEY), { focalX, focalY: 50 }).expect(400);
+      assert.deepEqual(res.body.error.details.fields, [{ path: 'focalX', message: 'Use a whole number from 0 to 100.' }], String(focalX));
+    }
     // One coordinate alone is a point on the centre line of the other.
     const one = await send(people.editor, 'put', block(KEY), { focalX: 20 }).expect(200);
     assert.deepEqual([one.body.block.current.focalX, one.body.block.current.focalY], [20, 50]);
@@ -210,6 +213,9 @@ describe('every picture: its own framing from Photos & files', () => {
 
   test('empty means the usual framing; viewers can’t reframe', async () => {
     await send(people.viewer, 'patch', `/api/admin/media/${mediaId}`, { focalX: 50, focalY: 50 }).expect(403);
+    // Words, not a number: the app's own message, not Zod's.
+    const words = await send(people.admin, 'patch', `/api/admin/media/${mediaId}`, { focalX: 'abc', focalY: 50 }).expect(400);
+    assert.deepEqual(words.body.error.details.fields, [{ path: 'focalX', message: 'Use a whole number from 0 to 100.' }]);
     await send(people.admin, 'patch', `/api/admin/media/${mediaId}`, { focalX: '', focalY: '' }).expect(200);
     assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [null, null]);
   });
@@ -368,5 +374,99 @@ describe('Projects on the website: the picture each project’s cards show', () 
     assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [null, null]);
     // Viewers can't (the whole form needs website.publish).
     await post(people.viewer, row(p, { framingFor: picture, focalX: '20', focalY: '20' })).expect(403);
+  });
+
+  // Verification fixes (lane C, 2026-12-02): every row posts its framing, so a Save
+  // must not put the framing the screen was opened with back over framing set since.
+  test('the screen carries the framing as drawn; a row not reframed keeps framing set elsewhere since', async () => {
+    await db('media').where({ id: picture }).update({ focal_x: 25, focal_y: 75 });
+    let p = await listed();
+    const screen = (await send(people.editor, 'get', '/admin/website?page=projects').expect(200)).text;
+    assert.match(screen, new RegExp(`name="rows\\[${p.id}\\]\\[focalXWas\\]" value="25"`));
+    assert.match(screen, new RegExp(`name="rows\\[${p.id}\\]\\[focalYWas\\]" value="75"`));
+    const loaded = { framingFor: picture, focalX: '25', focalY: '75', focalXWas: '25', focalYWas: '75' };
+    // Someone frames the picture elsewhere after the screen was opened …
+    await db('media').where({ id: picture }).update({ focal_x: 60, focal_y: 10 });
+    const audits = await db('audit_log').where({ action: 'media.update', entity_id: picture }).count({ n: '*' }).first();
+    // … and this screen is saved with only the card text changed on that row.
+    p = await listed();
+    await post(people.editor, row({ ...p, cardText: 'A new classroom for Gizo.' }, loaded)).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [60, 10], 'the framing set elsewhere is kept');
+    assert.deepEqual(await db('audit_log').where({ action: 'media.update', entity_id: picture }).count({ n: '*' }).first(), audits, 'nothing recorded as this person’s framing');
+    // The usual framing drawn, untouched, over a framing set since: kept too.
+    p = await listed();
+    await post(people.editor, row(p, { framingFor: picture, focalX: '', focalY: '', focalXWas: '', focalYWas: '' })).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [60, 10]);
+  });
+
+  test('a row reframed here over framing set elsewhere is refused as stale; reframed over the framing drawn, it is saved', async () => {
+    let p = await listed();
+    // Drawn as 25/75, reframed to 40/40 here; the picture is 60/10 now.
+    const bad = await post(people.editor, row(p, { framingFor: picture, focalX: '40', focalY: '40', focalXWas: '25', focalYWas: '75' })).expect(422);
+    assert.match(bad.text, /Someone changed the framing of Cards [^<]*’s picture while you were working. Reload to see it./);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [60, 10], 'nothing saved');
+    // The refused page keeps what was typed and what was drawn on that row.
+    assert.match(bad.text, new RegExp(`name="rows\\[${p.id}\\]\\[focalX\\]" value="40"`));
+    assert.match(bad.text, new RegExp(`name="rows\\[${p.id}\\]\\[focalXWas\\]" value="25"`));
+    // Reframed over the framing the screen drew: saved.
+    p = await listed();
+    await post(people.editor, row(p, { framingFor: picture, focalX: '40', focalY: '40', focalXWas: '60', focalYWas: '10' })).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [40, 40]);
+    // And the service refuses it too, when the framing changed between the check and the save.
+    const { saveProjectWebsite } = await import('../../src/services/project-website.js');
+    const user = { id: people.admin.id, roles: ['admin'] };
+    await assert.rejects(
+      saveProjectWebsite(p.id, { framing: { mediaId: picture, focalX: 5, focalY: 5, expected: { x: 60, y: 10 } } }, { user }),
+      (err) => err.status === 409 && /Someone changed the framing of/.test(err.message),
+    );
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [40, 40]);
+  });
+
+  // Second review (2026-12-02): one library picture can be two projects' cover. A picture
+  // has one framing, so one Save framing it two ways is refused whole, in plain words,
+  // and framing it the same way in both rows frames it once.
+  test('two projects showing the same picture: framed two ways in one Save is refused; the same way, it is framed once', async () => {
+    const slug = `cards-${randomBytes(3).toString('hex')}`;
+    const [type] = await db('project_types').orderBy('id').limit(1).select('id');
+    const focus = await db('focus_areas').orderBy('id').first('id');
+    const province = await db('provinces').orderBy('id').first('id');
+    const [p2row] = await db('projects')
+      .insert({ slug, name: `Cards ${slug}`, project_type_id: type.id, focus_area_id: focus.id, province_id: province.id, area_label: 'Gizo area', status: 'active', start_date: '2026-01-05', is_published: true })
+      .returning(['id']);
+    const [v] = await db('project_versions').insert({ project_id: p2row.id, version_no: 1, summary: 'The same classroom.', cover_media_id: picture }).returning('id');
+    await db('projects').where({ id: p2row.id }).update({ published_version_id: v.id, draft_version_id: v.id });
+    const { listWebsiteProjects } = await import('../../src/services/project-website.js');
+    const both = async () => {
+      const all = await listWebsiteProjects();
+      return [all.find((x) => x.id === project.id), all.find((x) => x.id === Number(p2row.id))];
+    };
+    let [p1, p2] = await both();
+    assert.equal(p2.thumbMediaId, picture, 'both rows show the same picture');
+    const focalNow = async () => Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y'));
+    const audits = async () => Number((await db('audit_log').where({ action: 'media.update', entity_id: picture }).count({ n: '*' }).first()).n);
+    const before = await audits();
+    const drawn = { framingFor: picture, focalXWas: '40', focalYWas: '40' };
+
+    // Framed two ways, and the second project hidden in the same Save: nothing is saved.
+    const bad = await post(people.editor, { ...row(p1, { ...drawn, focalX: '10', focalY: '10' }), ...row({ ...p2, showOnWebsite: false }, { ...drawn, focalX: '90', focalY: '90' }) }).expect(422);
+    assert.match(bad.text, new RegExp(`${p1.name} and ${p2.name} show the same picture, and a picture has one framing. Frame it the same way in both.`));
+    assert.doesNotMatch(bad.text, /Someone changed/);
+    assert.deepEqual(await focalNow(), [40, 40], 'nothing framed');
+    assert.equal(await audits(), before);
+    assert.equal((await db('projects').where({ id: p2.id }).first('is_published')).is_published, true, 'the rest of the Save is not done either');
+    // Each row keeps what was typed.
+    assert.match(bad.text, new RegExp(`name="rows\\[${p2.id}\\]\\[focalX\\]" value="90"`));
+
+    // The same way in both rows (as the screen's Framing fills every row showing the
+    // picture): framed once, recorded once, and the rest of the Save is done.
+    [p1, p2] = await both();
+    const ok = await post(people.editor, { ...row(p1, { ...drawn, focalX: '10', focalY: '10' }), ...row({ ...p2, showOnWebsite: false }, { ...drawn, focalX: '10', focalY: '10' }) });
+    assert.equal(ok.status, 303, ok.text?.slice(0, 300));
+    assert.deepEqual(await focalNow(), [10, 10]);
+    assert.equal(await audits(), before + 1);
+    assert.equal((await db('projects').where({ id: p2.id }).first('is_published')).is_published, false);
+    const after = (await send(people.editor, 'get', '/admin/website?page=projects').expect(200)).text;
+    assert.match(after, /Saved. The website shows it now./);
+    assert.doesNotMatch(after, /Someone changed/);
   });
 });

@@ -890,8 +890,8 @@ export const libraryUpdateSchema = z
     credit: clearableText(200),
     // The picture's own framing (DECISIONS §62): % from the left and top kept in view
     // wherever it is cropped; null (or empty) for each placement's default.
-    focalX: z.preprocess(focalInput, z.number().int('Use a whole number from 0 to 100.').min(0, 'Use a number from 0 to 100.').max(100, 'Use a number from 0 to 100.').nullable().optional()),
-    focalY: z.preprocess(focalInput, z.number().int('Use a whole number from 0 to 100.').min(0, 'Use a number from 0 to 100.').max(100, 'Use a number from 0 to 100.').nullable().optional()),
+    focalX: z.preprocess(focalInput, z.number('Use a whole number from 0 to 100.').int('Use a whole number from 0 to 100.').min(0, 'Use a number from 0 to 100.').max(100, 'Use a number from 0 to 100.').nullable().optional()),
+    focalY: z.preprocess(focalInput, z.number('Use a whole number from 0 to 100.').int('Use a whole number from 0 to 100.').min(0, 'Use a number from 0 to 100.').max(100, 'Use a number from 0 to 100.').nullable().optional()),
     peopleInPhoto: z.preprocess(blank, z.enum(['none', 'yes', 'unknown'], { message: 'Choose whether people are in the picture.' }).optional()),
     // The whole set of linked consent records after the change (consent.manage only).
     consentIds: z.array(z.guid('One of the consent records was not found.')).max(50).optional(),
