@@ -9,6 +9,10 @@
   a CMS block.
   Signed-in staff also get the §9.7 "Where does this number come from?" link
   (showSources, set by src/routes/public.js).
+  Included by public/our-work.ejs (that pillar's results). The project page draws its
+  own smaller figures (dash-figure) instead. r.display is { number, unit } already
+  formatted on the server (formatFigure), so this file only places text; r.asOfText
+  is the date of the latest approved entry behind the number (§2.2).
 -%>
 <%
   const r = result;

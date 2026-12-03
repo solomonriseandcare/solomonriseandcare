@@ -5,6 +5,10 @@
     fields  [{ name, labelKey, type, helpKey?, optional?, attrs }]; attrs are fixed
             strings from the including template, never applicant input
     help, errorEl, describedBy, invalid, required, optional, val  that template's helpers
+  Every input gets id "app-<name>" (the target of its label and of the error list's
+  links), the empty error paragraph that apply.js fills, and aria-describedby naming
+  its help and its error. The applicant's earlier answer (val) is escaped; only the
+  fixed attrs strings are written raw.
 -%>
 <% for (const fd of fields) { -%>
         <div class="field">

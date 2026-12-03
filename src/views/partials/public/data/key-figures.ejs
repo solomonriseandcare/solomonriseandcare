@@ -5,6 +5,14 @@
   each figure's indicator in Website (the key_figures setting); keyFigures() in
   src/routes/public.js builds them; the words are CMS blocks in home.js and impact.js.
     figures  [{ id, key, value, asOfText, source: {type, id}, isExample }]
+  Included by public/home.ejs, public/impact.ejs and public/reports.ejs (its "At a
+  glance" band, shown only once a figure is above 0).
+
+  A figure with no approved value reads "0" and no date (keyFigures sets value '0'):
+  the site never invents a number. Totals stay real-only whatever the example switches
+  say (D7), so isExample is only true where example data is switched on (local seeds).
+  source { type: 'key_figure', id } lets the Website editor open the figure's own panel
+  (which indicator, from which area) when the figure is clicked.
 -%>
     <ul class="impact-figures__list">
 <% for (const f of figures) { -%>

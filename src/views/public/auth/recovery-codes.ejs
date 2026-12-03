@@ -1,6 +1,11 @@
 <%# The 10 recovery codes, shown exactly once, straight after MFA set-up (§15). They
     are rendered into this response and kept nowhere in plain text; the page is sent
-    with Cache-Control: no-store so the browser does not keep a copy either. %>
+    with Cache-Control: no-store so the browser does not keep a copy either.
+    Rendered straight from POST /mfa (src/routes/auth.js) after a successful MFA
+    set-up, never from a GET, so reloading cannot show them again. The database holds
+    only their hashes. `destination` is where the person goes next (their home page or
+    the checked `next`). site.css keeps each code on one line and drops the grid's
+    background when printed. %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.recovery_codes.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.recovery_codes.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>

@@ -9,6 +9,23 @@
   (the flyer fetched before the click) and the small windows that say honestly what each
   platform does. No social scripts, widgets or pixels. Every word is a CMS block
   (src/content/pages/share.js); addresses come from cms.share() (src/services/cms.js).
+
+  What gets shared is the Share kit's own link (Website → Share kit), never the page
+  the visitor is on, so a private address (an applicant portal link, a preview) can't
+  be shared by accident from this footer.
+
+  How the pieces fit for share.js:
+    data-share-flyer   Instagram and TikTok: the phone's share sheet with the flyer
+                       where the browser can share files, otherwise the dialog,
+                       filled from the <template> with the same data-share-template
+                       name;
+    data-share-note    Facebook and LinkedIn (once their note block is declared): a
+                       dialog that says what the platform does, then opens it;
+    data-share-copy    Copy link, hidden until share.js shows it (no clipboard without
+                       JavaScript; the read-only link box below works for everyone);
+    data-share-data    the caption, the link and the "copied" messages as JSON.
+  <template> content is inert until cloned, so the repeated id "share-dialog-title"
+  exists only once in the live page: inside the one <dialog> while it is open.
 -%>
 <%
   const share = cms.share();
@@ -67,6 +84,8 @@
       <%- cms.text('global.share.close', { tag: 'button', attrs: { type: 'button', class: 'button share-dialog__close', 'data-share-close': true } }) %>
     </template>
 <% } -%>
+<%# JSON for share.js. "<" is written as < so a caption containing "</script>"
+    cannot end the element early (the same idea as jsonForScript in src/app.js). -%>
     <script type="application/json" data-share-data><%- JSON.stringify({ caption: share.caption, link: share.link, linkCopied: cms.value('global.share.link_copied'), captionCopied: cms.value('global.share.caption_copied'), captionCopiedShort: cms.value('global.share.caption_copied_short') }).replace(/</g, '\\u003c') %></script>
   </div>
 </section>

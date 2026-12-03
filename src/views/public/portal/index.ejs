@@ -14,6 +14,22 @@
                  report sent back for fixing, if any, belongs to milestoneId
     linkForm     see _new-link.ejs
   Report forms are multipart, so the CSRF token rides in the action address.
+
+  Route: GET /get-involved/universities/my/:token (src/routes/site/universities.js).
+  The token in the address is the only key: the server stores only its hash, finds the
+  application by it (findByToken), and answers private, no-store and noindex so no
+  cache or search engine keeps the page. An unknown, replaced or expired link (90
+  days) gets portal/invalid.ejs with status 410 instead.
+
+  The badge maps below only choose a colour class; the status words themselves are
+  CMS blocks (universities.portal.status.*), so meaning never rests on colour.
+  A milestone's report form shows only while that milestone takes a report
+  (m.canReport, services/portal.js canReport(): the application is approved, the
+  milestone is report_due, and it has no report yet or its report came back with
+  changes requested; the same rule is checked again inside the save's transaction,
+  so a stale page can't slip a report in). A report sent back for
+  fixing returns its text and messages to the same milestone's form (rf.milestoneId);
+  files can't be handed back to a browser and must be chosen again.
 -%>
 <%
   const a = application;
@@ -58,6 +74,8 @@
   </div>
 </section>
 
+<%# The board's note on its decision, when it wrote one: plain text split into
+    paragraphs on line breaks and escaped, never HTML. -%>
 <% if (a.decisionNote) { -%>
 <section class="section section--tight" aria-labelledby="portal-decision-heading">
   <div class="wrap stack">
@@ -102,6 +120,9 @@
 <% for (const line of lines(m.description)) { -%>
           <p><%= line %></p>
 <% } -%>
+<%# The report already sent for this milestone: its status, when it was sent, the text,
+    the names of its files, and SRCA's comment once the report has been looked at. The
+    files are listed by name only; they are not downloadable from this page. -%>
 <% if (r) { -%>
           <div class="stack"<%- cms.source('progress_report', r.id) %>>
             <h4><%- cms.text('universities.portal.report.heading') %></h4>

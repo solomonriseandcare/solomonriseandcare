@@ -3,7 +3,13 @@
     report and a link to /about/reports, final polish R-DOCS), governance (placeholder)
     and how SRCA handles data and consent. Data: accountabilityData() in
     src/routes/public.js (loadDocuments in src/services/public-documents.js). The
-    document is its own record (data-cms-source "document:<id>"). -%>
+    document is its own record (data-cms-source "document:<id>").
+
+    Route: GET /about/accountability. Locals: documentGroups (published documents by
+    section; in the Website editor also the unpublished ones, marked) and styles
+    ['/css/reports.css'] for the document item's look. Every other section is
+    formatted CMS text (sanitised HTML), so SRCA writes and updates it in Website →
+    Accountability without a developer. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <%# Legal status: SRCA's registration (the block keeps its about.* key; it moved here

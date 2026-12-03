@@ -2,7 +2,20 @@
     them, §8.8), that pillar's published projects with photos, status and progress,
     success stories, and that pillar's results from data with their as-of dates. The
     route has already checked the address against pillars.page_slug. Until the pillar
-    page has its own words, the heading is the pillar name from the database. -%>
+    page has its own words, the heading is the pillar name from the database.
+
+    Route: GET /our-work/:pillar (src/routes/public.js). The slug must match the
+    slug pattern and a row in pillars, else the editable 404 page. Locals:
+      pillar    { id, key, name }
+      goalsKey  our_work.<pillar key>.goals.body, or null when no module declares it
+                (the Goals section is then left out)
+      projects  loadProjects({ pillarId }): published projects of this pillar, the
+                featured ones first in tour order, then by name
+      stories   loadStories({ pillarKey }): public stories from this pillar's projects
+      results   pillarResults(): this pillar's approved public figures with dates
+    Note: no menu or footer link leads here any more ("Our work" left the footer,
+    2026-12-01; src/content/siteNav.js), but the address still answers for old links
+    and the Website editor still lists each pillar page. -%>
 <%- include("../partials/public/page-hero", { hero, heading: pillar.name, source: { type: "pillar", id: pillar.id } }) %>
 
 <% if (goalsKey) { -%>

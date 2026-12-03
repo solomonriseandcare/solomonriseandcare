@@ -4,6 +4,13 @@
   A parent is a real link plus a separate chevron button (§6.1), so clicking the label
   always navigates and the button opens the menu for keyboard and touch users. The
   button only works with nav.js, so site.css hides it until the script has run.
+
+  Included by topbar.ejs (and by itself, for a menu's children). aria-current="page"
+  marks the link whose address is exactly the current path, so a screen reader says
+  "current page"; cms.text drops the attribute when the value is false. The toggle's
+  accessible name is a visually hidden CMS sentence (global.nav.submenu_toggle, e.g.
+  "Show the About menu") because the chevron itself is drawn by CSS and has no text.
+  menuId comes from siteNav.js and ties the toggle to its list (aria-controls).
 -%>
 <%
   const label = `global.nav.${node.key}`;

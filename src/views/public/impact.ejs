@@ -1,11 +1,26 @@
 <%# Our impact: the heading over a darkened photo that fades into the three headline
     figures (one per area of work), every published project with its tags and its
-    progress and a filter by tag (section id "our-work": the
-    footer's Our work link lands there), then recent stories. Data comes from
+    progress and a filter by tag (section id "our-work": Home's "See projects" button
+    and the retired /our-businesses address land there), then recent stories. Data
+    comes from
     impactData() in src/routes/public.js.
     The tag chips are plain links (?tag=…) answered by the server, so they work without
     JavaScript; public/js/site/impact.js then filters in place. Every card is rendered
-    and those outside the filter carry `hidden`, so both paths show the same cards. -%>
+    and those outside the filter carry `hidden`, so both paths show the same cards.
+
+    Route: GET /about/impact[?tag=<slug>] (src/routes/public.js, impactData()). Locals:
+      figures  the three headline figures (keyFigures(), chosen in Website, R32)
+      cards    every published project (loadProjects()) with its tags, href and
+               `hidden` for the current filter
+      chips    "All" first (label null), then one per tag that some shown project
+               carries, so no chip ever filters to nothing; `current` marks the
+               chosen one (aria-current="true")
+      shown    how many cards are visible, for the count line
+      stories  the three newest public stories
+    An unknown or malformed ?tag= is ignored (zod .catch), so the page shows "All".
+    Drafts, Recently deleted projects and hidden example projects never reach `cards`:
+    loadProjects() reads only is_published projects, and the schema forbids a draft or
+    deleted project from being published. -%>
 <%- include("../partials/public/page-hero", { hero, joined: true }) %>
 
 <section class="impact-figures surface-dark" aria-label="<%= cms.value('impact.figures.label') %>">
@@ -20,6 +35,10 @@
 <% if (cards.length === 0) { -%>
     <%- cms.text('impact.projects.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
 <% } else { -%>
+<%# The tag filter: plain links (?tag=<slug>#our-work), so it works without JavaScript;
+    impact.js intercepts the clicks, toggles `hidden` on the cards, moves
+    aria-current and updates the address with history.replaceState. Left out when
+    there is only "All" (no project carries a tag). -%>
 <% if (chips.length > 1) { -%>
     <nav class="impact-filter" aria-label="<%= cms.value('impact.projects.filter_label') %>">
       <ul class="pill-row">
@@ -39,6 +58,10 @@
     <%- cms.text('impact.projects.no_match', { tag: 'p', attrs: { class: 'lede', 'data-impact-none': true, hidden: shown > 0 } }) %>
     <div class="card-grid impact-projects" data-impact-list>
 <% for (const p of cards) { -%>
+<%# One card per project. data-tags lists the project's tag slugs for impact.js. The
+    title's link is stretched over the whole card by CSS (.impact-card__link::after), so
+    the card is one link for keyboards and screen readers; "Open" below is only a
+    visual cue and is hidden from assistive technology. -%>
       <article class="content-card impact-card"<%- cms.source('project', p.id) %> data-impact-card data-tags="<%= p.tags.map((t) => t.slug).join(' ') %>"<% if (p.hidden) { %> hidden<% } %>>
         <div class="content-card__media">
 <% if (p.photo) { -%>
@@ -97,4 +120,6 @@
   </div>
 </section>
 <% } -%>
+<%# The count sentence's template ("{count} projects"), so impact.js can rewrite the
+    count line in the same CMS words after filtering in the browser. -%>
 <script type="application/json" id="impact-data"><%- jsonForScript({ countTemplate: cms.value('impact.projects.count') }) %></script>

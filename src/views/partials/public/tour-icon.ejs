@@ -1,9 +1,13 @@
 <%#
   One §7.9 focus-area icon (24×24, stroke 1.8, round caps and joins, currentColor),
-  for the server-drawn Featured list. The same paths as PILLARS and PINI in
+  first written for Home's server-drawn Featured list (removed 2026-12-01). The same
+  paths as PILLARS and PINI in
   public/js/map/art.js, which draws the tour's cards and redraws the list in the
   browser; change both together. Decorative: the words beside it carry the meaning.
     name  edu | water | shelter | jobs | pin | arrow-left | arrow-right
+  Included today by public/project.ejs (the slider and carousel arrows, the pin beside
+  the area name); an unknown name falls back to the book icon. The paths are fixed
+  strings in this file, never data, which is why the unescaped output is safe.
 -%>
 <%
   const PATHS = {

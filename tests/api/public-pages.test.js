@@ -114,7 +114,9 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.ok(dots.some((d) => d.id === pin.project_id), 'the project whose pin was withdrawn is a dot');
     for (const d of dots) {
       assert.ok(located.includes(d.id), `${d.name}: a published project with a location, not a tour stop`);
-      assert.deepEqual(Object.keys(d).sort(), ['id', 'lat', 'lon', 'name'], 'its name and point only');
+      // isExample lets tour.js badge an example project's dot (sweep 2026-12-02, §2.3, D7).
+      assert.deepEqual(Object.keys(d).sort(), ['id', 'isExample', 'lat', 'lon', 'name'], 'its name, point and example flag only');
+      assert.equal(typeof d.isExample, 'boolean');
     }
     assert.ok(doc.querySelector('#stage #dots[aria-hidden="true"]'), 'the dots layer is decoration for screen readers');
   });

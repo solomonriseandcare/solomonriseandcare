@@ -7,7 +7,16 @@
     Words: src/content/pages/reports.js. Data: reportsPageData() in
     src/services/public-documents.js (sections, latest, updated) and keyFigures()
     (figures). No JavaScript; styles in public/css/reports.css. Each document is its own
-    record (data-cms-source "document:<id>"); a year heading is data (data-cms-data). -%>
+    record (data-cms-source "document:<id>"); a year heading is data (data-cms-data).
+
+    Route: GET /about/reports (src/routes/public.js PAGES; load = reportsPageData() plus
+    keyFigures()). Locals: updated { day, text } (the day the most recently published
+    document went on the website, as a staff-time-zone day) or null, figures, latest
+    (the newest annual report) or null, sections [{ id, headingKey,
+    introKey, yearly, years: [{ year, documents }], documents }]. Only published
+    documents whose PDF is publicly usable are listed; in the Website editor the
+    unpublished ones are listed too, marked "Not on the website". Every download link
+    is /media/:id, which answers as an attachment. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <% if (updated) { -%>
@@ -40,6 +49,11 @@
 </section>
 <% } -%>
 
+<%# The sections: a "Jump to" list of in-page links, then each section. A section takes
+    focus when its jump link is followed (tabindex="-1"), so keyboard users continue
+    from there. Yearly sections are split by year, newest first; a "No year yet" group
+    can only appear in the Website editor (an unpublished document with no date), so
+    its words are editor chrome rather than a CMS block. -%>
 <% if (sections.length) { -%>
 <div class="section reports-body">
   <div class="wrap reports-body__inner">
@@ -95,6 +109,7 @@
 </div>
 <% } -%>
 
+<%# Always last: how to ask for a document that is not listed. -%>
 <section class="section section--sand reports-request" aria-labelledby="reports-request-heading">
   <div class="wrap stack">
     <%- cms.text('reports.request.heading', { tag: 'h2', attrs: { id: 'reports-request-heading' } }) %>

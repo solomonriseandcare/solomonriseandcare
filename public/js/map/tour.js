@@ -52,12 +52,15 @@ document.documentElement.classList.toggle("tour-reduced", reduce);
 /* ---------- State ---------- */
 const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d"), pinsEl = $("pins"), dotsEl = $("dots");
 // Every other published project as a small red dot, unnumbered and never flown to (user
-// request, 2026-12-01): name and point only, from home.ejs's #project-dots. Hovering one
-// shows its name; they are decoration for screen readers, who have Our impact's list.
+// request, 2026-12-01): name, point and example flag, from home.ejs's #project-dots.
+// Hovering one shows its name, followed by "(Example)" (global.example_badge) for an
+// example project (§2.3, D7: every example record is badged); they are decoration for
+// screen readers, who have Our impact's list.
 const DOTS = (readJSON("project-dots") || [])
- .map(d => ({name: typeof d.name === "string" ? d.name.slice(0, 120) : "", lat: Number(d.lat), lon: Number(d.lon)}))
+ .map(d => ({name: typeof d.name === "string" ? d.name.slice(0, 120) : "", lat: Number(d.lat), lon: Number(d.lon), isExample: d.isExample === true}))
  .filter(d => d.name && Number.isFinite(d.lat) && Number.isFinite(d.lon));
-if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}</span></span>`).join("");
+const dotExample = ` (${esc(S["global.example_badge"] || "Example")})`;
+if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}${d.isExample ? dotExample : ""}</span></span>`).join("");
 const dotEls = dotsEl ? [...dotsEl.children] : [];
 // §7.1 "Edit mode": in the visual editor the tour is laid out statically (tour.css
 // .story--static), so the script draws the map once and never drives anything by scroll.

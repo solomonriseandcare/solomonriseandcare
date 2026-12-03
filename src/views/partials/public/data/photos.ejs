@@ -5,6 +5,11 @@
   withdrawn consent removes a photo from here and from the image URL alike (§9.9).
     photos  photoView() items
     name    the project or business name, for photos with no description of their own
+  Included by public/business.ejs. (The project page shows its photos in its own
+  slider instead.) Alt text: the photo's own description when staff wrote one, else
+  the CMS sentence project.photos.alt naming the project, so no photo is ever silent
+  for a screen reader. Thumbnails load lazily with their width and height set, so the
+  grid does not jump as they arrive (CLS, §16).
 -%>
 <div class="card-grid photo-grid">
 <% for (const photo of photos) { -%>

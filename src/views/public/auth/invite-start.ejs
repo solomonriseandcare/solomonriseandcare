@@ -1,5 +1,8 @@
 <%# "Have an invite?" (§10.10): paste the emailed link or just its code; the route
-    pulls the token out and opens the invite page. %>
+    pulls the token out and opens the invite page.
+    Route: GET /invite renders it; POST /invite (src/routes/auth.js) extracts the token
+    (users.extractInviteToken) and redirects to /invite/<token>, or renders this page
+    again with status 400, the first 300 characters of what was pasted and an error. %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.invite_start.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.invite_start.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>

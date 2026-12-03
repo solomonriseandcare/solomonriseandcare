@@ -230,10 +230,17 @@ export function errorHandler(err, req, res, next) {
       // Staff inside the admin get a way back to the Dashboard, not the public Home (F-12).
       // adminHome: the person's own start (a Website editor's is the Website, R23), for
       // the view's "Go to …" link (web lane: public/error.ejs reads it when it is there).
+      // A signed-in field-only account under /admin (no admin.home) is sent to the field
+      // app instead: /admin would only answer 403 again (sweep 2026-12-02).
       const adminHome = layout === 'admin' && can(req.user, 'admin.home') ? adminHomeFor(req.user) : null;
+      const home = adminHome
+        ? { href: adminHome, label: homeLabel(adminHome) }
+        : layout === 'admin' && can(req.user, 'field.use')
+          ? { href: '/field/', label: 'the field app' }
+          : null;
       return res.renderPage(
         'public/error',
-        { status, kind, title, requestId: req.id, backHref, isAdmin: layout === 'admin', adminHome: adminHome ? { href: adminHome, label: homeLabel(adminHome) } : null },
+        { status, kind, title, requestId: req.id, backHref, isAdmin: layout === 'admin', adminHome: home },
         { layout, onError: plain },
       );
     } catch {

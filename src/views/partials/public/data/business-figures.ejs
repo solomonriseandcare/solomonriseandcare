@@ -6,6 +6,13 @@
   own badge already says so, so the figures don't repeat it. Signed-in staff get a
   "Where does this number come from?" link to the entry behind each figure (§9.7).
     business  a loadBusinesses() item (src/routes/public.js)
+  Included by public/business.ejs (GET /our-businesses/:slug).
+
+  Markup: a <dl> with one <dt>/<dd> group per figure, so a screen reader reads the label
+  before its value. The <progress> bar is named by its <dt> (aria-labelledby on an id
+  built from the business id, unique on the page); the number beside it carries the
+  value in words, so the bar is never the only way to read it. A figure with no
+  approved value shows "Not reported yet", never a 0.
 -%>
 <%
   const b = business;

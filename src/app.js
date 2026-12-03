@@ -196,6 +196,14 @@ export function jsonForScript(value) {
 // Rendering contract
 
 /**
+ * The current year in the staff time zone (STAFF_TZ, Honiara in production), for the
+ * public footer's copyright line. The server's own clock is UTC on Beanstalk, which
+ * would show last year for the first 11 hours of 1 January in Solomon Islands.
+ * config.js has already checked that STAFF_TZ is a valid IANA zone.
+ */
+const yearInStaffTz = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: config.staffTz });
+
+/**
  * Adds res.renderPage(view, locals, { layout }) to every response.
  * Renders src/views/<view>.ejs, then src/views/layouts/<layout>.ejs with `body` (the
  * rendered view) and all the same locals. layout: 'public' | 'admin' | 'bare' | null
@@ -242,6 +250,7 @@ function renderPageMiddleware(req, res, next) {
     });
   res.locals.currentPath = req.path;
   res.locals.requestId = req.id;
+  res.locals.thisYear = yearInStaffTz.format(new Date());
   // Defaults for the documented locals, so a layout never hits a ReferenceError when
   // an error page is rendered before loadUser/csrf/cmsLocals have run.
   res.locals.user = null;

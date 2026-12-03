@@ -5,6 +5,11 @@
   data-confirm: this page already is the question. The header is the shared page
   header (title = the question), with a back link to the business profile.
   Locals: project, title, lines[], action, button, cancelHref.
+  Route: GET /admin/projects/:id/business/unpublish (src/routes/admin/businesses.js),
+  admin layout. Who: people with both projects.edit and website.publish (the GET and
+  the POST check the same two). The form posts to `action`, which
+  takes the profile off the website (the business's public page then answers 404) and
+  redirects back with a flash. Every value here is set by the route and escaped.
 %>
 <%- include('../projects/_head', { head: { title, back: { href: cancelHref, label: 'Business profile' } } }) %>
 <section class="admin-section confirm-page" aria-label="<%= title %>">
