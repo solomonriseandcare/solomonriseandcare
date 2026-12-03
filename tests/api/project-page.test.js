@@ -324,8 +324,10 @@ describe('a project’s page', () => {
   test('the exact spot and address stay off the public site', async () => {
     const p = await db('projects').where({ id: project.id }).first();
     await db('projects').where({ id: project.id }).update({ is_published: true });
+    // 200, not "200 or 404": an error page holds no project text, so a 404 would let the
+    // check below pass without looking at the project page at all.
     const pub = await request.get(`/projects/${p.slug}`);
-    assert.ok([200, 404].includes(pub.status));
+    assert.equal(pub.status, 200);
     assert.doesNotMatch(pub.text, /771234|704912|Behind the church/);
     const pins = await request.get('/api/public/map-pins').expect(200);
     assert.doesNotMatch(JSON.stringify(pins.body), /771234|704912|Behind the church/);
