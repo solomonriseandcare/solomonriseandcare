@@ -55,12 +55,17 @@ const SQL_FILES = ['roles.sql', 'schema.sql', 'seed.sql', 'seed-demo.sql'];
 const MIGRATIONS_DIR = path.join(root, 'db', 'migrations');
 const MIGRATIONS = existsSync(MIGRATIONS_DIR) ? readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort() : [];
 
+/** The temporary folders made in step 3, removed by fail() as well as by the `finally`. */
+const temps = [];
+
 /**
  * Print why the bundle cannot be built and exit 1. process.exit does not run `finally`
- * blocks, so a failure after staging began leaves the two srca-db-init-* folders in the
- * system temp directory (harmless; the OS clears it).
+ * blocks, so the staging and check folders (once step 3 has made them) are removed here
+ * first; otherwise every failed attempt would leave two srca-db-init-* folders in the
+ * system temp directory.
  */
 function fail(msg) {
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
   console.error(`bundle:db failed: ${msg}`);
   process.exit(1);
 }
@@ -120,6 +125,7 @@ for (const p of packages.keys()) {
 // --- 3. Stage ---------------------------------------------------------------------------
 const stage = mkdtempSync(path.join(os.tmpdir(), 'srca-db-init-'));
 const check = mkdtempSync(path.join(os.tmpdir(), 'srca-db-init-check-'));
+temps.push(stage, check);
 try {
   for (const f of FILES) cpSync(path.join(root, f), path.join(stage, f));
   for (const f of SQL_FILES) cpSync(path.join(root, 'db', f), path.join(stage, 'db', f));
