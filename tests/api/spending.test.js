@@ -3,6 +3,16 @@
 // until a copy has worked, never shows AWS's own error text (it names the account and
 // role), and an admin's Check now asks AWS at most once an hour. AWS is never called:
 // the test seam stands in for Cost Explorer.
+//
+// How it works: a daily job (costs.fetch, 06:00 UTC) asks AWS Cost Explorer for six
+// months of costs by service and copies the answer into aws_cost_cache; every try is
+// logged in aws_cost_fetches. The page only ever reads the copy, so opening it costs
+// nothing and never waits on AWS.
+// Set-up: one app and database, an admin and a viewer session. seam() installs a fake
+// getCostAndUsage through costs.setCostExplorerForTests and counts its calls, so each
+// test decides what "AWS" answers (a six-month table, AccessDenied, throttling, a
+// timeout) and can prove how many calls were made. Both cost tables are emptied
+// before each test.
 
 import { test, describe, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,6 +41,8 @@ const monthStart = (offset) => {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-01`;
 };
 
+// A Cost Explorer answer shaped like the real one: one result per month, one group
+// per service, amounts as strings; the current month is marked Estimated.
 /** Six months of Cost Explorer answers; the current month is estimated. */
 function sixMonths({ drop = [] } = {}) {
   const services = [
@@ -56,6 +68,8 @@ function sixMonths({ drop = [] } = {}) {
   return { ResultsByTime };
 }
 
+// The real error text names the AWS account and role (an ARN); the tests check it
+// never reaches the database detail or the page.
 const accessDenied = () =>
   Object.assign(new Error('User: arn:aws:sts::366622680836:assumed-role/srca-eb-ec2-role/i-0 is not authorized to perform: ce:GetCostAndUsage'), {
     name: 'AccessDeniedException',
@@ -81,6 +95,8 @@ beforeEach(async () => {
 });
 after(() => costs.setCostExplorerForTests());
 
+// Before any copy has worked the page says "Not connected yet" and explains why in
+// plain words, without calling AWS itself.
 describe('not connected', () => {
   test('never fetched: the page says so and does not call AWS', async () => {
     seam(() => assert.fail('the page must never call AWS'));
@@ -137,6 +153,9 @@ describe('not connected', () => {
   });
 });
 
+// With a working copy: the services are grouped into plain categories, the month to
+// date and a linear estimate are shown against the $70 budget, and concurrent checks
+// share one AWS call.
 describe('connected', () => {
   test('costs are copied, grouped into plain categories, with the estimate and the budget', async () => {
     seam(() => sixMonths());
@@ -220,6 +239,8 @@ describe('connected', () => {
   });
 });
 
+// Admins and View only may read the page; only admins may press Check now, which is
+// audited and asks AWS at most once an hour (each Cost Explorer call is billed).
 describe('who can see it, and Check now', () => {
   test('admin and view-only may open it; editors and field staff may not; visitors sign in', async () => {
     await page(viewer).expect(200);
@@ -270,6 +291,8 @@ describe('who can see it, and Check now', () => {
   });
 });
 
+// The pure rules behind the page: service-to-category mapping, the estimate, the
+// exact request sent to AWS and how answers spread over several pages are added up.
 describe('the rules', () => {
   test('categoryFor', () => {
     assert.equal(costs.categoryFor('Amazon Elastic Compute Cloud - Compute'), 'web_servers');

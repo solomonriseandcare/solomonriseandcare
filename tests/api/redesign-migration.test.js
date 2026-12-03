@@ -379,7 +379,8 @@ describe('the redesign migration on a database from before it', () => {
 
   // The goal view feeds public pages, so it must not read the exact GPS, a street
   // address or the name a story is about. information_schema shows which columns each
-  // view reads.
+  // view reads; it lists only tables the current role may use, which for this superuser
+  // client is every table (public-privacy-guard.test.js reads pg_depend for the app role).
   test('v_project_goal_progress has one row per project, and reads no staff-only column', async () => {
     const [{ n, projects }] = await q(`select (select count(*)::int from v_project_goal_progress) as n, (select count(*)::int from projects) as projects`);
     assert.equal(n, projects);
