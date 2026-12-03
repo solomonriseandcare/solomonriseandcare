@@ -88,6 +88,7 @@ import {
 } from './activity-labels.js';
 import { dateTimeFormat } from '../admin/format.js';
 
+// Rows per page of the list (the route also prints it under the pager).
 export const ACTIVITY_PAGE_SIZE = 50;
 
 /**
@@ -259,6 +260,7 @@ export function activityListQuery(filters, timeZone) {
   return applyActivityFilter(db.from(db.raw(COLLAPSED_AUDIT_LOG_SQL, [timeZone])), filters, timeZone);
 }
 
+// The sentences shown beside a refused filter field.
 const WHO_MESSAGE = 'Choose a person from the list.';
 const WHAT_MESSAGE = 'Choose what happened from the list.';
 const KIND_MESSAGE = 'Choose a kind of item from the list.';
@@ -703,6 +705,7 @@ const EMAIL_WORDING_LABELS = Object.freeze({
   'content.restore': 'Restored earlier wording of an automatic email',
   'content.undo': 'Undid a change to an automatic email’s wording',
 });
+// The area named beside such a row (where staff edit automatic emails).
 const EMAIL_WORDING_AREA = Object.freeze({ key: 'crm', label: 'Inquiries' });
 
 /**
@@ -927,7 +930,10 @@ export function describeActivityFilter(f, who, fmt) {
 // ---------------------------------------------------------------------------------
 // One entry
 
-/** The columns an entry page may show: everything except ip_hash. */
+/**
+ * The columns an entry page may show: everything except ip_hash. Listing columns by
+ * name, rather than a.*, is what keeps ip_hash out of the page.
+ */
 const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'entity_type', 'entity_id', 'before', 'after', 'reason', 'request_id'];
 
 /**
@@ -1290,6 +1296,7 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
  * Tests may stand in a fake with setWebsiteUndoForTests.
  */
 let undoModule = websiteUndoService;
+// The undo service in use (async so a caller's await works for a stand-in as well).
 export async function websiteUndo() {
   return undoModule;
 }

@@ -28,6 +28,7 @@ import { ROLE_LABELS } from '../middleware/roles.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { framingWords } from './approvals-website.js';
 
+// How much website text, and of a field worker's note, one entry shows.
 const TEXT_CLIP = 600;
 const NOTE_CLIP = 300;
 // Shorten text at `at` characters with an ellipsis; null or undefined becomes ''.

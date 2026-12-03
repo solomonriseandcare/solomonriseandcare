@@ -637,6 +637,7 @@ export function fieldLabel(key, { table = null } = {}) {
 // The Team screen's names (brief §2.6): editors are "Website editor", viewers "View only".
 const ROLE_VALUES = Object.freeze({ admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
 
+// Snapshot key → {stored value → words}. role and roles share the Team screen's names.
 const VALUE_LABELS = Object.freeze({
   // db/seed.sql's role labels, as the Team screen shows them.
   role: ROLE_VALUES,
