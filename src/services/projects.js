@@ -1686,7 +1686,16 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     let daysBefore = null;
     if (isNew) {
       const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
-      [after] = await trx('projects').insert({ slug, ...columns, is_example: false }).returning('*');
+      try {
+        [after] = await trx('projects').insert({ slug, ...columns, is_example: false }).returning('*');
+      } catch (err) {
+        // Two new projects with the same name saved at the same instant both find the
+        // slug free (uniqueSlug cannot see the other's uncommitted row); the second
+        // insert is refused by projects.slug's unique key. A message, not a 500: saving
+        // again picks the next free slug.
+        if (err?.code === '23505') throw new HttpError(409, 'name_taken', 'Another project with this name was just added. Save again.', { field: 'name' });
+        throw err;
+      }
       id = after.id;
     } else {
       if (data.startDate !== before.start_date) {
