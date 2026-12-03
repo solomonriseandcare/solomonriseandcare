@@ -68,7 +68,7 @@
 <%# A reply to a field app help message. -%>
 <% } else if (d && d.kind === 'help_reply') { %>
 <div class="act-detail" data-detail="help_reply">
-  <p>Reply sent to <%= d.name || 'the field worker' %><% if (d.email) { %> (<%= d.email %>)<% } %> about their field app message.</p>
+  <p>Reply sent to <%= d.name || 'the field worker' %><% if (d.email) { %> (<%= d.email %>)<% } %> about their message from Rise OnTheGo.</p>
   <% if (d.body) { %><div class="notice act-note"><p class="act-pre"><%= d.body %></p></div><% } %>
   <% if (d.messageId && entry.scope === 'all') { %><p><a href="/admin/team/help?message=<%= d.messageId %>#message">Open the message</a></p><% } %>
 </div>

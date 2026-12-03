@@ -27,7 +27,7 @@ test('the sidebar, its Tab order and targets, and axe on three screens', async (
   await expect(page.locator('[data-admin-area="dashboard"]')).toHaveAttribute('aria-current', 'page');
 
   // Tab order: skip link, brand, the eleven items, the links, the person, Sign out
-  // (final polish R26: View the website and Open the field app above the profile).
+  // (final polish R26: View the website and Open Rise OnTheGo above the profile).
   await page.keyboard.press('Tab');
   await expect(page.locator('a.skip-link')).toBeFocused();
   await page.keyboard.press('Tab');
@@ -37,7 +37,7 @@ test('the sidebar, its Tab order and targets, and axe on three screens', async (
     await page.keyboard.press('Tab');
     await expect(page.locator(':focus .side-link__label')).toHaveText(label);
   }
-  for (const label of ['View the website', 'Open the field app']) {
+  for (const label of ['View the website', 'Open Rise OnTheGo']) {
     await page.keyboard.press('Tab');
     await expect(page.locator(':focus')).toHaveText(label);
   }

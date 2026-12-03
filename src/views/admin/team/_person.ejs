@@ -36,7 +36,7 @@
   <dt>Phone</dt><dd><% if (p.phone) { %><a href="tel:<%= p.phone.replace(/[^0-9+]/g, '') %>"><%= p.phone %></a><% } else { %><span class="muted">Not given</span><% } %></dd>
   <dt>Role</dt><dd><%= p.roleText %></dd>
   <dt>Projects</dt>
-  <dd><% if (!p.fieldOnly) { %>All projects (works in the admin)<% if (p.projects.length) { %><br><span class="muted">Field app: <% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %></span><% } %><% } else if (p.projects.length) { %><% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %><% } else { %>None<% } %></dd>
+  <dd><% if (!p.fieldOnly) { %>All projects (works in the admin)<% if (p.projects.length) { %><br><span class="muted">Rise OnTheGo: <% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %></span><% } %><% } else if (p.projects.length) { %><% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %><% } else { %>None<% } %></dd>
   <dt>Last active</dt><dd><%= p.lastActiveText %></dd>
   <dt>Sign-in set-up</dt><dd><%= p.signInText %><% if (p.lockedText) { %><br><span class="muted"><%= p.lockedText %></span><% } %></dd>
   <dt>Entries sent</dt><dd><%= p.entriesText %></dd>

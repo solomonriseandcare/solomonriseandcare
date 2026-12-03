@@ -67,7 +67,7 @@
       <progress class="progress" id="proj-goal-bar" max="<%= g.target %>" value="<%= Math.min(g.value, g.target) %>" aria-labelledby="proj-goal-bar-label"></progress>
       <span class="progress__label" id="proj-goal-bar-label"><%= g.text %><%= g.dateText ? ` ${g.dateText}` : '' %></span>
     </div>
-    <% if (g.retired) { %><p class="notice notice--warning" data-goal-retired>This goal’s indicator was removed in Tags & indicators. The goal still shows here and on the website, counting the entries already approved, but the field app no longer asks for it. To save this page, choose another indicator or Ongoing, or bring the indicator back in Tags & indicators.</p><% } %>
+    <% if (g.retired) { %><p class="notice notice--warning" data-goal-retired>This goal’s indicator was removed in Tags & indicators. The goal still shows here and on the website, counting the entries already approved, but Rise OnTheGo no longer asks for it. To save this page, choose another indicator or Ongoing, or bring the indicator back in Tags & indicators.</p><% } %>
     <p class="field__help">Counts approved entries only.</p>
     <% } %>
   </div>

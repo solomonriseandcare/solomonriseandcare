@@ -1,8 +1,8 @@
 {
-  "_comment": "Every word the SRCA field app shows, in both languages. 'en' is English; 'pis' is Solomon Islands Pijin (ISO 639-3 'pis'). The Pijin set is a DRAFT written by the build session for SRCA's team to check: while \"draft\" is true the app shows a one-line note under the language switch in Settings. To change a word: edit it here (keep every {token} exactly as it is, and keep a {\"one\", \"other\"} pair a pair), bump APP_VERSION in public/field/version.js, and deploy; phones pick it up with their next update. Set \"draft\" to false once SRCA has checked the Pijin. Words that come from the admin (project, indicator and focus names, units, staff reasons) are not here and stay as staff wrote them.",
+  "_comment": "Every word Rise OnTheGo (the SRCA field app) shows, in both languages. 'en' is English; 'pis' is Solomon Islands Pijin (ISO 639-3 'pis'). The Pijin set is a DRAFT written by the build session for SRCA's team to check: while \"draft\" is true the app shows a one-line note under the language switch in Settings. To change a word: edit it here (keep every {token} exactly as it is, and keep a {\"one\", \"other\"} pair a pair), bump APP_VERSION in public/field/version.js, and deploy; phones pick it up with their next update. Set \"draft\" to false once SRCA has checked the Pijin. Words that come from the admin (project, indicator and focus names, units, staff reasons) are not here and stay as staff wrote them.",
   "draft": true,
   "en": {
-    "app.name": "SRCA Field",
+    "app.name": "Rise OnTheGo",
     "app.opening": "Opening…",
     "app.logo": "SRCA",
     "app.skip": "Skip to content",
@@ -223,7 +223,7 @@
     "close": "Close"
   },
   "pis": {
-    "app.name": "SRCA Field",
+    "app.name": "Rise OnTheGo",
     "app.opening": "Hem openem…",
     "app.logo": "SRCA",
     "app.skip": "Go stret long samting",

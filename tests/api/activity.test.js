@@ -353,7 +353,7 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
       const res = await people.field.get(url);
       assert.ok(res.status === 403 || (res.status === 303 && res.headers.location.startsWith('/field')), `${url} → ${res.status}`);
       assert.doesNotMatch(res.text, /data-activity-id=|Fixing a typo/);
-      if (res.status === 403) assert.match(res.text, /This account is for the field app/);
+      if (res.status === 403) assert.match(res.text, /This account is for Rise OnTheGo/);
     }
   });
 
@@ -712,7 +712,7 @@ describe('(f) one entry, in plain words', () => {
     const invite = await people.admin.get(`/admin/activity/${await lastId()}`).expect(200);
     assert.match(invite.text, /<li>Website editor<\/li>\s*<li>Field staff<\/li>/);
     // What happened: the invite in words, with whether it was used.
-    assert.match(invite.text, /Invite sent to invitee@example\.org as Website editor \+ field app\./);
+    assert.match(invite.text, /Invite sent to invitee@example\.org as Website editor \+ Rise OnTheGo\./);
     assert.match(invite.text, /Number in the system: \d+/, 'an account number is shown');
 
     await audit(reqAs(people.admin.id), { action: 'settings.update', entityType: 'setting', entityId: 'online_giving_link', before: { online_giving_link: '' }, after: { online_giving_link: 'https://example.org/give' } });

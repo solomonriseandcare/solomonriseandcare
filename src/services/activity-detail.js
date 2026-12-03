@@ -39,8 +39,8 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const nameOf = (u) => (u?.display_name && u.display_name.trim()) || u?.email || null;
 
 /**
- * ['viewer', 'field'] → "View only + field app" (the Team screen's words). Much like
- * services/team.js roleText, except that it would also say "Admin + field app" (Team's
+ * ['viewer', 'field'] → "View only + Rise OnTheGo" (the Team screen's words). Much like
+ * services/team.js roleText, except that it would also say "Admin + Rise OnTheGo" (Team's
  * invites never grant that pair); "no role" when the invite named none.
  */
 function rolesText(roles) {
@@ -48,7 +48,7 @@ function rolesText(roles) {
   const main = ['admin', 'editor', 'viewer', 'field'].find((r) => list.includes(r));
   if (!main) return 'no role';
   const text = ROLE_LABELS?.[main] ?? { admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' }[main];
-  return main !== 'field' && list.includes('field') ? `${text} + field app` : text;
+  return main !== 'field' && list.includes('field') ? `${text} + Rise OnTheGo` : text;
 }
 
 /**

@@ -179,7 +179,7 @@ describe('who can open the admin', () => {
     // Every 403 under /admin (even the role guard's own) gets the shell, so the account
     // is pointed at its app instead of at more 403s.
     const res = await people.field.get('/admin').expect(403);
-    assert.match(res.text, /This account is for the field app/);
+    assert.match(res.text, /This account is for Rise OnTheGo/);
     assert.match(res.text, /href="\/field\/"/);
     assert.doesNotMatch(res.text, /href="\/admin\/(guide|account|settings)/, 'no links to admin pages it cannot open');
     assert.doesNotMatch(res.text, /class="admin-bar"/, 'no Menu button with nothing in it');
@@ -263,22 +263,22 @@ describe('the sidebar shows only what the roles allow (brief §2.1, §4)', () =>
     assert.ok(token);
     assert.match(res.text, new RegExp(`<a class="side-me__who" href="${adminLinks.settings.account()}"><span class="avatar" aria-hidden="true">AA</span><span class="side-me__text"><span class="side-me__name">Ana Admin</span><span class="side-me__role">Admin</span></span>`));
     assert.match(res.text, /<a class="side-me__link" href="\/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-website"><\/use><\/svg><span>View the website<\/span><\/a>/);
-    assert.match(res.text, /<a class="side-me__link" href="\/field\/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-phone"><\/use><\/svg><span>Open the field app<\/span><\/a>/, 'admins hold field.use');
+    assert.match(res.text, /<a class="side-me__link" href="\/field\/"><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#i-phone"><\/use><\/svg><span>Open Rise OnTheGo<\/span><\/a>/, 'admins hold field.use');
     assert.match(res.text, new RegExp(`<form class="side-me__signout" method="post" action="/logout">\\s*<input type="hidden" name="_csrf" value="${token}">\\s*<button type="submit" class="side-me__button">Sign out</button>`));
     // R26 (Julian: "put view website and open field app above the profile/sign out"):
     // the links come first, then the person, then Sign out.
     const me = res.text.slice(res.text.indexOf('<div class="side-me">'));
     const at = (needle) => me.indexOf(needle);
-    assert.ok(at('View the website') > 0 && at('View the website') < at('Open the field app'), 'website, then field app');
-    assert.ok(at('Open the field app') < at('class="side-me__who"'), 'links above the person');
+    assert.ok(at('View the website') > 0 && at('View the website') < at('Open Rise OnTheGo'), 'website, then field app');
+    assert.ok(at('Open Rise OnTheGo') < at('class="side-me__who"'), 'links above the person');
     assert.ok(at('class="side-me__who"') < at('Sign out'), 'the person, then Sign out');
     const editor = await people.editor.get('/admin/website').expect(200);
     assert.match(editor.text, /<span class="side-me__role">Website editor<\/span>/);
-    assert.doesNotMatch(editor.text, /Open the field app/);
+    assert.doesNotMatch(editor.text, /Open Rise OnTheGo/);
     const viewer = await people.viewer.get('/admin').expect(200);
     assert.match(viewer.text, /<span class="side-me__role">View only<\/span>/);
     const both = await people.viewerField.get('/admin').expect(200);
-    assert.match(both.text, /href="\/field\/"><svg[^>]*><use href="#i-phone"><\/use><\/svg><span>Open the field app/);
+    assert.match(both.text, /href="\/field\/"><svg[^>]*><use href="#i-phone"><\/use><\/svg><span>Open Rise OnTheGo/);
   });
 
   test('tablets and phones get a Menu button that opens the sidebar (works without JavaScript too)', async () => {

@@ -246,7 +246,7 @@ export function errorHandler(err, req, res, next) {
       const home = adminHome
         ? { href: adminHome, label: homeLabel(adminHome) }
         : layout === 'admin' && can(req.user, 'field.use')
-          ? { href: '/field/', label: 'the field app' }
+          ? { href: '/field/', label: 'Rise OnTheGo' }
           : null;
       return res.renderPage(
         'public/error',

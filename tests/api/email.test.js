@@ -127,7 +127,7 @@ describe('templates', () => {
     const link = 'https://solomonriseandcare.org/admin/x';
     const help = await email.renderEmail('field_help_notification', { name: 'Mere Field', link });
     assert.equal(help.subject, 'Field app help: a message from Mere Field');
-    assert.match(help.text, /^Hello,\n\nMere Field sent a message from Contact us in the field app\./);
+    assert.match(help.text, /^Hello,\n\nMere Field sent a message from Contact us in Rise OnTheGo\./);
     assert.match(help.text, /For privacy, the message itself is not copied into this email\./);
     assert.match(help.html, /<a href="https:\/\/solomonriseandcare\.org\/admin\/x">/);
 
