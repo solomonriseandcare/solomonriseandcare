@@ -10,6 +10,11 @@
   news" is off), preview, max, base, fmt.
   The progress line is not a live region (it changes every few seconds while sending);
   reports.js reads it out through the hidden status line at most every 30 seconds.
+  Rendered by GET /admin/inquiries/reports/:id and by a refused save (422 or 409, with
+  the typed values). The words form posts `seen` (updated_at) so a save over someone
+  else's change is refused. Section fields are heading_N, body_N and project_N; one
+  empty section at the end adds a new one. Draft with AI and Stop sending ask first
+  (data-confirm). Errors link to their boxes (_errors.ejs with fieldIds).
 %><%
   const v = values; const e = errors;
   const busy = report.status === 'drafting' || report.status === 'sending';
@@ -38,6 +43,7 @@
   <% } %>
 </div>
 
+<%# Two columns on wide screens: the words on the left; AI, Send and Preview on the right. -%>
 <div class="qr-layout">
   <section class="card inq-card qr-card qr-words" id="report-words" aria-labelledby="qr-words-title">
     <h3 class="card__title" id="qr-words-title">The report</h3>
@@ -101,6 +107,7 @@
   </section>
 
   <div class="qr-side">
+<%# Draft with AI: why it is unavailable, or the button, the last outcome and the limits. -%>
     <section class="card inq-card qr-card" id="ai-draft" aria-labelledby="qr-ai-title">
       <h3 class="card__title" id="qr-ai-title">Draft with AI</h3>
       <% if (!ai.switchOn) { %>
@@ -122,6 +129,8 @@
       <% } %>
     </section>
 
+<%# Send: the numbers, the test button, then progress and Stop (while sending), the
+    blockers, or the Send button that leads to the confirmation. -%>
     <section class="card inq-card qr-card" id="send" aria-labelledby="qr-send-title">
       <h3 class="card__title" id="qr-send-title">Send</h3>
       <dl class="details-list inq-kv qr-numbers">
@@ -159,6 +168,7 @@
       <% } %>
     </section>
 
+<%# Preview of the saved report as an email, signed for "(their name)". -%>
     <section class="card inq-card qr-card" id="preview" aria-labelledby="qr-preview-title">
       <h3 class="card__title" id="qr-preview-title">Preview</h3>
       <% if (preview) { %>

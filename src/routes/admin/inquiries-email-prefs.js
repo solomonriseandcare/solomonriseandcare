@@ -19,6 +19,16 @@
 //
 // contactEmailPrefs(recordId) is exported for the Contacts route, which passes it to the
 // panel as `emailPrefs` (request to inbox); without it the panel links to the page here.
+//
+// Tables: crm_contacts (newsletter_opt_in and its source, by and at), crm_records,
+// users (who recorded a spoken yes), email_suppressions (read through
+// services/email-suppress.js, written by applyUnsubscribe and liftNewsSuppression),
+// project_followers (listFollows, stopFollow), audit_log. Every POST changes one person
+// on one record inside one transaction, then redirects (303) back to the panel or page
+// with a flash message.
+//
+// Why a stop wins over the box: the website form is single opt-in (anyone can type any
+// address), so only a staff member hearing the person ask again can lift a news stop.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -42,7 +52,8 @@ const NEWS_ACTIONS = Object.freeze(['spoken_yes', 'stop_news', 'unsubscribe_requ
  * @param {number|string} recordId
  * @returns {Promise<{recordId: number, people: Array<{id: number, name: string, email: string|null,
  *   news: {on: boolean, source: 'form'|'staff'|null, at: Date|null, by: string|null},
- *   stopped: {all: boolean, news: boolean, automatic: boolean, projectUpdates: boolean, since: Date|null, sources: string[]},
+ *   stopped: {all: boolean, news: boolean, automatic: boolean, projectUpdates: boolean,
+ *     projects: Array<{id: number, name: string}>, since: Date|null, sources: string[]},
  *   follows: Array<{id: number, projectId: number, projectName: string, since: Date}>}>}>}
  */
 export async function contactEmailPrefs(recordId) {
@@ -53,9 +64,15 @@ export async function contactEmailPrefs(recordId) {
     .orderBy([{ column: 'c.is_primary', order: 'desc' }, { column: 'c.id' }])
     .select('c.id', 'c.name', 'c.email', 'c.newsletter_opt_in', 'c.newsletter_opt_in_at', 'c.newsletter_opt_in_source', 'u.display_name as opt_in_by');
   const people = [];
+  // Per person (a record holds few): the stops for their address's hash, and their
+  // current follows. A project-update stop is either for every project (projectUpdates)
+  // or for one project (projects, by name: the project_id foreign key keeps a stop only
+  // while its project exists, so each one has a name).
   for (const r of rows) {
     const stops = r.email ? await suppressionsFor(emailHash(r.email)) : [];
     const has = (cat) => stops.some((s) => s.category === cat);
+    const projectIds = stops.filter((s) => s.category === 'project_updates' && s.projectId !== null).map((s) => s.projectId);
+    const projects = projectIds.length ? await db('projects').whereIn('id', projectIds).orderBy('name').select('id', 'name') : [];
     people.push({
       id: Number(r.id),
       name: r.name,
@@ -66,6 +83,7 @@ export async function contactEmailPrefs(recordId) {
         news: has('news'),
         automatic: has('automatic'),
         projectUpdates: stops.some((s) => s.category === 'project_updates' && s.projectId === null),
+        projects: projects.map((p) => ({ id: Number(p.id), name: p.name })),
         since: stops.length ? stops.at(-1).createdAt : null,
         sources: [...new Set(stops.map((s) => s.source))],
       },
@@ -75,14 +93,22 @@ export async function contactEmailPrefs(recordId) {
   return { recordId: rid, people };
 }
 
-/** The person, who must be on this record. */
+/**
+ * The person, who must be on this record (a crafted form cannot reach a person on
+ * another contact). Locked FOR UPDATE until the transaction ends.
+ * @throws {HttpError} 404 when the person is not on this record
+ */
 async function personOn(trx, recordId, personId) {
   const person = await trx('crm_contacts').where({ id: personId, record_id: recordId }).forUpdate().first('id', 'email', 'newsletter_opt_in');
   if (!person) throw new HttpError(404, 'not_found', 'That person is not on this contact.');
   return person;
 }
 
-/** Where to go back to: the panel (#email-prefs) or this page. */
+/**
+ * Where to go back to: the panel (#email-prefs) or this page. Built from the route's own
+ * id (already checked by isId), never from a URL in the body, so it cannot redirect
+ * anywhere else.
+ */
 function backTo(req) {
   const id = req.params.id;
   return req.body?.back === 'page' ? `/admin/inquiries/contacts/${id}/email-prefs` : `/admin/inquiries/contacts/${id}#email-prefs`;
@@ -94,6 +120,8 @@ const newsSchema = z.object({
   askedAgain: z.string().optional(),
 });
 
+// GET: the panel as its own page (crm.view). A non-numeric id falls through to the next
+// route (next()), a missing record is a 404.
 router.get('/inquiries/contacts/:id/email-prefs', canView, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const record = await db('crm_records').where({ id: req.params.id }).first('id', 'display_name');
@@ -111,6 +139,13 @@ router.get('/inquiries/contacts/:id/email-prefs', canView, async (req, res, next
   );
 });
 
+/**
+ * POST: record one news choice for one person (crm.edit): spoken_yes, stop_news or
+ * unsubscribe_request (see the header). One transaction: the person is locked, the
+ * change made, and one `crm.news_consent` audit row written with ids only. A refused
+ * spoken yes (a stop without "They asked for news again") writes nothing and says why.
+ * A person with no address is a 422.
+ */
 router.post('/inquiries/contacts/:id/news', canEdit, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
   const parsed = newsSchema.safeParse({ person: String(req.body?.person ?? ''), action: req.body?.action, askedAgain: req.body?.askedAgain });
@@ -154,6 +189,9 @@ router.post('/inquiries/contacts/:id/news', canEdit, async (req, res, next) => {
   return res.redirect(303, backTo(req));
 });
 
+// POST: stop one project's updates for one person (crm.edit). The follow must belong
+// to a person on this record (the join on record_id), else 404. Audited
+// project.unfollow by stopFollow; stopping twice changes nothing.
 router.post('/inquiries/contacts/:id/follows/:followId/stop', canEdit, async (req, res, next) => {
   if (!isId(req.params.id) || !isId(req.params.followId)) return next();
   const follow = await db('project_followers as f')

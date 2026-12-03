@@ -8,6 +8,18 @@
 // A token the email can't fill ({Name}), or a link token the message dropped ({link}),
 // is pointed out before anything is saved; only problems the change introduces hold the
 // save, and "Keep these words" goes ahead anyway.
+//
+// Who calls it: src/routes/admin/inquiries-emails.js (the list, one email's screen,
+// Save, Preview, "Use this version"). The writes go through the CMS's own functions
+// (services/approvals-website.js saveBlock, publishChanges, restoreBlock), so an email's
+// words are versioned, audited and published exactly like any website text.
+//
+// Tables: content_blocks and content_versions (read here for the versions list; written
+// through approvals-website.js), users (who wrote each version), audit_log (through the
+// CMS functions).
+//
+// The words are live the moment they are published: services/email.js reads the CMS
+// snapshot (cached about 30 seconds and cleared on publish) for every email it sends.
 
 import db from '../db.js';
 import { HttpError } from '../middleware/errors.js';
@@ -60,12 +72,18 @@ export function saveCapabilities(tpl) {
 /** Emails signed by the person sending them ({name} in the signature = them). */
 export const SIGNED_BY_SENDER = Object.freeze(['crm_reply', 'field_help_reply']);
 
+/**
+ * A template (or one of the two pseudo-templates) by key, or null.
+ * @param {string} key
+ */
 export function emailTemplateFor(key) {
   if (PSEUDO.has(key)) return PSEUDO.get(key);
   return TEMPLATES_BY_KEY.get(key) ?? null;
 }
 
+// A subject, a message or the footer (the main words) rather than an extra block.
 const isMainEmailKey = (key) => key === FOOTER_KEY || /\.(subject|body)$/.test(key);
+// Declared in the CMS registry (code), whatever the database holds yet.
 const declared = (key) => REGISTRY_BY_KEY.has(key);
 
 // Every other block declared under a template's name, in declaration order.
@@ -80,6 +98,7 @@ export function emailKeys(tpl) {
   return [`emails.${tpl.key}.subject`, `emails.${tpl.key}.body`, ...(EXTRA_KEYS.get(tpl.key) ?? [])].filter(declared);
 }
 
+/** Is this block one of the email's extra words (shown in its own section)? */
 export const isExtraKey = (key) => !isMainEmailKey(key);
 
 /** How the screen introduces a template's extra words. */
@@ -124,6 +143,9 @@ export const liveText = (block) => block?.live?.textValue ?? block?.current?.tex
 /** The newest `per` versions of each block, for "Earlier versions". */
 export async function wordingVersions(keys, per = 5) {
   if (!keys.length) return new Map();
+  // row_number() per block, newest first, then keep the first `per`: one query for every
+  // block of the email instead of one per block. The author's name falls back to their
+  // address; a version with no author (the registry's default) has by_name null.
   const inner = db('content_versions as v')
     .join('content_blocks as b', 'b.id', 'v.block_id')
     .leftJoin('users as u', 'u.id', 'v.created_by')
@@ -172,6 +194,8 @@ export function tokenWarnings(tpl, words) {
 export async function previewWording(tpl, words, { signer = null } = {}) {
   if (PSEUDO.has(tpl.key)) return null;
   const out = await renderEmail(tpl.key, sampleData(tpl), { subject: words.subject, body: words.body }, { signer });
+  // The plain-text copy is "message, signature, --, footer": keep what is above "--",
+  // then take the signature off its end so the screen can draw it apart.
   const [body] = out.text.split(/\n\n--\n/);
   const sigText = out.signatureLines.join('\n');
   const message = sigText && body.endsWith(sigText) ? body.slice(0, -sigText.length).trimEnd() : body;
@@ -207,6 +231,9 @@ export async function saveWording(tpl, values, { req, seen = {}, acceptTokens = 
   }
   if (Object.keys(fields).length) throw new HttpError(422, 'invalid', 'Please check the highlighted words.', { fields });
 
+  // Token check: only warnings this change adds hold the save (a problem already in the
+  // live words does not block an unrelated fix). The ticked "Keep these words anyway"
+  // box skips it.
   if (!acceptTokens) {
     const before = new Set(tokenWarnings(tpl, wordsOf(tpl, blocks)));
     const after = tokenWarnings(tpl, wordsOf(tpl, blocks, values));
@@ -216,6 +243,9 @@ export async function saveWording(tpl, values, { req, seen = {}, acceptTokens = 
 
   const changed = keys.filter((key) => values[key] !== undefined && String(values[key]).replace(/\r\n?/g, '\n') !== liveText(blocks.get(key)));
   if (!changed.length) return { published: 0 };
+  // Save and publish in one transaction: either every changed block of the email goes
+  // live or none does. expectedUpdatedAt (the `seen` value the form was drawn with) makes
+  // saveBlock refuse a block someone else changed meanwhile (409 stale).
   try {
     return await db.transaction(async (trx) => {
       for (const key of changed) {
@@ -232,7 +262,12 @@ export async function saveWording(tpl, values, { req, seen = {}, acceptTokens = 
   }
 }
 
-/** Put an earlier version of one of an email's blocks back in use. */
+/**
+ * Put an earlier version of one of an email's blocks back in use. The version must
+ * belong to one of this email's own blocks (a version id from another page is a 404).
+ * Restore and publish are two steps, each with its own transaction in the CMS service.
+ * @throws {HttpError} 404 when the version does not exist or is not this email's
+ */
 export async function restoreWording(tpl, versionId, { req } = {}) {
   const id = Number(versionId);
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(404, 'not_found', 'That version no longer exists.');

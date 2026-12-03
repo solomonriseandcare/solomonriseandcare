@@ -1,7 +1,9 @@
 // University board background job (§12 "Daily: move milestones to report_due"). The
 // rule lives in services/board.js markReportsDue, which a milestone's save also calls
 // for that one milestone, so a milestone added 10 days before it is due is moved (and
-// the team told) at once rather than at the next run.
+// the team told) at once rather than at the next run. The email it sends is
+// milestone_report_due (category service: sent even after "stop all", because it is
+// about the team's own application).
 
 import { registerJob } from '../jobs.js';
 import { markReportsDue } from '../services/board.js';

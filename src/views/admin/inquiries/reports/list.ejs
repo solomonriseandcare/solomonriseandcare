@@ -3,6 +3,10 @@
   recipients, sent) and New report for a quarter. The first visit with no reports makes
   the example Q4 2026 draft (src/services/quarterly-reports.js ensureExampleReport).
   Locals: tabs, reports, quarters, errors, values, fmt.
+  Rendered by GET and POST /admin/inquiries/reports (news.manage). The table uses the
+  admin's stacked-card style on small screens (data-label on each cell) and a hidden
+  caption for screen readers. Period dates are drawn at noon UTC so no time zone can
+  move them to the day before. New report offers this quarter and the four before it.
 %><% const tone = { draft: '', drafting: ' badge--waiting', sending: ' badge--waiting', sent: ' badge--ok', cancelled: ' badge--off' }; %>
 <%- include('../_header', { tabs }) %>
 

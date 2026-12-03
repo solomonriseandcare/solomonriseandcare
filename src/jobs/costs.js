@@ -5,7 +5,8 @@
 // server that starts with nothing tried in the last 20 hours checks once at start-up,
 // so a new environment fills in at once but a deploy (which restarts the app) doesn't
 // pay for an extra call. With the switch off (COST_EXPLORER, local development and
-// tests) the job does nothing.
+// tests) the job does nothing. Outside service: AWS Cost Explorer (each call is billed),
+// with the instance's own credentials.
 
 import { registerJob } from '../jobs.js';
 import { costsCheckDueAtStart, refreshAwsCosts } from '../services/costs.js';

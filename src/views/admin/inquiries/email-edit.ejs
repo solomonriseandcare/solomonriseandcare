@@ -4,6 +4,10 @@
   Inquiries header and tabs, "Back to Automatic emails", then the editor
   (_email-editor.ejs). The outcome of a save is beside Save, not at the top.
   Locals: tabs, currentTab, editor, values, errors, perms.
+  Rendered by GET and POST /admin/inquiries/emails/:template
+  (src/routes/admin/inquiries-emails.js renderEditor). The page script
+  public/js/admin/inquiries.js adds the live token warnings (with
+  public/js/admin/email-tokens.js) and moves the focus to the "Saved." line.
 %>
 <%- include('../../partials/admin/page-header', { title: 'Inquiries', tabs, currentTab: locals.currentTab, help: locals.guideAnchor ?? 'answering-an-inquiry', back: { href: '/admin/inquiries/emails', label: 'Back to Automatic emails' } }) %>
 

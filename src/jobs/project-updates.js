@@ -8,4 +8,6 @@ import { sendProjectUpdates } from '../services/project-follow.js';
 
 // 18:00 staff time (Pacific/Guadalcanal by default): after the working day's reviews,
 // before people's evening. An entry approved at 19:00 goes in the next evening's email.
+// Off until an admin turns on "Send project updates" (Settings → Organization,
+// DECISIONS §136): until then each run logs that it held and moves no watermark.
 registerJob('project_updates.send', { every: 'day', at: '18:00', tz: 'staff' }, () => sendProjectUpdates());

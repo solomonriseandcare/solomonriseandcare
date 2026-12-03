@@ -10,9 +10,17 @@
 //         ambient ANTHROPIC_* variable or `ant` profile is ever used.
 // The SDK is imported lazily, so nothing loads it unless a live client (or the mock's
 // rate-limit error) is wanted. Tests inject their own client or use the mock.
+//
+// Who calls it: services/ai-draft.js getAiClient (the quarterly report's Draft with AI)
+// is the only caller; this is the one file that may construct an Anthropic client. It
+// reads config only (AI_MODE, ANTHROPIC_API_KEY, AI_MOCK_SCENARIO); no table.
+//
+// Why baseURL, authToken and the timeout are spelled out: the SDK otherwise reads
+// ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN and similar from the environment, and a
+// stray variable on a server could send the facts somewhere else or with other
+// credentials. Here the only input is the key from config.
 
 import config from '../config.js';
-
 export const AI_MODEL = 'claude-opus-5-5';
 export const MOCK_SCENARIOS = Object.freeze(['success', 'refusal', 'max_tokens', 'rate_limit', 'hang']);
 
@@ -68,11 +76,15 @@ function successDraft(params) {
   };
 }
 
+// Rough token counts (about four characters a token) so the mock's ai_requests rows
+// look like real ones.
 function usageFor(params, outputText) {
   const inChars = JSON.stringify(params ?? {}).length;
   return { input_tokens: Math.max(1, Math.round(inChars / 4)), output_tokens: Math.max(1, Math.round((outputText ?? '').length / 4)) };
 }
 
+// A Messages API response object with the fields ai-draft.js reads (content,
+// stop_reason, stop_details, usage).
 function messageOf(params, { content, stopReason, stopDetails = null }) {
   mockSeq += 1;
   const text = content.map((b) => b.text ?? '').join('');
@@ -104,6 +116,7 @@ async function rateLimitError() {
   }
 }
 
+// The SDK's APIUserAbortError (what an aborted real stream throws), or a look-alike.
 async function abortError() {
   try {
     const sdk = await import('@anthropic-ai/sdk');

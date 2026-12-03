@@ -33,6 +33,34 @@
 // delivery problems are recorded and returned, never thrown: a slow or failing SES must
 // not turn "invite saved" into an error page. Only programming mistakes (an unknown
 // template, a malformed call) throw, so tests catch them.
+//
+// Who calls it (every outgoing email in the app passes through sendEmail):
+//   - services/crm.js: the inquiry thank-you reply, staff replies (crm_reply), staff
+//     alerts through services/notify.js;
+//   - services/users.js: invites, the sign-in and security alerts (category account);
+//   - services/board.js and the university portal: applicant receipts, decisions,
+//     milestone reminders, new portal links (category service or automatic);
+//   - services/notify.js: staff alerts, the 15-minute entries email, the Monday summary;
+//   - services/project-follow.js: the evening project update emails;
+//   - services/quarterly-reports.js: the quarterly report (and its test send).
+// renderEmail is also called on its own by the Automatic emails screen's preview
+// (services/email-wording.js) and the quarterly report page's preview.
+//
+// One sendEmail call, in order:
+//   validate the call (sendSchema) → suppression list (news, project updates, automatic
+//   only; skipped for an admin's own quarterly report test) → sending caps (services/emailCaps.js; 'capped' returns at once, no log row) →
+//   the line after the footer and its headers (unsubscribeFor) → render the text and
+//   HTML (renderEmail) → "mail not ready" check (MAIL_FROM blank → held) → deliver (log
+//   mode, a reserved example address, or SES) → write the email_log row → return the
+//   outcome.
+//
+// Tables: reads content_blocks/content_versions through the CMS snapshot (cms.js),
+// settings (signature, through settings.js), email_suppressions (email-suppress.js),
+// email_log (the caps), users (a staff alert's off link); writes email_log only.
+//
+// Privacy: the application log never gets a recipient's address in production (see
+// loggableError and the log-mode branch below); email_log keeps it for 180 days so staff
+// can answer "did it go out?".
 
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -73,9 +101,15 @@ export const LOGO_CONTENT_ID = 'srca-logo';
 /** The signature until an admin saves one (settings email_signature). */
 export const DEFAULT_SIGNATURE = '{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org';
 const LOGO_FILE = path.join(ROOT_DIR, 'public', 'brand', 'v1', 'logo-icon-192.png');
+// The logo's bytes, read from disk once per process on the first SES send that carries
+// it, then kept in memory (the file is a fixed brand asset).
 let logoBytes = null;
 const readLogo = async () => (logoBytes ??= await readFile(LOGO_FILE));
 
+// The shape of one sendEmail call. Strict: an unknown key is a programming mistake and
+// throws (a ZodError), so a typo such as `templatekey` fails in tests instead of sending
+// an email with the wrong words. The address check is the same one quarterly-reports.js
+// uses to decide who can be sent to at all.
 const sendSchema = z
   .object({
     to: z.email().max(254),
@@ -100,6 +134,12 @@ const sendSchema = z
       })
       .strict()
       .optional(),
+    // Skip the suppression list for this one email. Only for a signed-in admin's own
+    // explicit test send of a quarterly report (services/quarterly-reports.js sendTest):
+    // an admin who once pressed Stop on a test email must still be able to test the next
+    // one (DECISIONS §136). The email is still capped, rendered, held when mail is not
+    // ready, logged, and carries its unsubscribe line. Never for a send to other people.
+    ignoreSuppression: z.boolean().optional(),
   })
   .strict();
 
@@ -187,7 +227,12 @@ function parts(tpl, text) {
   return out;
 }
 
-/** Text with line breaks as nodes. */
+/**
+ * Text with line breaks as nodes. The HTML layout (views/email/layout.ejs) draws each
+ * node through EJS's escaping tag, so a node's text can never become markup.
+ * @param {string} text
+ * @returns {Array<{t: 'text'|'br', v?: string}>}
+ */
 function textNodes(text) {
   const nodes = [];
   text.split('\n').forEach((line, i) => {
@@ -355,6 +400,8 @@ export async function renderEmail(templateKey, data = {}, text, { signer = null,
   const lineKind = lineOpts.kind ?? tpl.category;
   const words = { ...(await getTemplateText(templateKey, { lineKey: UNSUBSCRIBE_LINES[lineKind] })), ...(text ?? {}) };
 
+  // A token the words use but the caller left empty is filled with nothing. Logged (key
+  // names only, never values) so a caller that forgot a value shows up in the log.
   const missing = Object.keys(tpl.tokens).filter(
     (name) => (words.subject + words.body).includes(`{${name}}`) && (data[name] === undefined || data[name] === null),
   );
@@ -368,6 +415,9 @@ export async function renderEmail(templateKey, data = {}, text, { signer = null,
   const footer = oneLine(words.footer);
   const line = footerLine(words.line, { kind: lineKind, links: lineOpts.links ?? null, project: data.project ?? '' });
   const sig = await signatureFor(signer, signature ?? {});
+  // The plain-text copy: message, blank line, signature, then "--" (the usual signature
+  // separator) above the footer and the line after it. previewWording and previewEmail
+  // split on "\n\n--\n" to find the message again, so keep this shape.
   const plain = `${body}\n\n${sig.lines.length ? `${sig.lines.join('\n')}\n\n` : ''}--\n${footer}\n${line.text ? `${line.text}\n` : ''}`;
 
   // HTML: blank lines in the template separate paragraphs; inside a paragraph a line
@@ -406,6 +456,8 @@ export async function renderEmail(templateKey, data = {}, text, { signer = null,
 // ---------------------------------------------------------------------------------
 // Delivery
 
+// One SES client per process, made on the first real send and reused (it keeps its own
+// connection pool). testOverride is the test seam below; it is always null outside tests.
 let sesClient = null;
 let testOverride = null;
 
@@ -421,6 +473,7 @@ export function setEmailTransportForTests(override) {
   testOverride = override ?? null;
 }
 
+// MAIL_FROM and MAIL_REPLY_TO as this process sees them (or a test's stand-ins).
 const mailFrom = () => (testOverride && 'from' in testOverride ? testOverride.from : config.email.from);
 const replyTo = () => (testOverride && 'replyTo' in testOverride ? testOverride.replyTo : config.email.replyTo);
 
@@ -452,6 +505,12 @@ export function fromAddress() {
   return name && !/[<>]/.test(from) ? `"${name}" <${from}>` : from;
 }
 
+/**
+ * The SES client and the SendEmailCommand class (a test's stand-in client when one is
+ * set). maxAttempts 2: one retry inside the SDK, so a person pressing "Send invite"
+ * waits at most about two SES_TIMEOUT_MS before the page answers.
+ * @returns {Promise<{client: {send: Function}, SendEmailCommand: Function}>}
+ */
 async function getSes() {
   const mod = await sesModule();
   if (testOverride?.sesClient) return { client: testOverride.sesClient, SendEmailCommand: mod.SendEmailCommand };
@@ -528,6 +587,11 @@ async function activeUserIdByEmail(to) {
  */
 export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
   const category = tpl.category;
+  // Public mail (news, project updates, automatic) and staff replies (personal): an
+  // encrypted public token for this address. A reply's link stops automatic emails
+  // only (never further replies), so its token carries category 'automatic'. Only the
+  // three bulk-style categories get the List-Unsubscribe headers (RFC 8058): a mail
+  // program's own "Unsubscribe" button on a personal reply would be misleading.
   if (ONE_CLICK_CATEGORIES.includes(category) || category === 'personal') {
     const linkCategory = category === 'personal' ? 'automatic' : category;
     const projectId = linkCategory === 'project_updates' ? (unsubscribe.projectId ?? null) : null;
@@ -540,6 +604,9 @@ export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
     }
     return { kind: category, links: { unsubscribe_link: url }, headers };
   }
+  // Staff alerts: a staff token that turns off this one alert kind for this one account
+  // (services/preferences.js turnOffNotification), plus a link to Settings → Notifications.
+  // The account is the caller's userId, or the active account with this address.
   if (category === 'staff') {
     const kind = KIND_BY_TEMPLATE[tpl.key];
     const userId = unsubscribe.teamInbox ? null : (unsubscribe.userId ?? (await activeUserIdByEmail(to)));
@@ -554,6 +621,8 @@ export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
     // anyone opening a shared mailbox could use; Settings → Organization instead.
     return { kind: 'team_inbox', links: { settings_link: `${config.publicBaseUrl}${SETTINGS_ORGANIZATION}` }, headers: [] };
   }
+  // service and account: no link at all; the line's words say why (reply to stop a
+  // University board email; security emails can't be turned off).
   return { kind: category, links: {}, headers: [] };
 }
 
@@ -585,10 +654,11 @@ export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
  * @param {{type: string, id: string|number}} [msg.related] what the email is about
  * @param {string|null} [msg.signer]      who signs a reply ({name} in the signature)
  * @param {{projectId?: number|null, userId?: number|null, teamInbox?: boolean}} [msg.unsubscribe]
+ * @param {boolean} [msg.ignoreSuppression] an admin's own quarterly report test only
  * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed'|'capped'|'suppressed'|'held', providerMessageId: string|null, error: string|null, reason: string|null}>}
  */
 export async function sendEmail(msg) {
-  const { to, templateKey, data, related, signer, unsubscribe } = sendSchema.parse(msg);
+  const { to, templateKey, data, related, signer, unsubscribe, ignoreSuppression } = sendSchema.parse(msg);
   const mode = testOverride?.mode ?? config.email.mode;
   const tpl = TEMPLATES_BY_KEY.get(templateKey);
 
@@ -602,8 +672,9 @@ export async function sendEmail(msg) {
   /** Why an email was held (see above); null otherwise. */
   let reason = null;
 
-  // The suppression list (D5): only news, project updates and automatic emails.
-  if (SUPPRESSIBLE_CATEGORIES.includes(tpl.category)) {
+  // The suppression list (D5): only news, project updates and automatic emails; not
+  // for an admin's own quarterly report test (ignoreSuppression, see sendSchema).
+  if (SUPPRESSIBLE_CATEGORIES.includes(tpl.category) && !ignoreSuppression) {
     try {
       if (await isSuppressed({ email: to, category: tpl.category, projectId: unsubscribe?.projectId ?? null })) {
         status = 'suppressed';
@@ -630,6 +701,9 @@ export async function sendEmail(msg) {
     }
   }
 
+  // Rendering runs even for a suppressed or held email, so its email_log row carries
+  // the real subject. A rendering failure (a broken CMS text, a missing file) becomes
+  // 'failed' with a placeholder subject, never an exception for the caller.
   try {
     line = await unsubscribeFor(tpl, to, unsubscribe ?? {});
     headers = line.headers;
@@ -735,6 +809,10 @@ export async function sendEmail(msg) {
     }
   }
 
+  // The record of the attempt, whatever happened (logged, sent, failed, held,
+  // suppressed). It is written after the send, outside any caller's transaction, so a
+  // crash between SES accepting the email and this insert leaves no row: the rare case
+  // where a retrying job (project updates, the quarterly report) could send twice.
   let id = null;
   try {
     const [row] = await db('email_log')
@@ -787,7 +865,11 @@ const DIGEST_TEMPLATE = 'overdue_digest';
 const DIGEST_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const DIGEST_DAY_YEAR = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-/** "Mon, Dec 7" (or "Mon, Dec 7, 2025" outside the current year) for a 'YYYY-MM-DD' day. */
+/**
+ * "Mon, Dec 7" (or "Mon, Dec 7, 2025" outside the current year) for a 'YYYY-MM-DD' day.
+ * The day is already a staff-calendar day (STAFF_TZ), so it is formatted in UTC on
+ * purpose: formatting it in the server's zone could move it to the day before.
+ */
 function digestDay(iso, today) {
   const d = new Date(`${iso}T00:00:00Z`);
   return (iso.slice(0, 4) === today.slice(0, 4) ? DIGEST_DAY : DIGEST_DAY_YEAR).format(d);
@@ -803,6 +885,12 @@ function fillLine(text, vars) {
   return oneLine(text.replace(TOKEN, (m, name) => (Object.hasOwn(vars, name) ? oneLine(vars[name]) : m)));
 }
 
+/**
+ * A list cut to DIGEST_MAX_LINES lines, ending with the owner's "…and {count} more"
+ * line, so a long backlog does not bury the summary (the staff site has the full list).
+ * @param {string[]} lines
+ * @param {Map<string, string>} words the live digest wording (liveTexts)
+ */
 function capped(lines, words) {
   if (lines.length <= DIGEST_MAX_LINES) return lines;
   return [...lines.slice(0, DIGEST_MAX_LINES), fillLine(words.get(DIGEST_LINES.moreLine), { count: lines.length - DIGEST_MAX_LINES })];

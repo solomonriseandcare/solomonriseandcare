@@ -12,6 +12,17 @@
 // (design D4: the area capability in front of website.publish); the staff account emails
 // (invites, security alerts) also need settings.manage (saveCapabilities). The signature
 // is settings.manage.
+//
+// Routes (mounted under /admin, after the sign-in and role guards):
+//   GET  /admin/inquiries/emails                    the list and the signature (crm.view)
+//   POST /admin/inquiries/emails/signature          save the signature (settings.manage)
+//   GET  /admin/inquiries/emails/:template          one email's screen (crm.view)
+//   POST /admin/inquiries/emails/:template          Save, or Preview (action=preview)
+//   POST /admin/inquiries/emails/:template/restore  "Use this version"
+// The work is in services/email-wording.js (wording) and services/settings.js
+// (signature, audited there). Views: admin/inquiries/emails.ejs and email-edit.ejs
+// (with _email-editor.ejs); client script public/js/admin/inquiries.js (the live
+// token warnings, the signature preview, focus on "Saved.").
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
@@ -48,6 +59,7 @@ const canView = requireCan('crm.view');
 const canManage = requireCan('settings.manage');
 const canPublish = requireCan('website.publish');
 
+// A setting, or `fallback` when it can't be read: the screen still opens.
 async function settingOr(key, fallback) {
   try {
     return await getSetting(key);
@@ -65,6 +77,8 @@ async function emailRows() {
   return { main: EMAIL_GROUPS.main.map(emailTemplateFor).filter(Boolean).map(row), other: EMAIL_GROUPS.other.map(emailTemplateFor).filter(Boolean).map(row) };
 }
 
+// "Emails are sent from X, and replies come back to Y": the bare address out of
+// MAIL_FROM (which may be "Name <address>"), and MAIL_REPLY_TO or the same address.
 const fromLine = () => {
   const from = config.email.from ?? '';
   const address = /<([^>]+)>/.exec(from)?.[1] ?? from;
@@ -74,6 +88,11 @@ const fromLine = () => {
 /** May this person save this email's words? (saveCapabilities, design D4) */
 const maySave = (user, tpl) => saveCapabilities(tpl).every((c) => can(user, c));
 
+/**
+ * Draw Automatic emails: the list and the signature card. `signatureValues` are the
+ * typed values after a refused save, so the person's words are not lost; the preview is
+ * signed with the signed-in person's own name.
+ */
 async function renderEmails(req, res, { errors = {}, status = 200, signatureValues = null } = {}) {
   const me = signerName(req.user) ?? 'you';
   const [rows, signature, logo] = await Promise.all([emailRows(), settingOr('email_signature', ''), settingOr('email_signature_logo', true)]);
@@ -117,6 +136,10 @@ async function renderEditor(req, res, { tpl, values = {}, errors = {}, warnings 
   } catch (err) {
     req.log?.warn({ err, template: tpl.key }, 'email preview could not be drawn');
   }
+  // One form field per block: its CMS label, help and limits, the typed value (after a
+  // refused save or a Preview) or the live words, and `seen` (the block's updated_at)
+  // for the stale-edit check. Long texts and anything already on several lines get a
+  // textarea; subjects never do.
   const field = (key) => {
     const b = blocks.get(key);
     return b
@@ -178,11 +201,17 @@ async function renderEditor(req, res, { tpl, values = {}, errors = {}, warnings 
   );
 }
 
+// GET: the list of emails and the signature. Anyone who can read the CRM.
 router.get('/inquiries/emails', canView, async (req, res) => renderEmails(req, res));
 
 // ---------------------------------------------------------------------------------
 // The signature (admins)
 
+/**
+ * A refused settings save (a ZodError or a 400 from setSettings) as form errors keyed by
+ * field (`map`: setting key → field name); null for any other error, which the caller
+ * rethrows (a 500).
+ */
 function settingsErrors(err, map) {
   if (err instanceof ZodError || (err instanceof HttpError && err.status === 400)) {
     const out = {};
@@ -196,6 +225,9 @@ function settingsErrors(err, map) {
   return null;
 }
 
+// POST: save the signature and whether the logo shows (settings.manage). setSettings
+// validates (at most 10 lines; services/settings.js) and audits. A refused save redraws
+// the screen with 422 and the typed words; success redirects (303) to the card.
 router.post('/inquiries/emails/signature', canManage, async (req, res) => {
   const signature = String(lastOf(req.body?.signature) ?? '');
   const logo = lastOf(req.body?.logo) === 'on' || lastOf(req.body?.logo) === '1';
@@ -213,6 +245,8 @@ router.post('/inquiries/emails/signature', canManage, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // One email's wording, on its own screen (R9)
 
+// The template named in the URL, or a 404. The key's shape is checked first, so only
+// a plain lower-case key ever reaches the lookup.
 function templateFrom(req) {
   const key = String(req.params.template ?? '');
   const tpl = /^[a-z_]{1,40}$/.test(key) ? emailTemplateFor(key) : null;
@@ -227,8 +261,16 @@ function mustSave(req, tpl) {
 
 const editorHref = (tpl, hash = '') => `/admin/inquiries/emails/${tpl.key}${hash}`;
 
+// GET: one email's screen. Read-only boxes for anyone who may not save it.
 router.get('/inquiries/emails/:template', canView, async (req, res) => renderEditor(req, res, { tpl: templateFrom(req) }));
 
+/**
+ * POST: Save (publishes at once) or Preview (draws the typed words, saves nothing).
+ * Needs crm.view and website.publish, plus settings.manage for account emails. Only the
+ * email's own block keys are read from the body. Outcomes: 303 back to the screen with
+ * "Saved." beside Save; 422 with the token warnings and "Keep these words anyway"; 422
+ * for a box left empty or too long; 409 when someone else saved first.
+ */
 router.post('/inquiries/emails/:template', canView, canPublish, async (req, res) => {
   const tpl = templateFrom(req);
   mustSave(req, tpl);
@@ -253,6 +295,8 @@ router.post('/inquiries/emails/:template', canView, canPublish, async (req, res)
   }
 });
 
+// POST: put an earlier version back and publish it (same capabilities as Save). A
+// version that is not one of this email's blocks is a 404.
 router.post('/inquiries/emails/:template/restore', canView, canPublish, async (req, res) => {
   const tpl = templateFrom(req);
   mustSave(req, tpl);

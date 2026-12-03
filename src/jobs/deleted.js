@@ -2,6 +2,9 @@
 // ago is deleted for good, one transaction per project, a batch at a time; one with
 // approved field entries is "kept for the record" until an admin deletes it for good.
 // The rule and its exact predicate live in services/projects.js purgeDeletedProjects.
+// For the emails: a purged project's follows go with it (ON DELETE CASCADE), and its
+// unsubscribe links, still valid for 400 days, then have nothing left to stop
+// (services/email-suppress.js applyUnsubscribe).
 
 import { registerJob } from '../jobs.js';
 import { purgeDeletedProjects } from '../services/projects.js';

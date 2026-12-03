@@ -4,18 +4,26 @@
     change what this page promises.
     Locals: state 'ask' | 'done' | 'invalid'; words (the key prefix); about {kind, alert,
     project, canStopAll} for a good link; action (the form's address); scope ('this' |
-    'all') once done; replyTo (true when replies reach SRCA). -%>
+    'all') once done; replyTo (true when replies reach SRCA).
+    Rendered by GET and POST /unsubscribe/:token. Three states: 'invalid' (410, any bad
+    link), 'ask' (the question and its buttons) and 'done' (what was stopped). The form
+    posts back to the same address with the visitor CSRF token; the two buttons share
+    name="scope" so the one pressed says what to stop. The "Done" words sit in a
+    role="status" notice under the page's one heading. -%>
 <%
   const w = (k) => `${words}.${k}`;
   const about = locals.about ?? null;
   const vars = { project: about?.project ?? '', alert: about?.alert ?? '', email: cms.value('global.footer.email') };
 -%>
 <section class="auth unsubscribe" aria-labelledby="auth-title">
+<%# A bad link: say it doesn't work and how to stop emails another way. -%>
 <% if (state === 'invalid') { -%>
   <%- cms.text(w('invalid_heading'), { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text(w(replyTo ? 'invalid_reply' : 'invalid_write'), { tag: 'p', vars }) %>
   <p><a class="button" href="/"><%- cms.text(w('home_link')) %></a></p>
 <% } else if (state === 'done') { -%>
+<%# Done: the words match what was stopped (a staff alert, everything, one project, or
+    this kind of email). -%>
   <%- cms.text(w('done_heading'), { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <div class="notice" role="status">
 <% if (about.kind === 'staff') { -%>
@@ -33,6 +41,7 @@
 <% } -%>
   <p><a class="button" href="/"><%- cms.text(w('home_link')) %></a></p>
 <% } else { -%>
+<%# Ask: what the link stops, then "Stop this" (and "Stop all" for a public link). -%>
   <%- cms.text(w('heading'), { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
 <% if (about.kind === 'project_updates' && about.project) { -%>
   <%- cms.text(w('intro_project_updates'), { tag: 'p', attrs: { class: 'auth__intro' }, vars }) %>
