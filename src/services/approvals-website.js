@@ -1441,7 +1441,9 @@ export async function removedItems(listKey) {
 // /api/admin/content/sources/:type/:id, which answers from this table: the admin area
 // and screen that edits it. Each entry reads only a name and an id, never a field a
 // viewer could not already see on the public page (board records are the exception,
-// handled in describeSource).
+// handled in describeSource). The id may name a record that is not public (a draft or
+// deleted project, a withdrawn story, a photo waiting for review), so describeSource
+// names Projects records only to people with projects.view.
 
 const SOURCE_TYPES = {
   project: async (id) => {
@@ -1581,9 +1583,9 @@ const BOARD_SOURCE_TYPES = new Set(['open_problem', 'application', 'milestone'])
  * editor says the text comes from SRCA's records rather than pretending it can edit it.
  *
  * With `opts.user` (the API route passes the signed-in person), University board
- * records and board files are described only to someone with board.view; anyone else
- * gets the same empty answer as an unknown id. Server code that passes no user is
- * trusted.
+ * records and board files are described only to someone with board.view, and records
+ * edited on the Projects screens only to someone with projects.view; anyone else gets
+ * the same empty answer as an unknown id. Server code that passes no user is trusted.
  * @param {string} type
  * @param {string} id
  * @param {{ user?: object|null }} [opts]
@@ -1613,6 +1615,14 @@ export async function describeSource(type, id, opts = {}) {
       // A uuid sent for a bigint table (or the reverse) is a bad link, not a server error.
       if (err?.code !== '22P02') throw err;
     }
+  }
+  // A record edited on the Projects screens (a project, business, story, indicator,
+  // check-in, or a project's field photo) is named only to someone who may open them
+  // (projects.view): a Website editor would otherwise learn the names of draft, deleted
+  // or withdrawn records and photos still waiting for review, and get a link to a 403.
+  // Pins, the map tour and the share kit link to the Website and keep their names.
+  if (found?.href?.startsWith('/admin/projects') && Object.hasOwn(opts, 'user') && !can(opts.user, 'projects.view')) {
+    return { type, id: String(id), area: null, name: null, href: null };
   }
   return { type, id: String(id), area: found?.area ?? null, name: found?.name ?? null, href: found?.href ?? null, from: found?.from ?? 'projects' };
 }

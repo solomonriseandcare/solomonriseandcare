@@ -2,7 +2,13 @@
 //   - an ended session stays ended: a request on it that was already running when
 //     Sign out everywhere or Team → Reset sign-in codes deleted its row used to save
 //     the session again when it finished (the store's save inserted the row back), so
-//     the stolen device stayed signed in.
+//     the stolen device stayed signed in;
+//   - the Website editor's source lookup (GET /api/admin/content/sources/:type/:id)
+//     names Projects records (projects, stories, photos waiting for review, indicators)
+//     only to people who may open Projects.
+//
+// Set-up: one database with seed-demo.sql (a withdrawn story, a photo waiting for
+// review, pins); sessions from signedInCookie().
 
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,11 +18,34 @@ import { randomBytes, createHmac } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
-const { app, request, db } = await createTestApp();
+const { app, request, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const { default: config } = await import('../../src/config.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let projectSeq = 0;
+/** A real (not example) project; published and not a draft unless asked. */
+async function makeProject({ name, published = true, draft = false } = {}) {
+  projectSeq += 1;
+  const type = await db('project_types').first('id', 'default_focus_area_id');
+  const province = await db('provinces').first('id');
+  const [p] = await db('projects')
+    .insert({
+      slug: `final-sec-${process.pid}-${projectSeq}`,
+      name: name ?? `Final sweep project ${projectSeq}`,
+      project_type_id: type.id,
+      focus_area_id: type.default_focus_area_id,
+      province_id: province.id,
+      area_label: 'Auki area, Malaita',
+      status: 'active',
+      start_date: '2026-06-01',
+      is_published: published,
+      is_draft: draft,
+    })
+    .returning('*');
+  return p;
+}
 
 beforeEach(async () => {
   await resetRateLimits();
@@ -166,5 +195,39 @@ describe('an ended session is not saved back by a request that was already runni
     });
     assert.equal(await seenApp(), 'field');
     assert.equal((await whoIs(live.cookie)).id, live.id);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('the content source lookup names Projects records only to people who may open Projects', () => {
+  const ask = (who, type, id) => request.get(`/api/admin/content/sources/${type}/${id}`).set('Cookie', who.cookie).expect(200).then((r) => r.body.source);
+  const nothing = (type, id) => ({ type, id: String(id), area: null, name: null, href: null });
+
+  test('a Website editor gets no name or link for a draft project, a withdrawn story, a photo waiting for review or an indicator', async () => {
+    const [editor, viewer, admin] = await Promise.all([signedInCookie(['editor']), signedInCookie(['viewer']), signedInCookie(['admin'])]);
+    const draft = await makeProject({ name: 'A draft nobody has seen', published: false, draft: true });
+    const story = await db('stories').where({ status: 'withdrawn' }).first('id');
+    const pending = await db('media').where({ kind: 'field_photo', review_status: 'pending' }).whereNotNull('report_id').first('id');
+    const metric = await db('metric_definitions').first('id');
+    const pin = await db('map_pins').whereNull('deleted_at').first('id');
+    assert.ok(story && pending && metric && pin, 'the demo data has a withdrawn story, a pending photo, an indicator and a pin');
+
+    const records = [['project', draft.id], ['story', story.id], ['media', pending.id], ['metric', metric.id]];
+    for (const [kind, id] of records) {
+      assert.deepEqual(await ask(editor, kind, id), nothing(kind, id), `Website editor: ${kind}`);
+      // View only and admins hold projects.view: they still get the name and the link.
+      for (const [label, who] of [['viewer', viewer], ['admin', admin]]) {
+        const seen = await ask(who, kind, id);
+        assert.ok(seen.name && seen.href?.startsWith('/admin/projects'), `${label}: ${kind}`);
+      }
+    }
+    // The pending photo's description is what used to leak; the library already hides it.
+    await request.get(`/api/admin/media/${pending.id}`).set('Cookie', editor.cookie).expect(404);
+
+    // A pin links to the Website, which the editor opens: it keeps its name.
+    const pinned = await ask(editor, 'pin', pin.id);
+    assert.ok(pinned.name);
+    assert.equal(pinned.href, '/admin/website?page=projects');
   });
 });
