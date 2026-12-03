@@ -12,7 +12,20 @@
 // drawFlyer() is also what scripts/make-default-flyers.mjs runs in headless Chromium to
 // make the flyers that ship with the site (public/brand/v1/share-*.png): the same
 // template with the headline, logo and address and no figure.
+//
+// Where it runs: Admin → Website → Share kit (views/admin/website/index.ejs loads it
+// as a module). The maker section [data-flyer-maker] is printed only for people with
+// website.publish, hidden, and shown here, so without JavaScript staff see only the
+// upload form. Its data comes from
+// <script type="application/json" id="flyer-maker-data"> (shareKitLocals in
+// src/routes/admin/website.js): the headline, the address, the logo and font URLs, the
+// QR code URL, the three figures with their as-of lines, and the photos allowed on a
+// flyer (services/share-kit.js flyerPhotoChoices). Everything it draws is loaded from
+// this site, so the canvas is never "tainted" and toBlob can export it.
 
+// The brand palette (the brand guide, DECISIONS §123): Deep Ocean background, Sunrise
+// Gold for the accent line only (gold is never text), Mist for secondary text. White
+// and Mist on Deep Ocean are well above AA contrast.
 export const COLORS = Object.freeze({
   ocean: '#123A52',
   gold: '#F2C14E',
@@ -28,7 +41,12 @@ export const SIZES = Object.freeze({
 
 const FONT = "'Noto Sans', 'Noto Sans Fallback', sans-serif";
 
-/** Split words into lines no wider than maxWidth at the context's current font. */
+/**
+ * Split words into lines no wider than maxWidth at the context's current font.
+ * A single word longer than the line is kept whole on its own line. Past maxLines the
+ * last kept line ends with an ellipsis (its trailing punctuation removed first).
+ * @returns {string[]}
+ */
 function wrap(ctx, text, maxWidth, maxLines) {
   const words = String(text ?? '').trim().split(/\s+/).filter(Boolean);
   const lines = [];
@@ -67,6 +85,12 @@ function cover(ctx, img, x, y, w, h) {
  * @param {{size: 'square'|'tall'|'link', headline: string, address: string,
  *   logo: HTMLImageElement, photo?: HTMLImageElement|null, qr?: HTMLImageElement|null,
  *   figure?: {value: string, label: string, asOfLine: string|null}|null}} o
+ * @returns {HTMLCanvasElement} the same canvas, drawn, with canvas.flyerTexts listing
+ *   every string drawn on it
+ * Layout, top to bottom: optional photo (beside the text on the wide link flyer, above
+ * it on the square and tall ones), the logo, the headline and a gold line, the figure
+ * with its label and as-of line, then the address at the foot and the QR code in the
+ * corner. All sizes are fractions of the canvas, so the three sizes share one layout.
  */
 export function drawFlyer(canvas, o) {
   const { width: W, height: H } = SIZES[o.size];
@@ -166,7 +190,12 @@ export function drawFlyer(canvas, o) {
   return canvas;
 }
 
-/** Load an image (same origin) and wait for it. */
+/**
+ * Load an image (same origin) and wait for it. Rejects with "Could not load <src>",
+ * which the maker shows in its status line.
+ * @param {string} src
+ * @returns {Promise<HTMLImageElement>}
+ */
 export function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -177,7 +206,12 @@ export function loadImage(src) {
   });
 }
 
-/** Noto Sans from the site's own files (FontFace), so the canvas draws the brand face. */
+/**
+ * Noto Sans from the site's own files (FontFace), so the canvas draws the brand face.
+ * A canvas does not wait for web fonts the way a page does: without this it would
+ * silently draw in a fallback face.
+ * @param {Record<string, string>} fonts weight -> woff2 URL
+ */
 export async function loadFonts(fonts) {
   if (typeof FontFace !== 'function') return;
   await Promise.all(
@@ -191,10 +225,19 @@ export async function loadFonts(fonts) {
 // ---------------------------------------------------------------------------------
 // The Share kit's maker (only on that screen).
 
+/**
+ * Wire the maker: "Make the flyers" draws all three sizes as previews; "Save" uploads
+ * them one by one. Only people with website.publish see the maker (and the server
+ * checks it again on each save).
+ * @param {HTMLElement} maker the [data-flyer-maker] section
+ */
 async function setupMaker(maker) {
   const dataEl = document.getElementById('flyer-maker-data');
   if (!dataEl) return;
   const data = JSON.parse(dataEl.textContent);
+  // Imported here rather than at the top: scripts/make-default-flyers.mjs pastes this
+  // file into a blank page as an inline module, where "./shell.js" could not be
+  // resolved; that page has no maker, so this line never runs there.
   const { adminFetch } = await import('./shell.js');
   maker.hidden = false;
   const status = maker.querySelector('[data-flyer-status]');
@@ -224,6 +267,7 @@ async function setupMaker(maker) {
       made = { figure, photoId, headline: words, canvases: {} };
       for (const size of Object.keys(SIZES)) {
         const canvas = document.createElement('canvas');
+        // A canvas has no text a screen reader can read, so each preview is named.
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', data.alt);
         drawFlyer(canvas, { size, headline: words, address: data.address, logo, photo: photoImg, qr, figure });
@@ -244,6 +288,10 @@ async function setupMaker(maker) {
     saveBtn.disabled = true;
     status.textContent = 'Saving…';
     try {
+      // One POST per size, in turn (multipart, with the CSRF header adminFetch adds).
+      // The figure, its value and as-of date go with each, so the server can refuse a
+      // flyer whose figure changed meanwhile (422 figure_changed). A refusal stops the
+      // loop: sizes already saved stay saved, the status line shows the reason.
       for (const [size, canvas] of Object.entries(made.canvases)) {
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         const body = new FormData();
@@ -265,5 +313,7 @@ async function setupMaker(maker) {
   });
 }
 
+// Guarded so the module can also be loaded where there is no document (a Node test
+// importing drawFlyer's helpers); in a browser page with no maker it does nothing.
 const maker = typeof document !== 'undefined' ? document.querySelector('[data-flyer-maker]') : null;
 if (maker) setupMaker(maker);

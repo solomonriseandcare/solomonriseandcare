@@ -489,6 +489,9 @@ describe('Project cards on the Our work pages (§6.3)', () => {
     ctx.school = await makeProject('pages-school', { focusKey: 'edu', provinceName: 'Western', summary: 'x'.repeat(500) });
     ctx.paused = await makeProject('pages-paused', { focusKey: 'water', provinceName: 'Temotu', status: 'paused' });
     ctx.featured = await makeProject('pages-featured', { focusKey: 'water', provinceName: 'Western' });
+    // A public location, as the tour needs: without one the pin is off the map and the
+    // card gets no star (featured follows listPublicPins' gate).
+    await db('projects').where({ id: ctx.featured }).update({ public_lat: -8.1, public_lon: 156.84 });
     await entry({ projectId: ctx.featured, visitDate: '2026-02-02', status: 'approved' });
     const [pin] = await db('map_pins').insert({ project_id: ctx.featured, status: 'published', tour_order: 1, published_at: new Date() }).returning('id');
     const [pv] = await db('map_pin_versions').insert({ map_pin_id: pin.id, version_no: 1, card_text: 'Card', art_key: 'tank' }).returning('id');

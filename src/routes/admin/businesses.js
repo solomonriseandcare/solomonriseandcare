@@ -15,6 +15,20 @@
 //
 // Every screen works without JavaScript: forms post here and redirect (303) with a
 // flash, and a refused form is drawn again with its messages (422).
+//
+// Routes (all under /admin, behind the admin-site role guard in app.js, and the CSRF
+// check for every POST):
+//   GET  /projects/:id/business                    the page (projects.view)
+//   POST /projects/:id/business/details            stage and start date (projects.edit)
+//   POST /projects/:id/business                    Save draft, or Publish (action=publish)
+//   GET  /projects/:id/business/unpublish          "Take it off?" (projects.edit + website.publish)
+//   POST /projects/:id/business/unpublish          take it off the website
+//   POST /projects/:id/business/discard            Discard draft (projects.edit)
+//   POST /projects/:id/business/restore/:versionId Restore an earlier version (projects.edit)
+// The rules (locks, stale-form checks, photo consent, audit rows) are in
+// src/services/businesses.js; this file reads the form, calls the service and words
+// the result. openProjectOnly, staffDateFormatter, formErrors and parseIdParam are
+// exported and reused by stories.js; projectSectionLocals is exported but only used here.
 
 import { Router } from 'express';
 import { ZodError, z } from 'zod';
@@ -64,13 +78,19 @@ export async function projectSectionLocals(req, projectId) {
  * it read-only; a change is refused until it is restored (409). Used by stories.js too.
  */
 export function openProjectOnly(req, res, next) {
+  // A non-numeric id is left for the route, whose parseIdParam answers 404.
   if (!/^\d{1,15}$/.test(String(req.params.id ?? ''))) return next();
   // The pages that only lead to a change (a new story, the "take it off?" question) count as one.
   const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method) || /\/(new|unpublish)$/.test(req.path);
   return assertProjectOpen(req.params.id, { user: req.user, write }).then(() => next(), next);
 }
 
-/** A date-time in the staff time zone, as the version lists show it. */
+/**
+ * A date-time in the staff time zone, as the version lists show it.
+ * The zone is the staff_time_zone setting (STAFF_TZ, Pacific/Guadalcanal in
+ * production), so "Saved 3:15 pm" is Honiara time whatever zone the server runs in.
+ * @returns {Promise<{when: (d: Date|null) => string, day: (iso: string|null) => string}>}
+ */
 export async function staffDateFormatter() {
   const staffTz = await getSetting('staff_time_zone');
   const fmt = dateTimeFormat(staffTz);
@@ -86,6 +106,11 @@ export async function staffDateFormatter() {
 /**
  * Field-level messages for a form, or null when the error is not about the input
  * (then it is rethrown and the error handler draws the page).
+ * ZodError: the first message per field. HttpError under 500 (except 404): its message
+ * under the field it names in details.field, else at the top (_form). A 404 or a 5xx is
+ * not a form problem and goes to the error page.
+ * @param {unknown} err
+ * @returns {Record<string, string>|null}
  */
 export function formErrors(err) {
   if (err instanceof ZodError) {
@@ -98,12 +123,15 @@ export function formErrors(err) {
 }
 
 const idParam = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+/** A numeric id from the address, or HttpError 404 with `message` (also used by stories.js). */
 export function parseIdParam(value, message = 'We could not find that page.') {
   const r = idParam.safeParse(value);
   if (!r.success) throw new HttpError(404, 'not_found', message);
   return r.data;
 }
 
+// A one-time message for the next page; renderPage takes it out of the session and
+// the admin layout shows it (as a status message) after the redirect.
 function flash(req, type, message) {
   req.session.flash = { type, message };
 }
@@ -113,8 +141,19 @@ function flash(req, type, message) {
 
 const GUIDE = 'stories-and-business-profiles';
 
+// The Recently deleted rule in front of every route of this page, GET and POST.
 router.use('/projects/:id/business', openProjectOnly);
 
+/**
+ * Draw the Business profile page (views/admin/businesses/edit.ejs), or the "this
+ * project is not a business" page (none.ejs, 404). With errors it answers 422 and
+ * keeps what the person typed (values, details) instead of the saved text.
+ * expectedUpdatedAt goes into both forms as a hidden field for the stale-form check.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {number} projectId
+ * @param {{values?: object, details?: object, errors?: object, detailErrors?: object}} [opts]
+ */
 async function renderBusiness(req, res, projectId, { values, details, errors = {}, detailErrors = {} } = {}) {
   if (Object.keys(errors).length || Object.keys(detailErrors).length) res.status(422);
   const [locals, business, photos, fmt] = await Promise.all([
@@ -162,15 +201,18 @@ async function renderBusiness(req, res, projectId, { values, details, errors = {
   );
 }
 
+/** The project's business profile, or HttpError 404 when the project is not a business. */
 async function profileFor(projectId) {
   const business = await getBusinessForProject(projectId);
   if (!business) throw new HttpError(404, 'not_found', 'This project has no business profile.');
   return business;
 }
 
+// GET the page: anyone with projects.view (View only sees it read-only).
 router.get('/projects/:id/business', canView, (req, res) => renderBusiness(req, res, parseIdParam(req.params.id, 'That project was not found.')));
 
-// Stage and start date.
+// Stage and start date (projects.edit). Saved at once; the public page shows them on
+// the next request. A refused value is drawn again under its field (422).
 router.post('/projects/:id/business/details', canEdit, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const business = await profileFor(projectId);
@@ -202,6 +244,9 @@ router.post('/projects/:id/business', canEdit, async (req, res) => {
     });
     if (action === 'publish') {
       // The save above already checked the form was not stale; it moved updated_at.
+      // Save and publish are two transactions: when publish is refused (no
+      // website.publish, or a kept photo that lost its consent), the draft stays saved
+      // and the form comes back with the reason.
       const out = await publishBusinessProfile(business.id, { req, projectId });
       if (out.published) flash(req, 'success', 'Published. The business page on the website now shows this.');
       else flash(req, 'info', 'Nothing new to publish: the website already shows this.');
@@ -243,6 +288,8 @@ router.get('/projects/:id/business/unpublish', canEdit, canPublish, async (req, 
   );
 });
 
+// Take it off the website (projects.edit and website.publish): is_published goes false,
+// the versions stay. Answered with a flash and 303 back to the page.
 router.post('/projects/:id/business/unpublish', canEdit, canPublish, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const business = await profileFor(projectId);
@@ -253,6 +300,8 @@ router.post('/projects/:id/business/unpublish', canEdit, canPublish, async (req,
   return res.redirect(303, `/admin/projects/${projectId}/business`);
 });
 
+// Discard draft (projects.edit). A profile never published can't discard (409), which
+// is shown as an error flash rather than the error page.
 router.post('/projects/:id/business/discard', canEdit, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const business = await profileFor(projectId);
@@ -266,6 +315,8 @@ router.post('/projects/:id/business/discard', canEdit, async (req, res) => {
   return res.redirect(303, `/admin/projects/${projectId}/business`);
 });
 
+// Restore an earlier version as a new draft (projects.edit). The service checks the
+// version belongs to this profile; an unknown one is a 404 page.
 router.post('/projects/:id/business/restore/:versionId', canEdit, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const business = await profileFor(projectId);

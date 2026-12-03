@@ -12,6 +12,17 @@
 // person never goes on one. Only photos with people_in_photo = 'none', no linked consent,
 // a description, usable on the website (v_media_public_usable) and not examples are
 // offered, and the save route checks the chosen one again.
+//
+// Callers: src/routes/admin/website.js (the Share kit screen: shareKitLocals,
+// POST /website/share-kit, POST /website/share-kit/flyers, GET qr.svg). The public
+// side reads the share_kit setting through the CMS helpers for the footer and /share.
+//
+// Tables: settings (key share_kit: {link, buttons, flyers: {square, tall, link}}),
+// media and media_blobs (the flyer PNGs, through insertMedia), audit_log
+// (share.flyer_save, and the settings change), and for the photo rule media_consents,
+// field_reports, projects and v_media_public_usable. Every write is a
+// read-modify-write of one JSON setting, so it runs under lockSetting.
+// DECISIONS §132 and §133 record the feature.
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -34,6 +45,9 @@ import { liveProjectSql } from './project-state.js';
  * @param {string} key
  */
 export async function lockSetting(trx, key) {
+  // A transaction-level advisory lock on a 64-bit hash of the setting's name: it is
+  // released when the transaction commits or rolls back, so a crash can't leave it held.
+  // The key is bound as a parameter, never pasted into the SQL.
   await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`srca.settings.${key}`]);
 }
 
@@ -49,6 +63,11 @@ const FLYER_TYPES = Object.freeze(['image/png', 'image/jpeg']);
  * that apply the live-project rule), so a draft's or a deleted project's photo is never
  * offered or accepted.
  */
+// Line by line: a website image or a field photo; a type the canvas can draw; not
+// deleted; nobody in it; not an example; has a description (the flyer's alt text
+// builds on it); usable on the website; no consent record linked (a photo with a
+// consent record shows a person, whatever people_in_photo says); and, for a field
+// photo, an approved, real entry of a real, live project.
 const FLYER_PHOTO_SQL = `(m.kind in ('site_image', 'field_photo')
   and m.mime_type in ('image/jpeg', 'image/png', 'image/webp')
   and m.deleted_at is null
@@ -63,7 +82,9 @@ const FLYER_PHOTO_SQL = `(m.kind in ('site_image', 'field_photo')
       and ${liveProjectSql('p')})))`;
 
 /**
- * Photos a flyer may show, newest first: [{id, src, alt, width, height}].
+ * Photos a flyer may show, newest first: [{id, src, thumb, alt, width, height}].
+ * Shown as radio choices in the flyer maker; src is the full-size file the canvas
+ * draws, thumb the small one the list shows. Staff only (the Share kit screen).
  * @param {{limit?: number}} [opts]
  */
 export async function flyerPhotoChoices({ limit = 24 } = {}) {
@@ -77,7 +98,13 @@ export async function flyerPhotoChoices({ limit = 24 } = {}) {
   return rows.map((m) => ({ id: m.id, src: `/media/${m.id}?size=full`, thumb: `/media/${m.id}?size=thumb`, alt: m.alt_text, width: m.width, height: m.height }));
 }
 
-/** Whether a photo may go on a flyer (the same rule, checked again on save). */
+/**
+ * Whether a photo may go on a flyer (the same rule, checked again on save).
+ * A value that is not a UUID is refused before any query. Unlike flyerPhotoChoices it
+ * does not exclude saved flyers; a flyer has nobody in it, so it would pass anyway.
+ * @param {unknown} id
+ * @returns {Promise<boolean>}
+ */
 export async function isFlyerPhoto(id) {
   if (!z.uuid().safeParse(id).success) return false;
   return Boolean(await db('media as m').where('m.id', id).andWhereRaw(FLYER_PHOTO_SQL).first('m.id'));
@@ -88,6 +115,11 @@ export async function isFlyerPhoto(id) {
  * whether the figure it shows is out of date.
  * @param {object} kit the share_kit setting
  * @param {Array<{id: string, value: string, asOf: string|null}>} figures keyFigures()
+ * @returns {Record<string, {size: string, width: number, height: number, saved: object|null,
+ *   stale: boolean}>} one entry per flyer size
+ * A flyer is stale when the figure it printed is no longer one of the three, or its
+ * value or as-of date has moved on. A flyer with no figure never goes stale. Pure: no
+ * database access.
  */
 export function flyerStatus(kit, figures) {
   const byId = new Map(figures.map((f) => [f.id, f]));
@@ -109,6 +141,11 @@ export function flyerStatus(kit, figures) {
  * page on this site (settings schema: a path, or an address on config.publicOrigin);
  * anything else is a 422 and nothing changes.
  * @param {{link: string, buttons: Record<string, boolean>}} input
+ * @param {object} user the signed-in user (for the settings audit row)
+ * @returns {Promise<{changed: boolean}>}
+ * Only buttons the setting already knows are kept (unknown keys in `buttons` are
+ * dropped); the flyers are carried over untouched. Writes the share_kit setting
+ * (setSettings validates it and audits the change) and clears the CMS cache.
  */
 export async function saveShareOptions({ link, buttons }, user, { req } = {}) {
   try {
@@ -133,6 +170,8 @@ export async function saveShareOptions({ link, buttons }, user, { req } = {}) {
   }
 }
 
+// The flyer form's fields. An empty string means "none". figureId is a key_figures slot
+// id; figureValue is the figure as displayed ("1,250"); asOf is its 'YYYY-MM-DD' day.
 const flyerFields = z.object({
   size: z.enum(Object.keys(FLYER_SIZES)),
   figureId: z.preprocess((v) => (v === '' ? null : v), z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).nullable().default(null)),
@@ -147,6 +186,14 @@ const flyerFields = z.object({
  * drawn by flyers.js or uploaded by staff. Stored as a website image with no people,
  * audited share.flyer_save, and set as that size's flyer in share_kit.
  * @param {{data: Buffer, fields: object, figures: Array<{id: string, value: string, asOf: string|null}>, alt: string}} input
+ * @returns {Promise<{size: string, mediaId: string, figureId: string|null,
+ *   figureValue: string|null, asOf: string|null, savedAt: string, width: number,
+ *   height: number}>}
+ * Order of checks: the fields (422), the file's real type, size and dimensions read
+ * from its bytes (validateUpload, not the name or the browser's type), the photo rule,
+ * then that the figure still matches what the site shows. Only then one transaction:
+ * the media row and bytes, the audit row, and the setting under its lock. The old
+ * flyer's media row is kept (it stays in the library).
  */
 export async function saveFlyer({ data, fields, figures, alt }, user, { req } = {}) {
   const parsed = flyerFields.safeParse(fields ?? {});
@@ -192,6 +239,8 @@ export async function saveFlyer({ data, fields, figures, alt }, user, { req } = 
       { action: 'share.flyer_save', entityType: 'media', entityId: id, after: { size: f.size, ...saved, photoId: f.photoId, width: info.width, height: info.height } },
       trx,
     );
+    // Read the setting only after taking its lock, so a link change or another flyer
+    // saved at the same moment is not overwritten.
     await lockSetting(trx, 'share_kit');
     const kit = await getSetting('share_kit', { trx });
     await setSettings({ share_kit: { ...kit, flyers: { ...kit.flyers, [f.size]: saved } } }, actor, { req, trx });
@@ -201,10 +250,20 @@ export async function saveFlyer({ data, fields, figures, alt }, user, { req } = 
   return flyer;
 }
 
-/** A URL a QR code may encode: on this site's own origin only (else null). */
+/**
+ * A URL a QR code may encode: on this site's own origin only (else null).
+ * Used by GET /admin/website/share-kit/qr.svg, so the QR endpoint can't be used to make
+ * codes that send people to another site. Accepts a path ("/share") or a full address
+ * on config.publicOrigin; refuses protocol-relative "//host", other origins and
+ * anything over 500 characters.
+ * @param {unknown} value
+ * @returns {string|null} the absolute URL
+ */
 export function sameOriginUrl(value) {
   if (typeof value !== 'string' || value.length > 500) return null;
   try {
+    // Resolved against our origin, so a path becomes a full address; an address with
+    // its own origin keeps it and fails the comparison below.
     const u = new URL(value, config.publicOrigin);
     if (u.origin !== config.publicOrigin) return null;
     if (!value.startsWith('/') && !value.startsWith(config.publicOrigin)) return null;
