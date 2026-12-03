@@ -90,3 +90,27 @@ describe('1. og:image on a record page without a photo of its own', () => {
     assert.equal(doc.querySelector('head meta[name="twitter:image"]').getAttribute('content'), expected);
   });
 });
+
+describe('2. Home’s project dots mark an example project', () => {
+  after(async () => {
+    await setSetting('show_example_projects', false);
+  });
+
+  test('with "Show example projects" on, an example dot carries isExample: true; a real one false', async () => {
+    await setSetting('show_example_data', false);
+    await setSetting('show_example_projects', true);
+    const example = await makeProject({ isExample: true, lat: -9.28, lon: 159.72 });
+    const real = await makeProject({ lat: -9.43, lon: 159.95 });
+    const doc = html(await request.get('/').expect(200));
+    const dots = JSON.parse(doc.querySelector('#project-dots').text);
+    const ex = dots.find((d) => d.id === example.id);
+    const re = dots.find((d) => d.id === real.id);
+    assert.ok(ex, 'the example project is a dot (no pin, so not a tour stop)');
+    assert.equal(ex.isExample, true, 'the example dot is marked, so tour.js badges it');
+    assert.ok(re, 'the real project is a dot');
+    assert.equal(re.isExample, false);
+    // The badge's words reach the script.
+    const strings = JSON.parse(doc.querySelector('#tour-strings').text);
+    assert.ok(strings['global.example_badge'], 'global.example_badge is in #tour-strings');
+  });
+});

@@ -896,11 +896,14 @@ async function homeData(req) {
   const pinsData = toFeatureCollection(pins);
   // A small red dot on the map for every project Our impact lists that is not a stop on
   // the tour: only featured projects are numbered and flown to (user request,
-  // 2026-12-01). A project with no public location yet has no dot.
+  // 2026-12-01). A project with no public location yet has no dot. isExample travels
+  // with each dot so tour.js badges an example project's name "Example" (§2.3, D7,
+  // DECISIONS §122), as it does an example stop's card: with "Show example projects on
+  // the website" on, an example project without a live pin is otherwise an unmarked dot.
   const pinned = new Set(pins.map((p) => p.project?.id));
   const projectDots = projects
     .filter((p) => !p.featured && !pinned.has(p.id) && Number.isFinite(p.publicLat) && Number.isFinite(p.publicLon))
-    .map((p) => ({ id: p.id, name: p.name, lat: p.publicLat, lon: p.publicLon }));
+    .map((p) => ({ id: p.id, name: p.name, lat: p.publicLat, lon: p.publicLon, isExample: p.isExample === true }));
   return {
     figures,
     pinsData,
