@@ -4,9 +4,12 @@
   who saved it last and when, Continue (the project's page) and Delete (admins; to
   Recently deleted, after the confirm dialog: a draft is never on the website).
   Drafts never reach the website, the map, totals, emails or the field app (D8).
-  Locals: drafts (services/projects.js listDrafts), tabs, currentTab, canEdit, canDelete.
+  Locals: drafts (services/projects.js listDrafts), tabs, currentTab, canEdit, canDelete,
+  staffTz (the staff time zone setting).
 %><%
-  const when = (d) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(d));
+  // In the staff time zone, as every admin screen shows times (admin/format.js).
+  const whenFmt = new Intl.DateTimeFormat('en-US', { timeZone: locals.staffTz || undefined, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const when = (d) => whenFmt.format(new Date(d));
 %><%- include('_head', { head: { title: 'Projects', tabs, currentTab, actions: canEdit ? [{ label: 'New project', href: '/admin/projects/new', kind: 'primary', icon: 'plus' }] : [] } }) %>
 
 <p class="muted proj-tab-lede">A draft keeps what you typed. Workers, the website and the map see nothing of it until you open it and choose Add project.</p>

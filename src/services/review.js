@@ -222,10 +222,10 @@ export async function listReviewCards(query = {}, { user } = {}) {
  * @param {number} projectId
  * @param {{user: object, limit?: number}} opts
  */
-export async function reviewCardsForProject(projectId, { user, limit = 10 } = {}) {
+export async function reviewCardsForProject(projectId, { user, limit = 10, readonly = false } = {}) {
   const pid = Number(projectId);
   const rows = await baseSelect(filtered('waiting', pid)).orderByRaw('fr.received_at desc, fr.id').limit(limit);
-  const [cards, counts] = await Promise.all([cardsFor(rows, { user, mode: 'waiting' }), countsByProject([pid])]);
+  const [cards, counts] = await Promise.all([cardsFor(rows, { user, mode: readonly ? 'readonly' : 'waiting' }), countsByProject([pid])]);
   return { cards, counts: counts.get(pid) ?? { entries: 0, stories: 0, approved: 0, sentBack: 0 } };
 }
 
@@ -238,7 +238,8 @@ export async function cardForEntry(entry, { user }) {
   const names = can(user, 'consent.manage');
   const include = entry.photos.flatMap((ph) => ph.consents.map((c) => c.id));
   const choices = names ? await photoConsentChoices(entry.projectId, { include }) : [];
-  return toCard(entry, { user, mode: 'detail', choices });
+  // R18: an entry of a project in Recently deleted is read-only until it is restored.
+  return toCard(entry, { user, mode: entry.projectDeleted ? 'readonly' : 'detail', choices });
 }
 
 /**
@@ -365,6 +366,8 @@ export async function fieldStoryToConfirm(reportId, { user } = {}) {
   if (!row || row.entry_type !== 'story' || !['pending_review', 'needs_changes'].includes(row.status)) {
     throw new HttpError(404, 'not_found', 'That story is not waiting for consent.');
   }
+  // R18: a story entry of a project in Recently deleted waits until the project is restored.
+  if (row.project_deleted_at) throw new HttpError(404, 'not_found', 'That story is not waiting for consent: its project is in Recently deleted.');
   if (await db('stories').where({ report_id: row.id }).first('id')) throw new HttpError(404, 'not_found', 'That story was already confirmed.');
   const [card] = await cardsFor([row], { user, mode: 'detail' });
   // The confirm page decides the photo itself (the card refuses story entries).

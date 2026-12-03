@@ -192,6 +192,31 @@ function toProject(row) {
   };
 }
 
+const DELETED_WORDS = 'This project is in Recently deleted, so it can’t be changed. Restore it first.';
+
+/** R18: nothing of a project in Recently deleted changes until it is restored (409). */
+function refuseDeleted(row) {
+  if (row?.deleted_at) throw new HttpError(409, 'project_deleted', DELETED_WORDS);
+}
+
+/**
+ * R18 for the pages and forms under a project's address (business profile, stories):
+ * a project in Recently deleted is "not found" for everyone but admins
+ * (projects.delete), who see it read-only; any change is refused until it is restored
+ * (409). A project that does not exist is left to the caller's own 404.
+ * @param {number|string} projectId
+ * @param {{user?: object, write?: boolean, trx?: import('knex').Knex.Transaction}} [opts]
+ * @returns {Promise<{deleted: boolean}>}
+ */
+export async function assertProjectOpen(projectId, { user, write = false, trx } = {}) {
+  const id = parseProjectId(projectId);
+  const row = await (trx ?? db)('projects').where({ id }).first('id', 'deleted_at');
+  if (!row?.deleted_at) return { deleted: false };
+  if (!can(user, 'projects.delete')) throw new HttpError(404, 'not_found', 'That project was not found.');
+  if (write) refuseDeleted(row);
+  return { deleted: true };
+}
+
 function checkExpected(row, expectedUpdatedAt) {
   if (expectedUpdatedAt == null || expectedUpdatedAt === '') return;
   const expected = new Date(expectedUpdatedAt).getTime();
@@ -424,6 +449,7 @@ export async function updateProject(projectId, input, opts = {}) {
   const user = actor(opts);
   return db.transaction(async (trx) => {
     const before = await lockProject(trx, id);
+    refuseDeleted(before);
     checkExpected(before, opts.expectedUpdatedAt);
     await checkPublishFlag(before, data, user);
     const type = await typeInfo(trx, data.projectTypeId);
@@ -566,7 +592,7 @@ export async function assignFieldStaff(projectId, userId, opts = {}) {
     throw new HttpError(422, 'invalid_input', 'Only people who can use the field app can join a field team. Give them the Field staff role in Team first.', { field: 'userId' });
   }
   return db.transaction(async (trx) => {
-    await lockProject(trx, id);
+    refuseDeleted(await lockProject(trx, id));
     const inserted = await trx('project_assignments').insert({ project_id: id, user_id: person.id }).onConflict(['project_id', 'user_id']).ignore().returning('user_id');
     if (inserted.length) {
       await audit(auditRequest(opts.req, actor(opts)), { action: 'project.assign', entityType: 'project', entityId: id, after: { userId: person.id, email: person.email } }, trx);
@@ -581,7 +607,7 @@ export async function unassignFieldStaff(projectId, userId, opts = {}) {
   const uid = idSchema.safeParse(userId);
   if (!uid.success) throw new HttpError(404, 'not_found', 'That person is not on this field team.');
   return db.transaction(async (trx) => {
-    await lockProject(trx, id);
+    refuseDeleted(await lockProject(trx, id));
     const removed = await trx('project_assignments').where({ project_id: id, user_id: uid.data }).del();
     if (removed) {
       const person = await trx('users').where({ id: uid.data }).first('email');
@@ -625,6 +651,7 @@ export async function getProjectText(projectId) {
 export async function saveProjectText(projectId, input, opts = {}) {
   const id = parseProjectId(projectId);
   const fields = textSchema.parse(input ?? {});
+  refuseDeleted(await db('projects').where({ id }).first('deleted_at'));
   return saveDraft('project', id, fields, { req: opts.req, user: actor(opts), changeNote: opts.changeNote, expectedUpdatedAt: opts.expectedUpdatedAt });
 }
 
@@ -637,6 +664,7 @@ export async function publishProjectText(projectId, opts = {}) {
   const id = parseProjectId(projectId);
   const user = actor(opts);
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to publish.');
+  refuseDeleted(await db('projects').where({ id }).first('deleted_at'));
   const out = await publish('project', id, { req: opts.req, user, expectedUpdatedAt: opts.expectedUpdatedAt });
   return { published: out.changed, sentForApproval: false, changed: out.changed };
 }
@@ -1402,8 +1430,12 @@ export async function saveProjectPage(projectId, input, opts = {}) {
   const user = actor(opts);
   // R19: a draft needs only the database's fields; the status starts as Planned and the
   // start date as today when the page sent none.
+  // Only for a new project or a real draft: a `saveAs=draft` posted for a live project
+  // is not a draft (checked again under the lock below).
   const raw = { ...(input ?? {}) };
-  if ((Array.isArray(raw.saveAs) ? raw.saveAs.at(-1) : raw.saveAs) === 'draft') {
+  const askedDraft = (Array.isArray(raw.saveAs) ? raw.saveAs.at(-1) : raw.saveAs) === 'draft';
+  const mayBeDraft = askedDraft && (projectId == null || Boolean((await db('projects').where({ id: parseProjectId(projectId) }).first('is_draft'))?.is_draft));
+  if (mayBeDraft) {
     if (raw.status == null || raw.status === '') raw.status = 'planned';
     if (raw.startDate == null || raw.startDate === '') raw.startDate = await staffDay();
   }
@@ -1426,7 +1458,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     let id = id0;
     if (!isNew) {
       before = await lockProject(trx, id);
-      if (before.deleted_at) throw new HttpError(409, 'project_deleted', 'This project is in Recently deleted, so it can’t be changed. Restore it first.');
+      refuseDeleted(before);
       checkExpected(before, opts.expectedUpdatedAt);
     }
     if (data.status === 'paused' && before?.status !== 'paused') {
@@ -1436,6 +1468,13 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     const wasDraft = Boolean(before?.is_draft);
     const isDraft = isNew ? data.saveAs === 'draft' : wasDraft && data.saveAs !== 'add';
     const addingDraft = wasDraft && !isDraft;
+    // The relaxed draft rules were used for a project that is not a draft (a forged or
+    // stale `saveAs=draft`): it is saved as the live project it is, so the page's full
+    // rules apply (422 with the field messages, never the database's CHECK as a 500).
+    if (!isNew && !wasDraft && data.saveAs === 'draft') {
+      const strict = projectPageSchema.safeParse({ ...raw, saveAs: 'live' });
+      if (!strict.success) throw strict.error;
+    }
     // A draft is never on the website (the CHECK projects_draft_not_published): its
     // Website switches wait for Add project.
     const isPublished = isDraft ? false : data.websiteSent ? data.isPublished : Boolean(before?.is_published);
@@ -1604,6 +1643,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     // project's other check-ins stay as they are. A new project the page did not send
     // them for starts with one Monthly update from its start.
     let checkinsOut = null;
+    let checkinsGenerated = 0;
     if (data.checkinsSent || isNew) {
       const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
       // A new project, or a planned one starting now, writes its plan's past days below
@@ -1621,7 +1661,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     if (isNew || addingDraft) {
       // Drafts get no check-ins (generateForProject skips them); Add project writes the
       // plan's past and upcoming days (R19).
-      await generateForProject(id, { trx, backfill: true });
+      checkinsGenerated = await generateForProject(id, { trx, backfill: true });
     } else if (after.start_date !== before.start_date || after.end_date !== before.end_date || after.status !== before.status) {
       await rescheduleProject(trx, id, { backfill: before.status === 'planned' && after.status === 'active' });
     }
@@ -1698,7 +1738,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: changedBefore, after: auditAfter, reason: 'Saved on the project page' }, trx);
     }
     if (addingDraft) changed.push('added');
-    return { project: toProject(latest), created: isNew, changed: [...new Set(changed)], isDraft, added: addingDraft };
+    return { project: toProject(latest), created: isNew, changed: [...new Set(changed)], isDraft, added: addingDraft, checkinsAdded: checkinsGenerated };
   });
   // The public pages read pictures' own framing from the CMS snapshot (cms.framed).
   if (framingChanged) clearCmsCache();
@@ -1837,8 +1877,27 @@ export async function listDeleted() {
     deletedBy: personName(r, 'by') ?? 'Someone',
     wasPublished: Boolean(r.deleted_was_published),
     keptForRecord: Boolean(r.kept_for_record),
-    purgeOn: new Date(new Date(r.deleted_at).getTime() + DELETED_KEEP_DAYS * 86400e3),
+    purgeOn: purgeDateFor(r.deleted_at),
   }));
+}
+
+/** When the deleted.purge job runs: daily at 03:30 UTC (src/jobs/deleted.js). */
+export const PURGE_AT_UTC = Object.freeze({ hour: 3, minute: 30 });
+
+/**
+ * When a project deleted at `deletedAt` is deleted for good: the first run of the
+ * deleted.purge job after the 30 days are over ("Deleted for good on {date}").
+ * @param {Date|string} deletedAt
+ * @returns {Date}
+ */
+export function purgeDateFor(deletedAt) {
+  const due = new Date(deletedAt).getTime() + DELETED_KEEP_DAYS * 86400e3;
+  const d = new Date(due);
+  let run = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), PURGE_AT_UTC.hour, PURGE_AT_UTC.minute);
+  // The job deletes what was deleted before now - 30 days (strictly), so a run at the
+  // very moment the 30 days end leaves it for the next day's.
+  if (run <= due) run += 86400e3;
+  return new Date(run);
 }
 
 /** The names of some projects, in the order given (the bulk confirmation page). */
@@ -1855,6 +1914,18 @@ export async function anyPublished(ids) {
   const nums = ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
   if (!nums.length) return false;
   return Boolean(await db('projects').whereIn('id', nums).where('is_published', true).first('id'));
+}
+
+/**
+ * Whether every one of these projects is a draft that is not deleted yet: the only
+ * Delete that needs no fresh sign-in code (R17 as changed by the review: a draft was
+ * never on the website, the map or the field app). Unknown ids count as not drafts.
+ */
+export async function allDrafts(ids) {
+  const nums = [...new Set(ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
+  if (!nums.length || nums.length !== ids.length) return false;
+  const { n } = await db('projects').whereIn('id', nums).where('is_draft', true).whereNull('deleted_at').count({ n: '*' }).first();
+  return Number(n) === nums.length;
 }
 
 function requireDeleter(user) {
@@ -1963,7 +2034,10 @@ async function purgeIn(trx, project, { req, user, system = false } = {}) {
   let photosDeleted = 0;
   for (const mid of photoIds) {
     if ((await mediaUses(trx, mid)).length) continue;
+    // The exact spot a field photo was taken (staff-only, house rule 9) goes with it:
+    // a project deleted for good keeps no GPS of its entries.
     photosDeleted += await trx('media').where({ id: mid }).whereNull('deleted_at').update({ deleted_at: trx.fn.now() });
+    await trx('media').where({ id: mid }).update({ gps_lat: null, gps_lon: null });
   }
   const counts = { entries, stories, pins, businessProfiles, inquiriesUnlinked: inquiries, applicationsUnlinked: applications, photosDeleted, photosKept: photoIds.length - photosDeleted, consentsKept };
   await audit(
@@ -2004,35 +2078,44 @@ export async function purgeProject(projectId, opts = {}) {
  */
 export async function purgeDeletedProjects({ now = new Date(), batch = 50 } = {}) {
   const cutoff = new Date(now.getTime() - DELETED_KEEP_DAYS * 86400e3);
-  const ids = await db('projects').whereNotNull('deleted_at').where('deleted_at', '<', cutoff).orderBy('id').limit(batch).pluck('id');
   let purged = 0;
   let kept = 0;
   let failed = 0;
-  for (const id of ids) {
-    try {
-      const done = await db.transaction(async (trx) => {
-        const row = await trx('projects as p')
-          .where('p.id', id)
-          .whereNotNull('p.deleted_at')
-          .where('p.deleted_at', '<', cutoff)
-          .whereRaw(`not ${APPROVED_ENTRIES_SQL}`)
-          .forUpdate()
-          .first('p.id', 'p.name', 'p.deleted_at');
-        if (!row) return false;
-        // Checked again under the lock: an approval that committed while we waited.
-        const approved = await trx('field_reports').where({ project_id: id, status: 'approved' }).first('id');
-        if (approved) return false;
-        await purgeIn(trx, row, { system: true });
-        return true;
-      });
-      if (done) purged += 1;
-      else kept += 1;
-    } catch (err) {
-      failed += 1;
-      logger.error({ err, projectId: id }, 'deleted.purge: a project could not be deleted for good');
+  let seen = 0;
+  // Batches by id after the last one seen, until a batch comes back empty: projects
+  // kept for the record (or one that failed) stay in the selection, so a run that only
+  // read the first batch would read them again every night and never reach the rest.
+  for (let lastId = 0; ; ) {
+    const ids = await db('projects').whereNotNull('deleted_at').where('deleted_at', '<', cutoff).where('id', '>', lastId).orderBy('id').limit(batch).pluck('id');
+    if (!ids.length) break;
+    lastId = Number(ids.at(-1));
+    seen += ids.length;
+    for (const id of ids) {
+      try {
+        const done = await db.transaction(async (trx) => {
+          const row = await trx('projects as p')
+            .where('p.id', id)
+            .whereNotNull('p.deleted_at')
+            .where('p.deleted_at', '<', cutoff)
+            .whereRaw(`not ${APPROVED_ENTRIES_SQL}`)
+            .forUpdate()
+            .first('p.id', 'p.name', 'p.deleted_at');
+          if (!row) return false;
+          // Checked again under the lock: an approval that committed while we waited.
+          const approved = await trx('field_reports').where({ project_id: id, status: 'approved' }).first('id');
+          if (approved) return false;
+          await purgeIn(trx, row, { system: true });
+          return true;
+        });
+        if (done) purged += 1;
+        else kept += 1;
+      } catch (err) {
+        failed += 1;
+        logger.error({ err, projectId: id }, 'deleted.purge: a project could not be deleted for good');
+      }
     }
   }
   if (purged || failed) clearCmsCache();
-  if (failed) throw new Error(`deleted.purge failed for ${failed} of ${ids.length} projects (see the log).`);
+  if (failed) throw new Error(`deleted.purge failed for ${failed} of ${seen} projects (see the log).`);
   return { purged, kept, failed };
 }
