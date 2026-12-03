@@ -1018,18 +1018,25 @@ async function replaceRecoveryCodes(trx, userId) {
 /**
  * Finish enrolment: store the secret, turn MFA on and issue 10 new recovery codes.
  * The plain codes are returned once, for the page that shows them; only hashes are kept.
+ * Only while MFA is off: a second request for the same set-up (a double-click on Turn
+ * on sign-in codes whose twin got here first) gets null and changes nothing, so the
+ * codes the first one shows are never replaced behind it, and there is one mfa.enrol.
  * @param {number} userId
  * @param {string} secretEnc
  * @param {object} req
  * @param {{step?: number|null}} [opts] the step of the code that proved the app works
  *   (from totpStep), spent here so that same code cannot sign in again (RFC 6238 §5.2)
- * @returns {Promise<string[]>} the recovery codes, formatted XXXX-XXXX-XXXX-XXXX
+ * @returns {Promise<string[]|null>} the recovery codes, formatted XXXX-XXXX-XXXX-XXXX,
+ *   or null when MFA was already on
  */
 export async function enableMfa(userId, secretEnc, req, { step = null } = {}) {
   // Fails loudly if the session's ciphertext does not belong to this user.
   decryptSecret(secretEnc, userId);
   return db.transaction(async (trx) => {
-    await trx('users').where('id', userId).update({ mfa_enabled: true, mfa_secret_enc: secretEnc, mfa_last_step: step });
+    // The WHERE is checked again on the row a concurrent twin committed, so of two at
+    // once exactly one updates it.
+    const done = await trx('users').where({ id: userId, mfa_enabled: false }).update({ mfa_enabled: true, mfa_secret_enc: secretEnc, mfa_last_step: step }).returning('id');
+    if (!done.length) return null;
     const codes = await replaceRecoveryCodes(trx, userId);
     await audit(req, { action: 'mfa.enrol', entityType: 'user', entityId: userId, actorUserId: userId, after: { mfaEnabled: true, recoveryCodes: RECOVERY_CODE_COUNT } }, trx);
     return codes;

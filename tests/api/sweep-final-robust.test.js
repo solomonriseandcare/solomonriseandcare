@@ -4,16 +4,20 @@
 //   - a double-click on Send invite, Send new invite or Change role (for someone still
 //     invited) emails one link, and the first link keeps working; several invites for
 //     a new address at once answer no 500 (services/users.js createInvite);
+//   - MFA set-up turns on once: a second copy of the request never replaces the
+//     recovery codes another page shows (services/users.js enableMfa, routes/auth.js);
 // (The once-only submit guard itself is a browser behaviour: tests/e2e/sweep-final-robust.spec.js.)
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
-import { createUser, signIn, csrfFrom } from '../helpers/auth.js';
+import { createUser, signIn, csrfFrom, freshTotp } from '../helpers/auth.js';
 
 const { agent, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const email = await import('../../src/services/email.js');
 const users = await import('../../src/services/users.js');
+const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
 const FROM = 'SRCA <hello@solomonriseandcare.org>';
 // Log mode with a sender: every email gets an email_log row with status 'logged'.
@@ -155,5 +159,44 @@ describe('a repeated invite sends one email and keeps the first link working', (
     const b = await users.createInvite({ email: to, roles: ['admin'], allowExisting: true }, null);
     assert.ok(a.url && b.url && a.url !== b.url);
     assert.equal(b.repeat, undefined);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('MFA set-up turns on once', () => {
+  const enrolAudits = (userId) => db('audit_log').where({ action: 'mfa.enrol', entity_type: 'user', entity_id: String(userId) });
+  const unusedCodeHashes = (userId) => db('mfa_recovery_codes').where({ user_id: userId }).whereNull('used_at').pluck('code_hash');
+  // Stored as SHA-256 of the normalised code (services/users.js hashCode).
+  const hashOf = (code) => createHash('sha256').update(users.normalizeRecoveryCode(code)).digest('hex');
+
+  test('two enableMfa at once: one returns the codes, the other null; the stored codes are the ones returned', async () => {
+    const person = await createUser({ roles: ['editor'], mfa: false });
+    const secretEnc = users.newMfaSecret({ id: person.id, email: person.email });
+    const results = await Promise.all([users.enableMfa(person.id, secretEnc, null), users.enableMfa(person.id, secretEnc, null)]);
+    const shown = results.filter(Boolean);
+    assert.equal(shown.length, 1, 'exactly one set of codes');
+    assert.equal(results.filter((r) => r === null).length, 1);
+    assert.deepEqual((await unusedCodeHashes(person.id)).sort(), shown[0].map(hashOf).sort());
+    assert.equal((await enrolAudits(person.id)).length, 1);
+  });
+
+  test('two Turn on sign-in codes posts at once: one enrolment, and any codes shown all work', async () => {
+    await resetRateLimits();
+    const person = await createUser({ roles: ['editor'], mfa: false });
+    const a = agent();
+    const login = await a.get('/login').expect(200);
+    await a.post('/login').type('form').send({ _csrf: csrfFrom(login.text), email: person.email, password: person.password }).expect(303);
+    const setUp = await a.get('/mfa').expect(200);
+    const secret = /id="mfa-secret">([^<]+)</.exec(setUp.text)[1].replace(/\s+/g, '');
+    const form = { _csrf: csrfFrom(setUp.text), code: await freshTotp(secret) };
+    const answers = await Promise.all([1, 2].map(() => a.post('/mfa').type('form').send(form)));
+    for (const res of answers) assert.ok(res.status < 500, `answered ${res.status}`);
+    assert.equal((await enrolAudits(person.id)).length, 1);
+    const stored = new Set(await unusedCodeHashes(person.id));
+    for (const res of answers.filter((r) => r.status === 200)) {
+      const codes = [...res.text.matchAll(/<li><code>([A-Z0-9-]+)<\/code><\/li>/g)].map((m) => m[1]);
+      for (const code of codes) assert.ok(stored.has(hashOf(code)), 'a recovery code on the page works');
+    }
   });
 });
