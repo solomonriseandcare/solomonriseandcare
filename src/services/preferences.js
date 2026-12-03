@@ -9,7 +9,18 @@
 // (DECISIONS: "Per-user preferences"). Each save writes only the columns it changes,
 // so saving Display never touches notifications.
 //
-// Not audited: these are personal UI choices, not changes to SRCA's data.
+// Not audited: these are personal UI choices, not changes to SRCA's data. (A staff
+// email's "Turn off this kind of alert" link is audited by its route,
+// src/routes/site/unsubscribe.js, because nobody is signed in when it is used.)
+//
+// Who calls it: Settings → Notifications and Display (routes under /admin/settings,
+// client public/js/admin/preferences.js); the field app's profile sync (field
+// language and text size); services/notify.js (NOTIFY_KINDS and notifyDefault decide
+// who gets each staff email); services/email.js (KIND_BY_TEMPLATE for a staff
+// email's off link); the admin router (adminDisplayLocals on every /admin page).
+//
+// Table: user_preferences (one row per user, primary key user_id). Every write is an
+// upsert of only the columns that change.
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -57,6 +68,7 @@ export function notifyKind(kind) {
   return typeof kind === 'string' && Object.hasOwn(NOTIFY_KINDS, kind) ? NOTIFY_KINDS[kind] : null;
 }
 
+// notifyKind for code paths where an unknown kind is a programming mistake: throws.
 const kindOf = (kind) => {
   const k = notifyKind(kind);
   if (!k) throw new Error(`Unknown notification kind "${kind}" (see src/services/preferences.js)`);
@@ -72,6 +84,7 @@ export function notifyDefault(kind, roles) {
   return Boolean((roles ?? []).includes('admin') && kindOf(kind).adminDefault);
 }
 
+// The user's id as a positive integer; throws (a 500) when a caller passes no user.
 const userIdOf = (user) => {
   const id = Number(user?.id);
   if (!Number.isInteger(id) || id <= 0) throw new Error('preferences: a user with an id is required');
@@ -83,6 +96,8 @@ async function readRow(userId, conn = db) {
   return (await conn('user_preferences').where({ user_id: userId }).first()) ?? null;
 }
 
+// The stored columns read defensively: anything not in the allowed lists (an old or
+// hand-edited value) reads as the default rather than reaching a template.
 const displayOf = (row) =>
   row
     ? {
@@ -101,6 +116,11 @@ const fieldOf = (row) =>
       }
     : { ...DEFAULT_FIELD };
 
+/**
+ * The row as the screens read it: one entry per notification kind the user can get (a
+ * kind whose capability they lack is left out entirely), with `isDefault` when the
+ * value comes from the role rather than their own choice.
+ */
 function shapeOf(user, row) {
   const roles = user?.roles ?? [];
   const notify = {};
@@ -265,6 +285,10 @@ export async function setFieldPreferences(user, values, { trx } = {}) {
   if (textSize !== undefined) columns.field_text_size = textSize;
 
   const conn = trx ?? db;
+  // Last change wins, decided in one statement: the upsert's DO UPDATE runs only when
+  // the stored change is older than (or as old as) this one, and RETURNING gives no row
+  // when it was skipped. The column names are this function's own, never request data;
+  // the values are bound.
   const sets = Object.keys(columns).map((c) => `${c} = excluded.${c}`).join(', ');
   const names = ['user_id', ...Object.keys(columns)];
   const { rows } = await conn.raw(

@@ -32,6 +32,22 @@
 // Limits: a daily and a monthly ceiling (AI_DAILY_DRAFTS, AI_MONTHLY_DRAFTS) counted in
 // ai_requests, which also logs every call's tokens, status and stop reason, so the app
 // says "limit reached" well before the spend limit on the key is hit.
+//
+// Who calls it: services/quarterly-reports.js (startAiDraft, finishAiDraft,
+// sweepStuckDrafts) and src/routes/admin/inquiries-reports.js (availability, limits and
+// the outcome message on the report page). Outside service: the Anthropic API, through
+// services/ai-client.js, only when AI_MODE resolves to live (production with a key);
+// locally and in tests the mock client answers and nothing leaves the machine.
+//
+// Tables: ai_requests (one row per call: queued, then ok / fallback_used / refused /
+// failed, with tokens and the stop reason; never the prompt or the reply text) and
+// settings (the "AI drafting" switch). The draft itself is written onto
+// quarterly_reports by quarterly-reports.js.
+//
+// The flow of one call: prepareFacts (names out, token-like text neutralised) →
+// buildRequest → client.beta.messages.stream → stop_reason (refusal, max_tokens) →
+// JSON.parse + DRAFT_SCHEMA → numberCheck → fillDraft (tokens become the real values,
+// "Figures as of …" lines added) → the caller saves it.
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -99,6 +115,7 @@ export const REPORT_JSON_SCHEMA = Object.freeze({
   },
 });
 
+// A required text field of at most `max` characters, trimmed.
 const text = (max) => z.string().trim().min(1).max(max);
 /** What a draft must be after parsing (the lengths the schema cannot say). */
 export const DRAFT_SCHEMA = z
@@ -223,6 +240,8 @@ const AFTER_YEAR = new Set(
 
 const pad = (n) => String(n).padStart(2, '0');
 const isoOf = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+// A real calendar day (no 31 November): Date.UTC rolls an impossible day over, so the
+// parts read back differ.
 const validDate = (y, m, d) => {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
@@ -494,6 +513,7 @@ export function prepareFacts(facts) {
 // ---------------------------------------------------------------------------------
 // Availability, limits and the request log
 
+// The test seam below; always null outside NODE_ENV=test.
 let testOverride = null;
 
 /**
@@ -613,6 +633,9 @@ function answerText(message) {
     .join('');
 }
 
+// Did a server-side refusal fallback answer instead of the first model? Seen either as
+// a `fallback` content block or as a fallback iteration in the usage; recorded as
+// status 'fallback_used' so the log shows it.
 const fallbackRan = (message) =>
   (Array.isArray(message?.content) && message.content.some((b) => b?.type === 'fallback')) ||
   (Array.isArray(message?.usage?.iterations) && message.usage.iterations.some((i) => i?.type === 'fallback_message'));
@@ -682,6 +705,8 @@ export async function draftWithClaude(facts, { client, period, periodLabel, sign
   return { status: fallbackRan(message) ? 'fallback_used' : 'ok', stopReason, usage, draft, facts: sent };
 }
 
+// ai_requests.error_class → the plain words the report page puts after "The AI draft
+// didn't work this time:". An unknown class reads as "Claude could not be reached".
 const FAILURE_WORDS = Object.freeze({
   number_check: 'the AI draft used a number that is not one of SRCA’s published figures, so it was set aside',
   max_tokens: 'the AI draft was too long and was cut off',

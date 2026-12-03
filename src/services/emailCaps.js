@@ -57,6 +57,14 @@
 //
 // Off in the test environment unless a test turns them on (setEmailCapsForTests): test
 // files send hundreds of inquiries within the hour and assert on each auto-reply.
+//
+// Who calls it: only services/email.js sendEmail (emailCapReached, before anything is
+// rendered or sent). Reads email_log; writes nothing. A template not listed in
+// EMAIL_CAPS (invites, decisions, replies to field help, …) has no cap.
+//
+// How the answer is used: sendEmail returns { status: 'capped', cap } and the caller
+// decides. Most callers just carry on (the thing the email was about is saved); the
+// quarterly report loop and the project update job leave the person for a later run.
 
 import config from '../config.js';
 import db from '../db.js';
@@ -107,6 +115,7 @@ export const EMAIL_CAPS = Object.freeze({
   quarterly_report: { perAddress: { max: 2, hours: 24 }, overall: { max: QUARTERLY_HOURLY_MAX, hours: 1 }, daily: { max: QUARTERLY_DAILY_MAX, hours: 24 } },
 });
 
+// On everywhere except NODE_ENV=test (see the header).
 let enabled = !config.isTest;
 
 /** Turn the caps on or off (tests only). */
@@ -130,9 +139,14 @@ export async function emailCapReached(templateKey, to, opts = {}) {
   const perRelated = cap.perRelated && related ? cap.perRelated : null;
   // Without an account named, the per-account cap counts per address instead.
   const perAddress = cap.perAddress ?? (cap.perRelated && !related ? cap.perRelated : null);
+  // The widest window of the caps in play: the outer WHERE reads only that much of
+  // email_log, and each count's FILTER narrows to its own window.
   const hours = Math.max(perAddress?.hours ?? 0, perRelated?.hours ?? 0, cap.overall?.hours ?? 0, cap.daily?.hours ?? 0);
   const templates = cap.sharedWith ?? [templateKey];
   try {
+    // One query, four counts. Placeholders only: the template keys come from this file
+    // and the address is bound, never spliced in. A window of 0 hours (a cap not in
+    // play) counts nothing, and that count is never compared below.
     // ix_email_log_created_at limits the scan to the window; to_email is citext, so
     // the address matches whatever its capitals.
     const { rows } = await conn.raw(

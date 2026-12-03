@@ -17,6 +17,22 @@
 // Sources: `link` (the page's buttons), `one_click` (a mail program's own unsubscribe
 // button, RFC 8058), `staff` (Stop news in the contact panel), `mailto` (staff recorded
 // an "unsubscribe" reply). Every unsubscribe is audited `email.unsubscribe` with ids only.
+//
+// Who calls it: services/email.js sendEmail (isSuppressed, before every suppressible
+// email); src/routes/site/unsubscribe.js (applyUnsubscribe, from a link or a mail
+// program's one-click POST); src/routes/admin/inquiries-email-prefs.js (Stop news,
+// Record an unsubscribe request, a spoken yes that lifts a stop); the quarterly report's
+// recipient query repeats the same rule in SQL (hashSql).
+//
+// Tables: email_suppressions (read and written; unique on email_hash, category,
+// project_id with NULLS NOT DISTINCT, so "every project" is one row); crm_contacts
+// (newsletter_opt_in turned off on a news stop); project_followers (through
+// project-follow.js stopFollow); audit_log.
+//
+// Why a hash and not the address: the list must outlive the contact (a privacy delete
+// removes the CRM row, but the person still asked to stop), yet it should not be a
+// second copy of everyone's address. Anyone holding the address can still check it,
+// which is exactly what sendEmail needs.
 
 import db from '../db.js';
 import { audit } from './audit.js';
@@ -43,6 +59,9 @@ export const hashSql = (column) => `encode(sha256(convert_to(lower(btrim(${colum
 export async function isSuppressed({ email, emailHash: hash, category, projectId = null }, conn = db) {
   if (!SUPPRESSIBLE_CATEGORIES.includes(category)) return false;
   const h = hash ?? emailHash(email);
+  // One indexed lookup by hash: `all` always stops; otherwise the row of the same
+  // category, and for a project update either the "every project" row (project_id
+  // null) or the row for this project.
   const row = await conn('email_suppressions')
     .where({ email_hash: h })
     .where((q) => {
@@ -83,6 +102,9 @@ export async function suppress(conn, { emailHash: hash, category, projectId = nu
   if (!SUPPRESSION_CATEGORIES.includes(category)) throw new TypeError(`Unknown suppression category "${category}"`);
   if (!SUPPRESSION_SOURCES.includes(source)) throw new TypeError(`Unknown suppression source "${source}"`);
   const pid = category === 'project_updates' && projectId ? Number(projectId) : null;
+  // ON CONFLICT DO NOTHING on the NULLS NOT DISTINCT key: pressing the link twice, or a
+  // one-click POST racing the page's button, keeps one row. RETURNING gives nothing on
+  // a conflict, so the existing row is read for its id.
   const [row] = await conn('email_suppressions')
     .insert({ email_hash: hash, category, project_id: pid, source })
     .onConflict(['email_hash', 'category', 'project_id'])
@@ -94,7 +116,13 @@ export async function suppress(conn, { emailHash: hash, category, projectId = nu
   return { id: Number(existing.id), created: false };
 }
 
-/** Contacts (crm_contacts) whose own address has this hash. */
+/**
+ * Contacts (crm_contacts) whose own address has this hash. The hash is computed in SQL
+ * (hashSql) because only the hash is known here (a link carries no address).
+ * @param {import('knex').Knex} conn
+ * @param {string} hash
+ * @returns {Promise<number[]>}
+ */
 export async function contactIdsWithHash(conn, hash) {
   const rows = await conn('crm_contacts').whereNotNull('email').whereRaw(`${hashSql('email')} = ?`, [hash]).select('id');
   return rows.map((r) => Number(r.id));
@@ -125,6 +153,8 @@ export async function applyUnsubscribe(trx, { emailHash: hash, category, project
     return { suppressionId: null, created: false, newsStopped: 0, followsStopped: 0 };
   }
   const { id, created } = await suppress(trx, { emailHash: hash, category, projectId: pid, source });
+  // Every person with this address, on any contact record: one address that asked to
+  // stop is stopped everywhere it appears.
   const contacts = await contactIdsWithHash(trx, hash);
   let newsStopped = 0;
   let followsStopped = 0;
@@ -136,6 +166,7 @@ export async function applyUnsubscribe(trx, { emailHash: hash, category, project
       followsStopped += await stopFollow(trx, { contactId, projectId: pid, reason: user ? 'staff' : 'unsubscribe' }, { req, user });
     }
   }
+  // A repeat press that changed nothing writes no audit row.
   if (audited && (created || newsStopped || followsStopped)) {
     await audit(
       auditRequest(req ?? null, user ?? null),

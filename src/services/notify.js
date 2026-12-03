@@ -13,6 +13,22 @@
 // alert below (all but the weekly summary) shares one per-person budget, at most 30 an
 // hour to each person (services/emailCaps.js STAFF_ALERT_TEMPLATES); sendEmail answers
 // 'capped' past it and sends nothing.
+//
+// Who calls it: services/crm.js alertStaff (a new inquiry), the field app's Contact us
+// (field help), the university board (a new application) through notifyStaff; the jobs
+// in src/jobs/email.js run sendEntriesNotice (every 15 minutes) and sendWeeklySummary
+// (Mondays 08:00 staff time).
+//
+// Tables read: users, user_roles, roles, user_preferences (who gets what), settings
+// (the team inbox address), field_reports and media (entries waiting), inquiries and
+// inquiry_types, applications, v_checkins and projects (the summary's counts),
+// email_log (what already went out for a slot or a Monday). Nothing is written here
+// except through sendEmail (email_log).
+//
+// Privacy: no staff email repeats what a visitor wrote. Alerts point to the staff site;
+// the summary lists inquiries by number, kind and dates only, and projects by name.
+// Drafts, projects in Recently deleted and (unless example data is shown) example rows
+// are never counted.
 
 import db from '../db.js';
 import logger from '../logger.js';
@@ -25,8 +41,9 @@ import { liveProjectSql } from './project-state.js';
 
 /**
  * Who may get the Monday summary (final polish D4): holders of the Dashboard's
- * capability. The kind's own capability (services/preferences.js) says the same once
- * the email lane moves it to dashboard.view; this keeps a Website editor out either way.
+ * capability. The kind's own capability (services/preferences.js NOTIFY_KINDS
+ * weekly_summary) is dashboard.view too; this second filter keeps a Website editor out
+ * even if the two ever drift apart.
  */
 export const WEEKLY_SUMMARY_CAPABILITY = 'dashboard.view';
 
@@ -52,6 +69,8 @@ export async function staffRecipients(kind, { trx } = {}) {
   if (!k) throw new Error(`Unknown notification kind "${kind}" (see src/services/preferences.js)`);
   const conn = trx ?? db;
   // k.column is one of the code-owned column names above, never request data.
+  // One row per active user with their role keys and their own choice for this kind
+  // (null when they never chose, which means the role's default below).
   const { rows } = await conn.raw(
     `select u.id, u.email::text as email, u.display_name, array_agg(distinct r.key order by r.key) as roles,
             p.${k.column} as chosen
@@ -65,6 +84,8 @@ export async function staffRecipients(kind, { trx } = {}) {
   );
   const out = [];
   const seen = new Set();
+  // De-duplicated by lower-cased address: a person whose address is also the team inbox
+  // gets one copy, as themselves (the first added), so it keeps their own off link.
   const add = (entry) => {
     const key = entry.to.trim().toLowerCase();
     if (!key || seen.has(key)) return;
@@ -80,6 +101,8 @@ export async function staffRecipients(kind, { trx } = {}) {
   if (k.teamInbox) {
     const inbox = await getSetting('notification_email', trx ? { trx } : {});
     if (inbox) add({ to: inbox, name: null, userId: null, roles: [] });
+    // Nobody at all: every active admin, even one who switched this kind off, so a team
+    // alert is never silently dropped.
     if (!out.length) {
       for (const row of rows) {
         if ((row.roles ?? []).includes('admin')) add({ to: row.email, name: row.display_name ?? null, userId: Number(row.id), roles: row.roles });
@@ -129,7 +152,10 @@ export async function notifyStaff(kind, { data = {}, related, templateKey } = {}
 // badge count went with its Applications page, final polish R34). Archived messages
 // wait on nobody (D2); drafts and projects in Recently deleted are left out (D8).
 
+// SQL: example rows count only while "show example data" is on (the database function
+// srca_show_example_data() reads the setting), as everywhere else in the admin.
 const SHOWN = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
+// SQL: one sidebar badge's own count, so the email and the badge can never disagree.
 const badgeCount = (key) => `select ${BADGE_SOURCES[key].sql()} as n`;
 
 /** Where the emails send staff (the Projects and Team areas' addresses). */
@@ -146,6 +172,8 @@ export const SLOT_MINUTES = 15;
  * @returns {Promise<{slot: string, count: number, sent: number, skipped: number, failed: number, capped: number}>}
  */
 export async function sendEntriesNotice({ now = new Date() } = {}) {
+  // The slot is the 15 minutes that ended at the last quarter hour on the UTC clock
+  // (the job runs at :00, :15, :30, :45): run at 10:15:02, it covers 10:00 to 10:15.
   const step = SLOT_MINUTES * 60_000;
   const slotEnd = new Date(Math.floor(now.getTime() / step) * step);
   const slotStart = new Date(slotEnd.getTime() - step);
@@ -174,6 +202,12 @@ export async function sendEntriesNotice({ now = new Date() } = {}) {
   return out;
 }
 
+/**
+ * The lower-cased addresses that already have this email (a 'sent' or 'logged'
+ * email_log row with this related type and id). A failed, held or capped attempt is not
+ * in the set, so a rerun for the same slot or Monday tries those again.
+ * @returns {Promise<Set<string>>}
+ */
 async function alreadySent(templateKey, related) {
   const rows = await db('email_log')
     .where({ template_key: templateKey, related_type: related.type, related_id: String(related.id) })
@@ -194,6 +228,8 @@ async function alreadySent(templateKey, related) {
  *   data: {name: string, summary: string, inquiry_count: number, checkin_count: number, link: string}}>}>}
  */
 export async function buildWeeklySummary({ now = new Date() } = {}) {
+  // Imported on first use, not at the top: crm.js imports this module, so a top-level
+  // import back into crm.js would be a cycle at load time.
   const { digestParts } = await import('./email.js');
   const { DIGEST_LINES } = await import('../content/pages/emails.js');
   const { inquiryCounts, crmClock } = await import('./crm.js');
@@ -213,6 +249,14 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
   if (!recipients.length) return { date, days: clock.days, recipients: [] };
 
   const one = async (sql) => (await db.raw(sql)).rows[0]?.n ?? 0;
+  // Everything is counted once for the whole team, then each recipient sees only the
+  // parts their capabilities allow (below). In order:
+  //   late          inquiries waiting past the reply limit (crmClock.submittedBefore is
+  //                 the working-day cutoff on the staff calendar, holidays included);
+  //   entries       the Projects badge (entries to review);
+  //   fieldHelp     the Team badge (field app help still new); 0 if it can't be read;
+  //   applications  university applications submitted and not decided;
+  //   projects      overdue check-ins per live, active project, oldest first.
   const [late, entries, fieldHelp, applications, projects] = await Promise.all([
     db('inquiries as i')
       .join('inquiry_types as t', 't.id', 'i.inquiry_type_id')
@@ -247,6 +291,8 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
       checkins: can(user, 'projects.view') ? checkins : 0,
     };
     if (!c.inquiriesWaiting && !c.entries && !c.fieldHelp && !c.applications && !c.checkins) continue;
+    // {summary}: blocks separated by a blank line (each becomes its own paragraph in the
+    // HTML copy, as the multiline token rule in email.js renderEmail says).
     const blocks = [];
     if (c.inquiriesWaiting) {
       const lines = [say('inquiriesWaitingLine', { count: c.inquiriesWaiting })];
@@ -296,7 +342,10 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
 /**
  * The Monday summary (job digest.send). Safe to run twice in a week: a person whose
  * summary for this Monday is already in email_log (sent or logged) is skipped; one that
- * failed is tried again.
+ * failed is tried again by a second run the same day. The job itself runs once a week,
+ * so in practice a summary that failed, was held or was capped is not sent later: next
+ * Monday's summary (a new related id, the new staff date) lists whatever is still
+ * waiting.
  * @param {{now?: Date}} [opts]
  * @returns {Promise<{date: string, sent: number, skipped: number, failed: number}>}
  */
@@ -313,8 +362,9 @@ export async function sendWeeklySummary({ now = new Date() } = {}) {
     }
     // One at a time: a handful of staff, and SES's per-second limit is low.
     const res = await sendEmail({ to: r.to, templateKey: 'overdue_digest', data: r.data, related, unsubscribe: staffLine(r.userId) });
-    // held (mail not ready) and capped are tried again by the next run (only sent and
-    // logged count in alreadySent), so they are not counted as sent.
+    // held (mail not ready) and capped are not counted as sent: only sent and logged
+    // count in alreadySent, so a rerun on the same staff day would try them again (the
+    // weekly schedule itself does not; see above).
     if (res.status === 'failed') out.failed += 1;
     else if (res.status === 'held' || res.status === 'capped') out.held = (out.held ?? 0) + 1;
     else out.sent += 1;

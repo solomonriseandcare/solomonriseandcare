@@ -11,6 +11,16 @@
 // Only live, non-example projects can be followed (D7, D8, call 9). Every follow and
 // stop is audited with ids only (D9: project.follow, project.unfollow; item kind
 // project_follower, the row's id).
+//
+// Who calls it: services/crm.js followFromInquiry (the website form's "Email me updates"
+// tick; it refuses to restart a follow the person or staff stopped, §150 item 2, before
+// it calls recordFollow); services/email-suppress.js applyUnsubscribe and the contact
+// panel's Stop (stopFollow); the contact panel and the project page (listFollows,
+// countFollowers); the evening job src/jobs/project-updates.js (sendProjectUpdates).
+//
+// Tables: project_followers (read and written), projects, crm_contacts, crm_records,
+// field_reports and media (through public-safe.js), email_log (what went out),
+// settings (the "Send project updates" switch), audit_log.
 
 import db from '../db.js';
 import { audit } from './audit.js';
@@ -40,9 +50,13 @@ export async function recordFollow(trx, { projectId, contactId, inquiryId = null
   if (!pid || !cid) throw new TypeError('recordFollow needs a project id and a contact id');
   const iid = inquiryId == null ? null : positiveId(inquiryId);
 
+  // Followable: live (not a draft, not in Recently deleted), published and real. A
+  // crafted form post naming a hidden project gets not_followable and nothing is written.
   const project = await trx('projects as p').where('p.id', pid).whereRaw(LIVE_PROJECT_SQL).andWhere('p.is_example', false).andWhere('p.is_published', true).first('p.id');
   if (!project) return { followed: false, reason: 'not_followable' };
 
+  // FOR UPDATE: two forms for the same person and project at once cannot both restart
+  // or both insert. Restarting sets the watermark to now, so no backlog is sent.
   const before = await trx('project_followers').where({ project_id: pid, contact_id: cid }).forUpdate().first('id', 'stopped_at');
   let row;
   if (!before) {
@@ -189,6 +203,11 @@ const ONE_MESSAGE_REFUSAL = 'MessageRejected';
 const GREETING_FALLBACK_KEY = 'forms.inquiry.reply_greeting_fallback';
 
 const UPDATE_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+/**
+ * "3 December 2026" for an update's day. The value is normally the entry's visit_date,
+ * a 'YYYY-MM-DD' string (db.js keeps DATE columns as strings), formatted in UTC so the
+ * day never shifts. The fallback, a reviewed_at timestamp, would be its UTC date.
+ */
 function dayText(value) {
   if (!value) return '';
   const iso = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
@@ -202,6 +221,8 @@ function dayText(value) {
  * @param {Date} since the catch-up floor (refusals older than it are forgotten)
  */
 async function followersToEmail(since) {
+  // Follower ids whose email SES refused (held with MessageRejected) since the floor;
+  // the related_id is '<follower id>:<run time>', so its first part is the follower.
   const refused = new Set(
     (
       await db('email_log')
@@ -211,6 +232,8 @@ async function followersToEmail(since) {
         .distinct(db.raw(`split_part(related_id, ':', 1) as follower_id`))
     ).map((r) => String(r.follower_id)),
   );
+  // Active follows of projects the public site shows (published, live, real), by
+  // contacts that have an address and are not example data.
   const rows = await db('project_followers as f')
     .join('projects as p', 'p.id', 'f.project_id')
     .join('crm_contacts as c', 'c.id', 'f.contact_id')
@@ -270,6 +293,8 @@ function updatesText(updates, { words, kinds, fillLine, keys, figureValue, photo
  *   left for the next run (the rejected ones, and everyone after a stop)
  */
 export async function sendProjectUpdates({ now = new Date() } = {}) {
+  // T: the run's one cut-off. Everything approved at or before T is this run's; the
+  // email_log related id carries T, so a rerun after a crash can tell what went out.
   const T = new Date(now);
   const out = { at: T.toISOString(), held: null, followers: 0, sent: 0, nothing: 0, suppressed: 0, capped: 0, failed: 0, rejected: 0, deferred: 0 };
   const { getSetting } = await import('./settings.js');
@@ -301,6 +326,8 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
   out.followers = followers.length;
   if (!followers.length) return out;
   const { liveTexts, fillLine } = email.digestParts;
+  // The owner's words, read once per run: the update lines, the project page's name for
+  // each kind of entry (project.updates.type.<kind>), and the greeting fallback.
   const typeKeys = new Map();
   const { REGISTRY } = await import('../content/registry.js');
   for (const d of REGISTRY) if (d.key.startsWith('project.updates.type.')) typeKeys.set(d.key.slice('project.updates.type.'.length), d.key);
@@ -308,6 +335,7 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
   const kinds = new Map([...typeKeys].map(([kind, key]) => [kind, words.get(key)]));
   const photoUrl = (id) => `${config.publicBaseUrl}/media/${encodeURIComponent(id)}`;
   let rejectedInRow = 0;
+  // Move a watermark forward only (never back), so a slow run cannot undo a later one.
   const moveTo = (id, at) => db('project_followers').where({ id }).where('last_sent_through', '<', at).update({ last_sent_through: at, updated_at: db.fn.now() });
 
   for (const f of followers) {
@@ -323,12 +351,18 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
       continue;
     }
     if (after < floor) after = floor;
+    // The public-safe list: approved, public kinds only, figures through
+    // v_public_metrics, photos only when v_media_public_usable allows them, never an
+    // example. Up to 50, newest visit first; more than 50 in one window would leave the
+    // oldest out of the email (the project page still shows them).
     const updates = await listApprovedUpdates([Number(f.project_id)], { approvedAfter: after, approvedThrough: T, limit: 50 });
     if (!updates.length) {
       await moveTo(f.id, T);
       out.nothing += 1;
       continue;
     }
+    // The first email this follower ever gets for this project starts with the "You
+    // asked for updates on …, not you?" note (anyone can type an address into a form).
     const first = !sentRun && !(await db('email_log').where({ template_key: 'project_update', related_type: 'project_update' }).where('related_id', 'like', `${f.id}:%`).whereIn('status', DONE).first('id'));
     const list = updatesText(updates, { words, kinds, fillLine, keys: PROJECT_UPDATE_LINES, figureValue, photoUrl });
     const res = await email.sendEmail({
@@ -345,6 +379,9 @@ export async function sendProjectUpdates({ now = new Date() } = {}) {
       related: { type: 'project_update', id: `${f.id}:${T.toISOString()}` },
       unsubscribe: { projectId: Number(f.project_id) },
     });
+    // What each answer does to the watermark: sent/logged and suppressed move it to T;
+    // a one-message refusal, a cap or a failure leaves it (the next run tries again);
+    // "mail not ready" leaves it and stops the run.
     if (res.status !== 'held') rejectedInRow = 0;
     if (DONE.includes(res.status)) {
       await moveTo(f.id, T);

@@ -32,6 +32,17 @@
 //   - below the limit, a one-click POST answers 200 "OK" whether or not the token was
 //     good, so the answer tells a guesser nothing, and it answers 200 even when the
 //     stop itself fails (the error is logged): a mail program gets the documented answer.
+//
+// Mounted with the public site routes (no sign-in). Middleware before it: the visitor
+// session and CSRF (middleware/csrf.js sets req.oneClickUnsubscribe for a valid RFC 8058
+// body and skips the token check only then). What a stop writes is in
+// services/email-suppress.js applyUnsubscribe (public links: email_suppressions,
+// crm_contacts.newsletter_opt_in, project_followers, audit_log) and services/preferences.js
+// turnOffNotification (staff links: user_preferences, audit_log).
+//
+// The counters below live in this process's memory, so with two instances each keeps
+// its own: the limits are per instance, which is enough to bound guessing (a token is
+// 2^128-strong anyway) and database writes.
 
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
@@ -67,6 +78,13 @@ export function resetUnsubscribeLimits() {
   tokenUses.clear();
 }
 
+/**
+ * Count one use of `key` in a fixed window and say whether it is now over `max`. A new
+ * window starts when the old one has ended. The map never holds more than MAX_TRACKED
+ * keys: expired entries are dropped first, then the oldest one, so a flood of junk
+ * tokens cannot grow memory without bound.
+ * @returns {boolean} true when this use went over the limit
+ */
 function bump(map, key, { max, windowMs }, now = Date.now()) {
   let entry = map.get(key);
   if (!entry || entry.resetAt <= now) {
@@ -81,6 +99,9 @@ function bump(map, key, { max, windowMs }, now = Date.now()) {
   return entry.count > max;
 }
 
+// Is this IP already over the bad-link limit? (Read only: checkToken counts.) The key is
+// express-rate-limit's ipKeyGenerator, which groups an IPv6 address by its /56 network
+// so one host cannot dodge the limit by changing addresses.
 function overFailureLimit(req, now = Date.now()) {
   const entry = failures.get(ipKeyGenerator(req.ip ?? ''));
   return Boolean(entry && entry.resetAt > now && entry.count >= FAILURE_LIMIT.max);
@@ -101,16 +122,26 @@ function checkToken(req) {
   return null;
 }
 
+// The per-token counters are keyed by a hash of the token, so the map never holds a
+// working link in memory.
 const tokenKey = (raw) => createHash('sha256').update(raw).digest('hex');
 
-/** {project} on the page: the project a project-update link is about. */
+/**
+ * {project} on the page: the project a project-update link is about. Read by id
+ * whatever its state now (draft, Recently deleted): the person already had emails about
+ * it, and the name tells them what the button stops. A purged project gives ''.
+ */
 async function projectName(id) {
   if (!id) return '';
   const row = await db('projects').where({ id }).first('name');
   return row?.name ?? '';
 }
 
-/** What the page shows for a good link. */
+/**
+ * What the page shows for a good link: the kind (a public category or 'staff'), the
+ * staff alert's label, the project's name, and whether "Stop all" is offered (public
+ * links only: a staff link can only turn off its own alert).
+ */
 async function describe(token) {
   if (token.type === 'staff') {
     return { kind: 'staff', alert: NOTIFY_KINDS[token.kind]?.label ?? '', project: '', canStopAll: false };
@@ -119,11 +150,19 @@ async function describe(token) {
   return { kind: token.category, alert: '', project, canStopAll: true };
 }
 
+// The one answer for every bad link: 410 Gone and the "This link doesn't work" page,
+// telling the person to reply (when MAIL_REPLY_TO is set) or write to SRCA instead.
 function renderInvalid(res) {
   res.status(410);
   return res.renderPage(VIEW, { title: res.locals.cms.value(`${WORDS}.invalid_heading`), state: 'invalid', replyTo: Boolean(config.email.replyTo), words: WORDS }, { layout: 'bare' });
 }
 
+/**
+ * GET /unsubscribe/:token: the question page ("Stop these emails?" with its buttons).
+ * Anyone with the link; reads at most one projects row; writes nothing, so a mail
+ * scanner opening the link changes nothing. A bad link gets 410 (or 429 when this IP
+ * has sent too many bad links).
+ */
 router.get('/unsubscribe/:token', async (req, res) => {
   // Never cached, never listed: the page is for one person's link.
   res.set('Cache-Control', 'private, no-store');
@@ -140,6 +179,9 @@ router.get('/unsubscribe/:token', async (req, res) => {
  * category (one project for a project-update link).
  */
 async function apply(req, token, scope, source) {
+  // A staff link: one user_preferences column set to false, audited against the user
+  // (no actor: the request has no signed-in user). A user who no longer exists changes
+  // nothing and writes no audit row.
   if (token.type === 'staff') {
     await db.transaction(async (trx) => {
       const done = await turnOffNotification(token.userId, token.kind, { trx });
@@ -155,6 +197,14 @@ async function apply(req, token, scope, source) {
   );
 }
 
+/**
+ * POST /unsubscribe/:token: the stop itself. Two callers:
+ *   - a mail program's one-click unsubscribe (req.oneClickUnsubscribe, set by the CSRF
+ *     middleware): always 200 "OK" as plain text, stopping the token's own scope;
+ *   - the page's buttons (CSRF token and Origin checked as for every form): scope
+ *     'this' or 'all', then the "Done" page.
+ * Side effects: see apply(). Errors: 410 for a bad link, 429 over a limit.
+ */
 router.post('/unsubscribe/:token', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -174,6 +224,7 @@ router.post('/unsubscribe/:token', async (req, res) => {
 
   const token = checkToken(req);
   if (!token) return renderInvalid(res);
+  // Only a public link may stop everything; anything else in `scope` means 'this'.
   const scope = req.body?.scope === 'all' && token.type === 'public' ? 'all' : 'this';
   // Never the "Done" page for a stop that did not run.
   if (bump(tokenUses, `${tokenKey(raw)}:${scope}`, TOKEN_LIMIT)) {

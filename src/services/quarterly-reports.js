@@ -27,6 +27,26 @@
 //     advisory lock; job quarterly_report.send resumes a report still Sending after a
 //     restart, a cap or "mail not ready". email_log is the record: only a 'sent' or
 //     'logged' row counts as done, so nothing is sent twice and nobody is lost.
+//
+// Who calls it: src/routes/admin/inquiries-reports.js (every screen and button) and the
+// 5-minute job src/jobs/quarterly-report.js (sweepStuckDrafts, resumeSending).
+//
+// Status of a report (quarterly_reports.status):
+//   draft → drafting (an AI call is running) → draft
+//   draft → sending (Send pressed) → sent (everyone done) or cancelled (Stop pressed)
+//   cancelled or sent → sending again (a later Send for the rest or for new readers)
+// Words can change only while it is a draft that never started sending (isEditable).
+//
+// Tables: quarterly_reports (read and written), ai_requests (through ai-draft.js),
+// crm_contacts and crm_records (recipients), inquiries (spam-only contacts),
+// email_suppressions (who asked to stop news), email_log (who already has a report),
+// settings (the switches), users (the test send's address), audit_log. Public facts come
+// from services/public-safe.js (projects, metrics, field reports, stories).
+//
+// Concurrency: three Postgres advisory locks keep this safe across two instances:
+// EXAMPLE_LOCK_KEY (one example report), SEND_CLAIM_KEY (one Send decision at a time, so
+// the "another report is sending" and "one a week" checks cannot race), and one lock per
+// report for the send loop itself (sendLockKey), held for as long as the loop runs.
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -82,6 +102,8 @@ export const CAPPED_IN_A_ROW = 3;
 // 'cancelled' is a send an admin stopped: a later Send carries on from where it stopped.
 export const STATUS_LABELS = Object.freeze({ draft: 'Draft', drafting: 'Drafting', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped' });
 
+// A 64-bit advisory lock key from a name (the first 8 bytes of its SHA-256), the same
+// way src/jobs.js names its job locks, so keys are stable across instances and deploys.
 const lockKey = (name) => createHash('sha256').update(name).digest().readBigInt64BE(0).toString();
 const EXAMPLE_LOCK_KEY = lockKey('srca.quarterly_report.example');
 const SEND_CLAIM_KEY = lockKey('srca.quarterly_report.send_claim');
@@ -135,7 +157,10 @@ export function periodFor(key) {
   };
 }
 
-/** The quarter a staff day falls in. */
+/**
+ * The quarter a staff day falls in ('YYYY-MM-DD', already on the staff calendar, so a
+ * report's quarter turns over at midnight in Honiara, not on the server's clock).
+ */
 export function quarterOf(day) {
   const [y, m] = String(day).split('-').map(Number);
   return periodFor(`${y}-Q${Math.ceil(m / 3)}`);
@@ -168,6 +193,9 @@ export async function quarterOptions() {
  * @param {ReturnType<typeof periodFor>} period
  */
 export function templateDraft(facts, period) {
+  // A section per project with something new this quarter; if none had any, every
+  // public project gets one so the report is never empty. The wording here stays in code
+  // (DECISIONS §148, 22; §150 item 4); the words around it in the email are CMS blocks.
   const active = facts.projects.filter((p) => p.approvedUpdates > 0 || p.stories.length > 0);
   const shown = active.length ? active : facts.projects;
   const introParts = [
@@ -205,6 +233,11 @@ export function templateDraft(facts, period) {
 // ---------------------------------------------------------------------------------
 // Reading
 
+/**
+ * A quarterly_reports row as the app uses it (camelCase, numbers as numbers). The jsonb
+ * body is read defensively: a missing or malformed part reads as empty, never throws.
+ * @returns {object|null}
+ */
 function toReport(r) {
   if (!r) return null;
   const body = r.body && typeof r.body === 'object' ? r.body : {};
@@ -276,6 +309,12 @@ export const isEditable = (report) => report.status === 'draft' && report.sentCo
 // ---------------------------------------------------------------------------------
 // Creating
 
+/**
+ * Insert a new draft report (inside the caller's transaction). The facts it was made
+ * from are kept whole (facts_snapshot) so a later reader can see what the draft said
+ * and why, even after the figures move on.
+ * @returns {Promise<number>} the new id
+ */
 async function insertReport(conn, { period, draft, source, userId, facts = null }) {
   const [row] = await conn('quarterly_reports')
     .insert({
@@ -300,6 +339,8 @@ async function insertReport(conn, { period, draft, source, userId, facts = null 
  * report exists. Returns its id, or null when there already was a report.
  */
 export async function ensureExampleReport() {
+  // A cheap check first (every list visit), then the same check again under the lock:
+  // two first visits at once make one report.
   if (await db('quarterly_reports').first('id')) return null;
   return db.transaction(async (trx) => {
     await trx.raw('select pg_advisory_xact_lock(?::bigint)', [EXAMPLE_LOCK_KEY]);
@@ -333,6 +374,10 @@ export async function createReport(input, { req }) {
 // ---------------------------------------------------------------------------------
 // Editing
 
+// Field rules for the edit form. `line`: one line (line breaks become spaces), for the
+// title, subject, preview and headings. `block`: several paragraphs (line endings
+// normalised), for the introduction, sections and closing. The messages are what the
+// form shows beside each box.
 const line = (label, max, { required = true } = {}) =>
   z
     .string()
@@ -400,6 +445,9 @@ export async function saveReport(id, input, { req, seen }) {
   if (sections.length > SECTIONS_MAX) fields._form = `A report can have at most ${SECTIONS_MAX} sections.`;
   if (Object.keys(fields).length) throw new HttpError(422, 'invalid', 'Please check the highlighted boxes.', { fields });
 
+  // FOR UPDATE: a save, an AI draft finishing and a Send pressed at the same moment are
+  // serialised on the row; `seen` (updated_at, set by the table's trigger) catches an
+  // edit someone else saved since this form was drawn.
   return db.transaction(async (trx) => {
     const row = await trx('quarterly_reports').where({ id }).forUpdate().first(COLUMNS);
     const report = toReport(row);
@@ -563,6 +611,8 @@ export function greetingName(contact) {
   const plain = name.length > 0 && name.length <= 60 && /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(name);
   return contact?.newsletter_opt_in_source === 'staff' && plain ? name : 'there';
 }
+// SQL on `crm_records as r`: a record that exists only because of inquiries that are
+// all marked spam. Its people never get news, even if the spam form ticked the box.
 const SPAM_ONLY = `(coalesce(${MADE_BY_ITS_FIRST_INQUIRY}, false) and not exists (select 1 from inquiries g where g.record_id = r.id and not g.is_spam))`;
 const EMAIL_HASH_SQL = "encode(sha256(convert_to(lower(btrim(c.email::text)), 'UTF8')), 'hex')";
 
@@ -588,8 +638,12 @@ export async function listRecipients(conn = db) {
         .whereIn('s.category', ['all', 'news'])
         .select(conn.raw('1')),
     )
+    // DISTINCT ON the lower-cased address, ordered by contact id: one email per address
+    // even when the same person is on several records, using the oldest contact's name.
     .orderByRaw('lower(c.email::text), c.id')
     .select(conn.raw('distinct on (lower(c.email::text)) c.id, c.email::text as email, c.name, c.newsletter_opt_in_source'));
+  // Reserved example domains and addresses sendEmail would refuse are dropped here, so
+  // the counts on the page are the people who can really be sent to.
   return rows.filter((r) => !isReservedAddress(r.email) && sendable(r.email)).map((r) => ({ contactId: Number(r.id), email: r.email, name: greetingName(r) }));
 }
 
@@ -621,7 +675,10 @@ export async function sendProgress(reportId, conn = db) {
   return { done, skip, failed };
 }
 
-/** The numbers the page and the confirmation show. */
+/**
+ * The numbers the page and the confirmation show: total (asked for news and sendable),
+ * done (already have this report), remaining (still to send, not skipped), failed.
+ */
 export async function recipientNumbers(reportId) {
   const [all, progress] = await Promise.all([listRecipients(), sendProgress(reportId)]);
   const remaining = all.filter((r) => !progress.done.has(r.email.toLowerCase()) && !progress.skip.has(r.email.toLowerCase())).length;
@@ -647,9 +704,10 @@ const emailData = (report, name) => ({ name, subject: report.subject, report: re
 const PREHEADER_PROBE = 'srca-preheader-probe-7f3a';
 let preheaderShown = null;
 /**
- * Does the email layout put the preheader into the email? (email-mail's layout.ejs;
- * requested in NOTES/lanes/email-report-requests.md.) Until it does, the page does not
- * claim the preview line reaches inboxes.
+ * Does the email layout put the preheader into the email? Asked by rendering once with
+ * a probe value and looking for it in the HTML (and not in the text copy); the answer is
+ * kept for the life of the process. views/email/layout.ejs does draw it (a hidden first
+ * line), so this is true today; the probe keeps the page honest if the layout changes.
  */
 export async function layoutShowsPreheader() {
   if (preheaderShown === null) {
@@ -686,6 +744,10 @@ export async function previewEmail(report, name) {
 
 /**
  * Send the report to the signed-in admin's own address, its subject marked as a test.
+ * A test that went out (sent or logged) records test_sent_at and clears
+ * edited_after_test, the two things sendBlockers asks for, but only if the words did not
+ * change while it was on its way (the updated_at guard). Audited quarterly_report.test_send.
+ * A test counts toward the quarterly_report per-address cap (2 a day).
  * @returns {Promise<{status: string, cap: string|null}>}
  */
 export async function sendTest(id, { req }) {
@@ -767,6 +829,9 @@ export async function sendBlockers(report, { numbers, conn = db } = {}) {
  * @returns {Promise<{planned: number}>}
  */
 export async function startSend(id, { req, cap = null, expected = null }) {
+  // One Send decision at a time across the whole app (SEND_CLAIM_KEY, released with the
+  // transaction): every check below is made again here, on this connection, so two
+  // admins (or two reports) cannot both pass "nothing else is sending".
   return db.transaction(async (trx) => {
     await trx.raw('select pg_advisory_xact_lock(?::bigint)', [SEND_CLAIM_KEY]);
     const report = toReport(await trx('quarterly_reports').where({ id }).forUpdate().first(COLUMNS));
@@ -778,6 +843,8 @@ export async function startSend(id, { req, cap = null, expected = null }) {
     if (expected !== null && expected !== remaining) {
       throw new HttpError(409, 'count_changed', `The number of people changed while you were deciding: ${remaining} still to send. Check it and press Send again.`, { remaining });
     }
+    // recipient_count is the target for this send: those who already have it plus the
+    // planned number. The loop stops when sent_count reaches it.
     const planned = cap ? Math.min(cap, remaining) : remaining;
     await trx('quarterly_reports')
       .where({ id })
@@ -796,6 +863,10 @@ export async function startSend(id, { req, cap = null, expected = null }) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Copy the counts from email_log onto the report (the page reads them), and mark it Sent
+ * when `finish`. Only while it is still Sending: a Stop that landed meanwhile wins.
+ */
 async function writeCounts(reportId, { finish = false } = {}) {
   const progress = await sendProgress(reportId);
   await db('quarterly_reports')
@@ -819,6 +890,15 @@ async function mayCarryOn(reportId) {
   return on ? null : 'switched_off';
 }
 
+/**
+ * The send loop: up to BATCH people at a time, re-reading the report and the recipient
+ * list before each batch (someone may unsubscribe, opt in, or press Stop), one email per
+ * person, sendIntervalMs apart. `tried` holds everyone this run has already tried, so a
+ * person who failed or was capped is not tried twice in one run; the next run (the
+ * 5-minute job) tries them again until MAX_ATTEMPTS failures skip them for good.
+ * Returns why it stopped: finished, retry_later, held, capped, failures, not_sending or
+ * switched_off. Anything but finished leaves the report Sending (or as Stop left it).
+ */
 async function sendBatches(reportId) {
   let failuresInRow = 0;
   let cappedInRow = 0;
@@ -895,6 +975,8 @@ async function sendBatches(reportId) {
  */
 export async function runSendLoop(reportId) {
   const key = sendLockKey(reportId);
+  // A pooled connection kept for the whole loop: a session-level advisory lock belongs
+  // to one connection, and the lock must be released on that same connection.
   const conn = await db.client.acquireConnection();
   try {
     const { rows } = await conn.query('SELECT pg_try_advisory_lock($1::bigint) AS ok', [key]);
@@ -945,6 +1027,9 @@ export async function stopSend(id, { req }) {
 // ---------------------------------------------------------------------------------
 // Work that runs after the page has answered
 
+// Work started by a request but finished after the response (an AI draft, a send loop).
+// It lives in this process only: a restart loses it, which is why the 5-minute job
+// sweeps stuck drafts and resumes sends.
 const background = new Set();
 
 /** Run `fn` after the response, logging (never throwing) a failure. */
