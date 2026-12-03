@@ -5,6 +5,9 @@
 // (people, inquiries with their replies, applications, notes, every email and phone)
 // ends up on one contact in one statement, and the guard below keeps it complete.
 
+// Set-up: one database (plain seed); an admin and a viewer session from
+// signedInCookie(). Contacts are made through crm.receiveInquiry(), the public forms'
+// own intake, then merged by calling the SQL function directly (merge() below).
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -30,6 +33,7 @@ async function session(roles) {
 }
 const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 
+// A complete public-form submission with a fresh email address.
 function inquiry(over = {}) {
   seq += 1;
   return {
@@ -59,6 +63,9 @@ before(async () => {
 
 const emailsOf = (id) => db('crm_contact_emails').where({ record_id: id }).orderBy('id').select('id', 'email', 'is_primary');
 
+// The function moves everything in one statement, so a failure part-way leaves both
+// contacts as they were. Refusals use Postgres error codes (22023 invalid parameter,
+// P0002 not found) so callers can tell them apart.
 describe('srca_crm_merge', () => {
   test('everything ends up on the kept contact: people, inquiries, notes, emails (chosen main), phones once', async () => {
     const a = await crm.receiveInquiry(inquiry({ organization: 'Example Family Foundation', phone: '+677 555 1000' }));
@@ -123,6 +130,9 @@ describe('srca_crm_merge', () => {
     await assert.rejects(crm.addNote(b.recordId, { body: 'Too late.' }, { user: { id: admin.id } }), (err) => err.status === 404);
   });
 
+  // If a new table points at crm_records and the function does not move it, a merge
+  // would fail on the foreign key or lose those rows; this list must change together
+  // with the function.
   test('guard: every foreign key into crm_records is one the merge function moves', async () => {
     const { rows } = await db.raw(`
       select c.conrelid::regclass::text as tbl, a.attname as col
@@ -143,6 +153,8 @@ describe('srca_crm_merge', () => {
   });
 });
 
+// The old merge address must not come back by accident: it falls through to the
+// contact route and answers 404 (403 for a viewer, who is refused before routing).
 describe('the screens no longer merge (R7)', () => {
   test('the merge address is gone; viewers and admins alike get no merge screen', async () => {
     const a = await crm.receiveInquiry(inquiry());
