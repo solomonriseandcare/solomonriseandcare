@@ -464,8 +464,8 @@ describe('late after 5 working days', () => {
   });
 
   async function withHolidays(dates) {
-    await db('holidays').where({ country_code: 'US' }).del();
-    if (dates.length) await db('holidays').insert(dates.map((date) => ({ date, country_code: 'US', name: 'Test holiday' })));
+    await db('holidays').where({ country_code: holidays.HOLIDAY_COUNTRY }).del();
+    if (dates.length) await db('holidays').insert(dates.map((date) => ({ date, country_code: holidays.HOLIDAY_COUNTRY, name: 'Test holiday' })));
     holidays.clearHolidayCache();
   }
 

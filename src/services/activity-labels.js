@@ -256,7 +256,7 @@ export const ACTION_LABELS = Object.freeze({
   'data.update': 'Changed a row on the Data screen',
   'data.delete': 'Deleted a row on the Data screen',
   // Data and Spending & traffic (brief 2.9, 2.10).
-  'data.export_csv': 'Downloaded field entries or projects as a spreadsheet',
+  'data.export_csv': 'Downloaded field entries, projects or hosting costs as a spreadsheet',
   'data.cost_refresh': 'Checked hosting costs with AWS',
 
   // Settings
@@ -591,7 +591,7 @@ const VALUE_LABELS = Object.freeze({
   roles: ROLE_VALUES,
   // The spreadsheet downloads (Data → Download a spreadsheet, src/routes/admin/data.js;
   // records is the old CRM download's name, kept for its rows).
-  export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries', entries: 'Field entries', projects: 'Projects' },
+  export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries', entries: 'Field entries', projects: 'Projects', 'hosting-costs': 'Hosting costs' },
   method: {
     password: 'Password',
     'password+code': 'Password and sign-in code',
@@ -698,7 +698,7 @@ export const ROUTINE_ACTIONS = Object.freeze(['auth.login_success', 'auth.logout
  * label test fails if any of its names loses its label. List here the actions added
  * during the redesign and later retired, so the test knows they are retired on purpose.
  */
-export const HISTORIC_ACTIONS = Object.freeze(new Set([]));
+export const HISTORIC_ACTIONS = Object.freeze(new Set(['crm.merge']));
 
 /**
  * Actions the final-polish foundation labelled before the lanes that write them were
@@ -715,12 +715,6 @@ export const PLANNED_ACTIONS = Object.freeze(
     'project.purge',
     'project.follow',
     'project.unfollow',
-    'crm.inquiry_move',
-    'crm.inquiry_archive',
-    'crm.inquiry_unarchive',
-    'crm.inquiry_delete',
-    'crm.record_archive',
-    'crm.record_unarchive',
     'crm.news_consent',
     'email.unsubscribe',
     'quarterly_report.create',

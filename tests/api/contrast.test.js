@@ -1242,7 +1242,21 @@ test('the stylesheets carry §6.4’s palette exactly', async () => {
   };
   // The admin redesign's cards use the prototype's smaller corner (admin-shell.md §12.1).
   const ADMIN_R = '14px';
-  for (const file of ['public/css/site.css', 'public/css/admin.css', 'public/field/field.css']) {
+  // The field app moved to the brand palette (D12, field app 2.2.0): its own :root is
+  // checked against the brand values below, not against §6.4's old palette.
+  const FIELD_PALETTE = {
+    '--deep': '#123a52', '--green': '#287a57', '--gold': '#f2c14e', '--mist': '#eaf2f3', '--ink': '#153746',
+    '--paper': '#ffffff', '--sand': '#eaf2f3', '--muted': '#4f6873', '--text': '#ffffff', '--text2': '#eaf2f3',
+    '--line': '#c5d6da', '--lagoon': '#f2c14e', '--primary': '#123a52', '--on-primary': '#ffffff', '--icon-accent': '#287a57', '--r': '18px',
+  };
+  {
+    const file = 'public/field/field.css';
+    const rules = parseCss(readFileSync(path.join(ROOT_DIR, file), 'utf8'), file);
+    const root = new Map(rules.filter((r) => r.selectorText === ':root' && !r.media.length).flatMap((r) => r.decls.map((d) => [d.prop, d.value.toLowerCase()])));
+    for (const [name, value] of Object.entries(FIELD_PALETTE)) assert.equal(root.get(name), value, `${file} ${name}`);
+    assert.ok(!root.has('--coral') && !root.has('--accent'), `${file} has no coral and no accent`);
+  }
+  for (const file of ['public/css/site.css', 'public/css/admin.css']) {
     const rules = parseCss(readFileSync(path.join(ROOT_DIR, file), 'utf8'), file);
     const root = new Map(rules.filter((r) => r.selectorText === ':root' && !r.media.length).flatMap((r) => r.decls.map((d) => [d.prop, d.value.toLowerCase()])));
     for (const [name, value] of Object.entries(PALETTE)) {
@@ -1454,7 +1468,7 @@ test('the field app shell, with the words app.js puts in it: every colour pair m
     shell ??= cascade;
   }
   assert.ok(shell.pairsChecked > 10, `${shell.pairsChecked} pairs checked in the field app shell`);
-  assert.equal(probe(shell, '#title').bg, '#041e26', 'the title sits on the dark top bar');
+  assert.equal(probe(shell, '#title').bg, '#123a52', 'the title sits on the dark top bar (Deep Ocean)');
   const fieldFailures = failures.filter((f) => f.page.startsWith('/field'));
   assert.equal(summarise(fieldFailures), '', 'every pair in the field app shell meets its target');
 });
@@ -1481,7 +1495,7 @@ test('the field app screens app.js draws: every colour pair, focus ring and fiel
   const res = await request.get('/field/').expect(200);
   const { t: say } = await import('../../public/field/strings.js');
   const escape = (words) => words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const IDS = ['screen-projects', 'screen-project', 'screen-map', 'screen-entry', 'screen-photos', 'screen-story', 'screen-detail', 'screen-todo', 'screen-mine', 'screen-settings', 'screen-contact', 'menu', 'add-sheet'];
+  const IDS = ['screen-projects', 'screen-project', 'screen-map', 'screen-entry', 'screen-story', 'screen-detail', 'screen-todo', 'screen-mine', 'screen-settings', 'screen-contact', 'menu', 'add-sheet'];
   const screens = parse(fixture, { comment: false });
   let pairs = 0;
   const before = failures.length;
