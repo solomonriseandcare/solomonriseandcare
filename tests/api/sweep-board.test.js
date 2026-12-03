@@ -184,6 +184,14 @@ describe('F2: "Add the project and link it" twice at once', () => {
     // The link is audited as before.
     const rows = await db('audit_log').where({ action: 'board.application_link_project', entity_id: String(app.id) });
     assert.equal(rows.length, 1);
+
+    // The refused post (what the browser shows after a double click) goes back to the
+    // Project section with the reason, rather than redrawing the new-project form.
+    const again = await form(admin, `/admin/board/applications/${app.id}/new-project`, { ...input, name: `${name}-c` }).expect(303);
+    assert.equal(again.headers.location, `/admin/board/applications/${app.id}#project`);
+    const next = await page(admin, `/admin/board/applications/${app.id}`).expect(200);
+    assert.match(next.text, /class="toast__text">This team is already linked to a project\./);
+    assert.equal((await db('projects').where('name', 'like', `${name}%`)).length, 1);
   });
 });
 

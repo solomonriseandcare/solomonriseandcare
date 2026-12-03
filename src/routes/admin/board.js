@@ -729,6 +729,13 @@ router.post('/board/applications/:id/new-project', canCreateProject, async (req,
   } catch (err) {
     const errors = formErrors(err);
     if (!errors) throw err;
+    // A 409 is a state change, not a typing problem: most often the second post of a
+    // double click, which waited for the first and found the team already linked (sweep
+    // F2). Back to the Project section, which shows the link, with the reason.
+    if (err instanceof HttpError && err.status === 409) {
+      flash(req, 'error', err.message);
+      return res.redirect(303, `/admin/board/applications/${req.params.id}#project`);
+    }
     const app = await getApplication(req.params.id, { user: req.user });
     return renderNewProject(req, res, app, req.body ?? {}, errors, err instanceof HttpError ? err.status : 422);
   }
