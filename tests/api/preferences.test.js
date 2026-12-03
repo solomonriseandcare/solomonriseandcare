@@ -3,6 +3,15 @@
 // role defaults when nothing is stored, each save writing only its own columns, the
 // field app's last-write-wins language and text size, the admin display locals that
 // never break a page, and who gets each kind of staff email.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() makes one account per role with createUser() (MFA off, since
+// these tests call the services directly). The few HTTP checks use signedInCookie()
+// sessions. Email goes through the test transport (only logged), so notifyStaff can be
+// checked without sending anything.
+// Why it matters: these preferences decide who is emailed about new inquiries, entries
+// and help messages. A wrong default or a lost choice would either flood people with
+// email or leave a message unanswered.
 
 import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,9 +30,12 @@ before(async () => {
 });
 after(() => email.setEmailTransportForTests());
 
+// A person's stored preferences row, and the kinds of email in a preferences answer.
 const row = (userId) => db('user_preferences').where({ user_id: userId }).first();
 const kindsOf = (p) => Object.keys(p.notify).sort();
 
+// With nothing stored, each person gets the defaults of their role: admins are told
+// about inquiries, entries, field app help and the weekly summary.
 describe('role defaults (nothing stored)', () => {
   test('admins get inquiries, entries, field app help and the weekly summary, not applications', async () => {
     const p = await prefs.getPreferences(people.admin);
@@ -66,6 +78,8 @@ describe('role defaults (nothing stored)', () => {
   });
 });
 
+// Turning one kind on or off writes only that choice; null goes back to the role
+// default. Unknown kinds are refused with a 400, never a 500.
 describe('notifications', () => {
   test('switching on and off, and null going back to the role default', async () => {
     const admin = await createUser({ roles: ['admin'], mfa: false });
@@ -104,6 +118,8 @@ describe('notifications', () => {
   });
 });
 
+// Admin display choices are saved without touching notifications or the field app's
+// choices, and reading them can never break a page.
 describe('display (admin)', () => {
   test('saving Display keeps notifications and the field app choices', async () => {
     const admin = await createUser({ roles: ['admin'], mfa: false });
@@ -157,6 +173,9 @@ describe('display (admin)', () => {
   });
 });
 
+// The phone can change language and text size offline and sync later. The latest change
+// wins by the time it was made, and a phone with a wrong clock can't move it into the
+// past or the future.
 describe('field app language and text size (last write wins)', () => {
   test('a later change applies; an older one is ignored and the stored values come back', async () => {
     const field = await createUser({ roles: ['field'], mfa: false });
@@ -208,6 +227,9 @@ describe('field app language and text size (last write wins)', () => {
   });
 });
 
+// Who gets each staff email: by capability, the person's own choice or their role's
+// default, active accounts only, no repeats, and never nobody (a team alert with no
+// recipient goes to every active admin).
 describe('staff notification recipients (services/notify.js)', () => {
   const INBOX = 'Team.Inbox@Example.org';
   beforeEach(() => settings.clearSettingsCache());
