@@ -334,9 +334,10 @@ test('the current shell back to 2.2.0: Update ready, the pending sign-out ends t
       expect(await query("select count(*)::int as n from media where report_id = $1 and kind = 'field_photo'", [queuedId])).toEqual([{ n: 1 }]);
 
       // 2.2.0 has no Contact us draft: its form opens empty and the draft stays as it was.
+      // 2.2.1 (production since adae1f7) keeps one: its form opens with the message.
       expect((await readStore(page, 'drafts')).filter((d) => d.form === 'help')).toEqual([helpDraft]);
       await openMenuItem(page, 'contact');
-      await expect(page.getByTestId('contact-message')).toHaveValue('');
+      await expect(page.getByTestId('contact-message')).toHaveValue(DEPLOYED === '2.2.0' ? '' : helpDraft.message);
       await openMenuItem(page, 'home');
       expect((await readStore(page, 'drafts')).filter((d) => d.form === 'help'), 'the draft is untouched').toEqual([helpDraft]);
       await ctx.close();
