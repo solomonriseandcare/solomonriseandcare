@@ -3,6 +3,9 @@
 // contact details start with SRCA's phone numbers. The contact email is the footer's
 // block, 'global.footer.email' (global.js): the page shows that same block, so the
 // owner sets it once and the footer and this page can never disagree.
+//
+// A contact person's email is plain text (not a link block): the template makes it a
+// mailto: link only while it looks like an email address, as for the footer's.
 
 import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 

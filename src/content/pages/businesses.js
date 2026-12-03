@@ -7,8 +7,9 @@
 import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Our businesses';
-// Must match the 'Business pages' entry in PAGE_ORDER (src/services/approvals-website.js),
-// or the business pages drop out of Website → Edit pages.
+// Must match the 'Business pages' entry in PAGE_ORDER (src/services/approvals-website.js)
+// and the registryPages of the 'business-page' view in src/services/website-editor.js,
+// or the business pages drop out of the Website editor.
 const PROFILE = 'Business pages';
 
 const stage = (key, text) => ({

@@ -11,7 +11,23 @@
 //
 // Every older Website address (Live pages, Shared content, Data-driven content,
 // Retired pages, All text & images, Changes to approve, Navigation & footer, Brand,
-// Documents, Photos & files, Home page map) answers 301 here, so bookmarks still work.
+// Photos & files, Home page map) answers 301 from the central redirect table
+// (src/admin/redirects/*.js, served by routes/admin/_redirects.js), so bookmarks still
+// work. Documents is a live screen again: Website → Reports & documents, in
+// routes/admin/website-documents.js.
+//
+// Mounted under /admin by the admin router, behind sign-in, an admin-site role and the
+// CSRF check on every POST (app.js). Each handler adds its own capability:
+//   GET  /admin/website                      website.view  the editor screen
+//   POST /admin/website/projects             website.publish  Projects on the website
+//   POST /admin/website/example-projects     settings.manage  the example-projects switch
+//   GET  /admin/website/key-figures          website.view  JSON for the figure panel
+//   POST /admin/website/key-figures          settings.manage  choose a headline figure
+//   POST /admin/website/share-kit            website.publish  link and buttons
+//   POST /admin/website/share-kit/flyers     website.publish  save one flyer (multipart)
+//   GET  /admin/website/share-kit/qr.svg     website.view  QR code of a link on this site
+// The words themselves are saved through the JSON API (routes/api/admin/content.js);
+// this file draws the screen and handles the settings-like forms around it.
 
 import { Router } from 'express';
 import { requireCan } from '../../middleware/auth.js';
@@ -37,6 +53,8 @@ const canView = requireCan('website.view');
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+// What the signed-in person may do on this screen. The view hides what they may not
+// do; each POST handler checks the same capability again, so hiding is never the guard.
 function permissions(user) {
   return {
     canEdit: can(user, 'website.edit'),
@@ -51,12 +69,21 @@ function permissions(user) {
   };
 }
 
+// A repeated query or form field (?page=a&page=b) arrives as an array; take the first.
 const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
 const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
 
 /** Said when two rows of one Save frame the picture they both show in different ways. */
 const sharedPictureText = (first, second) => `${first} and ${second} show the same picture, and a picture has one framing. Frame it the same way in both.`;
 
+/**
+ * Draw admin/website/index for one view. Loads only what that view needs: the
+ * settings and figures for Projects on the website, the Share kit's data for Share
+ * kit, the link picker's pages for the others. `editorData` goes to the page as JSON
+ * (a <script type="application/json">, allowed by the CSP) for editor.js: the views,
+ * the frame and preview addresses, the tokens and the person's permissions.
+ * `errors`/`values`/`status` redraw a refused Projects form (422) with what was typed.
+ */
 async function render(req, res, current, views, { projects = null, exampleProjects = 0, errors = {}, values = {}, status = 200 } = {}) {
   const perms = permissions(req.user);
   const onProjects = current.kind === 'projects';
@@ -70,6 +97,8 @@ async function render(req, res, current, views, { projects = null, exampleProjec
     destinations: current.kind === 'projects' ? [] : await destinationPages(),
     tokens: TOKENS,
     editorCss: req.app.locals.asset('/css/editor.css'),
+    // The frame loads the real public page with ?edit=1 (drafts shown, every part
+    // marked, cms.js cmsMode); Preview loads it with ?preview=1 (drafts, no marks).
     frameSrc: current.kind === 'page' ? `${current.path}?edit=1` : current.kind === 'chrome' ? `${current.path}?edit=1&chrome=1` : null,
     previewSrc: current.path && current.kind !== 'projects' ? `${current.path}?preview=1&ribbon=0` : null,
     ...perms,
@@ -107,6 +136,12 @@ async function viewForBlock(key) {
   return viewForRegistryPage(declarationFor(key).page);
 }
 
+/**
+ * GET /admin/website (website.view): the editor. ?page=<view id> picks the view (Home
+ * by default); ?block=<key> redirects to the view that edits that block; an older
+ * ?page=<registry page name or label> answers 301 to its view; anything else goes back
+ * to Home with a message.
+ */
 router.get('/website', canView, async (req, res) => {
   const page = firstOf(req.query.page);
   const block = firstOf(req.query.block);
@@ -132,11 +167,20 @@ router.get('/website', canView, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Projects on the website (no-JS form; editor-projects.js enhances it)
 
+// The form posts one group of fields per project row, named rows[<project id>][<field>]
+// (_projects.ejs). Only these field names are read; anything else in the body is ignored.
 const ROW_FIELD = /^rows\[(\d{1,18})\]\[(present|show|map|cardText|updatedAt|pinUpdatedAt|framingFor|focalX|focalY|focalXWas|focalYWas)\]$/;
 
 // A framing value: '' is the usual framing (null), else a whole number from 0 to 100.
 const focalValue = (v) => (v === undefined || String(v).trim() === '' ? null : /^\d{1,3}$/.test(String(v).trim()) && Number(v) <= 100 ? Number(v) : NaN);
 
+/**
+ * Read the Projects on the website form: { rows: [{id, show, map, cardText, …}] for rows
+ * drawn on the screen ("present"), order: map pin ids in tour order, moved: the pin a
+ * Move up/down button moved, or null }. A checkbox that is off sends nothing, which is
+ * why each row also posts `present`. Move up/down (the no-JavaScript buttons) swaps two
+ * neighbours in `order` here, before anything is saved.
+ */
 function parseProjectsForm(body) {
   const rows = new Map();
   for (const [name, raw] of Object.entries(body ?? {})) {
@@ -157,6 +201,19 @@ function parseProjectsForm(body) {
   return { rows: [...rows.values()].filter((r) => r.present), order, moved: move ? Number(move[1]) : null };
 }
 
+/**
+ * POST /admin/website/projects (website.publish): save the switches, card texts,
+ * picture framing and tour order of Projects on the website. Live at once (no draft
+ * step): services/project-website.js saveProjectWebsite applies each row (framing,
+ * Show on website, On the map and card text, each step its own transaction and
+ * audited by the services it calls) and setTourOrder the map order. Every row is
+ * checked here first (including the stale checks the service makes: the project's and
+ * its pin's updated_at); any problem redraws the form with 422 and saves nothing. Rows
+ * are then saved one by one, so a refusal from the service part-way through (a change
+ * landing in the moment between the check and the save) leaves what was already
+ * saved; the message then names the projects already saved and says the map order
+ * was not saved.
+ */
 router.post('/website/projects', requireCan('website.publish'), async (req, res) => {
   const form = parseProjectsForm(req.body);
   const views = await websiteViews();
@@ -217,13 +274,22 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
     const framesIt = framingChanged && !sharedWith;
     const changed = framesIt || next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
     if (!changed) continue;
-    if (r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime()) {
+    // Optimistic locking (§9.5): the row carries the project's updated_at and its map
+    // pin's updated_at as drawn; a different one now means someone else saved it (or
+    // edited its pin) since, so nothing is overwritten. saveProjectWebsite makes the
+    // same two checks; making them here too means a stale row saves nothing at all.
+    const staleProject = r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime();
+    const stalePin = r.pinUpdatedAt && p.pinUpdatedAt && new Date(r.pinUpdatedAt).getTime() !== new Date(p.pinUpdatedAt).getTime();
+    if (staleProject || stalePin) {
       errors[p.id] = `Someone changed ${p.name} while you were working. Reload to see it.`;
       continue;
     }
     if (next.cardText.length > CARD_TEXT_MAX) errors[p.id] = `Use at most ${CARD_TEXT_MAX} characters on the map card.`;
     else if (next.onMap && !next.cardText) errors[p.id] = `Add the map card text for ${p.name}: one short sentence.`;
     else if (next.onMap && !p.onMap) {
+      // Putting a project on the map has preconditions (listWebsiteProjects mapBlockers:
+      // the project must be shown on the website and have an area-level public
+      // location). "Turn on Show" is met by this same Save when the Show switch is on.
       const blockers = p.mapBlockers.filter((b) => !(b.startsWith('Turn on Show') && next.showOnWebsite));
       if (blockers.length) errors[p.id] = `${p.name} can’t go on the map yet: ${blockers[0].charAt(0).toLowerCase()}${blockers[0].slice(1)}.`;
     }
@@ -232,16 +298,26 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
   if (Object.keys(errors).length) {
     return render(req, res, current, views, { projects, errors, values, status: 422 });
   }
+  // The projects saved so far, so a refusal part-way through can say what is live.
+  const saved = [];
   try {
     for (const { p, next, r } of changes) {
       await saveProjectWebsite(p.id, { ...next, expectedUpdatedAt: r.updatedAt || undefined, expectedPinUpdatedAt: r.pinUpdatedAt || undefined }, { req });
+      saved.push(p.name);
     }
     if (form.order.length) await setTourOrder(form.order, { req });
   } catch (err) {
+    // A refusal the person can act on (4xx) becomes a message on the screen; anything
+    // else is a real failure and goes to the error page (500, logged with its reference).
     if (!(err instanceof HttpError) || err.status >= 500) throw err;
-    req.session.flash = { type: 'error', message: err.message };
+    // Rows saved before the refusal stay saved (each is its own transactions), and the
+    // map order comes after the rows, so the message says both rather than implying
+    // that nothing changed.
+    const message = saved.length ? `${err.message} Already saved: ${saved.join(', ')}.${form.order.length ? ' The map order was not saved.' : ''}` : err.message;
+    req.session.flash = { type: 'error', message };
     return res.redirect(303, viewUrl('projects'));
   }
+  // Post/redirect/get: a 303 back to the screen, so reloading never posts twice.
   req.session.flash = {
     type: 'success',
     message: form.moved && !changes.length ? 'Map order saved. The website shows it now.' : 'Saved. The website shows it now.',
@@ -279,10 +355,18 @@ router.get('/website/key-figures', canView, async (req, res) => {
   res.json({ slots, indicators, pillars, canManage: can(req.user, 'settings.manage') });
 });
 
+// The same handlers answer the editor's fetch() calls (JSON) and plain form posts
+// (redirect with a flash message).
 const wantsJson = (req) => req.is('application/json') || /application\/json/.test(req.get('Accept') ?? '');
-// Back to the Website page the form was on: only a /admin/website address.
+// Back to the Website page the form was on: only a /admin/website address, so a
+// crafted `back` field can never turn this into an open redirect.
 const safeBack = (v) => (typeof v === 'string' && /^\/admin\/website(\?[\w=&%.-]*)?(#[\w-]*)?$/.test(v) ? v : `${viewUrl('projects')}#key-figures`);
 
+/**
+ * POST /admin/website/key-figures (settings.manage): choose which indicator, over which
+ * area of work, one of the three headline figures shows. services/key-figures.js checks
+ * the choice (an indicator approved for the website) and audits settings.update.
+ */
 router.post('/website/key-figures', requireCan('settings.manage'), async (req, res) => {
   const str = (v, max) => (typeof firstOf(v) === 'string' ? firstOf(v).trim().slice(0, max) : '');
   const choice = { slot: str(req.body?.slot, 40), metric: str(req.body?.metric, 80), pillar: str(req.body?.pillar, 40) || null };
@@ -315,11 +399,19 @@ router.post('/website/key-figures', requireCan('settings.manage'), async (req, r
 
 /** Everything the Share kit view draws, and the flyer maker's data (flyers.js). */
 async function shareKitLocals(req) {
+  // The CMS helpers this request already has (public words in admin mode), so the
+  // caption shown here is exactly what visitors get.
   const cms = req.res?.locals?.cms ?? helpersFor(req);
-  const [kit, figures, photos] = await Promise.all([getSetting('share_kit'), keyFigures(), flyerPhotoChoices()]);
+  const [kit, figures, photos, tz] = await Promise.all([getSetting('share_kit'), keyFigures(), flyerPhotoChoices(), getSetting('staff_time_zone')]);
   const caption = captionOf(cms.value('global.share.text'), cms.value('global.share.hashtags'));
   const host = new URL(config.publicOrigin).host;
-  const flyers = flyerStatus(kit, figures);
+  // Each saved flyer's day as staff count days (YYYY-MM-DD in the staff time zone, as
+  // other admin screens date things), not the UTC day of its savedAt: a flyer saved at
+  // 08:30 in Honiara (UTC+11) is saved that day, not the day before.
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const flyers = Object.fromEntries(
+    Object.entries(flyerStatus(kit, figures)).map(([size, f]) => [size, { ...f, savedDay: f.saved ? day.format(new Date(f.saved.savedAt ?? Date.now())) : null }]),
+  );
   return {
     kit,
     caption,
@@ -358,6 +450,12 @@ async function shareKitLocals(req) {
 
 const shareKitUrl = (hash = '') => `${viewUrl('share-kit')}${hash}`;
 
+/**
+ * POST /admin/website/share-kit (website.publish): the page to share (a path on this
+ * site, checked by services/share-kit.js) and which footer buttons show. An unticked
+ * box sends nothing, so every known button is read as on ('1') or off. Live at once,
+ * audited by the service.
+ */
 router.post('/website/share-kit', requireCan('website.publish'), async (req, res) => {
   const buttons = Object.fromEntries([...SHARE_BUTTONS, 'copy'].map((b) => [b, firstOf(req.body?.[`button_${b}`]) === '1']));
   try {
@@ -381,6 +479,13 @@ const flyerParts = (req, res, next) =>
     return next(err);
   });
 
+/**
+ * POST /admin/website/share-kit/flyers (website.publish): save one flyer, either a file
+ * uploaded by hand or a PNG drawn on the canvas by flyers.js (sent as the same
+ * multipart field). services/share-kit.js checks the image and stores it as a media
+ * row. The CSRF token travels in the query string (?_csrf=) because the CSRF check
+ * runs before multer reads the multipart body. Answers 201 JSON or a redirect.
+ */
 router.post('/website/share-kit/flyers', requireCan('website.publish'), flyerParts, async (req, res) => {
   const cms = res.locals.cms ?? helpersFor(req);
   const headline = typeof req.body?.headline === 'string' && req.body.headline.trim() ? req.body.headline.trim().slice(0, 80) : cms.value('share.flyers.headline');

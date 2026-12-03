@@ -4,6 +4,11 @@
   keyboard alternative to dragging, WCAG 2.5.7), which submit the form without
   JavaScript; editor-projects.js moves them in place and adds dragging.
   Locals: projects, canPublish.
+  Included by index.ejs inside the right-hand <aside> for the Projects view. The hidden
+  "order" inputs and the Move buttons belong to the projects form by its id
+  (form="projects-form"), although they sit outside it in the page. Values are map pin
+  ids, not project ids, because the tour orders pins (map_pins.tour_order).
+  The drag handle is aria-hidden: dragging is a mouse extra, the buttons are the way.
 %>
 <% const stops = projects.filter((p) => p.onMap).sort((a, b) => (a.tourOrder ?? 0) - (b.tourOrder ?? 0) || a.name.localeCompare(b.name)); -%>
 <h2 id="map-order-title" class="web-panel__title">Map order</h2>

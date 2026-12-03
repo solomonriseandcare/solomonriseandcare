@@ -1,7 +1,7 @@
 // CMS registry declarations for the chrome every public page shares: the skip link,
 // the top bar (§6.1), the footer (§6.2) and the browser-tab title pattern. Owned by the
-// public-site engineer. These are the labels "Website → Navigation & footer" edits
-// (§8.6).
+// public-site engineer. These are the labels the Website editor's "Header & footer"
+// view edits (§8.6; it replaced the old Navigation & footer screen).
 //
 // Menu labels are plain text on purpose, not links: §6.1 fixes the URLs and the menu
 // structure in code, so an editor can rename "Get involved" but cannot point it
@@ -45,7 +45,8 @@ export const blocks = [
   // The bar is always dark (§6.4), so the default is the one-colour white icon from the
   // brand kit (§6.5; brand/BRAND_GUIDE.md: white variant on dark backgrounds). The name
   // beside it stays real text rather than the full logo artwork: it is readable and
-  // translatable, scales with the visitor's text size, and "Brand settings" renames it
+  // translatable, scales with the visitor's text size, and the name blocks below
+  // (Website → Header & footer; the old "Brand settings" screen is gone) rename it
   // without anyone redrawing a file. Decorative because that text is the link's name;
   // an alt would make screen readers announce the name twice.
   {
@@ -62,6 +63,8 @@ export const blocks = [
   // public/js/admin/accent.js). A text block so it is versioned and published like any
   // other website change; it is edited in Website → Header & footer, and Publish refuses
   // a colour whose buttons would be hard to read (services/approvals-website.js).
+  // maxLength 7 fits exactly "#rrggbb". The value is checked at publish, not at save,
+  // so a half-typed colour can sit in a draft without breaking the live site.
   {
     key: 'global.brand.accent',
     page: PAGE,
@@ -222,6 +225,10 @@ export const blocks = [
   },
 
   // --- Footer: small links -------------------------------------------------------
+  // Which links the footer shows, and where they go, is FOOTER_LINKS in
+  // src/content/siteNav.js. "Our work", "Our businesses" and "University project board"
+  // left the footer (2026-12-01) but keep their labels here, declared and editable, so
+  // wording SRCA set is not lost if a link comes back.
   {
     key: 'global.footer.links_label',
     page: PAGE,

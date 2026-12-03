@@ -9,6 +9,33 @@
 // they just saved. A key that is declared but not in the database yet (tests, or the
 // moment before syncRegistry runs) renders its registry default, so a new key never
 // breaks a page (§8.1).
+//
+// Who uses this module:
+//   - app.js runs cmsLocals (middleware) on every page request; it calls cmsMode() and
+//     loadContent() and puts helpersFor(req) on res.locals.cms, which every public EJS
+//     view calls as cms.text(), cms.rich(), cms.img(), cms.link(), cms.list() …
+//   - server.js calls syncRegistry() once per boot, before it starts listening
+//     (scripts/load-srca-projects.mjs also runs it after loading data).
+//   - services/versions.js and services/approvals-website.js call clearCache() after a
+//     publish, and reuse the sanitizing and link rules below (sanitizeRich, safeHref,
+//     checkFormat) so a save, a publish and a page render agree on what is safe.
+//   - routes/site/brand-css.js serves the accent colour from accentFor() and brandCss().
+//
+// Tables read: content_blocks (one row per key, with published_version_id and
+// draft_version_id pointers), content_versions (every saved version), content_lists and
+// content_list_items (repeatable lists), media and the view v_media_public_usable (may a
+// photo be shown publicly: consent and not deleted), and settings (share_kit).
+// Tables written (only by syncRegistry and addListItem): content_blocks,
+// content_versions, content_lists, content_list_items, and audit_log through audit().
+//
+// Safety rules enforced here, at render time, whatever is stored: every text is HTML
+// escaped; formatted text goes through the §8.2 allowlist (sanitizeRich) on the way out
+// as well as on save; every link destination passes safeHref, so a javascript: or
+// protocol-relative address stored by an older rule or a seed is never drawn as a link;
+// an image whose consent was withdrawn is replaced by an older usable one (§9.9).
+//
+// Caching is per Node process (one per Beanstalk instance). clearCache() only clears
+// this instance; the others catch up within 30 s. That delay is accepted (§8.2).
 
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -55,6 +82,8 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+// Tag and attribute names come from template code, never from editors, but they are
+// still checked: a typo that produced "<sp an" would otherwise break the page silently.
 const TAG = /^[a-z][a-z0-9-]*$/;
 const ATTR = /^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/;
 
@@ -109,7 +138,9 @@ export function safeHref(href) {
   // ("java\tscript:"). Browsers read "\" as "/", so "/\host" is a protocol-relative
   // link to another site dressed as a path. No legitimate destination has either.
   if (!h || /[\s\u0000-\u001f\u007f\\]/.test(h)) return null;
+  // A path on this site ("/about", but not "//host"), a fragment or a query: kept as is.
   if (/^\/(?!\/)/.test(h) || h.startsWith('#') || h.startsWith('?')) return h;
+  // A web address must also parse as a URL, so "https://" alone is refused.
   if (EXTERNAL.test(h)) {
     try {
       new URL(h);
@@ -118,6 +149,7 @@ export function safeHref(href) {
       return null;
     }
   }
+  // One plain email address (no extra headers such as ?cc=) or a phone number.
   if (/^mailto:[^@/:]+@[^@/:]+$/i.test(h) || /^tel:\+?[0-9().-]{3,30}$/i.test(h)) return h;
   return null;
 }
@@ -182,7 +214,11 @@ export function sanitizeRich(html) {
   return sanitizeHtml(String(html ?? ''), RICH_OPTIONS);
 }
 
-/** Character count of formatted text as a reader sees it (tags removed, entities as one). */
+/**
+ * Character count of formatted text as a reader sees it (tags removed, entities as one).
+ * The maxLength of a rich_text block counts these characters, not the HTML, so adding
+ * bold or a link never pushes a paragraph over its limit (versions.js, approvals-website.js).
+ */
 export function richTextLength(html) {
   const text = sanitizeHtml(String(html ?? ''), { allowedTags: [], allowedAttributes: {} });
   return text.replace(/&[a-z0-9#]+;/gi, '_').length;
@@ -207,7 +243,10 @@ export const TOKENS = Object.freeze({
   project: 'project name',
   area: 'area',
   link: 'link',
-  // Project progress words (brief §2.3.5, used by the public-effects lane).
+  // Project progress words (brief §2.3.5, used by the public-effects lane). These two
+  // repeat names already listed above with the same labels; in an object literal the
+  // later entry wins, so the repeat is harmless. Any token not listed here is still
+  // filled by templates; the editor then shows its raw name with "_" as spaces.
   target: 'goal',
   what: 'what is counted',
 });
@@ -221,6 +260,8 @@ function fillTokens(escapedText, vars) {
   return escapedText.replace(TOKEN, (m, name) => (Object.hasOwn(vars, name) ? escapeHtml(vars[name]) : m));
 }
 
+// The unescaped version, for cms.value(): the caller escapes the result with <%= %>
+// (an attribute or <title>), so escaping here as well would show "&amp;" to visitors.
 function fillTokensRaw(text, vars) {
   if (!vars) return text;
   return text.replace(TOKEN, (m, name) => (Object.hasOwn(vars, name) ? String(vars[name] ?? '') : m));
@@ -237,13 +278,18 @@ function fillTokensRich(sanitizedHtml, vars) {
 // ---------------------------------------------------------------------------------
 // Declarations
 
+// "<list key>.<item id>.<field>", e.g. "donate.ways.items.42.title": the greedy (.+)
+// takes the list key (which itself has dots), \d+ the content_list_items.id.
 const LIST_ITEM_KEY = /^(.+)\.(\d+)\.([a-z][a-z0-9_]*)$/;
+// What a new list item's field starts as when no value is given.
 const EMPTY_BY_TYPE = {
   text: '',
   rich_text: '',
   link: Object.freeze({ label: '', href: '' }),
   image: Object.freeze({ src: null, alt: '', decorative: false }),
 };
+// Declarations made up for list item fields, remembered per process: a page with a
+// 40-item list asks for the same few hundred keys on every render.
 const itemDecls = new Map();
 
 /**
@@ -306,9 +352,18 @@ const CACHE_TTL_MS = 30_000;
 const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map(), mediaFocal: new Map(), shareKit: null });
 
 let cached = null; // { snapshot, expiresAt }
+// The one database load in progress, shared by every request that arrives while it runs
+// (so a burst of visitors after the cache expires costs one query, not hundreds).
 let inflight = null;
+// Bumped by clearCache(); a load that started before a clear must not fill the cache.
 let generation = 0;
 
+/**
+ * The select list for one version alias in BLOCKS_SQL: the version's own columns, its
+ * library photo's size and description (alias m), and whether that photo may be shown
+ * publicly (alias u, a row of v_media_public_usable). Each column is prefixed with the
+ * alias ("p_text", "d_media") so the live and draft versions share one row.
+ */
 function versionColumns(v, m, u) {
   return `${v}.version_no as ${v}_no, ${v}.text_value as ${v}_text, ${v}.media_id as ${v}_media,
     ${v}.alt_text as ${v}_alt, ${v}.decorative as ${v}_decorative, ${v}.href as ${v}_href,
@@ -320,6 +375,9 @@ function versionColumns(v, m, u) {
 // One row per block with its live version and, only when it differs, its pending
 // draft. v_media_public_usable decides whether an image may be shown (§5.3), so a
 // withdrawn consent takes an image off the site on the next load (§9.9).
+// The join on s (version 1 of an image block) reads the committed picture a list item
+// started with (R57, see COMMITTED_PICTURES below). Every content_blocks row is read,
+// including keys no page declares any more; resolve() simply never asks for those.
 const BLOCKS_SQL = `
   select b.id, b.key, b.block_type, b.is_placeholder,
          ${versionColumns('p', 'pm', 'pu')},
@@ -335,6 +393,7 @@ const BLOCKS_SQL = `
   left join media dm on dm.id = d.media_id
   left join v_media_public_usable du on du.media_id = d.media_id`;
 
+/** One version's columns out of a BLOCKS_SQL row (`p` live, `d` draft), or null. */
 function rawVersion(row, p) {
   if (row[`${p}_no`] == null) return null;
   return {
@@ -398,6 +457,19 @@ function fallbackImage(older, startHref = null) {
   return imageOf(v, true, startHref);
 }
 
+/**
+ * Read every block, list and framed picture from the database into one Snapshot: the
+ * whole website's words in memory (a few hundred kilobytes), so a page render never
+ * waits on the database again. Four to five queries:
+ *   1. BLOCKS_SQL: every block with its live and pending versions;
+ *   2. only when some shown photo is no longer publicly usable: the older versions of
+ *      those blocks, newest first, to find the §9.9 fallback;
+ *   3. every list item that is not removed, in order;
+ *   4. the pictures with their own framing (media.focal_x/y);
+ *   5. the share_kit setting and its flyers (readShareKit).
+ * Rich text is sanitized here once per load, not once per page view.
+ * @returns {Promise<Snapshot>}
+ */
 async function readSnapshot() {
   const { rows } = await db.raw(BLOCKS_SQL);
   const needFallback = new Set();
@@ -433,6 +505,8 @@ async function readSnapshot() {
 
   const blocks = new Map();
   for (const row of rows) {
+    // What a version looks like once ready to draw: rich text sanitized, an image
+    // resolved to the photo to show (or its fallback when consent was withdrawn).
     const shown = (p) => {
       const v = rawVersion(row, p);
       if (!v) return null;
@@ -454,6 +528,9 @@ async function readSnapshot() {
     });
   }
 
+  // List items: draft and published ones (removed items are kept in the table for
+  // "Put back" but never drawn). pending_remove and pending_sort_order are staged
+  // changes the editor and preview show before Publish (helpersFor().list).
   const items = await db('content_list_items as i')
     .join('content_lists as l', 'l.id', 'i.list_id')
     .whereNot('i.status', 'removed')
@@ -480,6 +557,8 @@ async function readSnapshot() {
  * (a flyer deleted from Photos & files falls back to the one that ships with the site).
  */
 async function readShareKit() {
+  // Stored keys win over the defaults, so a setting saved before a new button or flyer
+  // size existed still gets that new one from SETTING_DEFAULTS.
   const row = await db('settings').where({ key: 'share_kit' }).first('value');
   const kit = { ...SETTING_DEFAULTS.share_kit, ...(row?.value ?? {}) };
   const flyers = { ...SETTING_DEFAULTS.share_kit.flyers, ...(kit.flyers ?? {}) };
@@ -621,8 +700,11 @@ function publishedBrandVersion(snapshot) {
  */
 export function cmsMode(req) {
   if (!req) return 'public';
+  // cmsLocals stores the answer on the request, so later calls agree with it.
   if (req.cmsMode) return req.cmsMode;
   const q = req.query ?? {};
+  // A visitor who adds ?edit=1 or ?preview=1 to an address still gets the public page:
+  // drafts are only ever shown to a signed-in person with the capability.
   if (!req.user) return 'public';
   if (q.edit === '1' && can(req.user, 'website.edit')) return 'edit';
   if ((q.preview === '1' || q.edit === '1') && can(req.user, 'website.view')) return 'preview';
@@ -649,6 +731,9 @@ export function framingClass(base, v) {
   return [base, framed].filter(Boolean).join(' ') || undefined;
 }
 
+// The width and height to put on a thumbnail <img> (the /media route makes the actual
+// 400 px copy); the full size keeps the stored dimensions. Keeping the ratio lets the
+// browser reserve the right space before the picture arrives (no layout shift, §16).
 function scaled(width, height, size) {
   if (!width || !height || size !== 'thumb') return [width ?? undefined, height ?? undefined];
   const k = Math.min(1, THUMB_PX / Math.max(width, height));
@@ -722,8 +807,17 @@ export function helpersFor(req) {
   };
   /** @type {Snapshot} */
   const snap = req?.cmsContent ?? cached?.snapshot ?? EMPTY_SNAPSHOT;
+  // How many drafts this render has drawn; the layout reads it to show the "Draft" ribbon.
   let draftsShown = 0;
 
+  /**
+   * The heart of every helper: find a key's declaration and decide which version to
+   * show. Public mode shows the live version only; edit and preview show the pending
+   * draft when there is one. No stored row (or a type mismatch) means `shown` is null
+   * and the helpers fall back to the registry default. Throws for an undeclared key
+   * or a helper used on the wrong type (cms.text on an image), so a template mistake
+   * fails its test instead of rendering blank.
+   */
   function resolve(key, expectType, { counts = true } = {}) {
     const decl = declarationFor(key);
     if (expectType && decl.type !== expectType) throw new Error(`CMS key "${key}" is ${decl.type}, not ${expectType}`);
@@ -743,6 +837,9 @@ export function helpersFor(req) {
     return { decl, shown, isDraft, isPlaceholder };
   }
 
+  // The four readers below turn a resolved block into its value: the stored version
+  // when there is one, else the registry default. An emptied text stays empty (an
+  // editor may clear an optional line); it does not fall back to the default.
   function textOf({ decl, shown }) {
     return shown ? shown.text ?? '' : decl.default;
   }
@@ -827,6 +924,7 @@ export function helpersFor(req) {
     return out;
   }
 
+  // The wrapper tag comes from the template (h1, p, span…); checked so it is never markup.
   function checkTag(tag) {
     if (!TAG.test(tag)) throw new Error(`Invalid tag "${tag}"`);
   }
@@ -892,6 +990,8 @@ export function helpersFor(req) {
       if (!v.src) {
         return editing ? `<span${renderAttrs({ ...markers(key, r), class: 'cms-empty-image' })}>No image yet</span>` : '';
       }
+      // A decorative image gets alt="" so screen readers skip it (WCAG 1.1.1); the
+      // publish guardrail makes sure a meaningful one has a description.
       const tag = `<img${renderAttrs({
         src: v.mediaId ? v.src : staticUrl(v.src),
         alt: v.decorative ? '' : v.alt,
@@ -1155,7 +1255,14 @@ async function insertBlocks(trx, specs, { publish, userId = null, changeNote }) 
   return blocks.length;
 }
 
+/**
+ * Insert one content_list_items row at the end of its list and a block per field
+ * ("<list key>.<item id>.<field>"). The caller holds the list's row lock (addListItem)
+ * or the sync's advisory lock, so two adds never get the same sort_order.
+ * @returns {Promise<{id: number, key: string, sortOrder: number, status: string}>}
+ */
 async function createItem(trx, list, listId, values, { status, userId, changeNote }) {
+  // max() counts removed items too, so a new item lands after everything ever listed.
   const [{ next }] = await trx('content_list_items').where({ list_id: listId }).max({ next: 'sort_order' });
   const [item] = await trx('content_list_items')
     .insert({ list_id: listId, sort_order: (next ?? 0) + 1, status, created_by: userId })
@@ -1182,6 +1289,8 @@ async function createItem(trx, list, listId, values, { status, userId, changeNot
 // a block nobody has touched from one an editor (or a seed) has written.
 export const STARTING_NOTE = 'Starting text';
 
+// The content columns compared when deciding whether a stored version still equals the
+// code's default. Framing (focal_x/y) is left out: a default never has framing.
 const VERSION_FIELDS = ['text_value', 'media_id', 'alt_text', 'decorative', 'href'];
 const sameVersion = (a, b) => VERSION_FIELDS.every((c) => (a[c] ?? null) === (b[c] ?? null));
 
@@ -1234,6 +1343,12 @@ export async function showsStartingPlaceholder(conn, block, version) {
   return starts.some((s) => sameVersion(version, s));
 }
 
+/**
+ * For an untouched block: does its stored value (or placeholder flag) differ from what
+ * the code now declares? Returns what to write ({decl, want, contentChanged}), or null
+ * when the block already matches, or when it is no longer declared or changed type
+ * (those are left alone; a type change needs a deliberate migration).
+ */
 function staleAgainstCode(row) {
   const decl = REGISTRY_BY_KEY.get(row.key);
   if (!decl || decl.type !== row.block_type) return null;
@@ -1331,6 +1446,7 @@ export async function syncRegistry() {
     const missing = REGISTRY.filter((b) => !existing.has(b.key));
     // First-sync imports (src/content/first-values.js): a block that takes its first
     // value from where it used to live (the Give online link from Settings).
+    // Imported on demand because first-values.js imports this module back.
     const firsts = await import('../content/first-values.js');
     let imported = 0;
     const plain = [];
@@ -1368,6 +1484,8 @@ export async function syncRegistry() {
       ));
     const refreshed = await refreshUntouched(trx);
 
+    // The descriptive columns (page, section, label, limits) belong to the code: copy
+    // any change onto the stored row so the editor and Activity show today's names.
     let updated = 0;
     for (const b of REGISTRY) {
       const row = existing.get(b.key);
@@ -1420,6 +1538,8 @@ export async function syncRegistry() {
       for (const imp of importer ? await importer(trx) : []) {
         const item = await createItem(trx, l, created.id, imp.values, { status: 'published', userId: null, changeNote: firsts.IMPORT_NOTE_PARTNERS });
         const imageField = l.fields.find((f) => f.type === 'image');
+        // A partner's logo from the CRM becomes the item's version 2, published at once
+        // and marked decorative (the partner's name is printed beside it).
         if (imp.logoMediaId && imageField) {
           const block = await trx('content_blocks').where({ key: `${item.key}.${imageField.name}` }).first('id');
           const [v] = await trx('content_versions')
@@ -1445,6 +1565,7 @@ export async function syncRegistry() {
     }
     return { inserted, updated, refreshed, listsInserted, itemsInserted, imported };
   });
+  // Only after the commit, so a page view cannot re-cache the rows from before it.
   if (result.inserted || result.updated || result.refreshed || result.listsInserted || result.imported) clearCache();
   return result;
 }
@@ -1501,6 +1622,8 @@ export async function addListItem(listKey, { values = {}, status = 'draft', user
   const decl = LISTS_BY_KEY.get(listKey);
   if (!decl) throw new Error(`CMS list "${listKey}" is not declared in src/content/pages/*.js`);
   const run = async (t) => {
+    // Locking the list row makes "count, then insert" safe: two editors adding to a
+    // full-but-one list queue here, and the second one is refused.
     const list = await t('content_lists').where({ key: listKey }).forUpdate().first('id', 'max_items');
     if (!list) throw new Error(`CMS list "${listKey}" is not in the database yet (run syncRegistry)`);
     if (list.max_items) {
@@ -1515,6 +1638,7 @@ export async function addListItem(listKey, { values = {}, status = 'draft', user
     return createItem(t, decl, list.id, values, { status, userId: user?.id ?? null, changeNote });
   };
   const item = trx ? await run(trx) : await db.transaction(run);
+  // A draft item changes nothing public, so only a published add clears the cache.
   if (status === 'published') clearCache();
   return item;
 }

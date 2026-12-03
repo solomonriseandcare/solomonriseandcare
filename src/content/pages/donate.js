@@ -1,7 +1,9 @@
 // CMS registry declarations: Donate (§6.3). There is no online payment (§2.4): giving
-// ends at the inquiry form, and the only exception, the "Give online" button, takes its
-// address from Settings, not from here. Ways to give are listed without amounts, as the
-// spec gives them.
+// ends at the inquiry form, and the only exception, the "Give online" button, sends
+// visitors to SRCA's own giving page elsewhere. Its address is the block
+// donate.give_online.link below (https only; it used to be a Settings value and was
+// copied in once by src/content/first-values.js). Ways to give are listed without
+// amounts, as the spec gives them.
 //
 // The page is one form in three steps (team request, 2026-12-01): sponsor a featured
 // project (or "Where it’s needed most"), choose one or more ways to give, then the

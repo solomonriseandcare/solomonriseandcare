@@ -14,7 +14,11 @@
 // setting keeps the rest (the link to share, the flyers, which buttons show).
 //
 // The footer's words are on the "Everywhere" page (Website → Header & footer); the share
-// page's own words (share.*) are on "Share page", its view in the Website editor.
+// page's own words (share.*) are on "Share page", its view in the Website editor. The
+// registry page follows the key's prefix (see text() below): global.share.* is
+// "Everywhere", share.* is "Share page". The share text and hashtags are global.share.*
+// keys, so they count as Header & footer changes, though the Share kit sends people to
+// the Share page view to change them (the share page shows them too).
 // No button text promises a pre-filled post: Facebook, Instagram and TikTok take no
 // text from a website.
 

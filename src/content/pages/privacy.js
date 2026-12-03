@@ -31,6 +31,10 @@
 // the pseudonymous list of addresses that asked to stop, and Anthropic as a processor
 // for drafting the quarterly report from public figures and published stories without
 // names. The promise "news only if you tick the box … stop at any time" stays true.
+//
+// Every claim below is a promise the code must keep; a change to cookies, processors,
+// retention or what reaches the AI prompt needs this text and docs/PRIVACY_POLICY.md
+// changed together (the test fails otherwise).
 
 import { pageBasics, heroImage } from './_page.js';
 

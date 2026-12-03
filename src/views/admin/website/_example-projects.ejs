@@ -5,6 +5,10 @@
   their Example badge: Our impact, Our work, their pages and the map tour. They never
   count in the totals, the three figures, Donate, project updates or the field app.
   Locals: showExampleProjects (boolean), canManageSettings, csrfToken.
+  Included by index.ejs under Projects on the website; posts to
+  POST /admin/website/example-projects (settings.manage). The checkbox is a switch
+  (role="switch") with its explanation tied by aria-describedby. An unticked box sends
+  nothing, which the route reads as "off".
 -%>
 <section class="web-examples" aria-labelledby="web-examples-title">
   <h2 id="web-examples-title" class="web-projects__title">Example projects</h2>

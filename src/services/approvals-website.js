@@ -15,6 +15,21 @@
 // ordinary blocks keyed "<list key>.<item id>.<field>", and the item row only carries
 // its order and whether it is a draft, live or removed. Publishing a draft item
 // publishes its fields and turns the item on, in one transaction.
+//
+// List changes are staged like text (DECISIONS "Website editor"): removing a live item
+// sets content_list_items.pending_remove, and a new order of live items is written to
+// pending_sort_order; both wait for Publish. A new item is status 'draft' until Publish.
+//
+// Who may do what is checked by the callers (routes/api/admin/content.js: website.view
+// to read, website.edit to save, website.publish to publish; the Emails-page words need
+// more). This module re-checks website.publish where an action changes the live site
+// at once (publishChanges, removeItem on a live item), so a script or a new route
+// cannot skip it.
+//
+// Tables: content_blocks, content_versions (through versions.js), content_lists,
+// content_list_items, media and v_media_public_usable (picture checks), users (names
+// shown beside versions), pillars, projects and business_profiles (addresses of record
+// pages), audit_log (every publish, list change and restore).
 
 import { z } from 'zod';
 import db from '../db.js';
@@ -38,6 +53,7 @@ import {
 } from './cms.js';
 import { auditRequest, discardDraft, listVersions, publish, restore, saveDraft } from './versions.js';
 import { BOARD_FILE_SQL, isBoardFile } from './media.js';
+import { pillarRegistryPage } from './website-editor.js';
 // The same §6.4 colour rule /brand.css uses (public/js/admin/accent.js). The editor shows
 // the accent colour block (cms.js ACCENT_KEY) as a plain text box, so publishing checks it.
 import { checkAccent } from '../../public/js/admin/accent.js';
@@ -66,6 +82,11 @@ import { checkAccent } from '../../public/js/admin/accent.js';
 // edits the same words in a friendlier form; `source` is where its record-driven parts
 // are edited. Both carry the capability that opens them, so a screen only links to
 // them for people who may follow the link.
+//
+// Note: the Website editor's own page list is WEBSITE_VIEWS in services/website-editor.js.
+// This older list still feeds the content API's GET /content?page= answer (the page's
+// address and label), destinationPages() (the link picker) and knownPaths() (the
+// "unknown page" warning), so a new public page belongs in both lists.
 const PROJECTS_SOURCE = { href: '/admin/projects', label: 'Projects', capability: 'projects.view' };
 export const PAGE_ORDER = [
   { name: 'Home', path: '/', kind: 'page', about: 'The map tour’s stops, their pins and cards come from Projects on the website.', source: { href: '/admin/website?page=projects', label: 'Projects on the website', capability: 'website.view' } },
@@ -136,26 +157,34 @@ export const PAGE_ORDER = [
   { name: 'Staff sign-in', kind: 'shared', about: 'The staff sign-in, sign-in code and invitation screens (/login).' },
 ];
 
+// Every fixed address in PAGE_ORDER, once (several entries share "/" or "/contact").
 const FIXED_PATHS = [...new Set(PAGE_ORDER.filter((p) => p.path).map((p) => p.path))];
 
 // Signed-in and system addresses that are real pages but not in the editor's list;
 // links to them are not "unknown pages" (§8.7 warning).
 const OTHER_KNOWN_PATHS = ['/login', '/field', '/admin'];
 
+// SQL for a person's name as the editor shows it: their display name, else their email.
+// `alias` is always a fixed string from this file, never input.
 const name = (alias) => `coalesce(nullif(${alias}.display_name, ''), ${alias}.email::text)`;
 
 /**
  * Pillars and the first published project and business, for the pages whose address
  * names a record. Example records count while example data is shown, like the public
- * pages themselves.
+ * pages themselves. (Unlike website-editor.js recordPaths(), this does not filter out
+ * deleted projects with LIVE_PROJECT_SQL, so the address it picks can be one the public
+ * site answers 404 for; it only feeds labels, the link picker and the unknown-page
+ * warning.)
  */
 async function recordPages() {
   const [pillars, project, business] = await Promise.all([
-    db('pillars').orderBy(['sort_order', 'id']).select('name', 'page_slug'),
+    db('pillars').orderBy(['sort_order', 'id']).select('key', 'name', 'page_slug'),
     db('projects').where({ is_published: true }).orderBy('id').first('slug'),
     db('business_profiles').where({ is_published: true }).orderBy('id').first('slug'),
   ]);
-  const pillarPages = pillars.map((p) => ({ name: `Our work – ${p.name}`, path: `/our-work/${p.page_slug}` }));
+  // The registry page is found by the pillar's key (fixed), not its name (editable on
+  // Data → Pillars), so a renamed pillar keeps its words; the label shows today's name.
+  const pillarPages = pillars.map((p) => ({ name: pillarRegistryPage(p), label: `Our work – ${p.name}`, path: `/our-work/${p.page_slug}` }));
   return {
     pillars: pillarPages,
     firstPillar: pillarPages[0]?.path ?? null,
@@ -200,7 +229,11 @@ export async function editorPages() {
   });
 }
 
-/** Per registry page: blocks, unpublished changes, placeholders and approval requests. */
+/**
+ * Per registry page: blocks, unpublished changes, placeholders and approval requests.
+ * `waiting` counts the old approval_requested_at column; with no approval queue it
+ * stays 0 unless an old request was left in the database.
+ */
 async function pageCounts() {
   const [rows, removed] = await Promise.all([
     db('content_blocks').select(
@@ -288,6 +321,8 @@ function itemKeyParts(key) {
   return { listKey: m[1], itemId: Number(m[2]), field: m[3] };
 }
 
+// The ids of every removed list item, so their fields' blocks (which keep their rows
+// and history for "Put back") are left out of counts, summaries and publishes.
 async function removedItemIds(conn) {
   return new Set(await conn('content_list_items').where({ status: 'removed' }).pluck('id'));
 }
@@ -306,6 +341,8 @@ function tokensIn(...texts) {
   return [...names].map((n) => ({ name: n, label: TOKENS[n] ?? n.replace(/_/g, ' ') }));
 }
 
+// The text of a declared default, used to know which tokens a block is expected to keep
+// (the "missing token" warning) and which chips the editor offers.
 function defaultText(decl) {
   if (!decl) return '';
   if (decl.type === 'link') return decl.default?.label ?? '';
@@ -368,6 +405,9 @@ async function mediaInfo(conn, rows) {
   return new Map(media.map((m) => [m.id, m]));
 }
 
+// An image version as the editor's panel draws it: the library photo's addresses and
+// whether it may be shown publicly, or the registry illustration when none is chosen.
+// (The public render's own version is imageOf in cms.js, which also applies §9.9.)
 function imageOf(mediaId, decl, media) {
   if (!mediaId) {
     const src = decl?.default?.src ?? null;
@@ -388,6 +428,7 @@ function imageOf(mediaId, decl, media) {
   };
 }
 
+// One version (`lv` live or `dv` draft) out of a selectBlocks() row, or null.
 function versionOf(row, v, decl, media) {
   if (row[`${v}_no`] == null) return null;
   const out = {
@@ -493,6 +534,11 @@ export async function getList(listKey, { trx } = {}) {
   return lists;
 }
 
+/**
+ * Lists with their items for the editor: items in the order they will have once
+ * published (pending_sort_order first), each field as a full block (toBlock), plus how
+ * many removed items "Put back" can offer. Four queries whatever the number of lists.
+ */
 async function listsWithItems(conn, decls) {
   if (!decls.length) return [];
   const items = await conn('content_list_items as i')
@@ -550,6 +596,8 @@ async function listsWithItems(conn, decls) {
  * @returns {Promise<{blocks: object[], lists: object[]}>}
  */
 export async function pageContent({ page, q } = {}) {
+  // Filtered on the stored page first, then again on the registry's page, so a block
+  // the code has moved to another page shows where the code now puts it.
   const rows = await selectBlocks(db).modify((qb) => (page ? qb.where('b.page', page) : qb));
   const own = rows.filter((r) => isDeclared(r.key) && !itemKeyParts(r.key) && (!page || (REGISTRY_BY_KEY.get(r.key)?.page ?? r.page) === page));
   const media = await mediaInfo(db, own);
@@ -558,6 +606,8 @@ export async function pageContent({ page, q } = {}) {
     db,
     LISTS.filter((l) => !page || l.page === page),
   );
+  // Search ("All text & images"): a plain case-insensitive substring match over the
+  // labels and the current and live words, done in memory (a few hundred blocks).
   const needle = String(q ?? '')
     .trim()
     .toLowerCase();
@@ -591,6 +641,7 @@ export async function sectionContent(page, section) {
 // ---------------------------------------------------------------------------------
 // Saving drafts
 
+// An optional text box: '' is stored as null.
 const nullableString = (max) => z.preprocess((v) => (v === '' ? null : v), z.string().max(max, `Use at most ${max} characters.`).nullable());
 // A framing number: one message for every way it can be wrong, as the project page says it.
 const FOCAL_MESSAGE = 'Use a whole number from 0 to 100.';
@@ -612,6 +663,8 @@ export const blockInputSchema = z
   })
   .strict();
 
+// The input fields each block type keeps; anything else in a save is ignored, so a
+// stray href cannot ride along on a text block.
 const FIELDS_BY_TYPE = {
   text: ['textValue'],
   rich_text: ['textValue'],
@@ -654,6 +707,8 @@ async function checkImage(conn, fields, currentMediaId) {
 export async function saveBlock(key, input, { req, user, trx } = {}) {
   const parsed = blockInputSchema.parse(input ?? {});
   const run = async (t) => {
+    // getBlock refuses an undeclared key or a field of a removed list item (404), so
+    // a save can only reach a block some page still shows.
     const before = await getBlock(key, { trx: t });
     const row = await t('content_blocks').where({ key }).first('id', 'block_type');
     let fields = pickFields(row.block_type, parsed);
@@ -676,7 +731,10 @@ export async function saveBlock(key, input, { req, user, trx } = {}) {
   return trx ? run(trx) : db.transaction(run);
 }
 
-/** "Discard draft": the block goes back to its live version. */
+/**
+ * "Discard draft": the block goes back to its live version. The discarded version stays
+ * in the history. Not audited (nothing public changed). Answers the block as it is now.
+ */
 export async function discardBlock(key, { expectedUpdatedAt } = {}) {
   await getBlock(key);
   const row = await db('content_blocks').where({ key }).first('id');
@@ -736,6 +794,9 @@ export async function restoreBlock(key, versionId, { req, user } = {}) {
  *   {page}  every unpublished change on that page, including new list items
  *   {keys}  those blocks; a field of a new list item brings the whole item
  */
+// Returns { rows: selectBlocks() rows to publish, sorted by id; items: draft list items
+// to turn on; media and usable: picture checks; removals: live items marked to go;
+// orders: lists with a staged new order }. Read-only; publishChanges runs it twice.
 async function collectTargets(conn, target) {
   const pendingSql = 'b.draft_version_id is not null and b.draft_version_id is distinct from b.published_version_id';
   const removed = await removedItemIds(conn);
@@ -767,6 +828,10 @@ async function collectTargets(conn, target) {
   // Fields of live items of the chosen lists (an edited partner's name).
   const listFieldPrefixes = [...listKeys].map((k) => `${k}.`);
 
+  // The SQL: (named key OR on a chosen page OR a field of a chosen list) AND has a
+  // pending draft; OR any field of a draft item being published (even one with no
+  // draft of its own, since the whole item goes live). The LIKE prefix escapes % and _
+  // because list keys contain underscores. "false" keeps an empty target empty.
   const rows = await selectBlocks(conn).where((qb) => {
     qb.where((own) => {
       own.where((which) => {
@@ -806,6 +871,7 @@ async function collectTargets(conn, target) {
     for (const key of opLists) {
       if (!LISTS_BY_KEY.has(key)) continue;
       const of = rowsOf.filter((r) => r.list_key === key);
+      // The first text field names an item in the summary ("Remove “Rotary Club”").
       const titleField = LISTS_BY_KEY.get(key).fields.find((f) => f.type === 'text');
       for (const r of of) {
         if (r.status !== 'published' || !r.pending_remove) continue;
@@ -814,6 +880,8 @@ async function collectTargets(conn, target) {
           : null;
         removals.push({ id: r.id, list_key: key, title: t?.text_value || 'an item' });
       }
+      // A staged order counts as a change only if the live items' relative order
+      // differs (moving only drafts around changes nothing a visitor sees).
       if (of.some((r) => r.pending_sort_order != null)) {
         const live = of.filter((r) => r.status === 'published' && !r.pending_remove);
         const by = (k) => [...live].sort((a, b) => (a[k] ?? a.sort_order) - (b[k] ?? b.sort_order) || a.id - b.id).map((r) => r.id);
@@ -920,6 +988,8 @@ function warningsFor(row, f, known) {
   return out;
 }
 
+// What a publish would make live: the draft's fields, else the live ones (a field of a
+// new item that has no draft of its own).
 function fieldsOfDraft(row) {
   return {
     textValue: row.dv_no != null ? row.dv_text : row.lv_text,
@@ -930,6 +1000,11 @@ function fieldsOfDraft(row) {
   };
 }
 
+/**
+ * Turn collectTargets() into the summary people read: one line per change (a block, a
+ * new item, an item to remove, a new order), every problem that blocks the publish and
+ * every warning. Problems and warnings are only computed for blocks with a draft.
+ */
 function describeTargets(targets, known) {
   const itemIds = new Set(targets.items.map((i) => i.id));
   const changes = [];
@@ -984,10 +1059,14 @@ function describeTargets(targets, known) {
  * @param {{user: object}} opts
  */
 export async function publishSummary(target, { user } = {}) {
+  // Read-only, so no transaction or locks: the real publish reads everything again.
+  // sendForApproval is always false now; the field stays for older editor scripts.
   const [targets, known] = await Promise.all([collectTargets(db, target), knownPaths()]);
   return { ...describeTargets(targets, known), sendForApproval: false };
 }
 
+// What a publish may name: at most 12 registry pages, 500 keys and 30 lists (the
+// editor's view sends its pages, the keys its frame shows and its lists).
 export const targetSchema = z
   .object({
     page: z.string().trim().min(1).max(120).optional(),
@@ -1003,6 +1082,14 @@ async function lockRows(trx, ids) {
   if (ids.length) await trx('content_blocks').whereIn('id', ids).orderBy('id').forUpdate().pluck('id');
 }
 
+/**
+ * Make a checked set of changes live, inside the caller's transaction: each block's
+ * draft (versions.publish, which audits content.publish), each draft item turned on,
+ * each staged removal applied, each staged order applied. Every list change is audited
+ * so Activity history can show and undo it. The WHERE clauses repeat the expected state
+ * (status 'draft', pending_remove true), so a change someone else already applied is
+ * skipped rather than applied twice.
+ */
 async function applyPublish(trx, targets, { req, user }) {
   for (const row of targets.rows) {
     if (row.dv_no != null) await publish('content_block', row.id, { trx, req, user });
@@ -1083,7 +1170,19 @@ export async function publishChanges(target, { req, user, trx: outer } = {}) {
     if (result.published) outer.executionPromise?.then(clearCache, () => {});
     return result;
   }
-  const result = await db.transaction(run);
+  // The first read's rows are locked in id order, but a row that only the second read
+  // finds is locked later, by versions.publish, after higher ids are already held. Two
+  // overlapping publishes can then wait on each other (Postgres answers one with
+  // deadlock_detected, 40P01). The rolled-back attempt applied nothing, so try once
+  // more: the retry reads and locks everything again. (Not on the caller's transaction
+  // above: that caller owns it, and a deadlock has already aborted it.)
+  let result;
+  try {
+    result = await db.transaction(run);
+  } catch (err) {
+    if (err?.code !== '40P01') throw err;
+    result = await db.transaction(run);
+  }
   if (result.published) clearCache();
   return result;
 }
@@ -1093,7 +1192,11 @@ export async function publishChanges(target, { req, user, trx: outer } = {}) {
 
 const itemIdSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
-/** Starting values for a new item's text fields; images are chosen after it exists. */
+/**
+ * Starting values for a new item's text fields; images are chosen after it exists.
+ * Built from the list's declaration, so each field's own length limit applies and an
+ * unknown field name is refused (strict).
+ */
 function itemValuesSchema(decl) {
   const shape = {};
   for (const f of decl.fields) {
@@ -1116,6 +1219,8 @@ function itemValuesSchema(decl) {
   return z.object(shape).strict();
 }
 
+// Lock one item row (FOR UPDATE OF i), checking it belongs to the named list, so an
+// id from another list answers 404 instead of changing that list.
 async function lockItem(trx, listKey, itemId) {
   const id = itemIdSchema.safeParse(itemId);
   const item = id.success
@@ -1125,6 +1230,7 @@ async function lockItem(trx, listKey, itemId) {
   return item;
 }
 
+// The list's declaration, or 404 for a key no page declares.
 function listDecl(listKey) {
   const decl = LISTS_BY_KEY.get(listKey);
   if (!decl) throw new HttpError(404, 'not_found', 'That list is not on the website any more. Reload the page.');
@@ -1150,7 +1256,11 @@ export async function addItem(listKey, values, { req, user, trx, changeNote } = 
   return { item, list: await getList(listKey, { trx }) };
 }
 
-/** Edit an item's fields: each one is saved as a draft like any other block. */
+/**
+ * Edit an item's fields: each one is saved as a draft like any other block. `fields` is
+ * { <field name>: <blockInputSchema input> }; all fields save in one transaction under
+ * the item's lock, so either every field saves or none does.
+ */
 export async function updateItem(listKey, itemId, fields, { req, user } = {}) {
   const decl = listDecl(listKey);
   const names = new Set(decl.fields.map((f) => f.name));
@@ -1178,6 +1288,8 @@ export async function reorderItems(listKey, itemIds, { req, user } = {}) {
   await db.transaction(async (trx) => {
     const list = await trx('content_lists').where({ key: listKey }).forUpdate().first('id');
     if (!list) throw new HttpError(404, 'not_found', 'That list is not on the website any more. Reload the page.');
+    // The new order must name exactly the items the editor was shown (no more, no
+    // fewer, no repeats); anything else means the list changed meanwhile (409).
     const rows = await trx('content_list_items').where({ list_id: list.id }).whereNot('status', 'removed').select('id', 'status', 'sort_order', 'pending_remove', 'pending_sort_order');
     const current = [...rows].sort((a, b) => (a.pending_sort_order ?? a.sort_order) - (b.pending_sort_order ?? b.sort_order) || a.id - b.id).map((r) => r.id);
     const same = current.length === ids.length && new Set(ids).size === ids.length && ids.every((id) => current.includes(id));
@@ -1199,7 +1311,7 @@ export async function reorderItems(listKey, itemIds, { req, user } = {}) {
   return getList(listKey);
 }
 
-/** "Put the old order back": forget a new order that is waiting for Publish. */
+/** "Put the old order back": forget a new order that is waiting for Publish. Not audited. */
 export async function discardListOrder(listKey, { req, user } = {}) {
   listDecl(listKey);
   await db('content_list_items as i')
@@ -1227,7 +1339,7 @@ export async function stageItemRemoval(listKey, itemId, { req, user } = {}) {
   return staged ? getList(listKey) : removeItem(listKey, itemId, { req, user });
 }
 
-/** "Keep it": an item marked for removal stays. */
+/** "Keep it": an item marked for removal stays (pending_remove cleared). Not audited. */
 export async function keepItem(listKey, itemId) {
   listDecl(listKey);
   await db.transaction(async (trx) => {
@@ -1274,6 +1386,10 @@ export async function removeItem(listKey, itemId, { req, user } = {}) {
 export async function restoreItem(listKey, itemId, { req, user } = {}) {
   listDecl(listKey);
   await db.transaction(async (trx) => {
+    // Lock the list row first (list, then item: the order addListItem and reorderItems
+    // use), so "count, then put back" is safe: two Put backs, or a Put back and an Add,
+    // on a full-but-one list queue here and the second is refused with list_full.
+    await trx('content_lists').where({ key: listKey }).forUpdate().first('id');
     const item = await lockItem(trx, listKey, itemId);
     if (item.status !== 'removed') return;
     if (item.max_items) {
@@ -1290,7 +1406,10 @@ export async function restoreItem(listKey, itemId, { req, user } = {}) {
   return getList(listKey);
 }
 
-/** Removed items of a list, newest first, for "Put back". */
+/**
+ * Removed items of a list, newest first (at most 50), for "Put back", each named by its
+ * first text field (draft words if any, else live).
+ */
 export async function removedItems(listKey) {
   const decl = listDecl(listKey);
   const rows = await db('content_list_items as i')
@@ -1316,6 +1435,13 @@ export async function removedItems(listKey) {
 
 // ---------------------------------------------------------------------------------
 // Dynamic content (§8.1 data-cms-source): where the editor sends the owner instead
+//
+// A public template marks words that come from a record (a project name, a story) with
+// cms.source('project', id). When the editor clicks one, it asks GET
+// /api/admin/content/sources/:type/:id, which answers from this table: the admin area
+// and screen that edits it. Each entry reads only a name and an id, never a field a
+// viewer could not already see on the public page (board records are the exception,
+// handled in describeSource).
 
 const SOURCE_TYPES = {
   project: async (id) => {
@@ -1440,6 +1566,8 @@ async function boardFileHref(mediaId) {
   return report ? `/admin/board/applications/${report.application_id}#milestone-${report.id}` : null;
 }
 
+// Records use bigint ids, stories and media use uuids; either shape is accepted here and
+// a mismatch with the table is caught as Postgres error 22P02 below.
 const sourceIdSchema = z.union([z.guid(), z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)]);
 
 // University board records (§4: board.view, admins and editors). Their names (team

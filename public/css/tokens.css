@@ -13,10 +13,23 @@
 
    The allow-list below (the palette, the status colours and the neutrals) is every
    colour a stylesheet may use once brand pass 2 has replaced the old literals
-   (tests/api/brand-tokens.test.js). */
+   (tests/api/brand-tokens.test.js).
+
+   How the cascade works: every rule elsewhere uses var(--name). Because this file is
+   linked after the older sheets, its :root wins for every name both define; because
+   /brand.css comes after it, the CMS accent (--accent, --on-accent) wins over all.
+   Nothing here needs JavaScript or inline style, so the strict CSP holds.
+
+   Contrast: the ratios in the notes below are WCAG contrast ratios measured on the
+   background named; body text needs 4.5:1 and large text or UI parts 3:1 (WCAG 2.2 AA). */
 
 /* Noto Sans (brand guide: headings and body), self-hosted: latin and latin-ext, 400,
-   600 and 700, from @fontsource/noto-sans 5.3.0 (OFL-1.1, public/fonts/LICENSE-noto-sans.txt). */
+   600 and 700, from @fontsource/noto-sans 5.3.0 (OFL-1.1, public/fonts/LICENSE-noto-sans.txt).
+   Self-hosted because the public pages load nothing from other companies (privacy
+   policy "No tracking"; CSP font-src 'self'). Each weight is split by unicode-range,
+   so a browser downloads the latin-ext file only when a page uses one of its letters.
+   font-display: swap shows the system font at once and swaps when the file arrives,
+   so slow connections never wait on text. */
 @font-face {
   font-family: 'Noto Sans';
   font-style: normal;
@@ -91,7 +104,9 @@
 
   --font-brand: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  /* The names the stylesheets already use, mapped onto the palette. */
+  /* The names the stylesheets already use, mapped onto the palette. Some old names
+     now share one colour (--lagoon, --sand and --note are all Mist): the old palette
+     had more shades than the brand guide allows. */
   --deep: var(--brand-ocean);
   --deep2: var(--neutral-ocean-2);
   --lagoon: var(--brand-mist); /* the accent on dark areas: focus rings, big numbers */

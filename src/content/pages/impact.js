@@ -1,8 +1,9 @@
 // CMS registry declarations: Our impact, plus the wording every figure from field data
 // carries wherever it appears (Our work, project and business pages, Home).
 //
-// Our impact itself is three headline figures in the header, one per area of work
-// (user decision, 2026-12-01: the "Results so far" table was removed), every published
+// Our impact itself is three headline figures in the header (user decision, 2026-12-01:
+// the "Results so far" table was removed; since final polish R32 an admin chooses which
+// indicator each figure shows, so they are no longer fixed to one area each), every published
 // project with its tags and a filter by tag, then recent stories. The figures are
 // counted from data (v_public_results), never typed; staff change only their words.
 //

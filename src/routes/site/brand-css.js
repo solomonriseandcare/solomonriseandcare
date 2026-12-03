@@ -1,13 +1,14 @@
-// GET /brand.css: the accent colour chosen in Website → Brand (§6.4, §8.6), as a tiny
-// stylesheet the public layout links after site.css.
+// GET /brand.css: the accent colour (§6.4, §8.6), as a tiny stylesheet the public layout
+// links after site.css. The colour is the CMS block global.brand.accent, edited in the
+// Website editor's Header & footer view (the old Website → Brand screen is gone).
 //
 // Why a stylesheet route: the CSP (§15) forbids inline <style> and style="", so the
 // page itself can't carry a colour the owner picked. site.css reads every accent use
 // from --accent and --on-accent, so overriding those two variables recolours buttons,
 // lines and the map tour (§7.11 "take it from the brand settings") with no other code.
 //
-// The colour is a CMS block (versioned, published, sent for approval like any other
-// website change), read from the content snapshot cmsLocals already loaded for this
+// The colour is a CMS block (versioned and published like any other website change;
+// there is no approval step any more), read from the content snapshot cmsLocals already loaded for this
 // request: the 30 s per-instance cache for visitors, the live database with drafts in
 // the editor's preview. A stored value that fails the §6.4 check (typed in somewhere
 // other than the Brand screen, or a rule tightened later) is never served; the site
@@ -38,6 +39,8 @@ const VERSIONED_CACHE = 'public, max-age=31536000, immutable';
 
 const router = Router();
 
+// No sign-in needed: every visitor's page links it. It reads no request input except
+// ?v= (compared, never echoed) and the CMS mode cmsLocals already decided.
 router.get('/brand.css', async (req, res) => {
   // cmsLocals put the right snapshot on the request (drafts only for signed-in staff
   // in preview or edit mode, services/cms.js cmsMode). The fallback covers a request

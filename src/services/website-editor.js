@@ -10,6 +10,20 @@
 //
 // Every registry page belongs to a view (registryCoverage() is [] in the tests) except
 // Emails, which Inquiries → Automatic emails edits.
+//
+// Callers: routes/admin/website.js (the page list on the left, ?page= and ?block=
+// links) and routes/api/admin/content.js (GET /content without a page, and the
+// "also on" line of a section). tests/api/website-editor.test.js runs siteCheck(),
+// registryCoverage() and adminHrefForBlock(), so the editor's list and the public
+// site's menus cannot drift apart; no route calls those three today.
+// Read-only: content_blocks and content_list_items (counts), pillars, projects and
+// business_profiles (addresses). It writes nothing.
+//
+// The per-pillar views are matched to registry pages by the pillar's key, which the
+// Data screen cannot change: the view of the pillar with key basic_needs edits the
+// registry page of our_work.basic_needs.meta.title ("Our work – Basic human needs" in
+// ourWork.js), whatever the pillar is called now. Only a pillar with no declarations
+// of its own (one added later on the Data screen) falls back to "Our work – <name>".
 
 import db from '../db.js';
 import { LIVE_PROJECT_SQL } from './project-state.js';
@@ -19,6 +33,7 @@ import { declarationFor, isDeclared, listNeedsContent } from './cms.js';
 const FIGURES = 'Figures from field data (used on many pages)';
 const FORM = 'Message form (used on many pages)';
 
+// The headings of the page list on the left, in order. A view's `group` names one.
 export const VIEW_GROUPS = Object.freeze([
   Object.freeze({ id: 'projects', label: 'Projects' }),
   Object.freeze({ id: 'pages', label: 'Pages' }),
@@ -34,6 +49,8 @@ export const VIEW_GROUPS = Object.freeze([
 // Our impact, Accountability, Reports and documents (R-DOCS), Get involved, Donate, Contact, University board, Privacy,
 // Accessibility, Header & footer), with the Our work pages after Our impact and the
 // words that are not on a page of their own at the end.
+// Header & footer uses /accessibility as its stand-in page: a short page, and the frame
+// gets &chrome=1 so only the header and footer are editable there.
 export const WEBSITE_VIEWS = Object.freeze(
   [
     { id: 'projects', label: 'Projects on the website', group: 'projects', kind: 'projects', registryPages: [] },
@@ -67,6 +84,17 @@ const PILLAR_SHARED = ['Our work (all three pages)', 'Project cards', FIGURES];
 
 const LIST_ITEM_KEY = /^(.+)\.(\d+)\.([a-z][a-z0-9_]*)$/;
 
+/**
+ * The registry page a pillar's own words are declared on, found by the pillar's key
+ * (fixed) rather than its name (editable on Data → Pillars), so renaming a pillar
+ * keeps its view's drafts, sections and Publish. A pillar with no declarations of its
+ * own falls back to "Our work – <name>".
+ * @param {{key: string, name: string}} pillar
+ */
+export function pillarRegistryPage(pillar) {
+  return REGISTRY_BY_KEY.get(`our_work.${pillar.key}.meta.title`)?.page ?? `${PILLAR_PREFIX}${pillar.name}`;
+}
+
 /** The registry page of a stored key (a list item's field follows its list). */
 function registryPageOf(key, storedPage) {
   const m = LIST_ITEM_KEY.exec(key);
@@ -74,9 +102,12 @@ function registryPageOf(key, storedPage) {
   return REGISTRY_BY_KEY.get(key)?.page ?? storedPage;
 }
 
+// The pillars in their public order, and one live project's and one published
+// business's address, so "A project's page" and "A business's page" can show a real
+// page in the frame. With none, those views fall back to kind 'words' (no frame).
 async function recordPaths() {
   const [pillars, project, business] = await Promise.all([
-    db('pillars').orderBy(['sort_order', 'id']).select('name', 'page_slug'),
+    db('pillars').orderBy(['sort_order', 'id']).select('key', 'name', 'page_slug'),
     // D8: a draft or a deleted project's page is not the one to preview.
     db('projects as p').where({ 'p.is_published': true }).whereRaw(LIVE_PROJECT_SQL).orderBy('p.id').first('p.slug'),
     db('business_profiles').where({ is_published: true }).orderBy('id').first('slug'),
@@ -99,7 +130,7 @@ export async function resolvedViews() {
         group: 'pages',
         kind: 'page',
         path: `/our-work/${p.page_slug}`,
-        registryPages: [`${PILLAR_PREFIX}${p.name}`, ...PILLAR_SHARED],
+        registryPages: [pillarRegistryPage(p), ...PILLAR_SHARED],
       }));
     }
     if (v.record) {
@@ -116,6 +147,8 @@ export async function resolvedViews() {
  * @returns {Promise<Map<string, number>>}
  */
 export async function changeCounts() {
+  // Two queries in parallel: every block with a pending draft, and every list item
+  // (all statuses; filtered in memory below).
   const [rows, items] = await Promise.all([
     db('content_blocks')
       .whereRaw('draft_version_id is not null and draft_version_id is distinct from published_version_id')
@@ -219,6 +252,8 @@ export function registryCoverage() {
  * @returns {Promise<{places: Map<string, string[]>, problems: string[]}>}
  */
 export async function siteCheck() {
+  // routes/public.js and siteNav.js are imported on demand: public.js imports a great
+  // deal, and this check runs only in the tests.
   const [{ FIXED_PUBLIC_PATHS }, { menuPlaces }, views, pillars] = await Promise.all([
     import('../routes/public.js'),
     import('../content/siteNav.js'),
@@ -226,6 +261,8 @@ export async function siteCheck() {
     db('pillars').pluck('page_slug'),
   ]);
   const live = new Set([...FIXED_PUBLIC_PATHS, ...pillars.map((sl) => `/our-work/${sl}`)]);
+  // The record views (project-page, business-page) show one example record, not a
+  // fixed address, so they are left out of the comparison.
   const pageViews = views.filter((v) => v.kind === 'page' && !v.id.endsWith('-page'));
   const editable = new Set(pageViews.map((v) => v.path));
   const places = menuPlaces();
