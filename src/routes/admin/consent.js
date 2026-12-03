@@ -2,8 +2,9 @@
 // People & consent list, its "Add a consent record" form and photo linking went
 // (brief 2.3.6: consents are recorded and picked on the review card and in Stories;
 // the old addresses answer 301); every consent shown on a card, a story row or an
-// entry links here. Admins and editors only (§4, consent.manage): the records name
-// community members and children, so viewers don't get even a read-only view.
+// entry links here. Admins only (consent.manage; editors had it too until the final
+// polish narrowed the Website editor role to the website, DECISIONS §113): the records
+// name community members and children, so viewers don't get even a read-only view.
 //
 // The rules (children need a guardian, a withdrawal's one-transaction cascade, what a
 // link does to a photo's public use) are in services/consent.js; this file is the

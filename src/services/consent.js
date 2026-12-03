@@ -175,9 +175,10 @@ export async function linkConsentsToReport(trx, user, reportId, ids) {
 }
 
 // =================================================================================
-// Admin: People & consent (§9.9). Admins and editors only (§4 "Consent records: view,
-// add, and record a withdrawal"); the routes check consent.manage, so these functions
-// trust their caller about who may see names.
+// Admin: People & consent (§9.9). Admins only today (consent.manage; §4 "Consent
+// records: view, add, and record a withdrawal" also named editors until DECISIONS §113
+// narrowed that role); the routes check consent.manage, so these functions trust their
+// caller about who may see names.
 // =================================================================================
 
 // One message for every "no such record" answer, so a bad id and a missing one look

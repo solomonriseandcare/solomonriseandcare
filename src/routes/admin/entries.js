@@ -10,8 +10,9 @@
 // before a destructive action. public/js/admin/entries.js only draws the location
 // mini-map.
 //
-// Viewers (entries.view) see every screen read-only; editors and admins
-// (entries.review) decide (§4 "Review field entries").
+// Viewers (entries.view) see every screen read-only; admins (entries.review) decide
+// (§4 "Review field entries"; Website editors lost review with the final polish,
+// DECISIONS §113, middleware/roles.js).
 //
 // Routes (all under /admin): GET /entries/:id (the page), GET /entries/:id/needs-changes
 // (301 to the page), GET and POST /entries/:id/reject and /withdraw, GET and POST

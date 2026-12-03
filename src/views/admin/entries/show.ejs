@@ -178,7 +178,9 @@
 </section>
 
 <%# Every photo, with who is in it, its review state, whether the website may use it
-    and, for consent.manage only, each person's consent (viewers see a count). -%>
+    and, for consent.manage only, each person's consent (viewers see a count). The
+    sentence for viewers still says "admins and editors"; since DECISIONS §113 only
+    admins hold consent.manage. -%>
 <section class="admin-section panel" id="photos" aria-labelledby="entry-photos-title">
   <h2 id="entry-photos-title">Photos (<%= entry.photos.length %>)</h2>
   <% if (!entry.photos.length) { %>

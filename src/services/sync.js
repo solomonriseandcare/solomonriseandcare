@@ -33,9 +33,10 @@
 // (LIVE_PROJECT_SQL, D8).
 //
 // Nothing a phone sends reaches the public site by itself: every post and revision
-// lands as pending_review and every photo as review_status 'pending', and only an
-// editor's decision in Projects → To review (services/review.js, services/reports.js)
-// makes them count.
+// lands as pending_review and every photo as review_status 'pending', and only a
+// reviewer's decision (an admin, entries.review) in Projects → To review
+// (services/review.js, services/reports.js) makes them count. "Editor" in the older
+// comments below means that reviewer.
 //
 // Tables written: field_reports (one row per post), field_report_checkins (which
 // check-ins a post covers), field_metric_values (its numbers), field_report_revisions
