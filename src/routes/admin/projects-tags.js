@@ -3,7 +3,8 @@
 // offered on projects, off the website or the public results, past entries keep their
 // numbers) and deletes an unused one; "Bring back" undoes a retirement. Each indicator
 // has an On website switch (the existing is_public + approval rules) and an edit page
-// (Rename: name, counted in, what it means, how we avoid counting twice, how entries add up). Replaces Numbers we
+// (Rename: name, counted in, what it means, how we avoid counting twice, how entries add up,
+// over what time). Replaces Numbers we
 // count and Project tags (brief 2.13; their old addresses answer 301).
 //
 // Routes (under /admin) and who may use them (middleware/roles.js; all admins today):
@@ -32,6 +33,8 @@ import { HttpError } from '../../middleware/errors.js';
 import { createTag, listTags, removeTag, renameTag, restoreTag } from '../../services/projectTags.js';
 import {
   AGGREGATION_WORDS,
+  countingChoices,
+  PERIOD_LABELS,
   createIndicator,
   getIndicator,
   listIndicators,
@@ -74,6 +77,7 @@ router.get('/projects/tags', canView, async (req, res) => {
     canEditTags: can(req.user, 'projects.edit'),
     canEditIndicators: can(req.user, 'metrics.edit'),
     canApprove: can(req.user, 'metrics.approve'),
+    countingStyles: countingChoices(),
   });
 });
 
@@ -136,7 +140,8 @@ router.post('/projects/tags/:tagId/restore', canEdit, (req, res) =>
 // ---------------------------------------------------------------------------------
 // Indicators
 
-// POST + New indicator (metrics.edit): a name and what it is counted in. A removed
+// POST + New indicator (metrics.edit): a name, what it is counted in and how it counts
+// (running total or active right now). A removed
 // namesake is brought back and an existing one reused; a new one starts off the website
 // until someone writes what it means and switches it on.
 router.post('/projects/indicators', canEditIndicators, (req, res) =>
@@ -144,7 +149,7 @@ router.post('/projects/indicators', canEditIndicators, (req, res) =>
     req,
     res,
     async () => {
-      const out = await createIndicator({ label: req.body?.label, unit: req.body?.unit }, { req });
+      const out = await createIndicator({ label: req.body?.label, unit: req.body?.unit, counting: req.body?.counting }, { req });
       return out.restored ? 'That indicator had been removed; it is back.' : out.reused ? 'An indicator with that name already exists.' : 'Indicator added. Say what it means (Rename) before putting it on the website.';
     },
     INDICATORS_HREF,
@@ -153,7 +158,8 @@ router.post('/projects/indicators', canEditIndicators, (req, res) =>
 
 /**
  * An indicator's edit page (catalog/indicator.ejs): its name, unit, what it means, how
- * double counting is avoided and how entries add up (sum, latest, max). getIndicator
+ * double counting is avoided, how entries add up (sum, latest, max) and over what time
+ * (month, quarter, year, all time). getIndicator
  * answers 404 for an unknown id. expectedUpdatedAt is the optimistic lock token.
  */
 async function renderIndicator(req, res, id, { values = null, errors = {}, status = 200 } = {}) {
@@ -169,10 +175,12 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
       definitionText: indicator.definitionText,
       dedupeRuleText: indicator.dedupeRuleText ?? '',
       aggregation: indicator.aggregation,
+      period: indicator.period,
       expectedUpdatedAt: indicator.updatedAt?.toISOString?.() ?? '',
     },
     errors,
     aggregations: Object.entries(AGGREGATION_WORDS).map(([key, label]) => ({ key, label })),
+    periods: Object.entries(PERIOD_LABELS).map(([key, label]) => ({ key, label })),
     canEdit: can(req.user, 'metrics.edit'),
   });
 }
@@ -190,6 +198,7 @@ router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
     definitionText: req.body?.definitionText ?? '',
     dedupeRuleText: req.body?.dedupeRuleText,
     aggregation: req.body?.aggregation,
+    period: req.body?.period,
     expectedUpdatedAt: req.body?.expectedUpdatedAt,
   };
   try {

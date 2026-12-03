@@ -421,12 +421,13 @@ describe('the final polish documents', () => {
   // changes, §150 Julian's approval of the open calls, §151 the field app's name, §152
   // Reports and documents as a section of Accountability, §153 example projects without
   // their label, §154 Our impact's pages of 12, §155 its count line saying the page and
-  // never a number of projects, §156 each check-in's own indicators, Julian 2026-12-03):
+  // never a number of projects, §156 each check-in's own indicators, §157 how a new
+  // indicator counts, Julian 2026-12-03):
   // one run, in order, no gap.
-  test('DECISIONS runs from §101 to §156 without a gap', () => {
+  test('DECISIONS runs from §101 to §157 without a gap', () => {
     const numbers = [...decisions.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
     const polish = numbers.filter((n) => n >= 101);
-    assert.deepEqual(polish, Array.from({ length: 56 }, (_, i) => 101 + i));
+    assert.deepEqual(polish, Array.from({ length: 57 }, (_, i) => 101 + i));
   });
 
   test('R16: the Admin guide says how bounces, complaints and unsubscribe replies are handled', () => {

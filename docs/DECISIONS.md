@@ -8410,3 +8410,23 @@ project's" to "the project's numbers this check-in asks for".
   plus the ones the entry already covers for a Fix. A post for no check-in, or for one without
   a list, needs every required indicator of the project, as before. Example projects whose
   older plans gave a check-in numbers of its own now ask for just those on that check-in.
+
+## 157. A new indicator says how it counts; the time range is on its page (Julian, 2026-12-03)
+
+Julian asked on 2026-12-03: "when creating the new indicator they should be able to indicate
+running total or active right now. shouldn't have to go into data to do that". Code only: no
+migration and no schema change (`metric_definitions.aggregation` and `period` already exist).
+
+- **How it counts**, on both New indicator forms (Tags & indicators **+ New indicator**, and a
+  project's **+ Add a new indicator** rows, field `newIndCount-n`), is one of two presets
+  (`services/metrics.js` `COUNTING_STYLES`):
+  - **Running total** (the default, and what every new indicator was before): add up every
+    approved entry, all time (`sum`, `all_time`). Workers report what is new on each visit.
+  - **Active right now**: each project's latest entry, the projects added together
+    (`latest`, `all_time`). Workers report the current count on each visit.
+  A name that already exists gives back that indicator with its own counting unchanged, as
+  before. Callers that send no choice (the loaders, older tests) get Running total.
+- **Over what time** (month, quarter, year, all time) is now on the indicator's own page,
+  next to How entries add up, so nobody needs Data → Tables for it. Like the other counting
+  settings, changing it takes the indicator off the website until it is switched on again;
+  a caller that doesn't send it keeps the saved period.

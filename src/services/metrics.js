@@ -530,6 +530,38 @@ export async function restoreMetricText(id, versionId, opts = {}) {
 export const AGGREGATION_WORDS = Object.freeze({ sum: 'Add up every entry', latest: 'Use the latest entry', max: 'Use the highest entry' });
 
 /**
+ * The two ways a new indicator can count, chosen when it is made (Julian 2026-12-03:
+ * "when creating the new indicator they should be able to indicate running total or
+ * active right now"). Each is a preset of aggregation and period; the indicator's page
+ * can still change either later (how entries add up, over what time).
+ *   running_total  every approved entry added up, all time: workers report what is new
+ *                  each visit ("people served").
+ *   active_now     each project's latest entry, the projects added together: workers
+ *                  report the current count each visit ("wash stations working").
+ */
+export const COUNTING_STYLES = Object.freeze({
+  running_total: Object.freeze({
+    aggregation: 'sum',
+    period: 'all_time',
+    label: 'Running total',
+    help: 'Every entry is added up, all time. Workers report what is new on each visit, for example people served.',
+  }),
+  active_now: Object.freeze({
+    aggregation: 'latest',
+    period: 'all_time',
+    label: 'Active right now',
+    help: 'Each project’s latest entry, added together. Workers report the current count on each visit, for example wash stations working.',
+  }),
+});
+export const DEFAULT_COUNTING_STYLE = 'running_total';
+/** The "How it counts" choices for the New indicator forms, default first. */
+export const countingChoices = () => Object.entries(COUNTING_STYLES).map(([key, s]) => ({ key, label: s.label, help: s.help }));
+const countingStyle = z.preprocess(
+  (v) => (v == null || v === '' ? DEFAULT_COUNTING_STYLE : v),
+  z.enum(Object.keys(COUNTING_STYLES), { error: 'Choose how it counts: running total or active right now.' }),
+);
+
+/**
  * Where an indicator is used: five counts, run in parallel on the caller's connection
  * (pass the transaction when the answer decides a delete). inUse is true if any is
  * above zero, and decides Remove = retire (in use) or delete (unused).
@@ -593,21 +625,25 @@ export async function getIndicator(id) {
 const newIndicatorSchema = z.object({
   label: z.string({ error: 'Give the indicator a name.' }).trim().min(1, 'Give the indicator a name.').max(80, 'Use at most 80 characters.'),
   unit: z.string({ error: 'Say what it is counted in, for example “people”.' }).trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
+  counting: countingStyle,
 });
 
 /**
- * "+ New indicator" (Tags & indicators) and "+ Add a new indicator" (a project's What
- * workers report): a name and what it is counted in. Every other setting takes a
- * plain default (added up, all time, no pillar, not public); a percent or hours unit
+ * "+ New indicator"" (Tags & indicators) and "+ Add a new indicator" (a project's What
+ * workers report): a name, what it is counted in and how it counts (COUNTING_STYLES:
+ * running total or active right now; running total when not given). Every other
+ * setting takes a plain default (no pillar, not public); a percent or hours unit
  * allows decimals. A name an indicator already has (any case) gives that one back,
- * brought back if it was removed, instead of a duplicate. Admins only (metrics.edit).
- * @param {{label: string, unit: string}} input
+ * brought back if it was removed, instead of a duplicate, keeping its own counting.
+ * Admins only (metrics.edit).
+ * @param {{label: string, unit: string, counting?: keyof COUNTING_STYLES}} input
  * @param {{trx?: import('knex').Knex.Transaction, user?: object, req?: object}} [opts]
  * @returns {Promise<{id: number, key: string, reused: boolean, restored: boolean}>}
  */
 export async function createIndicator(input, opts = {}) {
   const user = actorOf(opts);
-  const { label, unit } = newIndicatorSchema.parse(input ?? {});
+  const { label, unit, counting } = newIndicatorSchema.parse(input ?? {});
+  const { aggregation, period } = COUNTING_STYLES[counting];
   // `run` works on the caller's transaction when given one (a project save that creates
   // an indicator on the way), so the new indicator and the project change commit or
   // roll back together.
@@ -636,13 +672,13 @@ export async function createIndicator(input, opts = {}) {
     const decimal = /^\s*(percent|%)\s*$/i.test(unit) || /hour/i.test(unit);
     const key = await keyFor(trx, label);
     const [row] = await trx('metric_definitions')
-      .insert({ key, unit, value_type: decimal ? 'decimal' : 'integer', currency: null, aggregation: 'sum', period: 'all_time', pillar_id: null, is_public: false, public_order: 0 })
+      .insert({ key, unit, value_type: decimal ? 'decimal' : 'integer', currency: null, aggregation, period, pillar_id: null, is_public: false, public_order: 0 })
       .returning('*');
     await saveDraft('metric_definition', row.id, { label, definitionText: '', dedupeRuleText: null }, { trx, user, changeNote: 'First version' });
     await publish('metric_definition', row.id, { trx, user });
     await audit(
       auditRequest(opts.req, user),
-      { action: 'metric.create', entityType: 'metric_definition', entityId: row.id, after: { key, label, unit, valueType: row.value_type, aggregation: 'sum', period: 'all_time' } },
+      { action: 'metric.create', entityType: 'metric_definition', entityId: row.id, after: { key, label, unit, valueType: row.value_type, aggregation, period } },
       trx,
     );
     return { id: row.id, key, reused: false, restored: false };
@@ -660,6 +696,9 @@ const indicatorEditSchema = z.object({
     .preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(2000, 'Use at most 2000 characters.').nullable())
     .optional(),
   aggregation: z.enum(Object.keys(AGGREGATION_WORDS), { error: 'Choose how entries add up.' }),
+  // Over what time. Left out (undefined) keeps the saved period, so a caller that
+  // doesn't show the choice can't change it.
+  period: z.enum(Object.keys(PERIOD_LABELS), { error: 'Choose over what time it counts.' }).optional(),
 });
 
 /**
@@ -667,7 +706,7 @@ const indicatorEditSchema = z.object({
  * we avoid counting twice and how entries add up. The text is saved and published at
  * once (the field app shows the name); an approved indicator's new text must still be
  * SRCA's own (approval rule). The seed's six indicators start with a "Needs SRCA
- * definition" counting rule, which this page is the only place to replace (FA-2). A counting change (unit, how entries add up) clears the approval, as
+ * definition" counting rule, which this page is the only place to replace (FA-2). A counting change (unit, how entries add up, over what time) clears the approval, as
  * updateMetricSettings does, so the number leaves the website until switched on again.
  * @returns {Promise<{changed: string[], approvalCleared: boolean}>}
  */
@@ -699,7 +738,7 @@ export async function updateIndicator(id, input, opts = {}) {
       await publish('metric_definition', metricId, { trx, user });
       changed.push('text');
     }
-    const next = { unit: f.unit, aggregation: f.aggregation };
+    const next = { unit: f.unit, aggregation: f.aggregation, ...(f.period ? { period: f.period } : {}) };
     const settings = Object.keys(next).filter((k) => row[k] !== next[k]);
     let approvalCleared = false;
     if (settings.length) {

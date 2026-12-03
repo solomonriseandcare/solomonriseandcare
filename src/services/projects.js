@@ -868,6 +868,8 @@ export const projectPageSchema = z
         z.object({
           label: z.string().trim().min(1, 'Give the new indicator a name.').max(80, 'Use at most 80 characters for the name.'),
           unit: z.string().trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
+          // How it counts (services/metrics.js COUNTING_STYLES); createIndicator checks the value.
+          counting: z.string().trim().max(40).optional(),
           required: flag.default(false),
         }),
       )
@@ -949,7 +951,7 @@ export const projectPageSchema = z
 /**
  * The page's flat urlencoded body → projectPageSchema input. Checkbox groups (tag,
  * team, ind, req) arrive as a string or an array; new indicators come in numbered
- * rows (newIndLabel-1, newIndUnit-1, newIndReq-1 …) so a row's three fields stay
+ * rows (newIndLabel-1, newIndUnit-1, newIndCount-1, newIndReq-1 …) so a row's fields stay
  * together whatever the browser sends.
  */
 export function parseProjectPageForm(body = {}) {
@@ -959,7 +961,7 @@ export function parseProjectPageForm(body = {}) {
     const label = trimmed(b[`newIndLabel-${i}`]) ?? '';
     const unit = trimmed(b[`newIndUnit-${i}`]) ?? '';
     if (!label && !unit) continue;
-    newIndicators.push({ label, unit, required: b[`newIndReq-${i}`] === '1' });
+    newIndicators.push({ label, unit, counting: trimmed(b[`newIndCount-${i}`]) ?? '', required: b[`newIndReq-${i}`] === '1' });
   }
   const seenTags = new Set();
   const newTags = [];
@@ -1672,7 +1674,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     const indicatorIds = [...data.indicatorIds];
     const requiredIds = new Set(data.requiredIds);
     for (const n of data.newIndicators) {
-      const out = await createIndicator({ label: n.label, unit: n.unit }, { trx, user, req: opts.req });
+      const out = await createIndicator({ label: n.label, unit: n.unit, counting: n.counting }, { trx, user, req: opts.req });
       const mid = Number(out.id);
       if (!indicatorIds.includes(mid)) indicatorIds.push(mid);
       if (n.required) requiredIds.add(mid);

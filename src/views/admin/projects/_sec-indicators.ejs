@@ -4,11 +4,12 @@
   switch; "+ Add a new indicator" (name and unit, admins only) saves it to the
   database for every project. This is what the field app's Entry form asks for
   (project_indicators). Ticked indicators are saved in the order shown.
-  Locals: page, values, errors, ro.
+  Locals: page, values, errors, ro, countingStyles (How it counts: running total or
+  active right now, services/metrics.js countingChoices).
   Included by show.ejs inside the project form. Each row posts ind=<metric id> when used
   and req=<metric id> when Required; the hidden indicatorsSent=1 in show.ejs makes "none
   ticked" mean none. page.can.newIndicator is metrics.edit. New indicators come in
-  numbered rows (newIndLabel-n, newIndUnit-n, newIndReq-n) read by
+  numbered rows (newIndLabel-n, newIndUnit-n, newIndCount-n, newIndReq-n) read by
   services/projects.js parseProjectPageForm, at most 10. Retired indicators are not
   listed (§70); a project that used one keeps its past numbers.
   The Required switch is disabled by project-page.js while its row is unticked.
@@ -16,7 +17,7 @@
   const e = (k) => errors[k];
   const used = new Set(values.indicatorIds.map(String));
   const req = new Set(values.requiredIds.map(String));
-  const newRows = values.newIndicators?.length ? values.newIndicators : [{ label: '', unit: '', required: false }];
+  const newRows = values.newIndicators?.length ? values.newIndicators : [{ label: '', unit: '', counting: '', required: false }];
 %>
 <section class="card proj-sec" id="indicators" aria-labelledby="indicators-h">
   <h2 class="proj-sec__title" id="indicators-h" tabindex="-1">What workers report</h2>
@@ -51,6 +52,12 @@
           <label class="field__label" for="newIndUnit-<%= k %>">Counted in</label>
           <input class="control" id="newIndUnit-<%= k %>" name="newIndUnit-<%= k %>" type="text" maxlength="40" placeholder="trees" value="<%= row.unit %>">
         </div>
+        <div class="field">
+          <label class="field__label" for="newIndCount-<%= k %>">How it counts</label>
+          <select class="control" id="newIndCount-<%= k %>" name="newIndCount-<%= k %>">
+            <% countingStyles.forEach((c, i) => { %><option value="<%= c.key %>"<%= (row.counting ? row.counting === c.key : i === 0) ? ' selected' : '' %>><%= c.label %></option><% }) %>
+          </select>
+        </div>
         <span class="switch-row">
           <input class="switch" type="checkbox" role="switch" id="newIndReq-<%= k %>" name="newIndReq-<%= k %>" value="1"<%= row.required ? ' checked' : '' %>>
           <label for="newIndReq-<%= k %>">Required</label>
@@ -58,7 +65,7 @@
       </div>
       <% }) %>
     </div>
-    <p class="field__help">Saved for every project, and offered on new ones. It is added when you save.</p>
+    <p class="field__help">Saved for every project, and offered on new ones. It is added when you save. <b>Running total</b>: every entry is added up (workers report what is new, for example people served). <b>Active right now</b>: each project’s latest entry (workers report the current count, for example wash stations working).</p>
     <p><button type="button" class="button button--small" data-add-ind-row hidden>Add another</button></p>
     <% if (e('newIndicators')) { %><p class="field__error"><%= e('newIndicators') %></p><% } %>
   </details>

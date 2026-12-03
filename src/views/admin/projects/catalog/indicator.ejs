@@ -1,8 +1,9 @@
 <%#
   One indicator (Tags & indicators → Rename): its name, what it is counted in, what it
-  means, how we avoid counting twice (optional) and how entries add up (overnight decision). A counting change takes it off
+  means, how we avoid counting twice (optional), how entries add up (overnight decision)
+  and over what time (period). A counting change takes it off
   the website until it is switched on again. Read-only without metrics.edit.
-  Locals: indicator (services/metrics.js getIndicator), values, errors, aggregations,
+  Locals: indicator (services/metrics.js getIndicator), values, errors, aggregations, periods,
   canEdit.
   Drawn by routes/admin/projects-tags.js for GET /admin/projects/indicators/:id
   (projects.view) and after a refused POST (metrics.edit). expectedUpdatedAt is the
@@ -57,7 +58,15 @@
     <% } %>
     <% if (err('aggregation')) { %><p class="field__error"><%= err('aggregation') %></p><% } %>
   </fieldset>
-  <% if (indicator.isApproved) { %><p class="notice">Changing what it is counted in or how entries add up takes it off the website until it is switched on again.</p><% } %>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Over what time</legend>
+    <span class="field__help">What the website shows: everything so far, or only the most recent month, quarter or year that has entries.</span>
+    <% for (const p of periods) { %>
+    <span class="rev-choice"><input type="radio" id="ind-period-<%= p.key %>" name="period" value="<%= p.key %>"<%= values.period === p.key ? ' checked' : '' %>><label for="ind-period-<%= p.key %>"><%= p.label %></label></span>
+    <% } %>
+    <% if (err('period')) { %><p class="field__error"><%= err('period') %></p><% } %>
+  </fieldset>
+  <% if (indicator.isApproved) { %><p class="notice">Changing what it is counted in, how entries add up or over what time takes it off the website until it is switched on again.</p><% } %>
   <p><button type="submit" class="button button--primary">Save</button> <a class="button" href="/admin/projects/tags#indicators">Cancel</a></p>
 </form>
 <% } else { %>
@@ -66,5 +75,6 @@
   <dt>What it means</dt><dd><%= indicator.definitionText || 'Not written yet.' %></dd>
   <dt>How we avoid counting twice</dt><dd><%= indicator.dedupeRuleText || 'None.' %></dd>
   <dt>How entries add up</dt><dd><%= indicator.aggregationWords %></dd>
+  <dt>Over what time</dt><dd><%= indicator.periodLabel %></dd>
 </dl>
 <% } %>
