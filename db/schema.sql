@@ -578,8 +578,13 @@ create table metric_definitions (
   approval_requested_at  timestamptz,
   approval_note          text check (char_length(approval_note) <= 1000),
   retired_at             timestamptz,  -- Added: Remove = retire when in use (brief 2.3.7)
+  -- Added (DECISIONS §158): field workers may send a minus number for it ("Removed /
+  -- lost"). Only for an indicator that is added up: a minus "latest" or "highest" value
+  -- would become the figure itself.
+  allows_removals        boolean not null default false,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz(3) not null default now(),
+  constraint metric_definitions_removals_only_when_added_up check (not allows_removals or aggregation = 'sum'),
   constraint metric_definitions_currency_only_for_currency check ((value_type = 'currency') = (currency is not null)),
   constraint metric_definitions_approval_has_time check (approved_by is null or approved_at is not null)
 );
@@ -756,7 +761,10 @@ create index ix_checkins_due_date on checkins (due_date);
 create table field_reports (
   id                  uuid primary key default gen_random_uuid(),  -- made on the phone (§10.6); the default serves staff-created rows
   project_id          bigint not null references projects (id),
-  entry_type          text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story', 'photos')),
+  -- 'adjustment' (DECISIONS §158): an admin's plus or minus correction to one indicator
+  -- on one project, with the reason in note; it has exactly one number and no GPS,
+  -- check-ins or photos (field_metric_values_sign_rules below).
+  entry_type          text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story', 'photos', 'adjustment')),
   submitted_by        bigint not null references users (id),
   device_created_at   timestamptz not null,
   received_at         timestamptz not null default now(),
@@ -855,6 +863,39 @@ create table field_metric_values (
   primary key (report_id, metric_definition_id)
 );
 create index ix_field_metric_values_metric on field_metric_values (metric_definition_id);
+
+-- Added (DECISIONS §158): who may hold a number below 0, enforced here as well as in the
+-- routes. A minus number belongs to an adjustment (any indicator that is added up and not
+-- a percentage) or to an entry for an indicator with allows_removals. An adjustment holds
+-- exactly one number, and it is never 0. Percent: the same unit test as v_public_metrics.
+create function field_metric_values_sign_rules() returns trigger
+  language plpgsql as $$
+declare
+  v_type text;
+  m      record;
+begin
+  select entry_type into v_type from field_reports where id = new.report_id;
+  select aggregation, allows_removals, lower(btrim(unit)) in ('percent', '%') as is_percent
+    into m from metric_definitions where id = new.metric_definition_id;
+  if v_type = 'adjustment' then
+    if new.value = 0 then
+      raise exception 'An adjustment cannot be 0.' using errcode = '23514', constraint = 'field_metric_values_sign_rules';
+    end if;
+    if m.aggregation <> 'sum' or m.is_percent then
+      raise exception 'Adjustments only work for indicators that are added up.' using errcode = '23514', constraint = 'field_metric_values_sign_rules';
+    end if;
+    if exists (select 1 from field_metric_values
+                where report_id = new.report_id and metric_definition_id <> new.metric_definition_id) then
+      raise exception 'An adjustment holds one number.' using errcode = '23514', constraint = 'field_metric_values_sign_rules';
+    end if;
+  elsif new.value < 0 and not (m.allows_removals and m.aggregation = 'sum' and not m.is_percent) then
+    raise exception 'Numbers cannot be below 0 for this indicator.' using errcode = '23514', constraint = 'field_metric_values_sign_rules';
+  end if;
+  return new;
+end;
+$$;
+create trigger field_metric_values_sign_rules before insert or update on field_metric_values
+  for each row execute function field_metric_values_sign_rules();
 
 -- Every edit to an entry, from the phone ("Fix and resend") or the admin, so two
 -- people editing before a sync never lose work silently (§9.7, §11.2).
