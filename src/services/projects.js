@@ -1810,6 +1810,15 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     // them for starts with one Monthly update from its start.
     let checkinsOut = null;
     let checkinsGenerated = 0;
+    // Add project (a new project or a draft added) says how many check-ins it wrote. The
+    // rows' own saves (createProjectRule / updateProjectRule) already write the upcoming
+    // days of a live Active project, and the backfill below only the past ones, so the
+    // number is the project's check-ins after minus before, not the backfill's rowCount.
+    const countCheckins = async () =>
+      Number(
+        (await trx('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').where('r.project_id', id).count({ n: '*' }).first())?.n ?? 0,
+      );
+    const checkinsBefore = isNew || addingDraft ? await countCheckins() : 0;
     if (data.checkinsSent || isNew) {
       const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
       // A new project, or a planned one starting now, writes its plan's past days below
@@ -1829,7 +1838,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     if (isNew || addingDraft) {
       // Drafts get no check-ins (generateForProject skips them); Add project writes the
       // plan's past and upcoming days (R19).
-      checkinsGenerated = await generateForProject(id, { trx, backfill: true });
+      await generateForProject(id, { trx, backfill: true });
+      checkinsGenerated = (await countCheckins()) - checkinsBefore;
     } else if (after.start_date !== before.start_date || after.end_date !== before.end_date || after.status !== before.status) {
       await rescheduleProject(trx, id, { backfill: before.status === 'planned' && after.status === 'active' });
     }
