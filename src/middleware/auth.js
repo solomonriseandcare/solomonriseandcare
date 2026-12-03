@@ -18,9 +18,12 @@
 // settings (require_mfa_for_field, cached), and users.last_seen_at is written at most
 // every 5 minutes (touchLastSeen).
 //
-// The session holds only ids and timestamps: userId (kept at the top level of `sess`
-// so "sign out everywhere" can delete a user's rows by an indexed lookup, §5.2) and
-// mfaAt (when MFA was last passed). Roles and status are read from the database on
+// For identity the session holds only ids and timestamps: userId (kept at the top level
+// of `sess` so "sign out everywhere" can delete a user's rows by an indexed lookup,
+// §5.2), signedInAt and mfaAt (when MFA was last passed). The rest of a session is
+// housekeeping: the CSRF token, a flash message, a sign-in in progress (`pending`), a
+// code app being set up or moved, a refused form's answers, and when "Last active" was
+// last written (`seen`). Roles and status are read from the database on
 // every request rather than cached in the session, so disabling someone or removing a
 // role takes effect on their very next click, not when their session happens to end.
 
