@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { ACTIVE_NAMES, INFLATE_BUDGET, checkPublicPdf } from '../../src/services/pdf-safety.js';
+import { ACTIVE_NAMES, INFLATE_BUDGET, MAX_STREAMS, checkPublicPdf } from '../../src/services/pdf-safety.js';
 import { activePdfs, buildPdf, cleanPdf, encryptedPdf, inflatingPdf, inflatingPdfStreamed } from '../helpers/pdf-fixtures.js';
 
 const refusedWith = (code) => (e) => e.status === 422 && e.code === code && e.details?.field === 'file' && typeof e.message === 'string' && e.message.length > 20;
@@ -69,6 +69,18 @@ test('a zip bomb stops at the budget, with bounded memory', async () => {
 test('pictures are not inflated (a photo-heavy report stays inside the budget)', () => {
   const photo = buildPdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>', { dict: '/Type /XObject /Subtype /Image /Width 10 /Height 10 /Filter /FlateDecode', stream: zlib.deflateSync(Buffer.alloc(4 * 1024 * 1024)) }]);
   assert.doesNotThrow(() => checkPublicPdf(photo, { budget: 1024 * 1024 }));
+});
+
+test('a file of many tiny streams is checked quickly, and too many are refused', () => {
+  const tiny = Buffer.from('<< >>\nstream\nx\nendstream\n'.repeat(19_000), 'latin1');
+  const many = Buffer.concat([Buffer.from('%PDF-1.7\n'), tiny]);
+  let t = Date.now();
+  assert.doesNotThrow(() => checkPublicPdf(many));
+  assert.ok(Date.now() - t < 3000, `took ${Date.now() - t} ms`);
+  const tooMany = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.from('<< >>\nstream\nx\nendstream\n'.repeat(MAX_STREAMS + 1), 'latin1')]);
+  t = Date.now();
+  assert.throws(() => checkPublicPdf(tooMany), refusedWith('pdf_unreadable'));
+  assert.ok(Date.now() - t < 3000);
 });
 
 test('not a PDF at all is unreadable', () => {

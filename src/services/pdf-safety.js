@@ -11,9 +11,10 @@
 //     after decoding #xx escapes (/J#61vaScript is /JavaScript), in the raw bytes and in
 //     every /FlateDecode stream, so a name hidden in an object stream is found too.
 //     /OpenAction and /URI alone are ordinary (open at page 1, a web link) and pass.
-//   - pdf_unreadable: an object stream (/Type /ObjStm) that cannot be decoded, or more
+//   - pdf_unreadable: an object stream (/Type /ObjStm) that cannot be decoded, more
 //     inflated data than INFLATE_BUDGET (a "zip bomb" is stopped there; memory stays
-//     bounded because zlib is given maxOutputLength).
+//     bounded because zlib is given maxOutputLength), or more than MAX_STREAMS streams
+//     (the time a check takes stays bounded too).
 // What is noted but saved: an untagged PDF (no /StructTreeRoot and no /MarkInfo with
 // /Marked true): screen readers read it poorly, so the admin is told to prefer a PDF
 // exported with tags from Word or Google Docs.
@@ -30,6 +31,9 @@ const ACTIVE = new Set(ACTIVE_NAMES);
 
 /** The most inflated bytes one check may produce, over all streams together. */
 export const INFLATE_BUDGET = 48 * 1024 * 1024;
+/** The most streams one file may hold (a long Word report has a few hundred). */
+export const MAX_STREAMS = 20_000;
+const DICT_WINDOW = 2048;
 
 export const PDF_MESSAGES = Object.freeze({
   pdf_encrypted:
@@ -93,9 +97,11 @@ function* streamsIn(buf) {
     else if (buf[start - 1] !== 0x0d) continue; // the keyword must end its line
     const end = buf.indexOf('endstream', start, 'latin1');
     if (end < 0) return;
-    const objAt = buf.lastIndexOf('obj', at, 'latin1');
-    const dictFrom = objAt >= 0 && at - objAt < 64 * 1024 ? objAt + 3 : Math.max(0, at - 4096);
-    const dict = buf.toString('latin1', dictFrom, at);
+    // The dictionary sits just before the keyword; look back a bounded distance only, so
+    // a file of many tiny streams can't make each search scan the whole file.
+    const windowFrom = Math.max(0, at - DICT_WINDOW);
+    const objAt = buf.subarray(windowFrom, at).lastIndexOf('obj', undefined, 'latin1');
+    const dict = buf.toString('latin1', objAt >= 0 ? windowFrom + objAt + 3 : windowFrom, at);
     let stop = end;
     if (buf[stop - 1] === 0x0a) stop -= 1;
     if (buf[stop - 1] === 0x0d) stop -= 1;
@@ -122,7 +128,9 @@ export function checkPublicPdf(buf, { budget = INFLATE_BUDGET } = {}) {
 
   const texts = [raw];
   let left = budget;
+  let streams = 0;
   for (const { dict, data } of streamsIn(buf)) {
+    if (++streams > MAX_STREAMS) throw refuse('pdf_unreadable');
     const filters = filtersOf(dict);
     const isObjStm = dictHasName(dict, 'ObjStm');
     // Pictures hold pixels, not objects: skipping them keeps a photo-heavy report
