@@ -126,13 +126,17 @@ async function inviteFor(user) {
 
 /**
  * Date formatters in the staff time zone (§9.13): `dateTime` for "Dec 2, 2026, 10:42 AM"
- * style instants and `date` for "December 2, 2026". Both answer null for a missing date.
+ * style instants, `date` for "December 2, 2026", and `until` for "December 9, 2026 at
+ * 4:42 PM Solomon Islands Time": an invite link's end, which comes to the second (7 days
+ * after it was made) and is read by an invitee who may live in another zone. All three
+ * answer null for a missing date.
  */
 async function formatter() {
   const timeZone = await getSetting('staff_time_zone');
   const dateTime = dateTimeFormat(timeZone);
   const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone });
-  return { dateTime: (d) => (d ? dateTime.format(d) : null), date: (d) => (d ? date.format(d) : null) };
+  const until = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'long' });
+  return { dateTime: (d) => (d ? dateTime.format(d) : null), date: (d) => (d ? date.format(d) : null), until: (d) => (d ? until.format(d) : null) };
 }
 
 /**
@@ -171,7 +175,7 @@ async function emailInvite(req, invite, { email, roleKeys }) {
       inviter: req.user.displayName || req.user.email,
       roles: roleNames(roleKeys),
       link: invite.url,
-      expires: fmt.date(invite.expiresAt),
+      expires: fmt.until(invite.expiresAt),
     },
     related: { type: 'invite', id: invite.inviteId },
   });
@@ -452,7 +456,7 @@ async function personPanel(req, person, { timeZone, fmt } = {}) {
   let inviteText = null;
   if (person.status === 'invited') {
     if (!invite) inviteText = 'No invite link';
-    else if (invite.open) inviteText = `Invited as ${roleText(invite.roles)} · link works until ${fmt.date(invite.expiresAt)}`;
+    else if (invite.open) inviteText = `Invited as ${roleText(invite.roles)} · link works until ${fmt.until(invite.expiresAt)}`;
     else inviteText = 'Link expired or withdrawn';
   }
   const e = person.entries;

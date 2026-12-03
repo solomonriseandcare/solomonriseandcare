@@ -7,6 +7,10 @@
 //      zone srca_today() reads, not only STAFF_TZ (services/public-safe.js storyWindow).
 //   3. A staff correction of an entry cannot move its visit date past today on the
 //      staff clock (services/reports.js staffEdit, views/admin/entries/edit.ejs).
+//   4. The staff invite email and the Team list say until what time (and in which zone)
+//      the link works, not only the day: it expires to the second, 7 days after it was
+//      made (routes/admin/team.js formatter().until; Activity's record of the invite,
+//      views/admin/activity/_detail.ejs).
 //
 // Pure field modules are imported straight into Node, as tests/api/field-client.test.js
 // does; they touch no DOM. The rest runs on this file's own database (createTestApp),
@@ -24,6 +28,7 @@ const { request, db } = await createTestApp({ env: { STAFF_TZ: 'Pacific/Guadalca
 const { default: config } = await import('../../src/config.js');
 const { setSetting } = await import('../../src/services/settings.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const email = await import('../../src/services/email.js');
 
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -204,5 +209,43 @@ describe('staff correction: the visit date is bounded by today on the staff cloc
     await form(admin, `/admin/entries/${sent.id}/edit`, { expectedVersion: 1, visitDate: tomorrow, note: 'Note corrected' }).expect(303);
     const row = await db('field_reports').where({ id: sent.id }).first('visit_date', 'note', 'version');
     assert.deepEqual(row, { visit_date: tomorrow, note: 'Note corrected', version: 2 });
+  });
+});
+
+describe('staff invite: the link\u2019s end is a moment, with its time and zone', () => {
+  // Invite emails go to a stand-in SES client so the test can read their text. The
+  // address is on SRCA's own domain: reserved example domains are never handed to SES.
+  const sent = [];
+  before(() =>
+    email.setEmailTransportForTests({
+      mode: 'ses',
+      sesClient: {
+        async send(cmd) {
+          sent.push(cmd.input);
+          return { MessageId: `test-${sent.length}` };
+        },
+      },
+    }),
+  );
+  after(() => email.setEmailTransportForTests());
+
+  test('the email and the Team list print the hour the link stops working', async () => {
+    const admin = await session(['admin']);
+    const to = `final-time-${process.pid}@solomonriseandcare.org`;
+    await form(admin, '/admin/team/invite', { email: to, role: 'editor' }).expect(303);
+    const invite = await db('invites').where({ email: to }).first('expires_at');
+    const user = await db('users').where({ email: to }).first('id');
+    const until = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: config.staffTz, timeZoneName: 'long' }).format(invite.expires_at);
+    assert.match(until, /\d:\d\d\sPM|\d:\d\d\sAM/);
+
+    const text = sent.findLast((m) => m.Destination.ToAddresses[0] === to).Content.Simple.Body.Text.Data;
+    assert.ok(text.includes(`The link works until ${until}.`), `the email gives the time: ${/The link works until [^\n]*/.exec(text)?.[0]}`);
+    const list = await page(admin, `/admin/team?person=${user.id}`).expect(200);
+    assert.ok(list.text.includes(`link works until ${until}`), 'the Team list says the same');
+    // Activity's record of the invite, on the admin's one clock ("Dec 10, 2026, 4:42 PM").
+    const audit = await db('audit_log').where({ action: 'user.invite', entity_id: String(user.id) }).orderBy('id', 'desc').first('id');
+    const shown = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: config.staffTz }).format(invite.expires_at);
+    const activity = await page(admin, `/admin/activity/${audit.id}`).expect(200);
+    assert.ok(activity.text.includes(`Link works until ${shown}.`), 'Activity gives the time too');
   });
 });

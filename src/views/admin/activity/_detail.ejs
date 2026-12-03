@@ -6,7 +6,8 @@
   Nothing here for other kinds: the Before / After table says it.
   Locals: entry (getActivityEntry), canUndo, returnTo (optional).
   Included by _entry-panel.ejs (the panel beside the list) and show.ejs (the entry's own
-  page). `day` writes an instant as a day in the staff time zone (entry.timeZone);
+  page). `day` writes an instant as a day in the staff time zone (entry.timeZone),
+  `moment` as a day and time there (an invite link's end, which comes to the second);
   `isoDay` writes a stored calendar day (a visit date, 'YYYY-MM-DD') as it is, in UTC, so
   no time zone can move it to the day before. Links to other screens (the contact, the
   message) appear only for the 'all' scope; every value is printed with the escaping tag,
@@ -16,6 +17,7 @@
   const d = entry.detail;
   const u = entry.undo;
   const day = (v) => (v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: entry.timeZone }) : '');
+  const moment = (v) => (v ? new Date(v).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: entry.timeZone }) : '');
   const isoDay = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
 %>
 <%# A website change: page · part, then Before and After boxes (text, picture with its description, framing, link). A missing side means there was nothing before. -%>
@@ -60,7 +62,7 @@
 <%# An invite: address, role, how long the link worked, and whether it was used. -%>
 <% } else if (d && d.kind === 'invite') { %>
 <div class="act-detail" data-detail="invite">
-  <p>Invite sent to <%= d.email %> as <%= d.roleText %>.<% if (d.expiresAt) { %> Link works until <%= day(d.expiresAt) %>.<% } %></p>
+  <p>Invite sent to <%= d.email %> as <%= d.roleText %>.<% if (d.expiresAt) { %> Link works until <%= moment(d.expiresAt) %>.<% } %></p>
   <p><%= d.outcome === 'accepted' ? `Accepted ${day(d.acceptedAt)}.` : d.outcome === 'expired' ? 'Expired unused.' : 'Not used yet.' %></p>
 </div>
 <%# A reply to a field app help message. -%>
