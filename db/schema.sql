@@ -1590,15 +1590,16 @@ create index ix_crm_contact_phones_digits
 
 -- The form's "I am a..." choices (donor, funder, business, university, ...). The key
 -- drives which form fields are required (services/crm.js); label is what visitors see.
--- default_owner_id: the note at the end of its line is §9.4's original rule and is out
--- of date. Owners were retired in the redesign: new-inquiry alerts go to the team inbox
--- and to staff who have them switched on (services/notify.js), and nothing reads this
--- column any more (tests/api/forms.test.js "owners are retired").
+-- default_owner_id: §9.4's original rule ("notified on submission; all admins when
+-- null") is out of date. Owners were retired in the redesign: new-inquiry alerts go to
+-- the team inbox and to staff who have them switched on (services/notify.js), and
+-- nothing reads this column any more (tests/api/forms.test.js "owners are retired").
+-- Data → Tables shows it read-only as "Default owner (no longer used)".
 create table inquiry_types (
   id                smallint generated always as identity primary key,
   key               text not null unique,
   label             text not null,
-  default_owner_id  bigint references users (id),  -- notified on submission; all admins when null (§9.4)
+  default_owner_id  bigint references users (id),  -- retired: nothing reads it (see the note above)
   sort_order        smallint not null default 0,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz(3) not null default now()
