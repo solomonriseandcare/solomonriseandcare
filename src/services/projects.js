@@ -430,9 +430,13 @@ export async function getProject(projectId, { trx } = {}) {
  * project page uses saveProjectPage. Publishing at creation needs website.publish.
  * One transaction; audited project.create.
  * @param {object} input projectSchema fields
- * @param {{req?: object, user?: object, trx?: import('knex').Knex.Transaction}} opts
+ * @param {{req?: object, user?: object, trx?: import('knex').Knex.Transaction, slug?: string}} opts
  *   trx: run inside the caller's transaction (as a savepoint), so the project and
- *   what the caller does with it commit together (board.createProjectForApplication)
+ *   what the caller does with it commit together (board.createProjectForApplication).
+ *   slug: the address to use instead of one made from the name
+ *   (scripts/load-srca-projects.mjs gives each programme its fixed address in the same
+ *   transaction as the insert); it is passed through slugify and made unique like a
+ *   name-based one
  * @returns {Promise<{project: object, scheduleRuleId: number, generatedCheckins: number, businessProfileId: number|null}>}
  */
 export async function createProject(input, opts = {}) {
@@ -443,7 +447,7 @@ export async function createProject(input, opts = {}) {
   return (opts.trx ?? db).transaction(async (trx) => {
     const type = await typeInfo(trx, data.projectTypeId);
     const focusAreaId = await checkReferences(trx, data, type);
-    const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
+    const slug = await uniqueSlug(trx, 'projects', slugify(opts.slug ?? data.name));
     const [row] = await trx('projects')
       .insert({
         slug,

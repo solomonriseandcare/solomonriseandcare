@@ -10,6 +10,11 @@
 // The section sits between "-- >>> map illustrations" and "-- <<< map illustrations",
 // like the brand kit's (scripts/brand-export.mjs): never edit it by hand. When a scene
 // changes, re-run this; tests/api/map-art.test.js fails while the seed is out of date.
+//
+// Production note: seed.sql runs once, when the production database is built. A later
+// change to the scenes reaches an existing database only through a migration or by
+// uploading the new file in Photos & files; re-running this script alone changes
+// db/seed.sql and fresh databases, nothing live.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -41,13 +46,22 @@ export async function illustrationFiles() {
     const scene = art.svg();
     const label = /aria-label="([^"]*)"/.exec(scene)?.[1];
     if (!label) throw new Error(`ART.${key} has no aria-label`);
+    // The first ">" in the scene closes its <svg ...> tag, so the title and the shared
+    // defs go in as the first children. The label is the scene's own aria-label text.
     const svg = `${scene.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" ').replace(/>/, `><title>${label}</title>${defs}`)}\n`;
+    // The SVG is embedded in the seed as a dollar-quoted string ($svg$...$svg$); the
+    // marker inside it would end the string early and break the SQL.
     if (svg.includes('$svg$')) throw new Error(`ART.${key} contains the SQL quote marker $svg$`);
     return { key, name: art.name, label, svg };
   });
 }
 
-/** The marked seed.sql section for these files. */
+/**
+ * The marked seed.sql section for these files: one INSERT ... SELECT that adds each
+ * picture to `media` (kind site_image, approved, people_in_photo 'none', so usable at
+ * once) unless a row with the same SHA-256 exists, and its bytes to `media_blobs`.
+ * Single quotes in labels are doubled for SQL. Also used by tests/api/map-art.test.js.
+ */
 export async function seedSection() {
   const rows = (await illustrationFiles()).map(
     (f) => `    ('${f.label.replace(/'/g, "''")}', 'Map illustration: ${f.name.replace(/'/g, "''")}. The map tour shows it on a project''s card when there is no usable photo.', convert_to($svg$${f.svg}$svg$, 'UTF8'))`,

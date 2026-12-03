@@ -13,6 +13,15 @@
 // data has). No outside calls: the fonts and the logo are read from this repository.
 //
 //   node scripts/make-default-flyers.mjs     writes the three PNGs (committed)
+//
+// How: it loads the Share kit's own drawing code (public/js/admin/flyers.js) into a
+// blank Chromium page as a module, hands it the fonts and logo as data: URLs (so the
+// page needs no server and makes no request), draws each size on a canvas and saves the
+// PNG bytes. Because the same drawFlyer is used, these defaults look exactly like a
+// flyer made in the admin. The address is the host of package.json's "homepage".
+//
+// Note: these files sit under public/brand/v1/, which is cached for a year; after
+// launch a change needs a new file name or a cache purge to be seen.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,11 +30,16 @@ import { chromium } from '@playwright/test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public', 'brand', 'v1');
+/** A repository file as a data: URL, so the blank page can load it without a server. */
 const dataUrl = (file, type) => `data:${type};base64,${readFileSync(path.join(ROOT, file)).toString('base64')}`;
 
+// Size key (as drawFlyer names it) -> file name under public/brand/v1/.
 export const DEFAULT_FLYERS = Object.freeze({ square: 'share-square.png', tall: 'share-tall.png', link: 'share-link.png' });
 
+/** Draw the three default flyers and write them; throws if any step fails. */
 async function main() {
+  // The headline is the registry's starting text, not the live CMS text: the files are
+  // made at build time, with no database.
   const { blocks } = await import('../src/content/pages/share.js');
   const headline = blocks.find((b) => b.key === 'share.flyers.headline').default;
   const address = new URL(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).homepage).host;
@@ -41,6 +55,8 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.setContent('<!doctype html><html><body></body></html>');
+    // The module's top-level functions are in scope inside the same module script, so
+    // one appended line hands them to the page; waitForFunction waits for it to run.
     await page.addScriptTag({ type: 'module', content: `${template}\nwindow.__flyers = { drawFlyer, loadImage, loadFonts };` });
     await page.waitForFunction(() => Boolean(window.__flyers));
     const out = await page.evaluate(

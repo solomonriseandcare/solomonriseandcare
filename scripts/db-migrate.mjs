@@ -13,12 +13,27 @@
 //   npm run db:migrate              apply what is pending
 //   npm run db:migrate -- --check   list applied and pending files, change nothing
 //   npm run db:migrate -- --i-mean-it   needed to change srca_redesign_dev (house rule 6)
+//
+// Flow: read .env; refuse production and protected databases; connect to DB_NAME with
+// the DB_ADMIN_URL superuser to see whether it is built (has `media`) and which files
+// schema_migrations already records; print applied and pending; then, for each pending
+// file in name order, start scripts/db-init.mjs --migrate as a child process and stop
+// at the first failure. Each file is its own transaction in db-init, so a failure
+// leaves the earlier files applied and recorded, and the failed one not at all.
+//
+// The child gets a minimal environment (PATH and the superuser's name and password, as
+// SRCA_MASTER_USER / SRCA_MASTER_PASSWORD), so nothing else from .env leaks into it and
+// db-init never prompts. --i-mean-it is checked here and passed on to the child
+// (migrateChildArgs in scripts/lib/dbsetup.mjs), because db-init applies the same
+// protected-database rule itself.
+//
+// Tests: tests/api/db-migrate.test.js and tests/api/db-guards.test.js.
 
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
-import { DB_DIR, ROOT_DIR, envValue, loadLocalEnv } from './lib/dbsetup.mjs';
+import { DB_DIR, ROOT_DIR, envValue, loadLocalEnv, migrateChildArgs } from './lib/dbsetup.mjs';
 
 loadLocalEnv();
 
@@ -45,6 +60,8 @@ if (!DB_ADMIN_URL) {
   process.exit(1);
 }
 
+// The host and port db-init will be told to use. URL keeps an IPv6 host in brackets
+// ([::1]); db-init expects the bare address, which is also in its loopback list.
 const admin = new URL(DB_ADMIN_URL);
 const host = admin.hostname.replace(/^\[|\]$/g, '');
 const port = admin.port || '5432';
@@ -60,6 +77,8 @@ try {
   console.error('Is Postgres running (docker start srca-pg), and has the database been built (npm run db:reset)?');
   process.exit(1);
 }
+// to_regclass returns null for a missing table instead of failing, so these two reads
+// work on any database. `media` stands for "schema.sql has run".
 const { rows: [{ built }] } = await client.query("select to_regclass('public.media') is not null as built");
 const { rows: [{ has }] } = await client.query("select to_regclass('public.schema_migrations') is not null as has");
 const applied = new Set(has ? (await client.query('select name from schema_migrations')).rows.map((r) => r.name) : []);
@@ -78,11 +97,13 @@ if (checkOnly || !pending.length) {
   process.exit(0);
 }
 
+// --no-tls is safe here: db-init itself refuses it for any host but this machine.
+// The child's output is captured, then replayed, so it appears in order with ours.
 for (const f of pending) {
   console.log(`\nApplying ${f}`);
   const out = spawnSync(
     process.execPath,
-    ['scripts/db-init.mjs', '--no-tls', '--host', host, '--port', port, '--database', DB_NAME, '--migrate', `db/migrations/${f}`],
+    migrateChildArgs({ host, port, database: DB_NAME, file: f, argv: process.argv.slice(2) }),
     {
       cwd: ROOT_DIR,
       encoding: 'utf8',
