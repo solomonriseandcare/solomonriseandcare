@@ -14,7 +14,7 @@
 /* Scoped to this file's screens: admin-team.css loads on every admin page, and other
  * areas may use the same state classes their own way. */
 :is(.team-split, .board-split, .act-split) :is(.is-selected > th, .is-selected > td, li.is-selected) {
-  background: #eef6f4;
+  background: var(--note-bg);
 }
 :is(.team-split, .board-split, .act-split) .is-selected [aria-current='true'] {
   font-weight: 800;
@@ -397,18 +397,18 @@
 }
 /* Before and after in words (the labels say which), readable: no line-through. */
 .act-diff--before {
-  background: var(--bad-bg, #ffe8e2);
+  background: var(--bad-bg);
   color: var(--ink);
-  border-left: 4px solid var(--bad, #a8392a);
+  border-left: 4px solid var(--bad);
 }
 .act-diff--after {
-  background: var(--ok-bg, #e3f3ea);
+  background: var(--ok-bg);
   color: var(--ink);
-  border-left: 4px solid var(--ok, #176c47);
+  border-left: 4px solid var(--ok);
 }
 /* The shell's .muted (#557079) is 4.49:1 on the before colour: a shade darker here. */
 .act-diff .muted {
-  color: #4a636b;
+  color: var(--muted);
 }
 .act-note {
   margin: 0.5rem 0;

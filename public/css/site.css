@@ -21,36 +21,15 @@
  * ------------------------------------------------------------------------------- */
 
 /* ---------------------------------------------------------------------------------
- * Tokens. The first block is §6.4's palette verbatim; the brand settings (phase 4)
- * override only --accent and --on-accent, so everything coloured "accent" reads them.
+ * Tokens. Colours and the fonts come from tokens.css (final polish D12, brand pass 2),
+ * linked after this sheet; the accent and the words on it come from the CMS accent
+ * sheet (/brand.css), linked last. What stays here is the site's own layout, and a
+ * fallback accent should /brand.css not load.
  * ------------------------------------------------------------------------------- */
 :root {
-  --deep: #041e26;
-  --lagoon: #5fd3c6;
-  --coral: #ff6b57;
-  --sand: #efe6d3;
-  --paper: #fbfcfa;
-  --ink: #0b2f38;
-  --muted: #557079;
-  --text: #e8f2f0;
-  --text2: #a7c3c1;
-  --line: #d3e0dd;
   --r: 18px;
-  --accent: var(--coral);
-
-  /* §6.4 "other colours" */
-  --pill-text: #a8392a;
-  --pill-bg: #ffe8e2;
-  --on-accent: #2b0d07; /* text on an accent fill; brand settings may flip it to #fff */
-  --error: #b3261e;
-  --note: #eef6f4; /* notes and hover backgrounds */
-  --input-line: #c6d6d2;
-  --error-bg: #fff1ef; /* the prototype's confirm background; #b3261e on it is 6:1 */
-  --media-bg: #dcecea; /* image wells before a photo loads, as in the prototype */
-  --placeholder: #557079; /* placeholder text, 5.28:1 on white (design spec 1.2) */
-
-  --font-body: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --accent: var(--brand-forest);
+  --on-accent: var(--brand-white);
 
   --bar-h: 56px; /* phones; 64px from 761px (§6.1) */
   --max: 1240px;
@@ -400,7 +379,7 @@ input[type='date']:focus-within {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(rgba(4, 30, 38, 0.85), rgba(4, 30, 38, 0.55));
+  background: linear-gradient(rgba(18, 58, 82, 0.85), rgba(18, 58, 82, 0.55));
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
@@ -479,7 +458,7 @@ input[type='date']:focus-within {
   align-self: center;
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid rgba(232, 242, 240, 0.35);
+  border: 1px solid rgba(234, 242, 243, 0.35);
   border-radius: 99px;
   background: none;
   color: var(--text);
@@ -545,7 +524,7 @@ html:not(.js) .site-nav:target {
   position: relative;
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid rgba(232, 242, 240, 0.14);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.14);
 }
 
 .site-nav__menu .site-nav__item {
@@ -702,7 +681,7 @@ html:not(.js) .site-nav__toggle {
     border-radius: 14px;
     background: var(--paper);
     color: var(--ink);
-    box-shadow: 0 18px 40px -12px rgba(2, 18, 24, 0.5);
+    box-shadow: 0 18px 40px -12px rgba(14, 46, 66, 0.5);
   }
 
   /* A light card under the dark bar, so its controls take the light-surface ring.
@@ -759,7 +738,7 @@ html:not(.js) .site-nav__toggle {
 
 .site-footer__cta {
   padding-block: clamp(48px, 7vw, 96px);
-  border-bottom: 1px solid rgba(232, 242, 240, 0.12);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.12);
 }
 
 .site-footer__heading {
@@ -785,7 +764,7 @@ html:not(.js) .site-nav__toggle {
    heading, never filling a button (the brand guide). */
 .site-footer__share {
   padding-block: clamp(32px, 5vw, 56px);
-  border-bottom: 1px solid rgba(232, 242, 240, 0.12);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.12);
 }
 
 .share__heading {
@@ -800,7 +779,7 @@ html:not(.js) .site-nav__toggle {
   height: 3px;
   margin-top: 10px;
   border-radius: 2px;
-  background: var(--sunrise-gold, #f2c14e);
+  background: var(--sunrise-gold);
 }
 
 .share__intro {
@@ -824,7 +803,7 @@ html:not(.js) .site-nav__toggle {
   gap: 8px;
   min-height: 44px;
   padding: 10px 16px;
-  border: 1px solid rgba(232, 242, 240, 0.45);
+  border: 1px solid rgba(234, 242, 243, 0.45);
   border-radius: 99px;
   background: transparent;
   color: var(--text);
@@ -838,7 +817,7 @@ html:not(.js) .site-nav__toggle {
 
 .share__button:hover {
   border-color: var(--text);
-  background: rgba(232, 242, 240, 0.08);
+  background: rgba(234, 242, 243, 0.08);
 }
 
 .share__icon {
@@ -859,7 +838,7 @@ html:not(.js) .site-nav__toggle {
   min-height: 44px;
   min-width: min(100%, 22rem);
   padding: 8px 12px;
-  border: 1px solid rgba(232, 242, 240, 0.45);
+  border: 1px solid rgba(234, 242, 243, 0.45);
   border-radius: 8px;
   background: transparent;
   color: var(--text);
@@ -890,7 +869,7 @@ html:not(.js) .site-nav__toggle {
 }
 
 .share-dialog::backdrop {
-  background: rgba(4, 30, 38, 0.6);
+  background: rgba(18, 58, 82, 0.6);
 }
 
 .share-dialog__title {
@@ -968,7 +947,7 @@ html:not(.js) .site-nav__toggle {
   gap: 18px 44px;
   margin: 0 0 22px;
   padding-bottom: 22px;
-  border-bottom: 1px solid rgba(232, 242, 240, 0.14);
+  border-bottom: 1px solid rgba(234, 242, 243, 0.14);
 }
 
 .site-footer__contact ul,
@@ -1048,14 +1027,14 @@ html:not(.js) .site-nav__toggle {
 
 /* Secondary on dark areas (the prototype's .btn). */
 .button--on-dark {
-  border-color: rgba(232, 242, 240, 0.35);
-  background: rgba(4, 30, 38, 0.4);
+  border-color: rgba(234, 242, 243, 0.35);
+  background: rgba(18, 58, 82, 0.4);
   color: var(--text);
 }
 
 .button--on-dark:hover {
   border-color: var(--lagoon);
-  background: rgba(4, 30, 38, 0.4);
+  background: rgba(18, 58, 82, 0.4);
 }
 
 .button--large {
@@ -1603,7 +1582,7 @@ progress::-moz-progress-bar {
 
 .surface-dark progress,
 .surface-dark progress::-webkit-progress-bar {
-  background: rgba(232, 242, 240, 0.2);
+  background: rgba(234, 242, 243, 0.2);
 }
 
 .surface-dark progress::-webkit-progress-value {
@@ -1690,7 +1669,7 @@ progress::-moz-progress-bar {
 }
 
 .surface-dark .badge--example {
-  border: 1px solid rgba(95, 211, 198, 0.45);
+  border: 1px solid rgba(234, 242, 243, 0.45);
   background: transparent;
   color: var(--lagoon);
 }
@@ -1796,8 +1775,8 @@ progress::-moz-progress-bar {
 body.bare:has(.auth) {
   min-height: 100vh;
   background:
-    radial-gradient(ellipse at 20% 0%, rgba(95, 211, 198, 0.18), transparent 55%),
-    radial-gradient(ellipse at 100% 100%, rgba(255, 107, 87, 0.12), transparent 50%),
+    radial-gradient(ellipse at 20% 0%, rgba(234, 242, 243, 0.18), transparent 55%),
+    radial-gradient(ellipse at 100% 100%, rgba(242, 193, 78, 0.12), transparent 50%),
     var(--deep);
 }
 
@@ -2347,7 +2326,7 @@ body.bare:has(.auth) .auth {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.72) 50%, rgba(4, 30, 38, 0.9) 100%);
+    linear-gradient(180deg, rgba(18, 58, 82, 0.6) 0%, rgba(18, 58, 82, 0.72) 50%, rgba(18, 58, 82, 0.9) 100%);
   /* Clicks pass through to the photo, so the site editor can still choose it. */
   pointer-events: none;
 }
@@ -2389,7 +2368,7 @@ body.bare:has(.auth) .auth {
 
 .page-hero--photo .page-hero__title {
   color: #fff;
-  text-shadow: 0 2px 24px rgba(4, 30, 38, 0.5);
+  text-shadow: 0 2px 24px rgba(18, 58, 82, 0.5);
 }
 
 .impact-filter {
@@ -2438,7 +2417,7 @@ a.pill.impact-chip {
 .impact-card:hover,
 .impact-card:focus-within {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(11, 47, 56, 0.12);
+  box-shadow: 0 12px 28px rgba(21, 55, 70, 0.12);
 }
 
 .impact-card__link::after {
@@ -2500,7 +2479,7 @@ a.pill.impact-chip {
 }
 
 .page-hero--joined .page-hero__bg::after {
-  background: linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.74) 55%, var(--deep) 96%);
+  background: linear-gradient(180deg, rgba(18, 58, 82, 0.6) 0%, rgba(18, 58, 82, 0.74) 55%, var(--deep) 96%);
 }
 
 .impact-figures__list {
@@ -2672,7 +2651,7 @@ a.pill.impact-chip {
   aspect-ratio: 1;
   border-radius: 50%;
   object-fit: cover;
-  box-shadow: 0 10px 30px rgba(11, 47, 56, 0.15);
+  box-shadow: 0 10px 30px rgba(21, 55, 70, 0.15);
 }
 
 @media (max-width: 640px) {
@@ -2914,7 +2893,7 @@ a.pill.impact-chip {
   position: absolute;
   top: calc(50% - 22px);
   z-index: 1;
-  box-shadow: 0 2px 8px rgba(4, 30, 38, 0.25);
+  box-shadow: 0 2px 8px rgba(18, 58, 82, 0.25);
 }
 
 .slider__btn--prev { left: 10px; }
@@ -3135,7 +3114,7 @@ a.pill.impact-chip {
   width: 100%;
   height: auto;
   border-radius: 10px;
-  box-shadow: 0 6px 20px rgba(4, 30, 38, 0.18);
+  box-shadow: 0 6px 20px rgba(18, 58, 82, 0.18);
 }
 
 .share-flyer--tall .share-flyer__img {

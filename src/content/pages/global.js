@@ -58,7 +58,7 @@ export const blocks = [
     help: 'The top bar is dark, so use the white full logo (at least 180 px wide, brand guide). Its name is the link’s text.',
   },
   // The accent colour (§6.4, §8.6), served as /brand.css, which checks its contrast
-  // before using it and falls back to coral otherwise (services/cms.js with
+  // before using it and falls back to the default (Forest Green, D12) otherwise (services/cms.js with
   // public/js/admin/accent.js). A text block so it is versioned and published like any
   // other website change; it is edited in Website → Header & footer, and Publish refuses
   // a colour whose buttons would be hard to read (services/approvals-website.js).
@@ -68,10 +68,10 @@ export const blocks = [
     section: 'Brand',
     label: 'Accent colour',
     type: 'text',
-    default: '#ff6b57',
+    default: '#287a57',
     maxLength: 7,
     required: true,
-    help: 'A colour code like #ff6b57. Publishing checks that buttons stay readable.',
+    help: 'A colour code like #287a57 (the brand’s Forest Green). Publishing checks that buttons stay readable.',
   },
   {
     key: 'global.brand.short_name',

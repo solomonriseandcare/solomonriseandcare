@@ -69,7 +69,7 @@
   cursor: pointer;
 }
 .proj-row:hover td {
-  background: #faf8f3;
+  background: var(--note-bg);
 }
 .proj-table__photo {
   width: 3.75rem;
@@ -83,16 +83,16 @@
   background: var(--sand);
 }
 .proj-thumb--water {
-  background: #cde9ec;
+  background: var(--brand-mist);
 }
 .proj-thumb--edu {
-  background: #f3e2b8;
+  background: var(--status-waiting-bg);
 }
 .proj-thumb--shelter {
-  background: #e6d8cf;
+  background: var(--neutral-line);
 }
 .proj-thumb--jobs {
-  background: #d8e8d2;
+  background: var(--status-approved-bg);
 }
 .proj-table__name {
   display: inline-flex;
@@ -121,12 +121,12 @@
   height: 2rem;
   border-radius: 50%;
   background: var(--deep);
-  color: var(--white, #fff);
+  color: var(--white);
   font-weight: 800;
   /* decorative initials (aria-hidden): exception to the 1rem floor */
   font-size: 0.8125rem;
   flex: none;
-  border: 2px solid var(--white, #fff);
+  border: 2px solid var(--white);
   /* admin.css gives every .avatar-stack .avatar a negative right margin; with the
      negative left margin below the circles overlapped twice and hid the first
      person's second initial. One overlap, from the left, is the prototype's. */
@@ -163,7 +163,7 @@
   border-radius: 999px;
   background: var(--sand);
   overflow: hidden;
-  color: var(--ok, #176c47);
+  color: var(--ok);
 }
 .proj-goalbar progress {
   width: 100%;
@@ -176,12 +176,12 @@
 }
 .proj-progress progress::-webkit-progress-value,
 .proj-goalbar progress::-webkit-progress-value {
-  background: var(--ok, #176c47);
+  background: var(--ok);
   border-radius: 999px;
 }
 .proj-progress progress::-moz-progress-bar,
 .proj-goalbar progress::-moz-progress-bar {
-  background: var(--ok, #176c47);
+  background: var(--ok);
   border-radius: 999px;
 }
 
@@ -217,12 +217,12 @@
 }
 .proj-toc__link:hover {
   color: var(--ink);
-  background: var(--white, #fff);
+  background: var(--white);
 }
 .proj-toc__link[aria-current='location'] {
   color: var(--ink);
-  background: var(--white, #fff);
-  box-shadow: inset 0 0 0 1px var(--line), inset 4px 0 0 var(--coral);
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line), inset 4px 0 0 var(--current-line);
 }
 .proj-sections {
   min-width: 0;
@@ -239,7 +239,7 @@
   display: block;
   margin: 0 0 1.125rem;
   padding: var(--card-pad, 1.25rem);
-  background: var(--white, #fff);
+  background: var(--white);
   border: 1px solid var(--line);
   border-radius: 14px;
   scroll-margin-top: 1rem;
@@ -295,7 +295,7 @@
   font-weight: 700;
 }
 .proj-note {
-  background: #f5f2ea;
+  background: var(--note-bg);
   border-radius: 10px;
   padding: 0.625rem 0.75rem;
   color: var(--ink);
@@ -433,7 +433,7 @@
   padding: 0.25rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fbfaf7;
+  background: var(--note-bg);
 }
 
 /* What workers report */
@@ -477,7 +477,7 @@
   margin-top: 0.5rem;
   padding: 0.25rem 0.75rem 0.75rem;
   border-radius: 10px;
-  background: #f5f2ea;
+  background: var(--note-bg);
 }
 .proj-newind__row {
   display: grid;
@@ -511,7 +511,7 @@
   padding: 0.25rem 0.875rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fbfaf7;
+  background: var(--note-bg);
 }
 .proj-ck__set {
   margin: 0;
@@ -583,7 +583,7 @@
 }
 /* A check-in marked to go: struck through in words too ("Removed when you save"). */
 .proj-ck.is-removed {
-  background: var(--off-bg, #edf1f0);
+  background: var(--off-bg);
   border-style: dashed;
 }
 .proj-ck.is-removed .proj-ck__grid > :not(.proj-ck__remove) {
@@ -626,7 +626,7 @@
   gap: 0.125rem;
 }
 .proj-asked__item--late strong {
-  color: var(--bad, #a8392a);
+  color: var(--bad);
 }
 
 /* Website: cover */
@@ -643,7 +643,7 @@
   border: 2px solid var(--line);
   overflow: hidden;
   cursor: pointer;
-  background: var(--white, #fff);
+  background: var(--white);
   aspect-ratio: 1;
 }
 .proj-cover__option input {
@@ -673,7 +673,7 @@
 }
 .proj-cover__option:has(input:checked) {
   border-color: var(--deep);
-  box-shadow: 0 0 0 3px var(--coral);
+  box-shadow: 0 0 0 3px var(--current-line);
 }
 .proj-cover__option:has(input:focus-visible) {
   outline: 3px solid var(--deep);
@@ -715,9 +715,9 @@ html:has([data-savebar]) {
   gap: 0.5rem 0.75rem;
   margin-top: 0.5rem;
   padding: 0.75rem 1rem;
-  background: var(--paper, #fbfcfa);
+  background: var(--paper);
   border-top: 1px solid var(--line);
-  box-shadow: 0 -6px 12px rgb(4 30 38 / 0.06);
+  box-shadow: 0 -6px 12px rgb(18 58 82 / 0.06);
 }
 .proj-savebar__note {
   margin: 0;
@@ -734,7 +734,7 @@ html:has([data-savebar]) {
     z-index: 3;
     margin: 0 -0.25rem;
     padding: 0.25rem;
-    background: var(--paper, #fbfcfa);
+    background: var(--paper);
     border-bottom: 1px solid var(--line);
     overflow-x: auto;
   }
@@ -744,7 +744,7 @@ html:has([data-savebar]) {
     width: max-content;
   }
   .proj-toc__link[aria-current='location'] {
-    box-shadow: inset 0 0 0 1px var(--line), inset 0 -4px 0 var(--coral);
+    box-shadow: inset 0 0 0 1px var(--line), inset 0 -4px 0 var(--current-line);
   }
   .proj-grid--goal,
   .proj-newind__row {

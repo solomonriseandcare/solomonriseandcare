@@ -67,31 +67,31 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--line, #d3e0dd);
+  border: 1px solid var(--line);
   border-radius: 14px;
   background: #ffffff;
   overflow: hidden;
 }
 .inq-list__item + .inq-list__item {
-  border-top: 1px solid var(--line, #d3e0dd);
+  border-top: 1px solid var(--line);
 }
 .inq-list__link {
   display: grid;
   gap: 0.125rem;
   min-height: max(44px, 2.75rem);
   padding: 0.75rem 1rem;
-  color: var(--ink, #0b2f38);
+  color: var(--ink);
   text-decoration: none;
 }
 .inq-list__link:hover .inq-list__name {
   text-decoration: underline;
 }
 .inq-list__link:focus-visible {
-  outline: 3px solid var(--ink, #0b2f38);
+  outline: 3px solid var(--ink);
   outline-offset: -3px;
 }
 .inq-list__item.is-selected {
-  background: #f5f2ea;
+  background: var(--note-bg);
 }
 .inq-list__top {
   display: flex;
@@ -100,11 +100,11 @@
   gap: 0.375rem;
 }
 .inq-list__meta {
-  color: #4a5f66;
+  color: var(--muted);
   font-size: 1rem;
 }
 .inq-list__preview {
-  color: #3d4f53;
+  color: var(--muted);
   font-size: 1rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -115,7 +115,7 @@
   width: 0.625rem;
   height: 0.625rem;
   border-radius: 50%;
-  background: #a8392a;
+  background: var(--bad);
 }
 .inq-pages {
   display: flex;
@@ -125,7 +125,7 @@
 }
 .inq-empty {
   padding: 1.5rem;
-  border: 1px dashed var(--line, #d3e0dd);
+  border: 1px dashed var(--line);
   border-radius: 14px;
   background: #ffffff;
 }
@@ -136,7 +136,7 @@
 .inq-panel,
 .inq-form-card {
   padding: var(--card-pad, 1.25rem);
-  border: 1px solid var(--line, #d3e0dd);
+  border: 1px solid var(--line);
   border-radius: 14px;
   background: #ffffff;
 }
@@ -152,14 +152,14 @@
 .inq-detail__meta,
 .inq-detail__due {
   margin: 0.25rem 0 0.75rem;
-  color: #3d4f53;
+  color: var(--muted);
 }
 .inq-note-box {
   margin: 0 0 1rem;
   padding: 0.875rem 1rem;
   border-radius: 10px;
-  background: var(--note-bg, #eef6f4);
-  color: var(--ink, #0b2f38);
+  background: var(--note-bg);
+  color: var(--ink);
 }
 .inq-message {
   margin: 0;
@@ -211,12 +211,12 @@
 .inq-history__item,
 .inq-versions > li {
   padding: 0.625rem 0;
-  border-top: 1px solid var(--line, #d3e0dd);
+  border-top: 1px solid var(--line);
 }
 .inq-thread__by,
 .inq-history__when {
   margin: 0 0 0.25rem;
-  color: #4a5f66;
+  color: var(--muted);
   font-size: 1rem;
 }
 .inq-history__title {
@@ -243,7 +243,7 @@
   align-items: center;
   min-height: max(44px, 2.75rem);
   padding: 0 0.5rem;
-  color: var(--ink, #0b2f38);
+  color: var(--ink);
 }
 .inq-to {
   margin: 0;
@@ -314,7 +314,7 @@
   background: #ffffff;
 }
 .inq-table tr.is-selected {
-  background: #f5f2ea;
+  background: var(--note-bg);
 }
 .inq-table__email {
   overflow-wrap: anywhere;
@@ -338,7 +338,7 @@
   align-items: center;
   min-height: max(44px, 2.75rem);
   font-weight: 700;
-  color: var(--ink, #0b2f38);
+  color: var(--ink);
 }
 .inq-panel__title {
   margin-top: 0;
@@ -375,7 +375,7 @@
 }
 .inq-row.is-removed .inq-row__value {
   text-decoration: line-through;
-  color: #4a5f66;
+  color: var(--muted);
 }
 /* Main / Make main: the radio stays in the tab order (visually hidden), its label is the pill. */
 .inq-main,
@@ -397,10 +397,10 @@
   min-width: max(44px, 2.75rem);
   min-height: max(44px, 2.75rem);
   padding: 0 0.75rem;
-  border: 1px solid var(--input-border, #c6d6d2);
+  border: 1px solid var(--input-border);
   border-radius: 999px;
   background: #ffffff;
-  color: var(--ink, #0b2f38);
+  color: var(--ink);
   font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
@@ -410,9 +410,9 @@
   display: none;
 }
 .inq-main:checked + .inq-main-label {
-  background: #e3f4ee;
-  border-color: #2f7d63;
-  color: #1d5a46;
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
 }
 .inq-main:checked + .inq-main-label .inq-main-label__on {
   display: inline;
@@ -421,13 +421,13 @@
   display: none;
 }
 .inq-remove:checked + .inq-remove-label {
-  background: #ffe8e2;
-  border-color: #a8392a;
-  color: #8a2a1e;
+  background: var(--bad-bg);
+  border-color: var(--bad);
+  color: var(--bad);
 }
 .inq-main:focus-visible + .inq-main-label,
 .inq-remove:focus-visible + .inq-remove-label {
-  outline: 3px solid var(--ink, #0b2f38);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 .inq-none {
@@ -449,7 +449,7 @@ html.js .js-only {
   display: inline-flex;
   align-items: center;
   min-height: max(44px, 2.75rem);
-  color: #a8392a;
+  color: var(--bad);
   font-weight: 600;
 }
 .inq-radio {
@@ -461,7 +461,7 @@ html.js .js-only {
 .inq-radio input {
   width: 1.25rem;
   height: 1.25rem;
-  accent-color: var(--deep, #041e26);
+  accent-color: var(--deep);
 }
 .inq-form-card {
   max-width: 44rem;
@@ -501,7 +501,7 @@ html.js .js-only {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.625rem 0;
-  border-top: 1px solid var(--line, #d3e0dd);
+  border-top: 1px solid var(--line);
 }
 .inq-email-list > li:first-child {
   border-top: 0;
@@ -527,11 +527,11 @@ html.js .js-only {
 .inq-sig-readonly {
   padding: 0.75rem 1rem;
   border-radius: 10px;
-  background: var(--note-bg, #eef6f4);
+  background: var(--note-bg);
 }
 .inq-eyebrow {
   margin: 0 0 0.375rem;
-  color: #4a5f66;
+  color: var(--muted);
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -549,31 +549,31 @@ html.js .js-only {
   padding: 0 0.875rem;
   border: 0;
   border-radius: 0;
-  background: var(--white, #fff);
-  color: var(--ink, #0b2f38);
+  background: var(--white);
+  color: var(--ink);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
 }
 .inq-seg__btn[aria-pressed='true'] {
-  background: var(--deep, #041e26);
-  color: var(--white, #fff);
+  background: var(--deep);
+  color: var(--white);
 }
 .inq-seg__btn:focus-visible {
-  outline: 2px solid var(--ink, #0b2f38);
+  outline: 2px solid var(--ink);
   outline-offset: -4px;
 }
 /* On the deep fill an ink ring would vanish (1.2:1): white inside, and the group's own
    ring (.seg:focus-within) outside. */
 .inq-seg__btn[aria-pressed='true']:focus-visible {
-  outline-color: var(--white, #fff);
+  outline-color: var(--white);
 }
 .inq-sig-preview {
   padding: 1rem;
-  border: 1px solid var(--line, #d3e0dd);
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: #ffffff;
-  color: var(--ink, #0b2f38);
+  color: var(--ink);
 }
 .inq-sig-preview__body {
   margin: 0 0 0.75rem;
@@ -582,7 +582,7 @@ html.js .js-only {
   display: flex;
   gap: 0.75rem;
   padding-top: 0.75rem;
-  border-top: 1px solid var(--line, #d3e0dd);
+  border-top: 1px solid var(--line);
 }
 .inq-sig-preview__logo {
   flex: none;
@@ -605,7 +605,7 @@ html.js .js-only {
 }
 .inq-email-preview__subject {
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--line, #d3e0dd);
+  border-bottom: 1px solid var(--line);
 }
 .inq-tokens {
   display: flex;
@@ -616,7 +616,7 @@ html.js .js-only {
 .inq-token {
   padding: 0.125rem 0.5rem;
   border-radius: 999px;
-  background: var(--note-bg, #eef6f4);
+  background: var(--note-bg);
   font-size: 1rem;
 }
 .inq-editor {
@@ -639,13 +639,13 @@ html.js .js-only {
 .inq-saved {
   margin: 0;
   font-weight: 700;
-  color: var(--ink, #153746);
+  color: var(--ink);
 }
 .inq-saved:empty {
   display: none;
 }
 .inq-saved--error {
-  color: #a8392a;
+  color: var(--bad);
 }
 .inq-saved:focus-visible {
   outline: 3px solid var(--focus, #123a52);

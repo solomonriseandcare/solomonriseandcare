@@ -58,7 +58,7 @@
 .qr-section {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem 0.25rem;
-  border: 1px solid var(--line, #d3e0dd);
+  border: 1px solid var(--line);
   border-radius: 10px;
   min-width: 0;
 }
@@ -92,10 +92,10 @@ ul.qr-blockers {
  * their line breaks, the signature, then the footer lines. */
 .qr-email {
   padding: 1rem;
-  border: 1px solid var(--line, #d3e0dd);
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: #ffffff;
-  color: var(--ink, #0b2f38);
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 .qr-email p {
@@ -104,22 +104,22 @@ ul.qr-blockers {
 }
 .qr-email__subject {
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--line, #d3e0dd);
+  border-bottom: 1px solid var(--line);
 }
 .qr-email__preheader {
-  color: var(--muted, #557079);
+  color: var(--muted);
   font-size: 0.875rem;
 }
 .qr-email__sig {
   padding-top: 0.75rem;
-  border-top: 1px solid var(--line, #d3e0dd);
+  border-top: 1px solid var(--line);
   font-size: 0.9375rem;
 }
 .qr-email p.qr-email__footer {
   margin-bottom: 0;
   padding-top: 0.75rem;
-  border-top: 1px solid var(--line, #d3e0dd);
-  color: var(--muted, #557079);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
   font-size: 0.875rem;
 }
 
