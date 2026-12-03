@@ -9,7 +9,8 @@
 //   request id + renderPage + body-less redirects → request log (URLs scrubbed)
 //   → trust proxy (2 hops) → HTTPS fallback → helmet (CSP, HSTS, Referrer-Policy)
 //   → Permissions-Policy / X-Robots-Tag / 405 for odd methods → gzip
-//   → static files (brotli for css/js) → body parsers → strip NUL and invisible chars
+//   → static files (brotli for css/js) → body parsers (req.body at least {})
+//   → strip NUL and invisible chars
 //   → /api/health and /.well-known (no session) → session (Postgres) → loadUser
 //   → backstop rate limit → CSRF → CMS helpers → routes (auth, media, APIs, /admin
 //   behind a role guard, public site) → 404 → error handler.
@@ -519,6 +520,15 @@ export async function createApp() {
   //    extended:false: repeated fields still become arrays, but no nested-object syntax.
   app.use(express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 }));
   app.use(express.json({ limit: '256kb' }));
+  // Express 5 leaves req.body undefined when no parser matched (no body, text/plain, or
+  // multipart on a route without multer), and a handler reading req.body.name would
+  // answer 500. An empty object instead, with no prototype like the form parser's, so
+  // such a request meets the handler's own checks (4xx). multer still replaces it on
+  // upload routes.
+  app.use((req, _res, next) => {
+    req.body ??= Object.create(null);
+    next();
+  });
   // No NUL characters past this point (middleware/input.js, harden note D1).
   app.use(stripNul);
 
