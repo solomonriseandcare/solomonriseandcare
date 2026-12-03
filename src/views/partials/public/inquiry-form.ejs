@@ -369,7 +369,9 @@
     <select class="control" id="inq-project" name="project"<%- describedBy('project', true) %>>
       <option value="" data-cms-key="forms.inquiry.project_none"><%= cms.value('forms.inquiry.project_none') %></option>
 <%# Sample projects (§2.3) sit apart, under the "Example" wording, unless an admin
-    turned the example labels off (DECISIONS §153): then they join the one list. -%>
+    turned the example labels off (DECISIONS §153): then they join the one list. They
+    are in f.projects only while show_example_data is on (local seeds; crm.js
+    publicProjects): "Show example projects on the website" never offers them here. -%>
 <% const groupExamples = locals.exampleLabels !== false; -%>
 <% const exampleProjects = groupExamples ? f.projects.filter((p) => p.isExample) : []; -%>
 <% for (const p of f.projects.filter((x) => !groupExamples || !x.isExample)) { -%>

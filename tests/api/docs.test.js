@@ -531,4 +531,16 @@ describe('the final polish documents', () => {
     assert.match(privacyPage, /Anthropic/);
     assert.match(read('docs/PRIVACY_POLICY.md'), /Anthropic/);
   });
+
+  // Integration review (2026-12-03). The forms list an example project only while
+  // show_example_data is on (local seeds; crm.js publicProjects), so the label switch
+  // (§153) never puts one there; and since §152 Reports and documents is a section of
+  // Accountability, which shows none of the three figures.
+  test('§152, §153: the guide and the README say where example projects and the figures show', () => {
+    const projects = flat(section(guide, 'Projects on the website'));
+    assert.match(projects, /are never offered on Donate or the forms/);
+    assert.doesNotMatch(projects, /listed with the other projects on the forms/);
+    assert.doesNotMatch(flat(readme), /figures on Home, Our impact and Reports and documents/);
+    assert.match(flat(readme), /so the figures on Home and Our impact stay at 0/);
+  });
 });
