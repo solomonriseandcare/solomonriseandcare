@@ -4,6 +4,10 @@
 // new sprite icons, and the CSP rules (no inline script, style or handler). The
 // behaviour in a browser is tests/e2e/helpers/select-more.js, run by each list's lane.
 
+// Set-up: no database and no app. The EJS partials are rendered directly with
+// ejs.renderFile and fixed locals (a fake CSRF token), and the browser modules'
+// helpers are imported straight from public/js/admin, so this file runs quickly and
+// fails only on the components themselves.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,6 +27,8 @@ const render = (file, locals) => ejs.renderFile(path.join(VIEWS, file), { csrfTo
 const barFor = (url, actions = ['move', 'archive', 'delete']) => bulkBarLocals({ user: admin, originalUrl: url }, 'messages', { post: '/admin/inquiries/bulk', actions });
 
 /** The CSP (src/app.js): no inline script, no style attribute, no inline event handler. */
+// The site's Content-Security-Policy forbids inline script, style and event handlers;
+// a partial that used one would simply not work in a browser, so it is caught here.
 function assertCspSafe(html, label) {
   const doc = parse(html);
   assert.equal(doc.querySelectorAll('script').length, 0, `${label}: no script`);
@@ -35,6 +41,10 @@ function assertCspSafe(html, label) {
   }
 }
 
+// The partial draws in parts (toggle, header cell, row cell, box, bar). Without
+// JavaScript the toggle is a plain link to ?select=1, every checkbox joins the one bar
+// form through its form attribute (no nested forms), names are escaped, and the count
+// is a live status for screen readers. Someone with no usable action gets nothing.
 describe('Select more partial (select-bar.ejs)', () => {
   test('off: the toggle is a link to ?select=1 with the filters kept; boxes and bar drawn hidden', async () => {
     const bulk = barFor('/admin/inquiries?show=new&kind=funder');
@@ -99,6 +109,7 @@ describe('Select more partial (select-bar.ejs)', () => {
   });
 });
 
+// Cancel is focused first, so pressing Enter by habit does not delete anything.
 describe('the confirmation page partial (bulk-confirm.ejs)', () => {
   test('posts the same choice with confirmed=1 and the token; the action first, Cancel focused', async () => {
     const choice = bulkConfirmChoice({ user: admin, query: { action: 'delete', ids: ['3', '4'], back: '/admin/inquiries?show=new' } }, 'messages');
@@ -120,6 +131,8 @@ describe('the confirmation page partial (bulk-confirm.ejs)', () => {
   });
 });
 
+// A native <dialog>, closed until the script opens it, labelled by its heading, with a
+// status line for loading messages.
 describe('the detail dialog partial (detail-dialog.ejs)', () => {
   test('a closed <dialog> with a named Close button, a status line and a body', async () => {
     const html = await render('detail-dialog.ejs', { id: 'message-dialog', param: 'message', srcTemplate: '/admin/team/help/{id}/panel', listHref: '/admin/team/help', variant: 'full', label: 'Message' });
@@ -139,6 +152,9 @@ describe('the detail dialog partial (detail-dialog.ejs)', () => {
   });
 });
 
+// The pure functions of the two scripts, plus a source scan: no eval, no inline handlers
+// or styles set from script, and the dialog's single innerHTML is the panel HTML fetched
+// from this site (same-origin), never text built from data.
 describe('the browser modules’ helpers', () => {
   test('select-more.js: counts, confirm questions, the address', () => {
     assert.equal(selectMore.countText(0), 'None selected');
@@ -185,6 +201,8 @@ describe('icons and styles', () => {
   });
 });
 
+// A tab can be declared with `pending: true` before its screen exists, so lanes could
+// work in parallel; while pending it stays hidden everywhere.
 describe('tabs declared before their screens (final polish F9)', () => {
   test('a pending tab is hidden from the area tabs and the screen helpers until its lane drops the flag', async () => {
     const { tabsFor, tabPending } = await import('../../src/admin/nav.js');

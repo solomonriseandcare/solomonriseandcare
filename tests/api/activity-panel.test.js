@@ -2,8 +2,15 @@
 // Website, Projects, Inquiries, Team), routine sign-ins left out of Everything, what
 // happened for each kind (a website change before and after, the reply that was sent,
 // the entry approved or sent back, the invite sent), and Undo through the website
-// editor's undo service (src/services/website-undo.js), offered only to people who may
-// publish the website.
+// editor's undo service (src/services/website-undo.js). Undo was first offered to anyone
+// who may publish the website; since final polish D4 Activity history is the admins'
+// alone, so only admins see and use it (the Undo test below checks the editor's 403).
+//
+// Set-up: one database (plain seed); admin, editor and viewer sessions from
+// signedInCookie(). The before() hook writes one audit row of each kind through the
+// real audit() service. The undo service is replaced per test with
+// setWebsiteUndoForTests (put back in after()), so the panel's Undo button and the POST
+// can be tested without depending on the website editor's own undo rules.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,6 +56,8 @@ before(async () => {
 
 after(() => activity.setWebsiteUndoForTests(undefined));
 
+// The chips filter by area. Routine sign-ins are left out of Everything (they would drown
+// the real changes) but can still be found through More filters.
 describe('chips', () => {
   test('Everything leaves out sign-ins; each chip shows its own families; More filters still finds sign-ins', async () => {
     const all = shownIds((await people.admin.get('/admin/activity').expect(200)).text);
@@ -78,6 +87,9 @@ describe('chips', () => {
     assert.match(bad.text, /Part of this filter could not be used/);
   });
 
+  // Note: the two SET statements and the EXPLAIN run as separate pool queries, so they
+  // may land on different connections (activity.test.js uses SET LOCAL inside one
+  // transaction for this reason). The test can pass without the setting applied.
   test('the chips are served by the action index, never a scan of the whole log', async () => {
     const qb = activity.applyActivityFilter(db('audit_log as a'), { group: 'inquiries' }, 'UTC').orderBy('a.at', 'desc').limit(50).select('a.id');
     await db.raw('set enable_seqscan = off');
@@ -90,6 +102,9 @@ describe('chips', () => {
   });
 });
 
+// Each kind of entry explains itself in the side panel: a website change shows its
+// words before and after, an invite says to whom and whether it was used, a reply shows
+// the message sent, an approved entry its numbers and photos.
 describe('what happened', () => {
   test('a website change shows before and after; the panel offers Undo only when the undo service says so', async () => {
     activity.setWebsiteUndoForTests(null);
@@ -145,6 +160,8 @@ describe('what happened', () => {
   });
 });
 
+// Undo is a POST with the CSRF token, admins only. It is only called when the undo
+// service says the change is undoable; a refusal comes back as a plain message.
 describe('Undo', () => {
   test('admins undo website changes; Website editors and viewers can’t (final polish D4); other entries can’t be undone; CSRF holds', async () => {
     const calls = [];
@@ -187,6 +204,8 @@ describe('Undo', () => {
   });
 });
 
+// Items are named the way the screens name them, even after the item is gone (from the
+// name the change itself recorded).
 describe('the list names things as the screens do', () => {
   // FA-8: an item is named by the name its change recorded, not "Project tag 5".
   test('an item with no live name is named from the change itself; the old "Number we count" is an Indicator', async () => {

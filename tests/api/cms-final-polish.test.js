@@ -4,6 +4,11 @@
 // labels, the Home outro note, the project-updates box, the founders list) and the
 // public layouts' brand-token link and empty partials.
 
+// Set-up: one database (plain seed, CMS registry synced) and the app, used only by the
+// last group to render two public pages. Most tests read the registry declarations
+// and the email template list directly. They pin exact default wording on purpose:
+// these sentences carry promises (who can stop which email, what the share buttons can
+// and cannot do), so a change to them should be a conscious one.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from 'node-html-parser';
@@ -27,6 +32,10 @@ before(async () => {
   await cms.syncRegistry();
 });
 
+// Each email template belongs to exactly one category, and each category has one line
+// after the footer. Only news, project updates and automatic emails get one-click
+// unsubscribe; service and account emails say why they cannot be stopped. The lines
+// live on the Emails page so a Website editor cannot edit them (editor-guards.test.js).
 describe('email categories (design D5)', () => {
   // D5's list, word for word.
   const D5 = {
@@ -74,6 +83,8 @@ describe('email categories (design D5)', () => {
   });
 });
 
+// Each new template's default words use exactly the tokens it declares (the same check
+// the Automatic emails editor runs while staff type).
 describe('the new templates', () => {
   const NEW = ['lockout_alert', 'lockout_alert_admin', 'wrong_code_alert', 'wrong_code_alert_admin', 'project_update', 'quarterly_report'];
 
@@ -106,6 +117,9 @@ describe('the new templates', () => {
   });
 });
 
+// Public wording with a rule attached: the share buttons never promise a pre-filled
+// post (Instagram and TikTok cannot do it), the share text fits in a post on X with
+// its link, and every registry page is still edited somewhere.
 describe('public words', () => {
   test('the unsubscribe pages are emails.* words on the Emails page (design D4, D5)', () => {
     const page = REGISTRY.filter((b) => b.key.startsWith('emails.unsubscribe_page.'));
@@ -161,6 +175,7 @@ describe('public words', () => {
   });
 });
 
+// The founders are a CMS list with two default items, created once by the first sync.
 describe('the founders list (R57)', () => {
   test('declared with the two founders as its first items; no block sits under it', () => {
     const list = LISTS_BY_KEY.get('about.founders.items');
@@ -184,6 +199,8 @@ describe('the founders list (R57)', () => {
   });
 });
 
+// Stylesheet order matters: tokens.css must come after site.css (the brand colours win)
+// and before the accent sheet (the owner's accent wins over the default).
 describe('layouts (D12, F9)', () => {
   const sheets = (html) => parse(html).querySelectorAll('head link[rel="stylesheet"]').map((l) => l.getAttribute('href').split('?')[0]);
 
