@@ -30,7 +30,14 @@ test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, pe
 const KEY = `e2e_wash_stations_${process.pid}`;
 let metricId = null;
 let projectId = null;
+let workerId = null;
+// The new Entry links itself to the project's earliest due check-in (the server's
+// auto-link); unlinking this account's entries gives it back, so offline.spec.js (which
+// needs 10 of them, later in the same run) still finds them (as field-app.spec.js does).
 test.afterAll(async () => {
+  if (workerId != null) {
+    await query('delete from field_report_checkins where report_id in (select id from field_reports where submitted_by = $1)', [workerId]);
+  }
   if (metricId) {
     await query('delete from project_indicators where metric_definition_id = $1', [metricId]);
     await query('update metric_definitions set retired_at = now() where id = $1', [metricId]);
@@ -47,6 +54,7 @@ test('a number marked "Removed / lost" is sent as a minus number, shown as remov
   });
 
   const worker = addAccount('rmfield', { roles: ['field'], displayName: 'Test Removals' });
+  workerId = worker.id;
   projectId = testUser('field').projectIds[0];
   await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [projectId, worker.id]);
   [{ id: metricId }] = await query(
