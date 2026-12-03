@@ -1,5 +1,13 @@
 // GET /.well-known/assetlinks.json (§11.1, §17.8): the Digital Asset Links file that
 // lets the Play wrapper open the field app without an address bar (twa/README.md).
+//
+// Why it matters: Android checks this file before it lets the installed field app open
+// the site full-screen. It must list the app's package name and the SHA-256 of every
+// key that signs the app (Play's app-signing key and the upload key), or the app
+// falls back to a browser bar.
+// Set-up: the two TWA_ environment values are set before createTestApp loads the
+// config, as Beanstalk would set them. Cases that need another configuration build a
+// tiny Express app around the router (and the HTTPS redirect) on their own.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,6 +48,9 @@ describe('GET /.well-known/assetlinks.json', () => {
     await request.head(ASSET_LINKS_PATH).expect(200).expect('Content-Type', /^application\/json/);
   });
 
+  // The file is served before the session and database middleware, so a flood of
+  // requests for it can never use up database connections. The test counts every
+  // connection the pool hands out while it is requested.
   test('needs no session and does not touch the database, even with a session cookie', async () => {
     const original = db.client.acquireConnection;
     let calls = 0;
