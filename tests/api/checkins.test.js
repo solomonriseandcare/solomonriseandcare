@@ -7,6 +7,24 @@
 // srca_today() in db/schema.sql) inside a transaction that is always rolled back, so
 // the view and the services see the same day and nothing leaks into other tests.
 
+// Background for a newcomer. A project has check-in rules (project_checkin_rules: "a
+// monthly visit with one photo"). The generator (services/checkins.js, run nightly by
+// the checkins.generate job in src/jobs.js) turns each active rule into dated rows in
+// `checkins`, up to 60 days ahead. Field staff cover a check-in by sending an entry
+// (field_reports, linked through field_report_checkins). The view v_checkins works out
+// each check-in's state (upcoming, due, overdue, submitted, done, skipped), and
+// services/progress.js turns those states into the project's progress figure.
+//
+// Set-up: one database for the file (plain seed, no demo data) and the real app, used
+// only for the field app's HTTP calls near the end. Most tests run inside atToday(),
+// which pins "today" and rolls everything back, so each test starts from a clean slate
+// and can use fixed dates. A few tests (the job, parallel runs, the phone tests) need
+// committed rows and run on `db` with dates relative to the real staff today.
+//
+// Main groups: the generator (idempotent, windowed, race-safe); every v_checkins state;
+// the two progress figures; editing or removing a rule never rewrites the past; a phone
+// that downloaded the old plan can still send; one-time check-ins (milestones); and the
+// plain-language sentences admins and field staff read.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -16,6 +34,8 @@ const { request, db } = await createTestApp();
 // Overdue check-ins that can still be acted on, as the overdue digest and the old Needs
 // review line counted them: tracked check-ins of active projects, example projects
 // left out once example data is hidden.
+// The overdue count, written the way the dashboard and the weekly summary count it.
+// srca_show_example_data() is the database's reading of the show_example_data setting.
 const overdueCount = async () =>
   Number(
     (
@@ -31,6 +51,7 @@ const { loadJobs, runJobNow, listJobs } = await import('../../src/jobs.js');
 const { signedInCookie } = await import('../helpers/auth.js');
 
 let seq = 0;
+// An invited (never signed-in) user who stands in as the author of test entries.
 let reporter;
 
 before(async () => {
@@ -49,6 +70,8 @@ async function atToday(today, fn) {
   }
 }
 
+// Fixture builders that write straight to the tables. `q` is either the transaction
+// from atToday() or `db`, so the same helpers serve rolled-back and committed tests.
 async function makeProject(q, { start, end = null, status = 'active', typeName = 'Other' }) {
   seq += 1;
   const type = await q('project_types').where({ name: typeName }).first();
@@ -108,11 +131,16 @@ async function addReport(q, project, status, checkinRows) {
   return report.id;
 }
 
+// The state v_checkins gives one check-in, as of the current srca.today.
 const stateOf = async (q, row) => (await q('v_checkins').where({ id: row.id }).first()).state;
 
 // ---------------------------------------------------------------------------------
 // §12: the generator
 
+// §12: the generator runs every night at 02:00 staff time and must be safe to run any
+// number of times. It writes only future dates (past ones only when a plan is first
+// set up, the "backfill"), stops at 60 days ahead and at end dates, ignores projects
+// that are not active, and takes a per-project lock so two runs cannot both insert.
 describe('check-in generator', () => {
   test('is registered as the daily 02:00 staff-time job', () => {
     const job = listJobs().find((j) => j.name === 'checkins.generate');
@@ -209,6 +237,9 @@ describe('check-in generator', () => {
 // ---------------------------------------------------------------------------------
 // §5.3 v_checkins: every state around a fixed today
 
+// One check-in per case around a fixed today. The order of the rules matters: skipped
+// wins over everything, then done (an approved entry), then submitted (pending or sent
+// back), then the date-based states. Rejected and withdrawn entries cover nothing.
 describe('v_checkins states (today = 2026-03-15, overdue 7 days after due)', () => {
   test('upcoming, due, overdue, submitted, done and skipped, evaluated in §5.3 order', async () => {
     await atToday('2026-03-15', async (trx) => {
@@ -270,6 +301,10 @@ describe('v_checkins states (today = 2026-03-15, overdue 7 days after due)', () 
 // ---------------------------------------------------------------------------------
 // §5.3 v_project_progress: completion vs on schedule
 
+// §5.3's two ways to show progress. A project with milestones ("counts toward
+// completion") shows % complete by weight; a project with only repeating check-ins
+// shows % on schedule over the last 12 months. Due check-ins count in neither part, so
+// a check-in due today never makes a project look behind.
 describe('progress (today = 2026-06-15)', () => {
   test('completion: done weight ÷ the weight of every completion check-in, skipped left out, future ones counted', async () => {
     await atToday('2026-06-15', async (trx) => {
@@ -361,8 +396,14 @@ describe('progress (today = 2026-06-15)', () => {
 // ---------------------------------------------------------------------------------
 // §9.6 / §21.1: editing a rule changes only future check-ins
 
+// Count rows by state, e.g. { overdue: 10, due: 1 }.
 const tally = (rows) => rows.reduce((m, r) => ((m[r.state] = (m[r.state] ?? 0) + 1), m), {});
 
+// §9.6 / §21.1: an edit must never rewrite history. The service keeps an inactive copy
+// of the rule as it was (earlierVersionId) and moves the past check-ins onto it, so
+// their dates, skips, requirements, weights and states are exactly as before; only
+// upcoming check-ins follow the new rule. The impact summary is the sentence the admin
+// sees before saving.
 describe('editing a rule (today = 2026-03-15)', () => {
   test('changes only future check-ins: the past keeps its dates, skips, entries, states and requirements', async () => {
     await atToday('2026-03-15', async (trx) => {
@@ -499,6 +540,11 @@ describe('editing a rule (today = 2026-03-15)', () => {
   });
 });
 
+// The offline case. A field worker's phone downloads the plan, then an admin raises
+// what a check-in needs before the phone syncs. The entry must still be accepted if it
+// met the plan the phone was shown (planAsOf, or the device time on older app
+// versions), and refused if the phone already had the new plan. These tests go through
+// the real /api/field endpoints with a field session.
 describe('a phone that already holds a check-in', () => {
   test('can still send it after the plan asks for more: what it asked for is kept (§9.6, §11.2 step 2)', async () => {
     const { randomUUID } = await import('node:crypto');
@@ -691,6 +737,8 @@ describe('a phone that already holds a check-in', () => {
   });
 });
 
+// Milestones (schedule 'once'): moving one moves its single check-in (same id) instead
+// of adding a second; once field staff have reported on it, only its name may change.
 describe('one-time check-ins (today = 2026-03-15)', () => {
   test('repeating → once: the new date is written even when the old plan has reported check-ins, and the plan shows it', async () => {
     await atToday('2026-03-15', async (trx) => {
@@ -760,6 +808,9 @@ describe('one-time check-ins (today = 2026-03-15)', () => {
   });
 });
 
+// Removing a rule retires it: upcoming check-ins without an entry are deleted, the past
+// keeps counting (so deleting and re-adding a rule cannot wipe an overdue record). Only
+// an admin may also delete the unsent past, and that is audited separately.
 describe('removing a rule (today = 2026-06-15)', () => {
   test('its upcoming check-ins without an entry go; its past stays and keeps counting', async () => {
     await atToday('2026-06-15', async (trx) => {
@@ -826,6 +877,8 @@ describe('removing a rule (today = 2026-06-15)', () => {
   });
 });
 
+// Backfill writes past dates only while the project has none, so a project set back to
+// planned and then to active again does not grow duplicate past check-ins.
 describe('a plan set up again never writes the past twice', () => {
   test('backfill writes past dates only while the project has none', async () => {
     await atToday('2026-03-15', async (trx) => {
@@ -841,6 +894,8 @@ describe('a plan set up again never writes the past twice', () => {
   });
 });
 
+// The preview an admin sees before saving must promise exactly the dates the save
+// writes, including the edge case of a date that is today.
 describe('the preview and the plan show the dates saving writes', () => {
   test('a once check-in added on its due day: preview, save and plan card agree', async () => {
     const today = await checkins.staffToday();
@@ -888,6 +943,8 @@ describe('dates that fall today (today = 2026-03-15)', () => {
 // ---------------------------------------------------------------------------------
 // Sentences (§9.6, §10.1)
 
+// §9.6, §10.1: rules are described in words, not settings. These exact sentences are
+// what admins read on the plan and what field staff read on their phone.
 describe('plain-language sentences', () => {
   test('“Checks in monthly with a photo and attendance” and what field staff see', async () => {
     const catalog = await checkins.metricCatalog();
