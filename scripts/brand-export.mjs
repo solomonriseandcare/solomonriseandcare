@@ -611,16 +611,16 @@ function heightFor(svg, width) {
 const SEED_BEGIN = '-- >>> brand kit logos';
 const SEED_END = '-- <<< brand kit logos';
 
-// Website → Brand lists the logos by caption, so each says where it fits. The full logo
-// is too small to read in the 32 px top bar (BRAND_GUIDE.md §2.5: 320 px minimum), so
-// the captions steer that choice to the white icon.
+// Website → Brand lists the logos by caption, so each says where it fits, with the team
+// guide's minimum sizes (full logo 180 px or 38 mm; D12). The top bar draws the white
+// full logo (about 189 px wide), so its caption names it.
 const SEED_CAPTIONS = {
-  'logo-full.svg': 'Logo, full colour: for light backgrounds, at least 320 px wide',
-  'logo-full-black.svg': 'Logo, black: for one-colour printing, at least 56 mm wide',
-  'logo-full-white.svg': 'Logo, white: for large dark areas, at least 320 px wide (too small to read in the top bar)',
+  'logo-full.svg': 'Logo, full colour: for light backgrounds, at least 180 px wide',
+  'logo-full-black.svg': 'Logo, black: for one-colour printing, at least 38 mm wide',
+  'logo-full-white.svg': 'Logo, white: for dark backgrounds such as the top bar, at least 180 px wide',
   'logo-icon.svg': 'Logo icon, full colour: for small spaces on light backgrounds',
   'logo-icon-black.svg': 'Logo icon, black: for one-colour printing in small spaces',
-  'logo-icon-white.svg': 'Logo icon, white: for the top bar and other small spaces on dark backgrounds',
+  'logo-icon-white.svg': 'Logo icon, white: for small spaces on dark backgrounds',
 };
 
 export function seedSection(sources) {

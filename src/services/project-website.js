@@ -19,7 +19,7 @@ import { HttpError } from '../middleware/errors.js';
 import { reorderPins, setProjectFeature } from './pins.js';
 import { setPictureFraming, setProjectShown } from './projects.js';
 import { clearCache as clearCmsCache } from './cms.js';
-import { LIVE_PROJECT_SQL } from './project-state.js';
+import { LIVE_PROJECT_SQL, exampleProjectVisible } from './project-state.js';
 
 export const CARD_TEXT_MAX = 280;
 
@@ -30,8 +30,6 @@ export const BLOCKER_TEXT = Object.freeze({
 
 /** Said beside a project that is on the map but has no approved entry yet. */
 export const WAITING_FOR_ENTRY_TEXT = 'Hidden on the public map until it has an approved entry';
-
-const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
 
 /**
  * Every project, by name, with what Projects on the website shows.
@@ -52,7 +50,10 @@ export async function listWebsiteProjects({ trx } = {}) {
     .leftJoin('v_project_progress as pg', 'pg.project_id', 'p.id')
     .leftJoin('map_pins as mp', (j) => j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at'))
     .leftJoin('map_pin_versions as v', 'v.id', db.raw('coalesce(mp.draft_version_id, mp.published_version_id)'))
-    .where(exampleVisible('p.is_example'))
+    // The public site's example rule (D7, R56): with "Show example projects on the
+    // website" on, example projects are on the site and in the tour, so they are listed
+    // here too (and a reorder keeps their pins in place instead of pushing them last).
+    .where(exampleProjectVisible('p.is_example'))
     // Drafts and projects in Recently deleted are not on the website and can't be shown
     // there (D8; setProjectShown refuses them), so the list leaves them out.
     .whereRaw(LIVE_PROJECT_SQL)

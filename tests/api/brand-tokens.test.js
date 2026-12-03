@@ -77,6 +77,21 @@ test('the public site’s stylesheets and pages no longer name the old faces', (
   }
 });
 
+// Review finding (late fix): the Home map tour draws its canvas labels in JavaScript, so
+// the stylesheet scan above misses them. public/js/map/canvas.js and tour.js belong to the
+// examples lane (request in NOTES/lanes/web-late-requests.md); this turns green when they
+// use Noto Sans and the tokens' colours.
+test('the public site’s scripts name no old face and draw no old-palette colour', { todo: 'public/js/map/canvas.js and tour.js: examples lane (web-late-requests.md 1)' }, () => {
+  const scripts = (dir) => readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? scripts(path.join(dir, d.name)) : d.name.endsWith('.js') ? [path.join(dir, d.name)] : []));
+  const found = [];
+  for (const file of [...scripts('public/js/site'), ...scripts('public/js/map')]) {
+    const src = read(file);
+    if (/Figtree|Instrument Serif/i.test(src)) found.push(`${file}: old face`);
+    if (/rgba\(\s*(?:232\s*,\s*242\s*,\s*240|239\s*,\s*230\s*,\s*211|4\s*,\s*30\s*,\s*38)\b/.test(src)) found.push(`${file}: old palette`);
+  }
+  assert.deepEqual(found, []);
+});
+
 // D12: since integration's brand pass 2 every colour literal in public/css/** and the
 // field app's stylesheet is in tokens.css's allow-list.
 const ALLOWED = new Set(colourLiterals(tokens).map(expand));

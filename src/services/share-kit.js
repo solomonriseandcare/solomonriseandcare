@@ -23,6 +23,19 @@ import { insertMedia, validateUpload } from './media.js';
 import { getSetting, setSettings } from './settings.js';
 import { FLYER_SIZES, clearCache as clearContentCache } from './cms.js';
 import { SHARE_BUTTONS } from './share-links.js';
+import { liveProjectSql } from './project-state.js';
+
+/**
+ * Hold one setting for a read-modify-write until the transaction ends (review finding:
+ * two saves that each read the whole share_kit or key_figures value and write it back
+ * lost one another's change). An advisory lock, because the settings row may not exist
+ * yet (a code default) and a row lock would then hold nothing.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {string} key
+ */
+export async function lockSetting(trx, key) {
+  await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`srca.settings.${key}`]);
+}
 
 const MB = 1024 * 1024;
 /** A flyer file: PNG or JPEG, at most 3 MB, at most 2400 px a side. */
@@ -30,7 +43,12 @@ export const FLYER_MAX_BYTES = 3 * MB;
 const FLYER_MAX_SIDE = 2400;
 const FLYER_TYPES = Object.freeze(['image/png', 'image/jpeg']);
 
-/** SQL: a photo a flyer may show (see the header). Over `media as m`. */
+/**
+ * SQL: a photo a flyer may show (see the header). Over `media as m`. A field photo also
+ * needs its entry approved and its project live (D7, D8: flyers are one of the readers
+ * that apply the live-project rule), so a draft's or a deleted project's photo is never
+ * offered or accepted.
+ */
 const FLYER_PHOTO_SQL = `(m.kind in ('site_image', 'field_photo')
   and m.mime_type in ('image/jpeg', 'image/png', 'image/webp')
   and m.deleted_at is null
@@ -39,7 +57,10 @@ const FLYER_PHOTO_SQL = `(m.kind in ('site_image', 'field_photo')
   and coalesce(btrim(m.alt_text), '') <> ''
   and exists (select 1 from v_media_public_usable u where u.media_id = m.id)
   and not exists (select 1 from media_consents mc where mc.media_id = m.id)
-  and not exists (select 1 from field_reports r where r.id = m.report_id and r.is_example))`;
+  and (m.report_id is null or exists (
+    select 1 from field_reports r join projects p on p.id = r.project_id
+    where r.id = m.report_id and r.status = 'approved' and not r.is_example and not p.is_example
+      and ${liveProjectSql('p')})))`;
 
 /**
  * Photos a flyer may show, newest first: [{id, src, alt, width, height}].
@@ -90,14 +111,18 @@ export function flyerStatus(kit, figures) {
  * @param {{link: string, buttons: Record<string, boolean>}} input
  */
 export async function saveShareOptions({ link, buttons }, user, { req } = {}) {
-  const kit = await getSetting('share_kit');
-  const next = {
-    ...kit,
-    link: String(link ?? '').trim(),
-    buttons: Object.fromEntries(Object.keys(kit.buttons).map((k) => [k, Boolean(buttons?.[k])])),
-  };
   try {
-    const changed = await setSettings({ share_kit: next }, user, { req });
+    // Read and write under the setting's lock, so a flyer saved meanwhile is kept.
+    const changed = await db.transaction(async (trx) => {
+      await lockSetting(trx, 'share_kit');
+      const kit = await getSetting('share_kit', { trx });
+      const next = {
+        ...kit,
+        link: String(link ?? '').trim(),
+        buttons: Object.fromEntries(Object.keys(kit.buttons).map((k) => [k, Boolean(buttons?.[k])])),
+      };
+      return setSettings({ share_kit: next }, user, { req, trx });
+    });
     clearContentCache();
     return { changed: changed.length > 0 };
   } catch (err) {
@@ -167,6 +192,7 @@ export async function saveFlyer({ data, fields, figures, alt }, user, { req } = 
       { action: 'share.flyer_save', entityType: 'media', entityId: id, after: { size: f.size, ...saved, photoId: f.photoId, width: info.width, height: info.height } },
       trx,
     );
+    await lockSetting(trx, 'share_kit');
     const kit = await getSetting('share_kit', { trx });
     await setSettings({ share_kit: { ...kit, flyers: { ...kit.flyers, [f.size]: saved } } }, actor, { req, trx });
     return { size: f.size, ...saved, width: info.width, height: info.height };

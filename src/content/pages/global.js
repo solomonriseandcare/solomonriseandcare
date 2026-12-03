@@ -54,7 +54,7 @@ export const blocks = [
     section: TOP,
     label: 'Logo in the top bar',
     type: 'image',
-    default: { src: '/brand/v1/logo-full-white.svg', alt: '', width: 568, height: 170, decorative: true },
+    default: { src: '/brand/v1/logo-full-white.svg', alt: '', width: 596, height: 170, decorative: true },
     help: 'The top bar is dark, so use the white full logo (at least 180 px wide, brand guide). Its name is the link’s text.',
   },
   // The accent colour (§6.4, §8.6), served as /brand.css, which checks its contrast

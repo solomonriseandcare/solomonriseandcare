@@ -36,7 +36,7 @@
         <%- cms.text('global.brand.full_name', { attrs: { class: 'site-top__fullname' } }) %>
       </span>
 <% } else { -%>
-      <img class="site-top__full" src="<%= asset('/brand/v1/logo-full-white.svg') %>" alt="<%= cms.value('global.brand.full_name') %>" width="568" height="170"<%- cms.marks('global.brand.logo') || ' data-cms-key="global.brand.logo"' %>>
+      <img class="site-top__full" src="<%= asset('/brand/v1/logo-full-white.svg') %>" alt="<%= cms.value('global.brand.full_name') %>" width="596" height="170"<%- cms.marks('global.brand.logo') || ' data-cms-key="global.brand.logo"' %>>
 <% } -%>
     </a>
     <%- cms.text('global.nav.menu_button', { tag: 'a', attrs: { class: 'site-top__menu', href: '#site-nav', 'data-nav-open-link': true } }) %>
