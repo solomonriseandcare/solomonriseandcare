@@ -383,6 +383,9 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1');
     await expect(page.locator('html')).toHaveAttribute('lang', 'pis');
     await expect(page.getByTestId('title')).toHaveText('Olketa projek');
+    // The reload's own sync redraws the screen when it ends: let it end first, so it
+    // does not redraw Settings under the taps below.
+    await waitForSyncIdle(page);
 
     await openMenuItem(page, 'settings');
     const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
