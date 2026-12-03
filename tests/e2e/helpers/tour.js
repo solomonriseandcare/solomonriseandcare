@@ -1,6 +1,7 @@
 // Reading and driving the Home page's scroll-map tour (§7) from specs, the way a visitor
 // moves through it: the mouse wheel, the buttons on the cards, the rail, the pins and
-// "Show on map". Shared by tests/e2e/tour.spec.js and tests/e2e/pin-flow.spec.js.
+// "Show on map". Used by tests/e2e/tour.spec.js (pin-flow.spec.js, its other user,
+// was removed with the admin's map screen).
 //
 //   await openTour(page);                         // Home, with Lenis and MapLibre loaded
 //   const tour = await tourModel(page);           // pins in tour order, CMS words, timeline
