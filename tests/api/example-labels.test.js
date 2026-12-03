@@ -39,10 +39,12 @@
 //     else's save from putting back the old value of a switch this person never touched.
 //
 // Set-up: one database with seed-demo.sql (every demo record is an example), plus one
-// example document on Reports and documents and a portal link for the demo's example
-// application, so every kind of public marker has something to mark. The settings are
-// written straight to the table (and this process's settings cache cleared) for the
-// page checks, and through the real form for the switch checks.
+// example document in Accountability's Reports and documents section (DECISIONS §152)
+// and a portal link for the demo's example application, so every kind of public marker
+// has something to mark. Our impact is read on every page of its list (12 projects a
+// page, DECISIONS §154). The settings are written straight to the table (and this
+// process's settings cache cleared) for the page checks, and through the real form for
+// the switch checks.
 
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,6 +52,7 @@ import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser, signIn } from '../helpers/auth.js';
 import { discoverPages, publicRoutes } from '../e2e/helpers/site-pages.js';
+import { impactPages } from '../helpers/impact.js';
 
 const { request, agent, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const settings = await import('../../src/services/settings.js');
@@ -69,6 +72,22 @@ async function store(key, value) {
 }
 
 const isHtml = (res) => /text\/html/.test(res.headers['content-type'] ?? '');
+
+/**
+ * One crawled address as a visitor can page through it: Our impact's list shows 12
+ * projects a page (DECISIONS §154), so its address (with or without a tag) is read on
+ * every page of the list (tests/helpers/impact.js); any other address is one page.
+ * Returns the status of the address itself and the HTML of each page (null: not HTML).
+ */
+async function readAll(path) {
+  const url = new URL(path, 'http://x');
+  if (url.pathname === '/about/impact') {
+    const pages = await impactPages(request, { tag: url.searchParams.get('tag') ?? undefined });
+    return { status: 200, htmls: pages.map((d) => d.raw) };
+  }
+  const res = await request.get(path);
+  return { status: res.status, htmls: [res.status === 200 && isHtml(res) ? res.text : null] };
+}
 
 /**
  * Every example marker a visitor could see on one page, as readable strings (empty: none).
@@ -128,7 +147,7 @@ before(async () => {
   await store('show_example_projects', false);
   assert.equal(await db('settings').where({ key: KEY }).first(), undefined, 'a fresh database has no row: the code default applies');
 
-  // An example document on Reports and documents (the demo seed has none).
+  // An example document in Accountability's Reports and documents (the demo seed has none).
   const bytes = Buffer.from('%PDF-1.4\n% example\n');
   const [m] = await db('media')
     .insert({ kind: 'document', mime_type: 'application/pdf', byte_size: bytes.length, sha256: 'e'.repeat(64), review_status: 'approved', people_in_photo: 'none', is_example: true })
@@ -171,9 +190,9 @@ before(async () => {
 async function crawlMarkers() {
   const out = {};
   for (const path of ctx.pages) {
-    const res = await request.get(path);
-    assert.equal(res.status, 200, `${path} answers`);
-    const m = markers(res.text);
+    const { status, htmls } = await readAll(path);
+    assert.equal(status, 200, `${path} answers`);
+    const m = htmls.flatMap((html) => markers(html ?? ''));
     if (m.length) out[path] = m;
   }
   return out;
@@ -232,7 +251,7 @@ describe('labels on (the default: no row), example data shown', () => {
       '/get-involved/universities', // problems and teams
       `/get-involved/universities/apply/${ctx.problem.slug}`,
       `/our-businesses/${ctx.business.slug}`,
-      '/about/reports', // the example document
+      '/about/accountability', // the example document (Reports and documents is its section, DECISIONS §152)
       ctx.portalPath, // the applicant's page
     ];
     for (const path of expect) assert.ok(found[path], `${path} shows an example marker`);
@@ -293,10 +312,11 @@ describe('production: example data off, “Show example projects on the website�
     await store(KEY, true);
     const home = (await page('/')).doc;
     assert.ok(home.querySelector('[data-cms-key="home.hero.example_chip"]'), 'the hero’s chip');
-    const impact = await page('/about/impact');
-    assert.ok(markers(impact.res.text).length, 'Our impact’s cards');
-    // The sample pictures' descriptions say so in their own words, as stored.
-    ctx.impactAlts = exampleAlts(impact.doc);
+    const impact = await impactPages(request);
+    assert.ok(impact.some((d) => markers(d.raw).length), 'Our impact’s cards');
+    // The sample pictures' descriptions say so in their own words, as stored (every
+    // page of the list).
+    ctx.impactAlts = impact.flatMap(exampleAlts);
     assert.ok(ctx.impactAlts.length, 'Our impact’s cards read "Example illustration: …"');
     const project = (await page(`/projects/${ctx.exampleSlugs[0]}`)).doc;
     assert.ok(project.querySelector('.page-hero .badge--example'), 'the project page’s hero');
@@ -305,12 +325,14 @@ describe('production: example data off, “Show example projects on the website�
 
   test('labels off: none of them do, and the public JSON (totals, pins) is unchanged', async () => {
     await store(KEY, false);
-    for (const path of ['/', '/about/impact', '/our-work/education', ...ctx.exampleSlugs.map((s) => `/projects/${s}`)]) {
+    for (const path of ['/', '/our-work/education', ...ctx.exampleSlugs.map((s) => `/projects/${s}`)]) {
       assert.deepEqual(markers((await page(path)).res.text), [], path);
     }
+    // Our impact: every page of its list (12 projects a page, DECISIONS §154).
+    const impact = await impactPages(request);
+    for (const d of impact) assert.deepEqual(markers(d.raw), [], d.path);
     // The same pictures, described without the opening words.
-    const impact = (await page('/about/impact')).doc;
-    const alts = impact.querySelectorAll('main img').map((i) => i.getAttribute('alt'));
+    const alts = impact.flatMap((d) => d.querySelectorAll('main img').map((i) => i.getAttribute('alt')));
     for (const a of ctx.impactAlts) {
       const rest = a.replace(/^\s*example illustration\s*:\s*/i, '');
       assert.ok(alts.includes(rest[0].toUpperCase() + rest.slice(1)), `"${a}" is read as its description alone`);
@@ -329,13 +351,13 @@ describe('production: example data off, “Show example projects on the website�
     const said = {};
     let checked = 0;
     for (const path of ctx.pages) {
-      const res = await request.get(path);
-      if (res.status !== 200 || !isHtml(res)) continue; // e.g. an example applicant's page, hidden with example data off
+      const { status, htmls } = await readAll(path);
+      if (status !== 200 || htmls.includes(null)) continue; // e.g. an example applicant's page, hidden with example data off
       checked += 1;
       // The applicant's own page (a private link) is the full demo's sample application,
       // whose texts say "Example" in the record's own words; production has no example
       // applications (seed-demo phase 7 is never loaded there). Its badge is checked.
-      const found = [...markers(res.text), ...(path === ctx.portalPath ? [] : exampleWords(res.text))];
+      const found = htmls.flatMap((html) => [...markers(html), ...(path === ctx.portalPath ? [] : exampleWords(html))]);
       if (found.length) said[path] = found;
     }
     assert.ok(checked >= 40, `the crawl reached the public pages (${checked})`);
