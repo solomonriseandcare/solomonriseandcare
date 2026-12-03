@@ -88,7 +88,9 @@ before(async () => {
   admin = await session(['admin'], 'Ana Inbox Admin');
   editor = await session(['editor']);
   viewer = await session(['viewer']);
-  crmEditor = editor;
+  // R23 (team lane): the Website editor lost crm.edit, and no role holds crm.edit without
+  // data.manage any more, so the one who moves and archives here is an admin.
+  crmEditor = await session(['admin'], 'Cara Inbox Admin');
   const [type] = await db('project_types').orderBy('id').limit(1).select('id');
   const [focus] = await db('focus_areas').orderBy('id').limit(1).select('id');
   const [province] = await db('provinces').orderBy('id').limit(1).select('id');
@@ -291,10 +293,11 @@ describe('Delete a message (R6, D1): admins, fresh code, never spam', () => {
     }
   });
 
-  test('a crm.edit-only user sending delete gets 403; nothing deleted', async () => {
+  // No role holds crm.edit without data.manage since R23, so the one refused is a viewer.
+  test('someone without data.manage sending delete gets 403; nothing deleted', async () => {
     const out = await crm.receiveInquiry(inquiry());
-    await form(crmEditor, '/admin/inquiries/bulk', { action: 'delete', ids: [String(out.inquiryId)], confirmed: '1' }).expect(403);
-    await page(crmEditor, `/admin/inquiries/bulk/confirm?action=delete&ids=${out.inquiryId}`).expect(403);
+    await form(viewer, '/admin/inquiries/bulk', { action: 'delete', ids: [String(out.inquiryId)], confirmed: '1' }).expect(403);
+    await page(viewer, `/admin/inquiries/bulk/confirm?action=delete&ids=${out.inquiryId}`).expect(403);
     assert.ok(await row(out.inquiryId));
   });
 
@@ -408,7 +411,7 @@ describe('Contacts: Merge removed; Select more (R7)', () => {
     const [problem] = await db('open_problems').insert({ slug: unique('inbox-p').toLowerCase(), title: 'Inbox problem', summary: 'S', details: 'D', pillar_id: pillar.id }).returning('id');
     await db('applications').insert({ problem_id: problem.id, kind: 'application', record_id: b.recordId, contact_id: b.contactId, team_name: 'T', university_name: 'U', program: 'P', team_size: 2, proposal_summary: 'x'.repeat(60), requested_amount_usd: 100, proposed_start: '2027-01-01', proposed_end: '2027-06-01', status: 'submitted', access_token_hash: unique('h'), access_token_expires_at: new Date(Date.now() + 86_400_000) });
 
-    await form(crmEditor, '/admin/inquiries/contacts/bulk', { action: 'delete', ids: [String(a.recordId)], confirmed: '1' }).expect(403);
+    await form(viewer, '/admin/inquiries/contacts/bulk', { action: 'delete', ids: [String(a.recordId)], confirmed: '1' }).expect(403);
     await staleCode(admin);
     try {
       assert.match((await page(admin, `/admin/inquiries/contacts/bulk/confirm?action=delete&ids=${a.recordId}`).expect(303)).headers.location, /^\/mfa/);
@@ -494,11 +497,13 @@ describe('Settings → Organization: replies to forms and the three switches (R8
 
 describe('Automatic emails: who may save (D4)', () => {
   test('saving needs crm.view and website.publish; staff account emails also need settings.manage', async () => {
-    // An editor today holds crm.view and website.publish but not settings.manage.
+    // R23: the Website editor no longer holds crm.view, so the Emails screen is closed to
+    // them altogether (the content API's emails.* guard is editor-guards.test.js's).
     const url = '/admin/inquiries/emails/sign_in_alert';
     await form(editor, url, { 'emails.sign_in_alert.subject': 'x', action: 'save' }).expect(403);
     await form(editor, `${url}/restore`, { versionId: '1' }).expect(403);
-    const doc = parse((await page(editor, url).expect(200)).text);
+    await page(editor, url).expect(403);
+    const doc = parse((await page(viewer, url).expect(200)).text);
     assert.equal(doc.querySelectorAll('form[data-email-form] button[value="save"]').length, 0, 'no Save for a non-admin on an account email');
     await form(viewer, '/admin/inquiries/emails/inquiry_auto_reply', { action: 'save' }).expect(403);
   });
