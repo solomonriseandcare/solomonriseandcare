@@ -82,3 +82,46 @@ describe('the last active admin under concurrent removals (§5)', () => {
     }
   }
 });
+
+// ---------------------------------------------------------------------------------
+
+describe('the input cleaner and __proto__ keys', () => {
+  test('a body key that becomes __proto__ stays an own data property; the prototype is untouched', () => {
+    const b = stripNulFrom(JSON.parse('{"__proto__\\u200b":{"x":1},"a":2}'));
+    assert.equal(Object.getPrototypeOf(b), Object.prototype);
+    assert.equal(b.x, undefined);
+    assert.deepEqual(Object.keys(b).sort(), ['__proto__', 'a']);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(b, '__proto__').value, { x: 1 });
+    assert.equal(Object.prototype.x, undefined, 'Object.prototype is not polluted');
+  });
+
+  test('nested objects and a null value are handled the same way', () => {
+    const nested = stripNulFrom(JSON.parse('{"inner":{"__proto__\\u0000":{"isAdmin":true}}}'));
+    assert.equal(Object.getPrototypeOf(nested.inner), Object.prototype);
+    assert.equal(nested.inner.isAdmin, undefined);
+    const nulled = stripNulFrom(JSON.parse('{"__proto__\\u0000":null}'));
+    assert.equal(Object.getPrototypeOf(nulled), Object.prototype);
+    assert.equal(typeof nulled.hasOwnProperty, 'function');
+  });
+
+  test('ordinary cleaning is unchanged', () => {
+    assert.deepEqual(stripNulFrom(JSON.parse('{"na\\u200bme":"Jo\\u0000e"}')), { name: 'Joe' });
+  });
+
+  test('a query string key that becomes __proto__ does not give req.query a prototype', () => {
+    const req = { url: '/x?__proto__%E2%80%8B=a&__proto__%E2%80%8B=b', body: undefined, query: { ['__proto__​']: ['a', 'b'] } };
+    stripNul(req, {}, () => {});
+    assert.equal(Object.getPrototypeOf(req.query), Object.prototype);
+    assert.equal(req.query.length, undefined);
+    assert.equal(req.query[0], undefined);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(req.query, '__proto__').value, ['a', 'b']);
+  });
+
+  test('through express.json and stripNul, as src/app.js runs them', async () => {
+    const app = express();
+    app.use(express.json(), stripNul);
+    app.post('/', (req, res) => res.json({ plain: Object.getPrototypeOf(req.body) === Object.prototype, x: req.body.x ?? null, keys: Object.keys(req.body) }));
+    const res = await supertest(app).post('/').set('Content-Type', 'application/json').send('{"__proto__\\u200b":{"x":1}}').expect(200);
+    assert.deepEqual(res.body, { plain: true, x: null, keys: ['__proto__'] });
+  });
+});

@@ -31,9 +31,12 @@ const ENCODED_INVISIBLE = /%(?:00|E2%80%(?:8B|A[A-E])|E2%81%(?:A0|A[6-9])|EF%BB%
 
 /**
  * Remove NUL and the invisible characters above from every string in a parsed body or
- * query, in place where possible. Objects from body parsers have no prototype tricks to
- * worry about (extended:false urlencoded, JSON.parse), but only own enumerable keys are
- * visited.
+ * query, in place where possible. Only own enumerable keys are visited. A cleaned key is
+ * written back with defineProperty, never plain assignment: a key such as
+ * "__proto__​" becomes "__proto__" once cleaned, and assigning that would call the
+ * __proto__ setter and swap the object's prototype for one the sender chose (values that
+ * Object.keys and hasOwn checks never see). defineProperty keeps it an ordinary own data
+ * property, as JSON.parse makes it.
  * @template T
  * @param {T} value
  * @param {number} [depth]
@@ -50,7 +53,7 @@ export function stripNulFrom(value, depth = 0) {
     const clean = stripNulFrom(value[key], depth + 1);
     if (HAS_INVISIBLE.test(key)) {
       delete value[key];
-      value[key.replace(INVISIBLE, '')] = clean;
+      Object.defineProperty(value, key.replace(INVISIBLE, ''), { value: clean, enumerable: true, writable: true, configurable: true });
     } else if (clean !== value[key]) value[key] = clean;
   }
   return value;
