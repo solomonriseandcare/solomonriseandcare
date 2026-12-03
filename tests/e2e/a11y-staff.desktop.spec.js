@@ -98,7 +98,11 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
     // withdrawn that consent (core-loop does), its page has no "Record a withdrawal".
     // The active consents are opened first, so the record the walk opens can be
     // withdrawn and the withdrawal screen is checked.
-    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/projects/stories'] });
+    // An application's full page: the board's list opens applications in its side panel
+    // (?app=, which the walk drops), and the Dashboard's University board card that linked
+    // to them is gone (R34), so the walk is given one.
+    const [app] = await query('select id from applications order by id limit 1');
+    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/projects/stories', ...(app ? [`/admin/board/applications/${app.id}`] : [])] });
     // The walk reaches the screens §16 calls the main ones, not just the top bar.
     for (const kind of ['/admin/inquiries/contacts/:id', '/admin/inquiries/messages/:id', '/admin/projects/:id', '/admin/projects/review', '/admin/projects/tags', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/board/problems', '/admin/team/help', '/admin/settings', '/admin/settings/notifications', '/admin/settings/display', '/admin/settings/organization', '/admin/settings/account/password', '/admin/settings/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
@@ -406,8 +410,9 @@ test.describe('the sign-in pages', () => {
     await page.waitForURL((url) => url.pathname === '/mfa');
     await paste('#mfa-code', await freshCode(user));
     await page.locator('form[action="/mfa"] button[type="submit"]').click();
-    // /admin opens the Dashboard (brief §2.2).
-    await page.waitForURL((url) => url.pathname === '/admin');
+    // A Website editor's admin opens on the Website (R23; /admin is the Dashboard for
+    // admins and View only).
+    await page.waitForURL((url) => url.pathname === '/admin/website');
   });
 
   test('/invite, an invite link, MFA set-up and the recovery codes', async ({ page, baseURL }, testInfo) => {

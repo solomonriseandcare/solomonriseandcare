@@ -489,7 +489,9 @@ export async function walkAdmin(page, visit, { start = '/admin', first = [], max
       }
       kinds.add(kind);
       seen.add(pathname);
-      queue.push(pathname);
+      // A Select more confirmation page (final polish D1: a message's or a project's
+      // Delete link) needs its query (action and ids): without it the page answers 422.
+      queue.push(/\/bulk\/confirm$/.test(pathname) ? href : pathname);
     }
   }
   return visited;
