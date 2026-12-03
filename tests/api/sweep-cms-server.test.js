@@ -184,6 +184,31 @@ describe('Put back respects the list’s maximum under concurrency', () => {
   });
 });
 
+describe('Projects on the website: a stale pin saves nothing', () => {
+  const post = (who, body) => request.post('/admin/website/projects').set('Cookie', who.cookie).type('form').send({ _csrf: who.csrf, ...body });
+  const rowFields = (p, over = {}) => {
+    const v = { show: p.showOnWebsite, map: p.onMap, cardText: p.cardText, ...over };
+    const out = { [`rows[${p.id}][present]`]: '1', [`rows[${p.id}][updatedAt]`]: new Date(p.updatedAt).toISOString(), [`rows[${p.id}][cardText]`]: v.cardText };
+    if (p.pinUpdatedAt) out[`rows[${p.id}][pinUpdatedAt]`] = new Date(p.pinUpdatedAt).toISOString();
+    if (v.show) out[`rows[${p.id}][show]`] = '1';
+    if (v.map) out[`rows[${p.id}][map]`] = '1';
+    return out;
+  };
+
+  test('a pin edited elsewhere since the screen was drawn: 422, and the other row is not saved', async () => {
+    const [p, q] = (await listWebsiteProjects()).filter((x) => x.onMap && x.pinUpdatedAt);
+    assert.ok(p && q, 'two projects on the map');
+    // Someone edits q's pin meanwhile (pins.js bumps only map_pins.updated_at).
+    await db('map_pins').where({ id: q.pinId }).update({ updated_at: db.raw("now() + interval '1 second'") });
+    const res = await post(people.editor, { ...rowFields(p, { cardText: 'NEW CARD TEXT A' }), ...rowFields(q, { cardText: 'NEW CARD TEXT B' }) });
+    assert.equal(res.status, 422, 'redrawn with the problem, not saved part-way');
+    assert.match(res.text, new RegExp(`Someone changed ${q.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} while you were working`));
+    const now = await listWebsiteProjects();
+    assert.equal(now.find((x) => x.id === p.id).cardText, p.cardText, 'the first row was not saved either');
+    assert.equal(now.find((x) => x.id === q.id).cardText, q.cardText);
+  });
+});
+
 describe('two overlapping publishes', () => {
   test('a lock-order deadlock between them is retried, so both succeed', async () => {
     const keys = ['about.meta.title', 'about.meta.description', 'about.hero.title'];

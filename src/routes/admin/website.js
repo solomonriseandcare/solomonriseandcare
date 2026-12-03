@@ -207,9 +207,12 @@ function parseProjectsForm(body) {
  * step): services/project-website.js saveProjectWebsite applies each row (framing,
  * Show on website, On the map and card text, each step its own transaction and
  * audited by the services it calls) and setTourOrder the map order. Every row is
- * checked here first; any problem redraws the form with 422 and saves nothing. Rows
- * are then saved one by one, so a refusal from the service part-way through (a stale
- * pin, say) leaves what was already saved and reports only the refusal.
+ * checked here first (including the stale checks the service makes: the project's and
+ * its pin's updated_at); any problem redraws the form with 422 and saves nothing. Rows
+ * are then saved one by one, so a refusal from the service part-way through (a change
+ * landing in the moment between the check and the save) leaves what was already
+ * saved; the message then names the projects already saved and says the map order
+ * was not saved.
  */
 router.post('/website/projects', requireCan('website.publish'), async (req, res) => {
   const form = parseProjectsForm(req.body);
@@ -271,9 +274,13 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
     const framesIt = framingChanged && !sharedWith;
     const changed = framesIt || next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
     if (!changed) continue;
-    // Optimistic locking (§9.5): the row carries the project's updated_at as drawn; a
-    // different one now means someone else saved it since, so nothing is overwritten.
-    if (r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime()) {
+    // Optimistic locking (§9.5): the row carries the project's updated_at and its map
+    // pin's updated_at as drawn; a different one now means someone else saved it (or
+    // edited its pin) since, so nothing is overwritten. saveProjectWebsite makes the
+    // same two checks; making them here too means a stale row saves nothing at all.
+    const staleProject = r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime();
+    const stalePin = r.pinUpdatedAt && p.pinUpdatedAt && new Date(r.pinUpdatedAt).getTime() !== new Date(p.pinUpdatedAt).getTime();
+    if (staleProject || stalePin) {
       errors[p.id] = `Someone changed ${p.name} while you were working. Reload to see it.`;
       continue;
     }
@@ -291,16 +298,23 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
   if (Object.keys(errors).length) {
     return render(req, res, current, views, { projects, errors, values, status: 422 });
   }
+  // The projects saved so far, so a refusal part-way through can say what is live.
+  const saved = [];
   try {
     for (const { p, next, r } of changes) {
       await saveProjectWebsite(p.id, { ...next, expectedUpdatedAt: r.updatedAt || undefined, expectedPinUpdatedAt: r.pinUpdatedAt || undefined }, { req });
+      saved.push(p.name);
     }
     if (form.order.length) await setTourOrder(form.order, { req });
   } catch (err) {
     // A refusal the person can act on (4xx) becomes a message on the screen; anything
     // else is a real failure and goes to the error page (500, logged with its reference).
     if (!(err instanceof HttpError) || err.status >= 500) throw err;
-    req.session.flash = { type: 'error', message: err.message };
+    // Rows saved before the refusal stay saved (each is its own transactions), and the
+    // map order comes after the rows, so the message says both rather than implying
+    // that nothing changed.
+    const message = saved.length ? `${err.message} Already saved: ${saved.join(', ')}.${form.order.length ? ' The map order was not saved.' : ''}` : err.message;
+    req.session.flash = { type: 'error', message };
     return res.redirect(303, viewUrl('projects'));
   }
   // Post/redirect/get: a 303 back to the screen, so reloading never posts twice.
