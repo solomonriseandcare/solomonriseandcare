@@ -30,6 +30,8 @@ export const serverLog = ({ outputDir }) => path.join(outputDir, 'server.log');
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 15_000;
 
+// Whether a process still exists. kill(pid, 0) sends no signal; EPERM means the process
+// exists but belongs to another user, which still counts as alive.
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -41,6 +43,8 @@ const alive = (pid) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The last lines of the server log, put into start-up errors so a failed boot explains
+// itself without anyone opening the file.
 function logTail(file, lines = 30) {
   if (!existsSync(file)) return '(no server log)';
   return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-lines).join('\n');

@@ -20,6 +20,8 @@ import { ROOT_DIR, loadLocalEnv, resetDatabase, dropDatabase, listDatabases } fr
 import { E2E_DB_PREFIX, RESULTS_DIR, readTarget } from './helpers/target.js';
 import { serverLog, startServer } from './helpers/server.js';
 
+// Whether a process still exists (signal 0 checks without sending anything; EPERM means
+// it exists under another user).
 const pidAlive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -39,6 +41,8 @@ const abandoned = (name) => {
   return Boolean(pid) && pid !== process.pid && !pidAlive(pid);
 };
 
+// Drop every srca_e2e_<pid>_* database whose runner process has gone. A drop that fails
+// (someone still connected) is ignored: the next run tries again.
 async function sweepAbandoned(adminUrl) {
   for (const name of await listDatabases({ adminUrl, prefix: E2E_DB_PREFIX })) {
     if (abandoned(name)) await dropDatabase({ adminUrl, dbName: name }).catch(() => {});
@@ -70,6 +74,9 @@ function shareSecrets() {
   process.env.IP_HASH_SALT ||= randomBytes(32).toString('base64');
 }
 
+// Run tests/e2e/helpers/create-users.mjs against this run's database. It prints JSON
+// (the accounts with their passwords and MFA secrets) as its last line of output, which
+// becomes E2E_USERS for signIn() and testUser().
 function createUsers(dbName) {
   const out = execFileSync(process.execPath, [path.join('tests', 'e2e', 'helpers', 'create-users.mjs')], {
     cwd: ROOT_DIR,

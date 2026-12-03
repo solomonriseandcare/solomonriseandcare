@@ -26,6 +26,7 @@ const types = {
   },
 };
 
+// One small pool per worker process, made on first use.
 let pool = null;
 
 function connect() {

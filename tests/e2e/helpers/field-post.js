@@ -5,7 +5,7 @@
 // reads, opening a form) these build on.
 //
 //   await openForm(page, projectId, 'entry');
-//   await fillRequired(page, projectId, 12);
+//   await fillRequired(page, 12);
 //   await addPhoto(page, cameraPhoto(1));
 //   const sent = await postAndSend(page, projectId);   // its history record (sent.id)
 
