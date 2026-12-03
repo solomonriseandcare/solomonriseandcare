@@ -237,7 +237,12 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
       if (loading !== request) return; // a newer search has started
       pageCount = data.pageCount;
       if (!append) grid.replaceChildren();
-      grid.append(...data.items.map(option));
+      // "Show more" skips pictures already drawn: the list is newest first in offset
+      // pages, so an upload made in the picker (prepended) shifts the next page by one
+      // and it starts with a picture already shown. The grid is checked, not `items`,
+      // which keeps pictures from earlier searches whose cards were replaced.
+      const fresh = append ? data.items.filter((it) => !grid.querySelector(`input[value="${CSS.escape(String(it.id))}"]`)) : data.items;
+      grid.append(...fresh.map(option));
       const hasMore = data.page < pageCount;
       more.style.display = hasMore ? '' : 'none';
       status.textContent = data.total

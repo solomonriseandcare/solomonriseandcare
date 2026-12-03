@@ -97,13 +97,17 @@ if (list) {
   // pointer is captured by the handle, so moves keep arriving while it is over other
   // stops; the dragged stop jumps before or after the stop under the pointer. The
   // handle is aria-hidden: the Move buttons are the keyboard way (WCAG 2.5.7).
-  // pointerup marks the form changed even when the stop did not move.
+  // pointerup marks the form changed only when the stop moved (a tap or click on the
+  // handle changes nothing). Only the dragged stop moves, so a new index means a new
+  // order.
   let dragging = null;
+  let startIndex = -1;
   list.addEventListener('pointerdown', (e) => {
     const handle = e.target.closest('[data-drag-handle]');
     if (!handle) return;
     e.preventDefault();
     dragging = handle.closest('.web-order__stop');
+    startIndex = [...list.children].indexOf(dragging);
     dragging.classList.add('is-dragging');
     handle.setPointerCapture(e.pointerId);
   });
@@ -123,9 +127,12 @@ if (list) {
   const end = () => {
     if (!dragging) return;
     dragging.classList.remove('is-dragging');
-    announce(dragging);
+    const moved = [...list.children].indexOf(dragging) !== startIndex;
+    if (moved) {
+      announce(dragging);
+      markDirty();
+    }
     dragging = null;
-    markDirty();
   };
   list.addEventListener('pointerup', end);
   list.addEventListener('pointercancel', end);

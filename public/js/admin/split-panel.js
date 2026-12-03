@@ -15,10 +15,11 @@
 // <a data-panel-link data-panel-src="/…/panel" href="?…#…">. The panel route answers
 // an EJS partial that the server escaped, from this origin, with the same permission
 // checks as the full page, so putting it in with innerHTML is as safe as the page
-// itself. An error status (403, 404, 500) or a non-HTML answer falls back to the link.
-// A redirect is not caught: fetch follows it, so after the session has expired the
-// sign-in page (200, HTML) is what lands in the panel. It sends nothing but GETs and
-// changes no data.
+// itself. An error status (403, 404, 500), a redirect or a non-HTML answer falls back
+// to the link. fetch follows redirects, so an expired session's 303 to the sign-in page
+// arrives as 200 HTML with res.redirected set; following the row's link instead lets
+// the server send the person to sign in and back to the full page. It sends nothing
+// but GETs and changes no data.
 
 // The panel element, looked up each time (it is never replaced, but this keeps the
 // file free of start-up order).
@@ -34,7 +35,8 @@ function markCurrent(link) {
 }
 
 // Fetch and show one row's panel. Resolves true when it worked, false when the caller
-// should follow the link instead (no panel, a network error, a non-HTML answer).
+// should follow the link instead (no panel, a network error, a redirect such as an
+// expired session's, a non-HTML answer).
 // 'admin:panel-loaded' lets the screen's own script wire the new content. When two
 // rows are clicked quickly, whichever answer arrives last is the one shown (its
 // address and current row follow it, so they always agree).
@@ -45,7 +47,7 @@ async function open(link) {
   let html;
   try {
     const res = await fetch(src, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('text/html')) return false;
+    if (!res.ok || res.redirected || !(res.headers.get('content-type') ?? '').includes('text/html')) return false;
     html = await res.text();
   } catch {
     return false;

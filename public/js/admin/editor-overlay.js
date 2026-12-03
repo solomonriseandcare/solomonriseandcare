@@ -519,14 +519,15 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     /**
      * Select (and scroll to) a part, as if it had been clicked; false when absent.
      * The box is placed again after 350 ms, once the smooth scroll has moved the page.
-     * The scroll is always smooth here, even with reduced motion asked for (an
-     * explicit behavior overrides editor.css's scroll-behavior rule).
+     * With reduced motion asked for the page jumps instead (an explicit behavior
+     * overrides editor.css's scroll-behavior rule, so it is chosen here, as editor.js
+     * does with REDUCED_MOTION).
      */
     selectPart(part) {
       const p = parts.get(part);
       if (!p) return false;
       const el = p.first ?? p.els[0];
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.scrollIntoView({ block: 'center', behavior: win.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       selected = part;
       selectedEl = el;
       win.setTimeout(() => place(selectedBox, selected, selectedEl), 350);
