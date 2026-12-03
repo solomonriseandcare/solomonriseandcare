@@ -11,7 +11,7 @@ How SRCA's system is deployed and how a request travels through it (build spec ย
 ```mermaid
 flowchart TB
   people["Visitors, staff and field phones<br/>browsers, the field PWA, the Android app"]
-  cf["Cloudflare DNS, zone solomonriseandcare.org<br/>preview-rl9vjv: CNAME, DNS only, to the Beanstalk name<br/>apex and www: placeholder Worker until launch"]
+  cf["Cloudflare DNS, zone solomonriseandcare.org<br/>apex and preview-rl9vjv: CNAME, DNS only, to the Beanstalk name<br/>www, admin, field: proxied redirects"]
 
   subgraph aws["AWS account 366622680836, Region ap-southeast-2 (Sydney)"]
     direction TB
@@ -88,7 +88,7 @@ flowchart TB
 | SES | Domain identity `solomonriseandcare.org` with Easy DKIM (three CNAMEs in Cloudflare) and the MAIL FROM domain `mail.solomonriseandcare.org`. Production access granted. The app sends from `MAIL_FROM`: `contact@solomonriseandcare.org` by default (`src/config.js`); production's property is `hello@` until the contact@ mailbox exists | `docs/infrastructure.md` |
 | ACM | One certificate for `solomonriseandcare.org`, `*.solomonriseandcare.org`, `solomonriseandcareassociation.org` and `*.solomonriseandcareassociation.org`, validated by DNS through Cloudflare | `docs/infrastructure.md` |
 | CloudWatch Logs | The app's JSON log lines, nginx and Beanstalk's deployment logs, kept 14 days | `docs/DECISIONS.md` ยง42, `infra/README.md` step f.3 |
-| Cloudflare DNS | DNS for the domain (not Route 53). Today the app is reachable only at `preview-rl9vjv.solomonriseandcare.org`, a DNS-only CNAME to `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`. The apex and `www` still serve the Worker `srca-placeholder` | `docs/infrastructure.md` |
+| Cloudflare DNS | DNS for the domain (not Route 53). Since the launch on 2026-12-03 the app answers at `solomonriseandcare.org`, a DNS-only CNAME (flattened at the apex) to `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`; `www` and `admin.` are proxied redirects, and the old preview name `preview-rl9vjv.solomonriseandcare.org` still points at the same environment until its record is replaced | `docs/infrastructure.md` |
 
 ### Security groups
 

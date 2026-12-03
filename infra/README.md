@@ -151,9 +151,9 @@ export EB_ENV_ID="$(_srca aws elasticbeanstalk describe-environments --applicati
   --environment-names "$EB_ENV" --no-include-deleted --query 'Environments[0].EnvironmentId' --output text)"
 export EB_CNAME="$(_srca aws elasticbeanstalk describe-environments --application-name "$APP_NAME" \
   --environment-names "$EB_ENV" --no-include-deleted --query 'Environments[0].CNAME' --output text)"
-# Where the app answers: the environment's PUBLIC_BASE_URL. That is the hidden preview
-# address until launch and https://solomonriseandcare.org after the launch switch. Smoke
-# tests use it. Before launch https://$DOMAIN is Cloudflare's placeholder, not the app.
+# Where the app answers: the environment's PUBLIC_BASE_URL. Since the launch on
+# 2026-12-03 that is https://solomonriseandcare.org (the preview address still serves the
+# app until its record is replaced). Smoke tests use it.
 export SITE_URL="$(_srca aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" \
   --environment-name "$EB_ENV" \
   --query "ConfigurationSettings[0].OptionSettings[?OptionName=='PUBLIC_BASE_URL'].Value | [0]" --output text)"
@@ -1900,7 +1900,8 @@ no longer US ones; example projects appear in Review's project filter. In this o
    unzip -l ~/srca-db-init.zip | grep -oE 'db/(migrations/.+\.sql|seed-demo\.sql)$' | sort
    ```
 
-   Expect `APP_VERSION = '2.2.0'`, `1`, eight migration files, the last
+   Expect `APP_VERSION = '2.2.0'` for the final polish (main 713445b; `'2.2.1'` from main
+   adae1f7 on), `1`, eight migration files, the last
    `2026-12-04-final-polish.sql`, then `db/seed-demo.sql` (phase 10 needs it, item 5).
    `@anthropic-ai/sdk` is a new production dependency (the Claude API client for the
    quarterly report's optional drafting); the platform's `npm ci --omit=dev` installs it

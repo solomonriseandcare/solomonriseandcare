@@ -44,14 +44,14 @@ Run the smoke test after every deploy (step (k) does) and after any change in AW
 ### Post-deploy check
 
 After every deploy, every environment update and every DNS change, on the address the
-public uses (the preview address until launch):
+public uses (`https://solomonriseandcare.org` since the launch on 2026-12-03; also smoke-test
+`https://preview-rl9vjv.solomonriseandcare.org` until its record is replaced):
 
 1. **Smoke test.** In CloudShell, `source ~/srca-vars.sh && BASE_URL="$SITE_URL" node
    ~/srca/scripts/smoke.mjs` must print `All 11 checks passed.` `SITE_URL` is the
    environment's `PUBLIC_BASE_URL`: the preview address until launch, the real domain
    after it. The deploy block in step (k) runs the same test on the same address, after
    checking that the environment is `Ready`, `Green` and on the new version label.
-   Before launch never test `https://solomonriseandcare.org`: it is the placeholder.
 2. **Deep health check.** Sign in as an admin and open `/api/health/deep` on the same
    address. The answer looks like
    `{"ok":true,"time":"…","db":{"ok":true,"ms":4},"client":{"ip":"203.0.113.7","protocol":"https"}}`.
@@ -67,7 +67,12 @@ public uses (the preview address until launch):
 
 | Date (UTC) | Address | Version label | Smoke | `db.ok` | `client.protocol` | `client.ip` is your own | Done by |
 |---|---|---|---|---|---|---|---|
-| Not yet recorded | | | | | | | |
+| 2026-12-03 17:42 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-1703` (main 713445b; launch) | 11/11 on both | `true` | `"https"` | not recorded | Build session with Julian |
+| 2026-12-03 19:09 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-1903` (main adae1f7, field app 2.2.1) | 11/11 on both | `true` | `"https"` | not recorded | Build session with Julian |
+
+Production's field app is **2.2.1** (main adae1f7). The next release that changes the field app
+bumps `APP_VERSION` and first sets `DEPLOYED_REF` in `tests/e2e/field-update-2-2.spec.js` to
+`adae1f7`, so the update and rollback tests start from the shell phones run.
 
 ## Troubleshooting
 
@@ -391,7 +396,7 @@ together, at a quiet hour.
 
 **Before the switch**
 
-- [ ] **SRCA approves the drafts.** The privacy policy and the accessibility statement
+- [x] **SRCA approves the drafts.** (Julian, 2026-12-03: approved; both notices cleared.) The privacy policy and the accessibility statement
       are drafts for SRCA's review (`docs/PRIVACY_POLICY.md` lists the reviewer's
       questions; `docs/ACCESSIBILITY.md`). Publish the approved wording on `/privacy`
       and `/accessibility` in the Website editor (Privacy and Accessibility in its page
@@ -437,7 +442,7 @@ together, at a quiet hour.
       application**, **Progress report due** and **Progress report reviewed**. If one
       lacks it, add this paragraph by hand after the link and save:
       `Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your application.`
-- [ ] **Deploy the release build** (`infra/README.md` step (k)) and run the post-deploy
+- [x] **Deploy the release build** (2026-12-03: 713445b, then adae1f7) (`infra/README.md` step (k)) and run the post-deploy
       check above on the preview address.
 - [x] **Remove two leftover database grants** (done: production applied the migration on
       2026-12-01). The production database was built before the phase 9 fix to
@@ -447,11 +452,11 @@ together, at a quiet hour.
       `db/migrations/2026-12-01-p9-view-grants.sql` revoked them with `db-init --migrate`
       (`infra/README.md` step (k)0). To check it at any time, run the three queries in
       `docs/DB_ROLES.md`, "Checking a live database": the first two return no rows.
-- [ ] **Add the image framing columns.** The admin decluttering release (PR #8,
+- [x] **Add the image framing columns.** The admin decluttering release (PR #8,
       DECISIONS §62) reads four new nullable columns. Apply
       `db/migrations/2026-12-01-website-image-framing.sql` with `db-init --migrate`
       (`infra/README.md` step (k)0) before deploying it or any later build.
-- [ ] **The admin and field app redesign release** (DECISIONS §64 to §91 and §97;
+- [x] **The admin and field app redesign release** (DECISIONS §64 to §91 and §97;
       `infra/README.md` step (k), "The admin and field app redesign release", which
       gives the order): record the state and snapshot; apply the image framing file
       (if not yet), `db/migrations/2026-12-02-admin-field-redesign.sql` and then
@@ -468,7 +473,7 @@ together, at a quiet hour.
       website then). `MAIL_FROM` and `MAIL_REPLY_TO` wait for the contact@ mailbox (next
       item). Tell staff first: during the deploy someone may look signed out for a
       moment, and a rollback past it signs everyone out ("Deploy and roll back" above).
-- [ ] **The final polish** (DECISIONS §101 to §149, PR #12; deployed with the redesign,
+- [x] **The final polish** (DECISIONS §101 to §149, PR #12; deployed with the redesign,
       `infra/README.md` step (k), "The admin and field app redesign release"). Before the
       snapshot and the migrations: Julian's OK on the staff emails it sends by itself
       ("Deploy and roll back" above) and his choice on the preview address in typed
@@ -530,18 +535,18 @@ together, at a quiet hour.
 
 **The switch**
 
-- [ ] **Check example data is off.** **Show example data on the website** is no longer
+- [x] **Check example data is off.** (2026-12-03; both `example.org` accounts unusable: `field.demo` deactivated, `editor.demo` an expired invite.) **Show example data on the website** is no longer
       on the Settings screen: `scripts/load-srca-projects.mjs --apply` turned it off
       (DECISIONS §47) and the redesign migration fixes it off (DECISIONS §85). Confirm
       on Data → Tables → Settings that `show_example_data` is false. Then disable the demo seed's accounts (addresses
       at `example.org`) in **Team**.
-- [ ] **Point the apex at the environment** (`infra/README.md` step (h)). In
+- [x] **Point the apex at the environment** (2026-12-03 17:36 UTC; `docs/infrastructure.md`) (`infra/README.md` step (h)). In
       Cloudflare, detach the placeholder Worker `srca-placeholder` from
       `solomonriseandcare.org` and `www`, then add the step (h) records: `@` a
       **DNS only** CNAME to the environment's name `$EB_CNAME`
       (`srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`, `docs/infrastructure.md`),
       and `www` as step (h) describes.
-- [ ] **Change `PUBLIC_BASE_URL`** to `https://solomonriseandcare.org`. The app builds
+- [x] **Change `PUBLIC_BASE_URL`** (2026-12-03 17:42 UTC) to `https://solomonriseandcare.org`. The app builds
       every emailed link (invites, inquiry links, the weekly summary, applicants' portal links)
       from it, and sends HSTS for it. In CloudShell:
 
@@ -565,7 +570,7 @@ together, at a quiet hour.
       `infra/README.md` already holds this value. Applying the whole f.3 file is still
       safe only once the contact@ mailbox is confirmed, and f.3 also empties
       `TWA_SHA256_FINGERPRINTS`, see `twa/README.md`; set single options instead.)
-- [ ] **Check the real domain:** the "Verify" block of `infra/README.md` step (h)
+- [x] **Check the real domain:** (2026-12-03: smoke 11/11, HSTS, http to https 301, `www` 301, `admin.` 302, `field.` 302) the "Verify" block of `infra/README.md` step (h)
       (HTTP to HTTPS redirect, health, HSTS, `www`), then the post-deploy check above on
       `https://solomonriseandcare.org`. `https://field.solomonriseandcare.org` now
       lands on the field app (its Cloudflare redirect needs no change).
@@ -591,7 +596,7 @@ together, at a quiet hour.
       the same path on `https://solomonriseandcare.org` (a 308 keeps the one-click POST
       of mail programs' unsubscribe buttons). The links' keys do not depend on the host,
       so they work there. Check one old link afterwards.
-- [ ] **The `admin.` redirect** (Julian's launch-day item, like `field.`): AAAA `admin`
+- [x] **The `admin.` redirect** (2026-12-03: A `192.0.2.1` proxied plus the rule, `docs/infrastructure.md`) (Julian's launch-day item, like `field.`): AAAA `admin`
       to `100::`, proxied, plus a Redirect Rule with a 302 to
       `https://solomonriseandcare.org/login?next=/admin`. Whether `admin.` should point
       at the preview until launch is Julian's open question (R38); the default is this
@@ -603,7 +608,7 @@ together, at a quiet hour.
       check above, and the page-speed measurements in `docs/PERFORMANCE.md` (Home:
       `BASE=https://solomonriseandcare.org node scripts/perf-3g.mjs / 3`). Record the
       results there.
-- [ ] **Delete the temporary database-setup stack and bucket** (`infra/DB_INIT.md`
+- [x] **Delete the temporary database-setup stack and bucket** (2026-12-03) (`infra/DB_INIT.md`
       step 7): `srca-prod-dbinit-endpoints` and `srca-prod-dbinit-366622680836`, once
       no more database changes are planned. The endpoint is billed by the hour.
 - [ ] **Brand files in Cloudflare's cache.** Purging the cache for `/brand/v1/*` (the
