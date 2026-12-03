@@ -149,7 +149,9 @@ async function sendEntry(projectId, checkinId, status = 'approved') {
 }
 
 before(async () => {
-  people.editor = await session(['editor']);
+  // R23 (team lane): the Website editor no longer edits projects, so the one who edits
+  // check-ins here is an admin (the name `editor` is kept for the test's wording).
+  people.editor = await session(['admin']);
   people.viewer = await session(['viewer']);
   people.adminUser = await createUser({ roles: ['admin'] });
   people.worker = await createUser({ roles: ['field'] });
@@ -677,7 +679,8 @@ describe('two identical check-ins', () => {
     assert.equal(res.status, 422);
     assert.match(res.text, /href="#ckName-2">Another check-in is already called “Monthly Update”/);
     assert.equal((await ruleNamed(id, 'Monthly visit')).name, 'Monthly visit');
-    for (const change of [{ startOn: daysFrom(start, 1) }, { type: 'photos' }, { every: 'week' }]) {
+    // Field app 2.2.0 (R21): no Photos type; a Story is the other type.
+    for (const change of [{ startOn: daysFrom(start, 1) }, { type: 'story' }, { every: 'week' }]) {
       const ok = await saveViaPage(people.editor, id, [rows[0], { ...rows[1], name: 'Monthly update', ...change }]);
       assert.equal(ok.status, 303, `${JSON.stringify(change)}: ${errorBox(ok)}`);
       const back = await saveViaPage(people.editor, id, rows);
@@ -741,12 +744,14 @@ describe('a one-time check-in never asked', () => {
     assert.match(row3, NEVER_ASKED);
     assert.match(row3, /<p class="field__help proj-ck__note" id="ckNote-3">/);
     assert.match(row3, /id="ckStart-3" name="ckStart-3" type="date" value="[^"]*" data-ck-start aria-describedby="ckNote-3"/);
-    assert.match(row3, /Asks for 2 photos\./, 'with what it asks for');
+    // R21: what it asks for is its Photos needed field (2.2.0 has no Photos type).
+    assert.match(row3, /id="ckPhotos-3" name="ckPhotos-3" type="number"[^>]*value="2"/, 'with what it asks for');
     const row2 = shown.text.match(/<li class="proj-ck"[^>]*data-n="2"[\s\S]*?<\/li>/)[0];
     assert.doesNotMatch(row2, NEVER_ASKED, 'one with its check-in (late) has no note');
     // A viewer reads why, without the advice to move it.
     const read = await page(people.viewer, `/admin/projects/${id}`).expect(200);
-    assert.match(read.text, /Workers were never asked for this: its day had already passed\. Asks for 2 photos\./);
+    // (2.2.0: no "Asks for 2 photos." words; the photos are the row's Photos needed.)
+    assert.match(read.text, /Workers were never asked for this: its day had already passed\.<\/p>/);
     // Moved to today, it is asked and the note goes.
     const saved = await savedRows(id);
     saved[2].startOn = today;
