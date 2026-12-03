@@ -56,17 +56,17 @@ import { LIVE_PROJECT_SQL } from './project-state.js';
 import { issueToken } from './portal.js';
 import { getSetting } from './settings.js';
 
-// // Log lines from this file carry component=board, so they can be filtered in the
-// // server logs. Never log an email address or a portal link here (§15).
+// Log lines from this file carry component=board, so they can be filtered in the
+// server logs. Never log an email address or a portal link here (§15).
 const log = logger.child({ component: 'board' });
 
 // ---------------------------------------------------------------------------------
 // Words and states
 
-// // A problem's life (schema CHECK on open_problems.status): draft (staff only) → open
-// // (teams can apply between its two days) → closed (its page stays public, no new
-// // applications) → archived (off the website, kept for its applications). The labels
-// // are what admins read on the forms and in flash messages.
+// A problem's life (schema CHECK on open_problems.status): draft (staff only) → open
+// (teams can apply between its two days) → closed (its page stays public, no new
+// applications) → archived (off the website, kept for its applications). The labels
+// are what admins read on the forms and in flash messages.
 export const PROBLEM_STATUSES = Object.freeze(['draft', 'open', 'closed', 'archived']);
 export const PROBLEM_STATUS_LABELS = Object.freeze({
   draft: 'Draft (not on the website)',
@@ -82,9 +82,9 @@ export const PROBLEM_STATUS_LABELS = Object.freeze({
  */
 export const NEW_PROBLEM_STATUSES = Object.freeze(['draft', 'open', 'closed']);
 
-// // An application's life (§5.2): submitted ("New") → under_review (the first review
-// // saved moves it) → approved or declined (the admin's one decision) → completed (once
-// // every milestone is final). 'withdrawn' exists in the schema; no screen sets it yet.
+// An application's life (§5.2): submitted ("New") → under_review (the first review
+// saved moves it) → approved or declined (the admin's one decision) → completed (once
+// every milestone is final). 'withdrawn' exists in the schema; no screen sets it yet.
 export const APPLICATION_STATUSES = Object.freeze(['submitted', 'under_review', 'approved', 'declined', 'withdrawn', 'completed']);
 export const APPLICATION_STATUS_LABELS = Object.freeze({
   submitted: 'New',
@@ -95,16 +95,16 @@ export const APPLICATION_STATUS_LABELS = Object.freeze({
   completed: 'Completed',
 });
 
-// // A reviewer's recommendation. It is advice only: the admin's decision is separate, and
-// // the weighted score never reads it.
+// A reviewer's recommendation. It is advice only: the admin's decision is separate, and
+// the weighted score never reads it.
 export const RECOMMENDATIONS = Object.freeze(['fund', 'fund_with_changes', 'decline']);
 export const RECOMMENDATION_LABELS = Object.freeze({ fund: 'Fund', fund_with_changes: 'Fund with changes', decline: 'Decline' });
 
-// // A milestone's life (§9.10), strictly in this order: planned → report_due (the daily
-// // job, 14 days before the due date) → report_submitted (the team's portal) → approved
-// // (an admin accepts the report) → funds_released (an admin records the payment). Any
-// // state but the last can be cancelled. Request changes goes report_submitted →
-// // report_due again.
+// A milestone's life (§9.10), strictly in this order: planned → report_due (the daily
+// job, 14 days before the due date) → report_submitted (the team's portal) → approved
+// (an admin accepts the report) → funds_released (an admin records the payment). Any
+// state but the last can be cancelled. Request changes goes report_submitted →
+// report_due again.
 export const MILESTONE_STATUSES = Object.freeze(['planned', 'report_due', 'report_submitted', 'approved', 'funds_released', 'cancelled']);
 export const MILESTONE_STATUS_LABELS = Object.freeze({
   planned: 'Planned',
@@ -115,17 +115,17 @@ export const MILESTONE_STATUS_LABELS = Object.freeze({
   cancelled: 'Cancelled',
 });
 
-// // One progress report per milestone (§5.2). Its own status: submitted (waiting for an
-// // admin), accepted, or changes_requested (the team sends it again).
+// One progress report per milestone (§5.2). Its own status: submitted (waiting for an
+// admin), accepted, or changes_requested (the team sends it again).
 export const REPORT_STATUS_LABELS = Object.freeze({ submitted: 'Waiting for review', accepted: 'Accepted', changes_requested: 'Changes requested' });
 
 /** §9.10: a milestone's report falls due 14 days before the milestone itself. */
 export const REPORT_DUE_DAYS = 14;
 
-// // Groups of statuses the rules below test against.
-// // UNDECIDED: scoring is open and the admin still has to decide.
-// // FUNDED: the team won the funding, so milestones, the project link and the
-// // public-site toggle apply.
+// Groups of statuses the rules below test against.
+// UNDECIDED: scoring is open and the admin still has to decide.
+// FUNDED: the team won the funding, so milestones, the project link and the
+// public-site toggle apply.
 const UNDECIDED = Object.freeze(['submitted', 'under_review']);
 const FUNDED = Object.freeze(['approved', 'completed']);
 // A milestone in one of these states still has work ahead of it; the other two are final.
@@ -149,11 +149,11 @@ const GREETING_FALLBACK_KEY = 'forms.inquiry.reply_greeting_fallback';
 // Small helpers
 
 // Form fields arrive as strings (urlencoded); a missing box is ''.
-// // Zod building blocks for the staff forms. Everything posted by an HTML form is a
-// // string, so each helper trims it first and turns an empty box into '' or null.
-// // formText: a trimmed string under a length cap. optionalText: the same, '' → null.
-// // requiredText: must not be empty after trimming. ticked: a checkbox ('1', 'on' …).
-// // positiveId: an id from an address or a hidden field.
+// Zod building blocks for the staff forms. Everything posted by an HTML form is a
+// string, so each helper trims it first and turns an empty box into '' or null.
+// formText: a trimmed string under a length cap. optionalText: the same, '' → null.
+// requiredText: must not be empty after trimming. ticked: a checkbox ('1', 'on' …).
+// positiveId: an id from an address or a hidden field.
 const formText = (max) =>
   z.preprocess((v) => (v === undefined || v === null ? '' : typeof v === 'string' ? v.trim() : v), z.string().max(max, `Keep this under ${max} characters.`));
 const optionalText = (max) => formText(max).transform((v) => v || null);
@@ -161,14 +161,14 @@ const requiredText = (max, message) => formText(max).pipe(z.string().min(1, mess
 const ticked = z.preprocess((v) => v === true || v === '1' || v === 'on' || v === 'true' || v === 'yes', z.boolean());
 const positiveId = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
-// // True for a real calendar day in 'YYYY-MM-DD' form. Date accepts "2026-02-31" and
-// // rolls it to March 3, so the round trip back to the same string catches it.
+// True for a real calendar day in 'YYYY-MM-DD' form. Date accepts "2026-02-31" and
+// rolls it to March 3, so the round trip back to the same string catches it.
 function isRealDay(iso) {
   const d = new Date(`${iso}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
 }
-// // A required day ('YYYY-MM-DD') and an optional one ('' → null), each refused with the
-// // given sentence when the box holds anything else.
+// A required day ('YYYY-MM-DD') and an optional one ('' → null), each refused with the
+// given sentence when the box holds anything else.
 const dayField = (message) => formText(10).pipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, message).refine(isRealDay, message));
 const optionalDay = (message) => formText(10).pipe(z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, message).refine(isRealDay, message)])).transform((v) => v || null);
 
@@ -193,9 +193,9 @@ function idOf(value, message) {
   return parsed.data;
 }
 
-// // Who is acting: a service call passes { req } from a route (req.user is the signed-in
-// // staff member) or { user } from a script or test. nameOf is the name written into a
-// // CRM note ("Ana approved …").
+// Who is acting: a service call passes { req } from a route (req.user is the signed-in
+// staff member) or { user } from a script or test. nameOf is the name written into a
+// CRM note ("Ana approved …").
 const actorOf = ({ req, user } = {}) => user ?? req?.user ?? null;
 const nameOf = (person) => person?.displayName?.trim() || person?.email || 'A staff member';
 
@@ -268,10 +268,10 @@ function fromCheckViolation(err) {
 // ---------------------------------------------------------------------------------
 // Open problems
 
-// // The problem form (admin). Money is kept as a string so numeric(12,2) never passes
-// // through a float. superRefine adds the two cross-field rules: the closing day can't be
-// // before the opening day, and an open problem needs both days (the schema's
-// // open_problems_open_needs_dates CHECK says the same).
+// The problem form (admin). Money is kept as a string so numeric(12,2) never passes
+// through a float. superRefine adds the two cross-field rules: the closing day can't be
+// before the opening day, and an open problem needs both days (the schema's
+// open_problems_open_needs_dates CHECK says the same).
 const problemSchema = z
   .object({
     title: requiredText(160, 'Give the problem a title.'),
@@ -355,12 +355,12 @@ export async function listProblems() {
   const tz = await staffTz();
   const rows = await db('open_problems as p')
     .join('pillars as pl', 'pl.id', 'p.pillar_id')
-    // // Open first (the ones teams can see), then drafts (work in progress), closed and
-    // // archived; within a status, closing soonest first. The three counts are correlated
-    // // subqueries: all applications, the undecided ones, and progress reports that wait
-    // // for an admin (a report on a cancelled or paid milestone no longer waits). Example
-    // // problems and applications are listed and counted here (the staff side shows
-    // // examples, marked with a badge).
+    // Open first (the ones teams can see), then drafts (work in progress), closed and
+    // archived; within a status, closing soonest first. The three counts are correlated
+    // subqueries: all applications, the undecided ones, and progress reports that wait
+    // for an admin (a report on a cancelled or paid milestone no longer waits). Example
+    // problems and applications are listed and counted here (the staff side shows
+    // examples, marked with a badge).
     .orderByRaw("array_position(array['open','draft','closed','archived']::text[], p.status), p.applications_close_at nulls last, p.title, p.id")
     .select(
       'p.*',
@@ -474,9 +474,9 @@ function problemColumns(data, tz) {
 export async function createProblem(input, opts = {}) {
   requireManager(opts);
   const data = problemSchema.parse(input ?? {});
-  // // The form only offers Draft, Open and Closed for a new problem; this stops a hand-made
-  // // post from creating one already archived. Note that Closed is allowed (R29) and a
-  // // closed problem's page is public, so the form's help text steers admins to Draft.
+  // The form only offers Draft, Open and Closed for a new problem; this stops a hand-made
+  // post from creating one already archived. Note that Closed is allowed (R29) and a
+  // closed problem's page is public, so the form's help text steers admins to Draft.
   if (!NEW_PROBLEM_STATUSES.includes(data.status)) {
     throw new HttpError(422, 'invalid_input', 'A new problem can’t be archived. Save it as a draft; you can archive it later from its page.', { field: 'status' });
   }
@@ -501,16 +501,16 @@ export async function updateProblem(id, input, opts = {}) {
   const tz = await staffTz();
   try {
     return await db.transaction(async (trx) => {
-      // // Lock the row, so two admins saving at once apply one after the other and each audit
-      // // row's "before" is what the change really replaced.
+      // Lock the row, so two admins saving at once apply one after the other and each audit
+      // row's "before" is what the change really replaced.
       const before = await trx('open_problems').where({ id: pid }).forUpdate().first();
       if (!before) throw new HttpError(404, 'not_found', NO_PROBLEM);
       await assertPillar(trx, data.pillarId);
       await assertCanOpen(trx, pid, data.status);
       const cols = problemColumns(data, tz);
-      // // Only the columns that really changed are written and audited. Dates compare as
-      // // instants, money as numbers ("2500" and "2500.00" are the same amount), the rest as
-      // // plain values. Nothing changed: no write, no audit row, and the flash says so.
+      // Only the columns that really changed are written and audited. Dates compare as
+      // instants, money as numbers ("2500" and "2500.00" are the same amount), the rest as
+      // plain values. Nothing changed: no write, no audit row, and the flash says so.
       const changed = Object.fromEntries(
         Object.entries(cols).filter(([k, v]) => {
           const old = before[k];
@@ -566,15 +566,15 @@ export async function setProblemStatus(id, status, opts = {}) {
     return await db.transaction(async (trx) => {
       const before = await lockProblem(trx, pid);
       if (before.status === next) return { changed: false };
-      // // Select more passes `from`: the statuses its action may start from. Checked under the
-      // // row lock, so a problem another admin moved a moment ago is skipped, not changed.
+      // Select more passes `from`: the statuses its action may start from. Checked under the
+      // row lock, so a problem another admin moved a moment ago is skipped, not changed.
       if (opts.from && !opts.from.includes(before.status)) {
         throw new HttpError(409, 'status_not_allowed', 'That change can’t be made from the problem’s status.', { field: 'status', status: before.status });
       }
       await assertCanOpen(trx, pid, next);
-      // // Publish and Reopen come from list buttons that carry no dates, so the stored dates
-      // // must already be there. Note: a closing day already in the past is not refused; the
-      // // problem is then "open" but takes no applications (portal.js ACCEPTING).
+      // Publish and Reopen come from list buttons that carry no dates, so the stored dates
+      // must already be there. Note: a closing day already in the past is not refused; the
+      // problem is then "open" but takes no applications (portal.js ACCEPTING).
       if (next === 'open' && (!before.applications_open_at || !before.applications_close_at)) {
         throw new HttpError(422, 'needs_dates', 'Set the days applications open and close first: open the problem and fill them in.', { field: 'status' });
       }
@@ -608,8 +608,8 @@ async function unarchiveTargets(conn, rows) {
   const out = new Map();
   if (!rows.length) return out;
   const ids = rows.map((r) => Number(r.id));
-  // // The newest "archived" audit row per problem says what status it was archived from
-  // // (before->>'status'). DISTINCT ON keeps one row per problem, the newest by id.
+  // The newest "archived" audit row per problem says what status it was archived from
+  // (before->>'status'). DISTINCT ON keeps one row per problem, the newest by id.
   const archives = await conn('audit_log')
     .distinctOn('entity_id')
     .where({ action: 'board.problem_update', entity_type: 'open_problem' })
@@ -622,8 +622,8 @@ async function unarchiveTargets(conn, rows) {
   const hasApplications = new Set(applied.map((r) => Number(r.problem_id)));
   for (const r of rows) {
     const id = Number(r.id);
-    // // No audit row (seeded or older data): treat the problem as published once teams
-    // // applied to it or its applications ever opened.
+    // No audit row (seeded or older data): treat the problem as published once teams
+    // applied to it or its applications ever opened.
     const opened = Boolean(r.applications_open_at) && new Date(r.applications_open_at).getTime() <= Date.now();
     const published = archivedFrom.has(id) ? archivedFrom.get(id) !== 'draft' : hasApplications.has(id) || opened;
     out.set(id, published ? 'closed' : 'draft');
@@ -672,8 +672,8 @@ export async function unarchiveProblem(id, opts = {}) {
 // ---------------------------------------------------------------------------------
 // Rubric criteria
 
-// // One rubric criterion (admin). The weight is kept as a string for numeric(4,2): 0.01
-// // to 99.99. The maximum is a whole number from 1 to 100 (the schema CHECK's range).
+// One rubric criterion (admin). The weight is kept as a string for numeric(4,2): 0.01
+// to 99.99. The maximum is a whole number from 1 to 100 (the schema CHECK's range).
 const criterionSchema = z.object({
   name: requiredText(120, 'Give the criterion a name, such as “Fit with the problem”.'),
   description: optionalText(1000),
@@ -715,8 +715,8 @@ export async function addCriterion(problemId, input, opts = {}) {
   const data = criterionSchema.parse(input ?? {});
   return db.transaction(async (trx) => {
     await lockProblem(trx, pid);
-    // // New criteria go to the end of the list. The problem row lock above makes this
-    // // max + 1 safe against a second admin adding one at the same moment.
+    // New criteria go to the end of the list. The problem row lock above makes this
+    // max + 1 safe against a second admin adding one at the same moment.
     const { max } = await trx('rubric_criteria').where({ problem_id: pid }).max('sort_order as max').first();
     const [row] = await trx('rubric_criteria')
       .insert({ problem_id: pid, name: data.name, description: data.description, weight: data.weight, max_score: data.maxScore, sort_order: (max ?? 0) + 1 })
@@ -738,9 +738,9 @@ export async function updateCriterion(problemId, criterionId, input, opts = {}) 
   const data = criterionSchema.parse(input ?? {});
   return db.transaction(async (trx) => {
     const before = await lockCriterion(trx, pid, cid);
-    // // Draft scores count here too: a reviewer's saved draft must stay valid when they
-    // // come back to submit it. The review_scores_guard trigger refuses scores above the
-    // // maximum, but only when a score is written, so this is the check for old ones.
+    // Draft scores count here too: a reviewer's saved draft must stay valid when they
+    // come back to submit it. The review_scores_guard trigger refuses scores above the
+    // maximum, but only when a score is written, so this is the check for old ones.
     const { highest } = await trx('review_scores').where({ criterion_id: cid }).max('score as highest').first();
     if (highest != null && data.maxScore < highest) {
       throw new HttpError(
@@ -799,8 +799,8 @@ export async function removeCriterion(problemId, criterionId, opts = {}) {
         'Reviewers have already scored this criterion, so it can’t be removed. You can lower its weight instead.',
       );
     }
-    // // An open problem must keep at least one criterion (the same reason it needed one to
-    // // open). A draft or closed problem may be left with none.
+    // An open problem must keep at least one criterion (the same reason it needed one to
+    // open). A draft or closed problem may be left with none.
     const { left } = await trx('rubric_criteria').where({ problem_id: pid }).whereNot({ id: cid }).count({ left: '*' }).first();
     if (problem.status === 'open' && Number(left) === 0) {
       throw new HttpError(409, 'last_criterion', 'An open problem needs at least one scoring criterion. Add another one first, or close the problem.');
@@ -829,7 +829,7 @@ export async function moveCriterion(problemId, criterionId, direction, opts = {}
     const j = dir === 'up' ? i - 1 : i + 1;
     if (j < 0 || j >= ids.length) return { moved: false };
     [ids[i], ids[j]] = [ids[j], ids[i]];
-    // // One UPDATE per criterion: a rubric has a handful, and this keeps the code plain.
+    // One UPDATE per criterion: a rubric has a handful, and this keeps the code plain.
     for (const [n, id] of ids.entries()) await trx('rubric_criteria').where({ id }).update({ sort_order: n + 1, updated_at: trx.fn.now() });
     await audit(opts.req ?? null, { action: 'board.criterion_move', entityType: 'rubric_criterion', entityId: cid, after: { problemId: pid, direction: dir, order: ids }, actorUserId: opts.user?.id }, trx);
     return { moved: true };
@@ -890,9 +890,9 @@ export async function weightedScoresFor(applicationIds) {
  * Raw SQL on `applications as a`, with its one parameter.
  */
 export function waitingCondition(user) {
-  // // Since D4 (R23) only admins hold board.view and board.score, so the editor branch
-  // // below is not reached today; it stays so the rule still holds if scoring is ever
-  // // given back to editors. A call with no user (a job) counts as an admin's view.
+  // Since D4 (R23) only admins hold board.view and board.score, so the editor branch
+  // below is not reached today; it stays so the rule still holds if scoring is ever
+  // given back to editors. A call with no user (a job) counts as an admin's view.
   if (can(user, 'board.manage') || user?.id == null) {
     return { sql: "a.status in ('submitted','under_review')", bindings: [] };
   }
@@ -915,15 +915,15 @@ export function waitingCondition(user) {
  */
 export async function waitingCounts(user) {
   const w = waitingCondition(user);
-  // // `listed` counts every waiting application; `counted` leaves out example ones
-  // // while example data is hidden (srca_show_example_data(), the same SQL function every
-  // // view uses). The difference is shown as "not counted here" on the problems page.
+  // `listed` counts every waiting application; `counted` leaves out example ones
+  // while example data is hidden (srca_show_example_data(), the same SQL function every
+  // view uses). The difference is shown as "not counted here" on the problems page.
   const row = await db('applications as a')
     .whereRaw(w.sql, w.bindings)
     .first(db.raw('count(*)::int as listed'), db.raw('(count(*) filter (where srca_show_example_data() or not a.is_example))::int as counted'));
   const out = { applications: row.counted, examplesLeftOut: row.listed - row.counted, progressReports: null };
   if (can(user, 'board.manage')) {
-    // // Only admins review progress reports, so only they see this count.
+    // Only admins review progress reports, so only they see this count.
     const r = await reportsWaiting().first(db.raw('(count(*) filter (where srca_show_example_data() or not a.is_example))::int as n'));
     out.progressReports = r.n;
   }
@@ -958,14 +958,14 @@ export async function listProblemApplications(problemId, { user } = {}) {
   const rows = await db('applications as a')
     .where('a.problem_id', pid)
     .join('crm_contacts as c', 'c.id', 'a.contact_id')
-    // // The weighted score subquery is joined per application (left join: one with no
-    // // submitted review gets nulls), and this person's own review row ("mine") is joined
-    // // on their user id, so one query says what the list needs about them too. user?.id ?? 0
-    // // matches no reviewer when there is no user (ids start at 1).
+    // The weighted score subquery is joined per application (left join: one with no
+    // submitted review gets nulls), and this person's own review row ("mine") is joined
+    // on their user id, so one query says what the list needs about them too. user?.id ?? 0
+    // matches no reviewer when there is no user (ids start at 1).
     .leftJoin(weightedScores().as('w'), 'w.application_id', 'a.id')
     .leftJoin('application_reviews as mine', (j) => j.on('mine.application_id', 'a.id').andOnVal('mine.reviewer_id', user?.id ?? 0))
-    // // Waiting applications first, oldest first (they are a queue); decided ones after,
-    // // newest first.
+    // Waiting applications first, oldest first (they are a queue); decided ones after,
+    // newest first.
     .orderByRaw(
       "case when a.status in ('submitted','under_review') then 0 else 1 end, case when a.status in ('submitted','under_review') then a.submitted_at end asc, a.submitted_at desc, a.id desc",
     )
@@ -992,7 +992,7 @@ export async function listProblemApplications(problemId, { user } = {}) {
       ),
     );
   return rows.map((r) => {
-    // // Where this person's own review stands: none, draft, submitted, or a declared conflict.
+    // Where this person's own review stands: none, draft, submitted, or a declared conflict.
     const myReview = r.my_conflict ? 'conflict' : r.my_submitted_at ? 'submitted' : r.my_review_id ? 'draft' : 'none';
     const undecided = UNDECIDED.includes(r.status);
     return {
@@ -1034,9 +1034,9 @@ async function lockApplication(trx, id) {
   return row;
 }
 
-// // Free text as paragraphs of lines: a blank line starts a paragraph, a single line
-// // break stays a <br>. The views print each line escaped, so no HTML from a team or a
-// // reviewer is ever trusted.
+// Free text as paragraphs of lines: a blank line starts a paragraph, a single line
+// break stays a <br>. The views print each line escaped, so no HTML from a team or a
+// reviewer is ever trusted.
 const paragraphs = (text) =>
   String(text ?? '')
     .split(/\n\s*\n/)
@@ -1109,9 +1109,9 @@ export async function getApplication(id, { user } = {}) {
     );
   if (!row) throw new HttpError(404, 'not_found', NO_APPLICATION);
 
-  // // Six independent reads at once: the rubric, the proposal files, every review with its
-  // // reviewer's name, every score, the weighted score, and the milestones each joined to
-  // // its (at most one) progress report and the names of who approved and who reviewed.
+  // Six independent reads at once: the rubric, the proposal files, every review with its
+  // reviewer's name, every score, the weighted score, and the milestones each joined to
+  // its (at most one) progress report and the names of who approved and who reviewed.
   const [criteriaRows, files, reviewRows, scoreRows, weighted, milestoneRows] = await Promise.all([
     criteriaFor(db, row.problem_id),
     db('application_files as af')
@@ -1149,7 +1149,7 @@ export async function getApplication(id, { user } = {}) {
   ]);
 
   const reportIds = milestoneRows.map((m) => m.report_id).filter(Boolean);
-  // // The report files for every milestone in one query, then shared out below.
+  // The report files for every milestone in one query, then shared out below.
   const reportFiles = reportIds.length
     ? await db('progress_report_files as pf')
         .join('media as m', 'm.id', 'pf.media_id')
@@ -1159,8 +1159,8 @@ export async function getApplication(id, { user } = {}) {
     : [];
 
   const criteria = criteriaRows.map(toCriterion);
-  // // Scores grouped by review, then by criterion, so the view can look one up as
-  // // review.scores[criterionId].
+  // Scores grouped by review, then by criterion, so the view can look one up as
+  // review.scores[criterionId].
   const scoresByReview = new Map();
   for (const s of scoreRows) {
     if (!scoresByReview.has(s.review_id)) scoresByReview.set(s.review_id, new Map());
@@ -1262,8 +1262,8 @@ export async function getApplication(id, { user } = {}) {
     weighted: weighted.get(row.id) ?? null,
     milestones,
     totals: totalsOf(milestones),
-    // // Mark as completed is offered once no milestone still has work ahead of it
-    // // (completeApplication checks the same under a lock).
+    // Mark as completed is offered once no milestone still has work ahead of it
+    // (completeApplication checks the same under a lock).
     canComplete: row.status === 'approved' && milestones.every((m) => !m.open),
   };
 }
@@ -1331,8 +1331,8 @@ export async function saveReview(applicationId, input = {}, opts = {}) {
     return await db.transaction(async (trx) => {
       const app = await lockUndecided(trx, aid);
       const criteria = await trx('rubric_criteria').where({ problem_id: app.problem_id }).orderBy(['sort_order', 'id']).select('id', 'max_score', 'name');
-      // // One review per person per application (UNIQUE in the schema): an existing one is
-      // // updated, otherwise one is inserted. Locked so a double click can't race itself.
+      // One review per person per application (UNIQUE in the schema): an existing one is
+      // updated, otherwise one is inserted. Locked so a double click can't race itself.
       const existing = await trx('application_reviews').where({ application_id: aid, reviewer_id: actor.id }).forUpdate().first();
       if (existing?.conflict_of_interest) {
         throw new HttpError(403, 'conflict_of_interest', 'You declared a conflict of interest for this application, so you can’t score it.');
@@ -1344,16 +1344,16 @@ export async function saveReview(applicationId, input = {}, opts = {}) {
         submitted_at: submit ? trx.fn.now() : null,
         updated_at: trx.fn.now(),
       };
-      // // submitted_at set means "counts toward the score"; null means a draft. Saving a
-      // // submitted review as a draft clears it, which takes it out of the score again.
+      // submitted_at set means "counts toward the score"; null means a draft. Saving a
+      // submitted review as a draft clears it, which takes it out of the score again.
       const [review] = existing
         ? await trx('application_reviews').where({ id: existing.id }).update(fields).returning('id')
         : await trx('application_reviews').insert({ application_id: aid, reviewer_id: actor.id, ...fields }).returning('id');
 
       const scores = {};
-      // // Each criterion: a blank box removes any earlier score (a draft may be partial); a
-      // // number is inserted, or replaces the earlier one (ON CONFLICT … MERGE). The
-      // // review_scores_guard trigger checks the maximum and the conflict flag again.
+      // Each criterion: a blank box removes any earlier score (a draft may be partial); a
+      // number is inserted, or replaces the earlier one (ON CONFLICT … MERGE). The
+      // review_scores_guard trigger checks the maximum and the conflict flag again.
       for (const c of criteria) {
         const score = data[`score_${c.id}`];
         if (score == null) {
@@ -1366,7 +1366,7 @@ export async function saveReview(applicationId, input = {}, opts = {}) {
           .onConflict(['review_id', 'criterion_id'])
           .merge({ score, comment: data[`comment_${c.id}`], updated_at: trx.fn.now() });
       }
-      // // The first review saved, draft or submitted, moves a New application to Being reviewed.
+      // The first review saved, draft or submitted, moves a New application to Being reviewed.
       if (app.status === 'submitted') await trx('applications').where({ id: aid }).update({ status: 'under_review', updated_at: trx.fn.now() });
       await audit(
         opts.req ?? null,
@@ -1402,13 +1402,13 @@ export async function setConflictOfInterest(applicationId, input = {}, opts = {}
   return db.transaction(async (trx) => {
     await lockUndecided(trx, aid);
     const existing = await trx('application_reviews').where({ application_id: aid, reviewer_id: actor.id }).forUpdate().first();
-    // // Already in the state asked for: nothing to do and nothing audited.
+    // Already in the state asked for: nothing to do and nothing audited.
     if ((existing?.conflict_of_interest ?? false) === conflict) return { changed: false, scoresRemoved: 0 };
     let scoresRemoved = 0;
     if (conflict) {
-      // // Order matters: the scores go first, because the application_reviews_conflict_guard
-      // // trigger refuses the tick while any score remains. The recommendation and comment go
-      // // too (the schema's CHECK refuses a recommendation with a conflict).
+      // Order matters: the scores go first, because the application_reviews_conflict_guard
+      // trigger refuses the tick while any score remains. The recommendation and comment go
+      // too (the schema's CHECK refuses a recommendation with a conflict).
       if (existing) scoresRemoved = await trx('review_scores').where({ review_id: existing.id }).delete();
       const fields = { conflict_of_interest: true, recommendation: null, overall_comment: null, submitted_at: null, updated_at: trx.fn.now() };
       if (existing) await trx('application_reviews').where({ id: existing.id }).update(fields);
@@ -1455,7 +1455,7 @@ function emailWord(helpers, { key, fallback }) {
 async function emailTeam(applicationId, messages) {
   let prepared;
   try {
-    // // The lead contact's name and email, and the problem's title: all an email needs.
+    // The lead contact's name and email, and the problem's title: all an email needs.
     const row = await db('applications as a')
       .join('crm_contacts as c', 'c.id', 'a.contact_id')
       .join('open_problems as p', 'p.id', 'a.problem_id')
@@ -1486,16 +1486,16 @@ async function emailTeam(applicationId, messages) {
   // A lead contact whose address was removed in Contacts has none: say so for each
   // message rather than let sendEmail's input check throw after the commit (FA-5).
   if (!prepared.to) {
-    // // Logged without any address (there is none, and none may be logged anyway).
+    // Logged without any address (there is none, and none may be logged anyway).
     log.warn({ applicationId }, 'board: the team has no email address on file');
     return messages.map(() => ({ status: 'failed', error: NO_TEAM_ADDRESS }));
   }
   const results = [];
   for (const m of messages) {
     try {
-      // // A message's data may need the CMS helpers (the decision word), so it can be a
-      // // function of them. sendEmail renders the CMS template, writes the email_log row and
-      // // sends through SES (or only logs, with EMAIL_MODE=log).
+      // A message's data may need the CMS helpers (the decision word), so it can be a
+      // function of them. sendEmail renders the CMS template, writes the email_log row and
+      // sends through SES (or only logs, with EMAIL_MODE=log).
       const words = typeof m.data === 'function' ? m.data(prepared.helpers) : m.data;
       results.push(await sendEmail({ to: prepared.to, templateKey: m.templateKey, data: { ...prepared.base, ...words }, related: m.related }));
     } catch (err) {
@@ -1514,8 +1514,8 @@ export const NO_TEAM_ADDRESS = 'The team has no email address on file.';
 // ---------------------------------------------------------------------------------
 // Decisions (admin)
 
-// // The decision form: Approve or Decline, and a note for the team. Declining needs the
-// // note (the team reads it on their private page); approving may leave it empty.
+// The decision form: Approve or Decline, and a note for the team. Declining needs the
+// note (the team reads it on their private page); approving may leave it empty.
 const decisionSchema = z
   .object({
     decision: z.enum(['approve', 'decline'], { error: 'Choose Approve or Decline.' }),
@@ -1552,7 +1552,7 @@ export async function decideApplication(applicationId, input = {}, opts = {}) {
   const status = data.decision === 'approve' ? 'approved' : 'declined';
   const app = await db.transaction(async (trx) => {
     const before = await lockUndecided(trx, aid);
-    // // §4 note 2 applies to deciding as well as scoring.
+    // §4 note 2 applies to deciding as well as scoring.
     const conflict = await trx('application_reviews').where({ application_id: aid, reviewer_id: actor.id, conflict_of_interest: true }).first('id');
     if (conflict) {
       throw new HttpError(403, 'conflict_of_interest', 'You declared a conflict of interest for this application, so another admin needs to make the decision.');
@@ -1579,8 +1579,8 @@ export async function decideApplication(applicationId, input = {}, opts = {}) {
     );
     return before;
   });
-  // // After the commit: the decision is final before anyone is told, and a failed email
-  // // can't undo it. The route turns the result into the flash's last sentence.
+  // After the commit: the decision is final before anyone is told, and a failed email
+  // can't undo it. The route turns the result into the flash's last sentence.
   const [email] = await emailTeam(app.id, [
     {
       templateKey: 'applicant_decision',
@@ -1601,7 +1601,7 @@ export async function setPublished(applicationId, input = {}, opts = {}) {
   const published = ticked.parse(input.published);
   return db.transaction(async (trx) => {
     const app = await lockApplication(trx, aid);
-    // // No change, no audit row.
+    // No change, no audit row.
     if (app.is_published === published) return { changed: false, published };
     if (published && !FUNDED.includes(app.status)) {
       throw new HttpError(409, 'not_funded', 'Only an approved team can be shown on the public site.');
@@ -1626,9 +1626,9 @@ export async function setPublished(applicationId, input = {}, opts = {}) {
  */
 export function projectChoices({ currentId = null } = {}) {
   return db('projects as p')
-    // // Live projects (LIVE_PROJECT_SQL: not a draft, not in Recently deleted), OR the one
-    // // already linked, so the select shows the current link even when that project has
-    // // since become a draft or been deleted.
+    // Live projects (LIVE_PROJECT_SQL: not a draft, not in Recently deleted), OR the one
+    // already linked, so the select shows the current link even when that project has
+    // since become a draft or been deleted.
     .where((q) => {
       q.whereRaw(LIVE_PROJECT_SQL);
       if (currentId) q.orWhere('p.id', currentId);
@@ -1644,13 +1644,13 @@ export function projectChoices({ currentId = null } = {}) {
 export async function linkProject(applicationId, input = {}, opts = {}) {
   requireManager(opts);
   const aid = idOf(applicationId, NO_APPLICATION);
-  // // An empty choice ("No project") removes the link; anything else must be a positive id.
+  // An empty choice ("No project") removes the link; anything else must be a positive id.
   const projectId = z.preprocess((v) => (v === '' || v === undefined || v === null ? null : v), positiveId.nullable()).parse(input.projectId);
   return db.transaction(async (trx) => {
     const app = await lockApplication(trx, aid);
     if (!FUNDED.includes(app.status)) throw new HttpError(409, 'not_funded', 'Only an approved team can be linked to a project.');
-    // // Saving the current link again (even to a project that is no longer live) changes
-    // // nothing, so it is never refused.
+    // Saving the current link again (even to a project that is no longer live) changes
+    // nothing, so it is never refused.
     if ((app.project_id ?? null) === projectId) return { changed: false };
     // Only a live project (D8): a draft or a deleted project is not offered, nor taken.
     if (projectId && !(await trx('projects as p').where('p.id', projectId).whereRaw(LIVE_PROJECT_SQL).first('p.id'))) {
@@ -1673,10 +1673,10 @@ export async function createProjectForApplication(applicationId, input = {}, opt
   requireManager(opts);
   requireCapability(opts, 'projects.edit', 'You do not have permission to add projects.');
   const aid = idOf(applicationId, NO_APPLICATION);
-  // // Read without a lock: createProject runs its own transaction, so the project and the
-  // // link are two steps. The checks here are repeated by linkProject under its lock, but
-  // // linkProject replaces an existing link, so two posts of this form at the same moment
-  // // could each create a project and the later link wins (see the bug notes).
+  // Read without a lock: createProject runs its own transaction, so the project and the
+  // link are two steps. The checks here are repeated by linkProject under its lock, but
+  // linkProject replaces an existing link, so two posts of this form at the same moment
+  // could each create a project and the later link wins (see the bug notes).
   const app = await db('applications').where({ id: aid }).first('id', 'status', 'project_id', 'is_example');
   if (!app) throw new HttpError(404, 'not_found', NO_APPLICATION);
   if (!FUNDED.includes(app.status)) throw new HttpError(409, 'not_funded', 'Only an approved team can be linked to a project.');
@@ -1698,8 +1698,8 @@ export async function completeApplication(applicationId, opts = {}) {
   return db.transaction(async (trx) => {
     const app = await lockApplication(trx, aid);
     if (app.status !== 'approved') throw new HttpError(409, 'not_approved', 'Only an approved application can be marked as completed.');
-    // // Every milestone must be final (funds released or cancelled). An approved team with
-    // // no milestones at all may be completed.
+    // Every milestone must be final (funds released or cancelled). An approved team with
+    // no milestones at all may be completed.
     const { open } = await trx('milestones').where({ application_id: aid }).whereIn('status', OPEN_MILESTONE).count({ open: '*' }).first();
     if (Number(open) > 0) {
       throw new HttpError(409, 'milestones_open', 'Some milestones are still open. Release their funds or cancel them first.');
@@ -1713,8 +1713,8 @@ export async function completeApplication(applicationId, opts = {}) {
 // ---------------------------------------------------------------------------------
 // Milestones (admin)
 
-// // The milestone form (§9.10: title, due date, amount). The amount accepts "1,500" or
-// // "$1500.50" and is kept as a string for numeric(12,2).
+// The milestone form (§9.10: title, due date, amount). The amount accepts "1,500" or
+// "$1500.50" and is kept as a string for numeric(12,2).
 const milestoneSchema = z.object({
   title: requiredText(160, 'Give the milestone a title, such as “First prototype tested”.'),
   description: optionalText(2000),
@@ -1779,8 +1779,8 @@ export async function addMilestone(applicationId, input = {}, opts = {}) {
   const id = await db.transaction(async (trx) => {
     const app = await lockApplication(trx, aid);
     if (app.status !== 'approved') throw new HttpError(409, 'not_approved', 'Milestones can be added once the application is approved.');
-    // // seq numbers the team's milestones 1, 2, 3 (UNIQUE per application). The application
-    // // lock above makes max + 1 safe.
+    // seq numbers the team's milestones 1, 2, 3 (UNIQUE per application). The application
+    // lock above makes max + 1 safe.
     const { max } = await trx('milestones').where({ application_id: aid }).max('seq as max').first();
     const [row] = await trx('milestones')
       .insert({ application_id: aid, seq: (max ?? 0) + 1, title: data.title, description: data.description, due_date: data.dueOn, amount_usd: data.amountUsd })
@@ -1788,8 +1788,8 @@ export async function addMilestone(applicationId, input = {}, opts = {}) {
     await audit(opts.req ?? null, { action: 'board.milestone_create', entityType: 'milestone', entityId: row.id, after: { applicationId: aid, ...data }, actorUserId: opts.user?.id }, trx);
     return row.id;
   });
-  // // After the commit, the daily job's own function for just this milestone: one due
-  // // within 14 days moves to Report due and the team is emailed now, not tomorrow.
+  // After the commit, the daily job's own function for just this milestone: one due
+  // within 14 days moves to Report due and the team is emailed now, not tomorrow.
   const due = await markReportsDue({ milestoneIds: [id] });
   return { milestoneId: id, reportDue: due.moved > 0 };
 }
@@ -1810,9 +1810,9 @@ export async function updateMilestone(milestoneId, input = {}, opts = {}) {
       throw new HttpError(409, 'milestone_locked', 'The team has already reported on this milestone, so its details can’t change. Cancel it and add a new one if the plan changed.');
     }
     const after = { title: data.title, description: data.description, due_date: data.dueOn, amount_usd: data.amountUsd };
-    // // A due date moved more than 14 days out takes a Report due milestone back to Planned;
-    // // the daily job moves it forward again when the time comes. srca_today() is the staff
-    // // day, the same day the job counts from.
+    // A due date moved more than 14 days out takes a Report due milestone back to Planned;
+    // the daily job moves it forward again when the time comes. srca_today() is the staff
+    // day, the same day the job counts from.
     if (before.status === 'report_due' && data.dueOn > shiftDay(await today(trx), REPORT_DUE_DAYS)) after.status = 'planned';
     const diff = Object.fromEntries(
       Object.entries(after).filter(([k, v]) => (k === 'amount_usd' ? Number(v) !== Number(before[k]) : (v ?? null) !== (before[k] ?? null))),
@@ -1826,7 +1826,7 @@ export async function updateMilestone(milestoneId, input = {}, opts = {}) {
     );
     return true;
   });
-  // // A due date moved closer may now be within 14 days: moved and emailed at once.
+  // A due date moved closer may now be within 14 days: moved and emailed at once.
   if (changed) await markReportsDue({ milestoneIds: [mid] });
   return { changed };
 }
@@ -1847,8 +1847,8 @@ export async function cancelMilestone(milestoneId, input = {}, opts = {}) {
   });
 }
 
-// // The release form: the day the money went out and a reference to find the payment by
-// // (bank transfer, cheque or receipt number).
+// The release form: the day the money went out and a reference to find the payment by
+// (bank transfer, cheque or receipt number).
 const releaseSchema = z.object({
   releasedOn: dayField('Enter the day the funds were released.'),
   reference: requiredText(200, 'Enter a reference, such as the bank transfer or cheque number.'),
@@ -1869,15 +1869,15 @@ export async function releaseFunds(milestoneId, input = {}, opts = {}) {
     if (before.status !== 'approved') {
       throw new HttpError(409, 'not_approved', 'Funds can be recorded as released once the milestone is approved: accept its progress report first.');
     }
-    // // "Today" is the staff day (srca_today()), so an admin in the office can always record
-    // // a payment made today, whatever the server's clock zone.
+    // "Today" is the staff day (srca_today()), so an admin in the office can always record
+    // a payment made today, whatever the server's clock zone.
     if (data.releasedOn > (await today(trx))) {
       throw new HttpError(422, 'invalid_input', 'The release day can’t be in the future.', { field: 'releasedOn' });
     }
     await trx('milestones')
       .where({ id: mid })
-      // // Stored as the first instant of that day in staff time; getApplication reads it back
-      // // as the same day. The schema's CHECK refuses funds_released without both values.
+      // Stored as the first instant of that day in staff time; getApplication reads it back
+      // as the same day. The schema's CHECK refuses funds_released without both values.
       .update({ status: 'funds_released', released_at: startOfDayIn(tz, data.releasedOn), release_reference: data.reference, updated_at: trx.fn.now() });
     await audit(opts.req ?? null, { action: 'board.milestone_funds_release', entityType: 'milestone', entityId: mid, before: { status: before.status }, after: { status: 'funds_released', ...data }, actorUserId: opts.user?.id }, trx);
     return { changed: true };
@@ -1895,11 +1895,11 @@ export async function releaseFunds(milestoneId, input = {}, opts = {}) {
  * @returns {Promise<{moved: number, emailed: number}>}
  */
 export async function markReportsDue({ milestoneIds = null } = {}) {
-  // // Step 1, in one transaction: move the milestones and audit each move as the system.
-  // // The UPDATE … RETURNING both decides and reports which rows moved, so a second run (or
-  // // a second instance) finds none of them still 'planned'. Only approved applications
-  // // count: a cancelled milestone or a completed team is never asked for a report.
-  // // srca_today() is the staff day (Pacific/Guadalcanal in production).
+  // Step 1, in one transaction: move the milestones and audit each move as the system.
+  // The UPDATE … RETURNING both decides and reports which rows moved, so a second run (or
+  // a second instance) finds none of them still 'planned'. Only approved applications
+  // count: a cancelled milestone or a completed team is never asked for a report.
+  // srca_today() is the staff day (Pacific/Guadalcanal in production).
   const moved = await db.transaction(async (trx) => {
     const { rows } = await trx.raw(
       `update milestones m
@@ -1922,10 +1922,10 @@ export async function markReportsDue({ milestoneIds = null } = {}) {
     }
     return rows;
   });
-  // // Step 2, after the commit: one email per moved milestone, grouped by team so the
-  // // emails sent together share one new portal link. A failed email is counted out, not
-  // // retried: the milestone already says Report due on the team's page, and the team can
-  // // ask for a new link there.
+  // Step 2, after the commit: one email per moved milestone, grouped by team so the
+  // emails sent together share one new portal link. A failed email is counted out, not
+  // retried: the milestone already says Report due on the team's page, and the team can
+  // ask for a new link there.
   let emailed = 0;
   for (const [applicationId, milestones] of Map.groupBy(moved, (r) => r.application_id)) {
     const results = await emailTeam(
@@ -1944,8 +1944,8 @@ export async function markReportsDue({ milestoneIds = null } = {}) {
 // ---------------------------------------------------------------------------------
 // Progress reports (admin)
 
-// // The report review form: Accept, or Request changes with a comment saying what to
-// // change (the team reads it on their private page).
+// The report review form: Accept, or Request changes with a comment saying what to
+// change (the team reads it on their private page).
 const reportReviewSchema = z
   .object({
     decision: z.enum(['accept', 'changes'], { error: 'Choose Accept or Request changes.' }),
@@ -1970,15 +1970,15 @@ export async function reviewProgressReport(reportId, input = {}, opts = {}) {
   const rid = idOf(reportId, NO_REPORT);
   const data = reportReviewSchema.parse(input ?? {});
   const out = await db.transaction(async (trx) => {
-    // // Lock order here is report, then milestone. The portal's submitProgressReport locks
-    // // milestone, then report: a team re-posting at the very moment an admin reviews could
-    // // deadlock, and Postgres then cancels one of the two (see the bug notes).
+    // Lock order here is report, then milestone. The portal's submitProgressReport locks
+    // milestone, then report: a team re-posting at the very moment an admin reviews could
+    // deadlock, and Postgres then cancels one of the two (see the bug notes).
     const report = await trx('progress_reports').where({ id: rid }).forUpdate().first();
     if (!report) throw new HttpError(404, 'not_found', NO_REPORT);
     const milestone = await lockMilestone(trx, report.milestone_id);
     if (report.status !== 'submitted') throw new HttpError(409, 'already_reviewed', 'This progress report has already been reviewed. The team can send it again from their page.');
-    // // A report can be reviewed only while its milestone waits on it: not once cancelled,
-    // // paid or already approved.
+    // A report can be reviewed only while its milestone waits on it: not once cancelled,
+    // paid or already approved.
     if (!OPEN_MILESTONE.includes(milestone.status) || milestone.status === 'approved') {
       throw new HttpError(409, 'milestone_final', `This milestone is ${MILESTONE_STATUS_LABELS[milestone.status].toLowerCase()}, so its report can’t be reviewed now.`);
     }
@@ -1986,8 +1986,8 @@ export async function reviewProgressReport(reportId, input = {}, opts = {}) {
     await trx('progress_reports')
       .where({ id: rid })
       .update({ status: accept ? 'accepted' : 'changes_requested', reviewer_id: actor.id, reviewed_at: trx.fn.now(), reviewer_comment: data.comment, updated_at: trx.fn.now() });
-    // // Accept approves the milestone (who and when are kept for the page); Request changes
-    // // sends it back to Report due, which reopens the portal's report form (canReport).
+    // Accept approves the milestone (who and when are kept for the page); Request changes
+    // sends it back to Report due, which reopens the portal's report form (canReport).
     const milestoneAfter = accept ? { status: 'approved', approved_by: actor.id, approved_at: trx.fn.now() } : { status: 'report_due' };
     await trx('milestones').where({ id: milestone.id }).update({ ...milestoneAfter, updated_at: trx.fn.now() });
     await audit(
@@ -2004,7 +2004,7 @@ export async function reviewProgressReport(reportId, input = {}, opts = {}) {
     );
     return { milestone, accept };
   });
-  // // After the commit, as with decisions: the team is emailed either way, with a new link.
+  // After the commit, as with decisions: the team is emailed either way, with a new link.
   const [email] = await emailTeam(out.milestone.application_id, [
     {
       templateKey: 'progress_report_reviewed',

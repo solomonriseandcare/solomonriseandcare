@@ -19,6 +19,20 @@
 // out of the media library and away from viewers, even after the application or report
 // they belong to is deleted), so keep both whenever a board file is stored.
 
+// Callers: routes/public.js (publicBoard, for the /get-involved/universities page) and
+// routes/site/universities.js (the form, the private page, reports and "Email me a new
+// link"); services/board.js calls issueToken for every staff email to a team.
+//
+// Tables: open_problems and pillars (read), applications (created here; the token
+// columns rotate here), crm_records, crm_contacts and crm_contact_emails (matched or
+// created for an applicant), media with application_files and progress_report_files
+// (the uploaded files), milestones and progress_reports (the team's reports),
+// crm_notes (a board-only line per application and report), audit_log, and
+// email_log (through sendEmail). Spam goes to inquiries through crm.receiveInquiry.
+//
+// Privacy (§15): no audit row, log line or CRM note here holds a portal token, and
+// the private page never shows who sent the application (whoever holds the link sees
+// the application, not the lead contact's name or address).
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import config from '../config.js';
@@ -39,6 +53,7 @@ import { normalizeEmail } from './users.js';
 // ---------------------------------------------------------------------------------
 // Addresses and limits
 
+// The public addresses, in one place so routes, emails and redirects agree.
 export const UNIVERSITIES_PATH = '/get-involved/universities';
 export const APPLY_PATH = `${UNIVERSITIES_PATH}/apply`;
 export const PORTAL_PATH = `${UNIVERSITIES_PATH}/my`;
@@ -120,6 +135,7 @@ export function newToken() {
   return { token, hash: hashToken(token) };
 }
 
+// A token's page path and its absolute address for emails (PUBLIC_BASE_URL in front).
 export const portalPath = (token) => `${PORTAL_PATH}/${token}`;
 export const portalUrl = (token) => `${config.publicBaseUrl}${portalPath(token)}`;
 
@@ -197,6 +213,10 @@ function formatInstant(instant, timeZone) {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone }).format(instant);
 }
 
+/**
+ * The staff time zone, as services/board.js staffTz(): the Settings value, else STAFF_TZ.
+ * A failed settings read falls back, so the public page never breaks over it.
+ */
 async function staffZone() {
   try {
     return (await getSetting('staff_time_zone')) || config.staffTz;
@@ -217,6 +237,11 @@ async function staffZone() {
  */
 export const problemKind = (funding) => (funding != null && Number(funding) > 0 ? 'application' : 'submission');
 
+/**
+ * A problem as the public pages use it. `accepting` is the SQL ACCEPTING test, worked out
+ * in the query. Drafts never reach this (problemQuery's callers filter by status); the
+ * funding amount is shown, since teams apply for it.
+ */
 function toProblem(row, tz) {
   return {
     kind: problemKind(row.funding_available_usd),
@@ -235,6 +260,11 @@ function toProblem(row, tz) {
   };
 }
 
+/**
+ * The base query for public problems: example problems only while example data is
+ * shown, the pillar's key and name, and whether the problem accepts applications right
+ * now. Each caller adds its own status or ACCEPTING filter.
+ */
 function problemQuery(conn = db) {
   return conn('open_problems as p')
     .join('pillars as pl', 'pl.id', 'p.pillar_id')
@@ -264,6 +294,8 @@ export async function listOpenProblems() {
   return rows.map((r) => toProblem(r, tz));
 }
 
+// A slug has the schema CHECK's shape; anything else is answered "not found" without
+// a database lookup.
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
@@ -290,6 +322,9 @@ const MILESTONE_DONE = new Set(['approved', 'funds_released']);
  * allocation).
  */
 export async function listFundedTeams() {
+  // Only published, funded teams (approved or completed), and no example team or example
+  // problem unless example data is shown. Selected columns stop at names and titles: no
+  // contact, no amount, no review.
   const rows = await db('applications as a')
     .join('open_problems as p', 'p.id', 'a.problem_id')
     .leftJoin('projects as pr', 'pr.id', 'a.project_id')
@@ -306,9 +341,13 @@ export async function listFundedTeams() {
       'p.title as problem_title',
       'p.is_example as problem_is_example',
       // Only a project the public can open (§2.3 for examples).
+      // A published project is always live (the schema keeps drafts and deleted projects
+      // unpublished), so is_published is the only test the project link needs.
       db.raw('case when pr.is_published and (srca_show_example_data() or not pr.is_example) then pr.slug end as project_slug'),
     );
   if (rows.length === 0) return [];
+  // Cancelled milestones are left out; the rest show as done (approved or funds
+  // released) or in progress, with the due month only.
   const milestones = await db('milestones')
     .whereIn(
       'application_id',
@@ -349,6 +388,10 @@ export async function publicBoard() {
 // ---------------------------------------------------------------------------------
 // Applications (§9.10 "Public application form")
 
+// The service's own check of an application, run again after the route's form check:
+// a caller other than the form (a test, a script) gets the same rules. strict() refuses
+// unknown keys. superRefine holds the kind rules: an application needs the four funding
+// answers and carries no link; a submission carries no funding answers.
 const isoDate = z.iso.date().refine(inDateRange);
 
 const applicationSchema = z
@@ -502,11 +545,15 @@ export async function submitApplication(input, { proposal = null, proposalName =
   const data = applicationSchema.parse({ ...input, email: normalizeEmail(input.email) });
   // An application's PDF proposal is required; a submission's PDF is optional, but a
   // submission must show the work somehow: a link, a PDF or both.
+  // validateUpload (services/media.js) checks the PDF's magic bytes and size before any
+  // database work, so a bad file never opens a transaction.
   const hasFile = Buffer.isBuffer(proposal) && proposal.length > 0;
   if (data.kind === 'submission' && !hasFile && !data.workLink) throw new HttpError(422, 'work_missing', 'Add a link to your work or attach a PDF.');
   const file = data.kind === 'application' || hasFile ? validateUpload(proposal, { allowed: ['application/pdf'], maxBytes: APPLICATION_LIMITS.proposalBytes, label: 'proposal' }) : null;
 
   const result = await db.transaction(async (trx) => {
+    // Step 1: the problem must still accept applications now (status open and inside its
+    // two instants) and be visible (examples only while shown).
     // Locked for share so a problem closed by staff while this runs is either seen as
     // closed or closes after the application is in, never half way.
     const problem = await trx('open_problems as p')
@@ -525,6 +572,9 @@ export async function submitApplication(input, { proposal = null, proposalName =
     // new address at the same moment can't create two contacts for it.
     await trx.raw('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`srca.crm.intake:${data.email}`]);
 
+    // Step 2: the §15 repeat rule. The same proposal text within 10 minutes is either a
+    // double submit by the same person (ignored: the first application stands, no second
+    // email) or, from another address, spam ("repeated_message").
     let reason = spamReason;
     const repeats = await trx('applications as a')
       .join('crm_contacts as c', 'c.id', 'a.contact_id')
@@ -540,6 +590,7 @@ export async function submitApplication(input, { proposal = null, proposalName =
     if (!reason && repeats.some((r) => !sameSender(r))) reason = 'repeated_message';
     if (reason) return { status: 'spam', reason, problem };
 
+    // Step 3: the CRM record and the lead contact (created or matched by email).
     const match = await matchApplicant(trx, {
       name: data.name,
       email: data.email,
@@ -549,6 +600,8 @@ export async function submitApplication(input, { proposal = null, proposalName =
       isExample: data.isExample,
     });
 
+    // Step 4: the proposal PDF, stored in Postgres (media bytes), private for good
+    // (keep_internal + pending: never public, never in the media library).
     let mediaId = null;
     if (file) {
       const stored = await insertMedia(
@@ -569,6 +622,8 @@ export async function submitApplication(input, { proposal = null, proposalName =
       mediaId = stored.id;
     }
 
+    // Step 5: the application with its first portal link. Only the hash is stored; the
+    // token goes back to the caller once, for the confirmation email.
     const { token, hash } = newToken();
     const [application] = await trx('applications')
       .insert({
@@ -607,6 +662,7 @@ export async function submitApplication(input, { proposal = null, proposalName =
     });
 
     // No personal details in the audit row (the application holds them); who and what.
+    // Step 6: the audit row, actor "applicant #id" (applicants are not users).
     await audit(
       req,
       {
@@ -630,6 +686,10 @@ export async function submitApplication(input, { proposal = null, proposalName =
     return { status: 'created', applicationId: application.id, token, problemTitle: problem.title, ...match };
   });
 
+  // After the commit. Spam is recorded as a flagged inquiry (its own transaction) and
+  // nobody is emailed. Otherwise the applicant gets the confirmation with the portal link
+  // and staff who chose "applications" alerts get a short notice with the admin link
+  // (no personal details in it).
   if (result.status === 'spam') {
     const spam = await recordSpamApplication(data, result.problem, { ipHash, reason: result.reason });
     return { status: spam.status, applicationId: null, inquiryId: spam.inquiryId };
@@ -798,6 +858,7 @@ export async function loadPortal(applicationId) {
   };
 }
 
+// A report's text: required, at most 10,000 characters after trimming.
 const reportSchema = z
   .object({
     body: z.string().trim().min(1).max(REPORT_LIMITS.body),
@@ -830,6 +891,9 @@ export async function submitProgressReport(applicationId, milestoneId, input, { 
   const checked = uploads.map((f) => ({ ...validateUpload(f.buffer, { allowed: REPORT_LIMITS.types, maxBytes: REPORT_LIMITS.fileBytes, label: 'file' }), buffer: f.buffer, name: cleanFileName(f.originalname) }));
 
   return db.transaction(async (trx) => {
+    // Locks: the milestone (FOR UPDATE, so an admin's cancel or edit waits), the application
+    // (FOR SHARE, its status is only read), then the report. The milestone must belong to
+    // this application: a token for one team can never reach another team's milestone.
     const milestone = await trx('milestones').where({ id: milestoneId, application_id: applicationId }).forUpdate().first('id', 'status', 'title');
     if (!milestone) throw new HttpError(404, 'not_found', 'That milestone is not part of this application.');
     const application = await trx('applications').where({ id: applicationId }).forShare().first('id', 'status', 'record_id', 'is_example');
@@ -841,6 +905,8 @@ export async function submitProgressReport(applicationId, milestoneId, input, { 
       throw new HttpError(409, 'report_not_open', 'A progress report can’t be sent for this milestone right now.');
     }
 
+    // Each file is stored private (keep_internal + pending) inside the transaction, so a
+    // refused report leaves no stray file.
     const mediaIds = [];
     for (const f of checked) {
       const { inserted, id } = await insertMedia(
@@ -888,6 +954,7 @@ export async function submitProgressReport(applicationId, milestoneId, input, { 
       [{ id: reportId }] = await trx('progress_reports').insert({ milestone_id: milestoneId, body, status: 'submitted' }).returning(['id']);
     }
     if (mediaIds.length) await trx('progress_report_files').insert(mediaIds.map((mediaId) => ({ progress_report_id: reportId, media_id: mediaId })));
+    // report_due → report_submitted: the admin's Accept or Request changes comes next.
     if (milestone.status !== 'report_submitted') {
       await trx('milestones').where({ id: milestoneId }).update({ status: 'report_submitted', updated_at: trx.fn.now() });
     }
@@ -939,6 +1006,7 @@ export async function submitProgressReport(applicationId, milestoneId, input, { 
  * @returns {Promise<{ count: number, deliver: () => Promise<Array<string|null>> }>}
  */
 export async function requestNewLink({ token, email }, { req = null } = {}) {
+  // The same normalised form the application stored, so case and spaces don't matter.
   const address = normalizeEmail(email);
   const found = await findByToken(token);
   const outgoing = await db.transaction(async (trx) => {
@@ -957,6 +1025,8 @@ export async function requestNewLink({ token, email }, { req = null } = {}) {
     // reads from the expiry column; the schema needs no issue time of its own.
     else q.whereRaw('a.access_token_expires_at <= now() + make_interval(days => ?) - make_interval(hours => ?)', [TOKEN_DAYS, NEW_LINK_COOLDOWN_HOURS]);
     const apps = await q;
+    // Each matching application gets a new link (the old one stops working) and an audit
+    // row, in the same transaction; the emails are prepared here and sent by deliver().
     const out = [];
     for (const app of apps) {
       const link = await issueToken(app.id, { trx });
