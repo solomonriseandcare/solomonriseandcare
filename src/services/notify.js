@@ -20,7 +20,15 @@ import { can } from '../middleware/roles.js';
 import { NOTIFY_KINDS, notifyDefault, notifyKind } from './preferences.js';
 import { getSetting } from './settings.js';
 import { sendEmail } from './email.js';
-import { BADGE_SOURCES, ENTRIES_WAITING_WHERE } from './badges.js';
+import { BADGE_SOURCES, ENTRIES_WAITING_WHERE, INQUIRIES_WAITING_WHERE } from './badges.js';
+import { liveProjectSql } from './project-state.js';
+
+/**
+ * Who may get the Monday summary (final polish D4): holders of the Dashboard's
+ * capability. The kind's own capability (services/preferences.js) says the same once
+ * the email lane moves it to dashboard.view; this keeps a Website editor out either way.
+ */
+export const WEEKLY_SUMMARY_CAPABILITY = 'dashboard.view';
 
 export { NOTIFY_KINDS } from './preferences.js';
 
@@ -107,8 +115,10 @@ export async function notifyStaff(kind, { data = {}, related, templateKey } = {}
 //
 // The counts are the sidebar badges' own (services/badges.js BADGE_SOURCES, MASTER_PLAN
 // §3.7): entries to review (not stories, which wait for consent; approved entries with
-// new photos count too), field app help still new, university applications submitted
-// and not decided, examples only while shown.
+// new photos count too), field app help still new, examples only while shown. The
+// university applications submitted and not decided are counted here (the board's
+// badge count went with its Applications page, final polish R34). Archived messages
+// wait on nobody (D2); drafts and projects in Recently deleted are left out (D8).
 
 const SHOWN = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
 const badgeCount = (key) => `select ${BADGE_SOURCES[key].sql()} as n`;
@@ -181,12 +191,14 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
   const { publicBaseUrl } = (await import('../config.js')).default;
   const { liveTexts, fillLine, digestDay, capped, oneLine, DIGEST_TEMPLATE } = digestParts;
 
-  const [clock, counts, words, recipients] = await Promise.all([
+  const [clock, counts, words, everyone] = await Promise.all([
     crmClock(now),
     inquiryCounts({ now }),
     liveTexts(Object.values(DIGEST_LINES), DIGEST_TEMPLATE),
     staffRecipients('weekly_summary'),
   ]);
+  // Only people who see the Dashboard (D4): never a Website editor.
+  const recipients = everyone.filter((r) => can({ roles: r.roles }, WEEKLY_SUMMARY_CAPABILITY));
   const today = clock.today;
   const date = today;
   if (!recipients.length) return { date, days: clock.days, recipients: [] };
@@ -195,21 +207,21 @@ export async function buildWeeklySummary({ now = new Date() } = {}) {
   const [late, entries, fieldHelp, applications, projects] = await Promise.all([
     db('inquiries as i')
       .join('inquiry_types as t', 't.id', 'i.inquiry_type_id')
-      .whereNull('i.first_staff_response_at')
-      .where('i.is_spam', false)
+      .whereRaw(INQUIRIES_WAITING_WHERE)
       .where('i.submitted_at', '<', clock.submittedBefore)
-      .whereRaw(SHOWN('i'))
       .orderBy([{ column: 'i.submitted_at' }, { column: 'i.id' }])
       .select('i.id', 'i.submitted_at', 'i.is_example', 't.label as type_label'),
     one(badgeCount('entries')),
     one(badgeCount('help')).catch(() => 0),
-    one(badgeCount('applications')),
-    db('v_checkins')
-      .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
-      .whereRaw('(srca_show_example_data() or not project_is_example)')
-      .groupBy('project_id', 'project_name', 'project_is_example')
-      .select('project_id', 'project_name', 'project_is_example', db.raw('count(*)::int as overdue'), db.raw('min(due_date)::text as oldest_due'))
-      .orderByRaw('min(due_date), project_name, project_id'),
+    one(`select count(*)::int as n from applications a where a.status = 'submitted' and ${SHOWN('a')}`),
+    db('v_checkins as c')
+      .join('projects as p', 'p.id', 'c.project_id')
+      .where({ 'c.state': 'overdue', 'c.is_tracked': true, 'c.project_status': 'active' })
+      .whereRaw('(srca_show_example_data() or not c.project_is_example)')
+      .whereRaw(liveProjectSql('p'))
+      .groupBy('c.project_id', 'c.project_name', 'c.project_is_example')
+      .select('c.project_id', 'c.project_name', 'c.project_is_example', db.raw('count(*)::int as overdue'), db.raw('min(c.due_date)::text as oldest_due'))
+      .orderByRaw('min(c.due_date), c.project_name, c.project_id'),
   ]);
   const say = (name, vars) => fillLine(words.get(DIGEST_LINES[name]), vars);
   const checkins = projects.reduce((n, p) => n + p.overdue, 0);

@@ -50,7 +50,7 @@ export const PERIOD_LABELS = Object.freeze({
 
 // unit is free text (§5.2): both spellings an admin might use mean a percentage, the
 // same test v_public_metrics uses to average rather than add.
-const isPercentUnit = (unit) => /^\s*(percent|%)\s*$/i.test(unit ?? '');
+export const isPercentUnit = (unit) => /^\s*(percent|%)\s*$/i.test(unit ?? '');
 
 const NUMBER_FMT = [0, 1, 2].map((d) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d }));
 

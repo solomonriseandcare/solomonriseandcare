@@ -2,6 +2,9 @@
 // which badge, that each counts what its area's list counts, that example rows drop out
 // when example data is hidden, that a page asks for them in one statement (and error
 // pages, JSON and viewers not at all), and that a failing count never breaks a page.
+// Final polish (R34): the University board's applications count is gone (R28);
+// archived messages, and entries of drafts and projects in Recently deleted, are not
+// waiting (D2, D8).
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,12 +36,16 @@ async function listCounts() {
   const ex = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
   const n = async (q) => Number((await q.count({ n: '*' }).first()).n);
   const out = {
-    inquiries: await n(db('inquiries as i').where({ 'i.is_spam': false }).whereNull('i.first_staff_response_at').whereRaw(ex('i'))),
-    entries: await n(db('field_reports as fr').whereRaw(`${WAITING_SQL} and fr.entry_type <> 'story'`).whereRaw(ex('fr'))),
+    inquiries: await n(db('inquiries as i').where({ 'i.is_spam': false }).whereNull('i.archived_at').whereNull('i.first_staff_response_at').whereRaw(ex('i'))),
+    entries: await n(db('field_reports as fr').join('projects as p', 'p.id', 'fr.project_id').whereRaw(`${WAITING_SQL} and fr.entry_type <> 'story'`).whereRaw(ex('fr')).where({ 'p.is_draft': false }).whereNull('p.deleted_at')),
     stories: await n(
-      db('field_reports as fr').where({ 'fr.entry_type': 'story', 'fr.status': 'pending_review' }).whereNotExists(db('stories as s').whereRaw('s.report_id = fr.id')).whereRaw(ex('fr')),
+      db('field_reports as fr')
+        .join('projects as p', 'p.id', 'fr.project_id')
+        .where({ 'fr.entry_type': 'story', 'fr.status': 'pending_review', 'p.is_draft': false })
+        .whereNull('p.deleted_at')
+        .whereNotExists(db('stories as s').whereRaw('s.report_id = fr.id'))
+        .whereRaw(ex('fr')),
     ),
-    applications: await n(db('applications as a').where({ 'a.status': 'submitted' }).whereRaw(ex('a'))),
     help: await n(db('field_help_messages as h').where({ 'h.status': 'new' }).whereRaw(ex('h'))),
   };
   return out;
@@ -61,12 +68,31 @@ async function anInquiry({ spam = false, answered = false, example = false } = {
   return row.id;
 }
 
-async function anEntry({ status = 'pending_review', type = 'visit', example = false } = {}) {
+/** A real project that is a draft, or in Recently deleted (final polish D8). */
+async function aProject({ draft = false, deleted = false } = {}) {
+  const base = await db('projects').first('project_type_id', 'focus_area_id', 'province_id');
+  const [p] = await db('projects')
+    .insert({
+      ...base,
+      slug: `badge-${randomUUID().slice(0, 8)}`,
+      name: 'Badge test project',
+      area_label: 'Honiara',
+      status: 'active',
+      start_date: '2026-01-01',
+      is_published: false,
+      is_draft: draft,
+      deleted_at: deleted ? db.fn.now() : null,
+    })
+    .returning('id');
+  return p.id;
+}
+
+async function anEntry({ status = 'pending_review', type = 'visit', example = false, projectId = null } = {}) {
   const base = await db('field_reports').first('project_id', 'submitted_by');
   const id = randomUUID();
   await db('field_reports').insert({
     id,
-    project_id: base.project_id,
+    project_id: projectId ?? base.project_id,
     submitted_by: base.submitted_by,
     entry_type: type,
     device_created_at: db.fn.now(),
@@ -100,14 +126,16 @@ async function aHelpMessage({ status = 'new', example = false } = {}) {
 }
 
 describe('who sees which badge (only people who can act on it)', () => {
-  test('admins see all five; editors all but Team; viewers none', async () => {
+  test('admins see all four; editors all but Team; viewers none; no applications count (R34)', async () => {
     const admin = await badgeCounts(people.admin.user);
     const editor = await badgeCounts(people.editor.user);
     const viewer = await badgeCounts(people.viewer.user);
-    for (const k of ['inquiries', 'entries', 'stories', 'applications', 'help']) assert.equal(typeof admin[k], 'number', k);
-    for (const k of ['inquiries', 'entries', 'stories', 'applications']) assert.equal(typeof editor[k], 'number', k);
+    for (const k of ['inquiries', 'entries', 'stories', 'help']) assert.equal(typeof admin[k], 'number', k);
+    for (const k of ['inquiries', 'entries', 'stories']) assert.equal(typeof editor[k], 'number', k);
     assert.equal(editor.help, null);
-    assert.deepEqual(viewer, { inquiries: null, entries: null, stories: null, applications: null, help: null });
+    assert.deepEqual(viewer, { inquiries: null, entries: null, stories: null, help: null });
+    assert.ok(!('applications' in admin), 'the board badge count is gone with its Applications page');
+    assert.ok(!('applications' in BADGE_SOURCES));
   });
 
   test('each badge counts what its area’s list counts', async () => {
@@ -142,7 +170,18 @@ describe('what counts', () => {
     await aHelpMessage({ status: 'answered' });
     await aHelpMessage({ example: true });
 
+    // Final polish: an archived message waits on nobody (D2); an entry or story of a
+    // draft or a project in Recently deleted is not waiting (D8).
+    const archived = await anInquiry();
+    await db('inquiries').where({ id: archived }).update({ archived_at: db.fn.now() });
+    const gone = await aProject({ deleted: true });
+    const draft = await aProject({ draft: true });
+    await anEntry({ projectId: gone });
+    await anEntry({ projectId: draft });
+    await anEntry({ projectId: gone, type: 'story' });
+
     const now = await badgeCounts(people.admin.user);
+    assert.deepEqual(now, await listCounts(), 'still the lists’ own rule');
     assert.equal(now.inquiries - start.inquiries, 1, 'one waiting inquiry');
     assert.equal(now.entries - start.entries, 1, 'one waiting entry (stories are counted apart)');
     assert.equal(now.stories - start.stories, 1, 'one field story waiting for consent');
@@ -193,14 +232,11 @@ describe('in the sidebar', () => {
     assert.doesNotMatch(viewer.text, /admin-bar__dot/);
   });
 
-  test('the University board tab shows its count', async () => {
-    const c = await badgeCounts(people.admin.user);
-    // The board's own screens use the page header partial once the board is rebuilt;
-    // the partial's tab counts are checked in admin-shell.test.js. Here: the badge.
-    const res = await page('admin', '/admin/board').expect(200);
+  test('the University board shows no count, even with an application waiting (R34)', async () => {
+    assert.ok(Number((await db('applications').where({ status: 'submitted' }).count({ n: '*' }).first()).n) > 0, 'the demo seed has a submitted application');
+    const res = await page('admin', '/admin').expect(200);
     const board = /data-admin-area="board"[^>]*>[\s\S]*?<\/a>/.exec(res.text)[0];
-    if (c.applications) assert.match(board, new RegExp(`<span class="visually-hidden">, ${c.applications} new</span>`));
-    else assert.doesNotMatch(board, /side-badge/);
+    assert.doesNotMatch(board, /side-badge/);
   });
 });
 

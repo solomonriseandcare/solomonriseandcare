@@ -1,5 +1,6 @@
 // Data insights (brief 2.9, "the intense spot"): the figures behind the Data page's
-// charts for a chosen period (last 30 days, last 3 months, this year, all time).
+// charts for a chosen period (last 30 days, last 3 months, this year, all time, or a
+// custom From/To range: final polish R30).
 //
 // Each figure is explainable in one sentence; the page prints that sentence under it:
 //   - Inquiries: real messages (not suspected spam), by when they arrived, by kind.
@@ -19,11 +20,17 @@
 //     affected by the period.
 //   - Page views: counted by the site itself (services/pageViews.js).
 // Example rows are left out while example data is hidden (srca_show_example_data()),
-// as on the CRM's own figures.
+// as on the CRM's own figures. Entries and project progress count live projects only
+// (final polish D8: drafts and projects in Recently deleted leave every figure;
+// services/project-state.js). Archived messages still count here (D2: archive is
+// staff housekeeping, not a change to what happened).
+//   - Indicators: services/indicator-readings.js (R31).
 
+import { z } from 'zod';
 import db from '../db.js';
 import { crmClock } from './crm.js';
 import { startOfDayIn } from './holidays.js';
+import { liveProjectSql } from './project-state.js';
 import { pageGroupOf, viewsByBucket, topProjects, topPages, viewsTotal, bucketStarts, addDays, firstCountedDay } from './pageViews.js';
 import { dayLabel, monthLabel } from '../admin/charts.js';
 
@@ -37,6 +44,71 @@ export const DEFAULT_RANGE = '3m';
 
 /** A range key from the address; anything else is the default (no 400). */
 export const parseRange = (v) => (typeof v === 'string' && Object.hasOwn(RANGES, v) ? v : DEFAULT_RANGE);
+
+// ---------------------------------------------------------------------------------
+// A custom range (final polish R30): ?range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD.
+// Both real calendar days, From on or before To, To not after the staff today, From
+// not before CUSTOM_FLOOR (SRCA's founding year, DECISIONS §47), so a typo such as
+// 0201 cannot ask for 1,800 years of buckets. Bad input never answers 400: the page
+// shows the default period with one plain error under the form.
+
+export const CUSTOM_RANGE = 'custom';
+export const CUSTOM_LABEL = 'Custom range';
+/** The earliest day a custom range may start. */
+export const CUSTOM_FLOOR = '2025-01-01';
+// A custom span up to this many days draws inquiries by week (about three months, as
+// "Last 3 months" does); up to WEEK_ALL_DAYS everything is by week (as "Last 30 days").
+export const CUSTOM_WEEK_DAYS = 92;
+export const CUSTOM_WEEK_ALL_DAYS = 31;
+
+const realDay = (iso) => {
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === iso;
+};
+const isoDayText = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay);
+
+/**
+ * The address's custom range, checked against the staff today. Never throws.
+ * @param {{ range?: unknown, from?: unknown, to?: unknown }} query
+ * @param {string} today 'YYYY-MM-DD' on the staff clock
+ * @returns {{ ok: true, from: string, to: string } | { ok: false, error: string, from: string|null, to: string|null } | null}
+ *   null when the address does not ask for a custom range
+ */
+export function parseCustomRange(query, today) {
+  if (query?.range !== CUSTOM_RANGE) return null;
+  const raw = (v) => (typeof v === 'string' ? v.slice(0, 20) : null);
+  const from = isoDayText.safeParse(query.from);
+  const to = isoDayText.safeParse(query.to);
+  // The form shows back what was typed only when it is a real day (a date input
+  // drops anything else anyway).
+  const echo = { from: from.success ? from.data : null, to: to.success ? to.data : null };
+  if (!raw(query.from) || !raw(query.to)) return { ok: false, error: 'Choose both a From and a To date.', ...echo };
+  if (!from.success || !to.success) return { ok: false, error: 'Enter the dates as real days, for example 2026-09-01.', ...echo };
+  if (from.data > to.data) return { ok: false, error: 'The From date must be on or before the To date.', ...echo };
+  if (to.data > today) return { ok: false, error: `The To date can’t be after today (${dayLabel(today)}, ${today.slice(0, 4)}).`, ...echo };
+  if (from.data < CUSTOM_FLOOR) return { ok: false, error: `The From date can’t be before ${dayLabel(CUSTOM_FLOOR)}, ${CUSTOM_FLOOR.slice(0, 4)}.`, ...echo };
+  return { ok: true, from: from.data, to: to.data };
+}
+
+/**
+ * The period the address asks for: a preset key, or a custom range when it is valid.
+ * Bad custom input falls back to the default preset and carries one error.
+ * @returns {{ key: string, from?: string, to?: string, error: string|null, typed: { from: string|null, to: string|null } }}
+ */
+export function resolvePeriod(query, today) {
+  const custom = parseCustomRange(query ?? {}, today);
+  if (custom?.ok) return { key: CUSTOM_RANGE, from: custom.from, to: custom.to, error: null, typed: { from: custom.from, to: custom.to } };
+  if (custom) return { key: DEFAULT_RANGE, error: custom.error, typed: { from: custom.from, to: custom.to } };
+  return { key: parseRange(query?.range), error: null, typed: { from: null, to: null } };
+}
+
+/** Whole days from `from` to `to`, both counted. */
+export const spanDays = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+
+/** The address of a period (for links that keep it): "range=3m" or "range=custom&from=…&to=…". */
+export function periodQuery(win) {
+  return win?.key === CUSTOM_RANGE ? `range=${CUSTOM_RANGE}&from=${win.from}&to=${win.to}` : `range=${parseRange(win?.key)}`;
+}
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -59,12 +131,14 @@ export function periodText(from, to) {
 
 /**
  * The period's days and instants on the staff clock.
- * @param {string} key a RANGES key
+ * @param {string|{ key: string, from?: string, to?: string }} period a RANGES key, or
+ *   `{ key: 'custom', from, to }` (already checked by resolvePeriod)
  * @param {{ now?: Date, clock?: object }} [opts]
  */
-export async function rangeWindow(key, { now = new Date(), clock: given } = {}) {
-  const k = parseRange(key);
+export async function rangeWindow(period, { now = new Date(), clock: given } = {}) {
   const clock = given ?? (await crmClock(now));
+  if (period && typeof period === 'object' && period.key === CUSTOM_RANGE) return customWindow(period, clock);
+  const k = parseRange(typeof period === 'object' && period ? period.key : period);
   const tz = clock.calendar.tz;
   const today = clock.today;
   let from;
@@ -83,7 +157,7 @@ export async function rangeWindow(key, { now = new Date(), clock: given } = {}) 
     const { rows } = await db.raw(
       `select least(
          (select min((submitted_at at time zone ?)::date) from inquiries where not is_spam and (srca_show_example_data() or not is_example)),
-         (select min((received_at at time zone ?)::date) from field_reports where (srca_show_example_data() or not is_example) and client_app_version is distinct from 'srca-program-data'),
+         (select min((fr.received_at at time zone ?)::date) from field_reports fr where ${examples('fr')} and fr.client_app_version is distinct from 'srca-program-data' and ${onLiveProject('fr')}),
          (select min(day) from page_view_counts))::text as first`,
       [tz, tz],
     );
@@ -99,7 +173,42 @@ export async function rangeWindow(key, { now = new Date(), clock: given } = {}) 
   let monthlyBucket = k === '30d' ? 'week' : 'month';
   if (bucketStarts(from, today, inquiryBucket).length > 60) inquiryBucket = 'month';
   if (bucketStarts(from, today, monthlyBucket).length > 60) monthlyBucket = 'month';
-  return { key: k, label: RANGES[k].label, short: RANGES[k].short, tz, today, from, to: today, since, until, previous, inquiryBucket, monthlyBucket, clock, text: periodText(from, today) };
+  return { key: k, label: RANGES[k].label, short: RANGES[k].short, tz, today, from, to: today, since, until, previous, inquiryBucket, monthlyBucket, clock, text: periodText(from, today), days: spanDays(from, today) };
+}
+
+/**
+ * A custom range's window: the same shape as a preset's. The comparison period is the
+ * same number of days just before From; buckets are by week up to about three months
+ * (CUSTOM_WEEK_DAYS), as the presets draw them, with the 60-bucket guard kept.
+ */
+function customWindow({ from, to }, clock) {
+  const tz = clock.calendar.tz;
+  const days = spanDays(from, to);
+  const previous = { from: addDays(from, -days), to: addDays(from, -1) };
+  previous.since = startOfDayIn(tz, previous.from);
+  previous.until = startOfDayIn(tz, addDays(previous.to, 1));
+  let inquiryBucket = days <= CUSTOM_WEEK_DAYS ? 'week' : 'month';
+  let monthlyBucket = days <= CUSTOM_WEEK_ALL_DAYS ? 'week' : 'month';
+  if (bucketStarts(from, to, inquiryBucket).length > 60) inquiryBucket = 'month';
+  if (bucketStarts(from, to, monthlyBucket).length > 60) monthlyBucket = 'month';
+  const text = periodText(from, to);
+  return {
+    key: CUSTOM_RANGE,
+    label: 'Custom',
+    short: text,
+    tz,
+    today: clock.today,
+    from,
+    to,
+    since: startOfDayIn(tz, from),
+    until: startOfDayIn(tz, addDays(to, 1)),
+    previous,
+    inquiryBucket,
+    monthlyBucket,
+    clock,
+    text,
+    days,
+  };
 }
 
 /** Labels for a list of bucket starts: short x labels and longer names. */
@@ -114,6 +223,8 @@ export function bucketLabels(starts, unit) {
 
 const EXAMPLES = '(srca_show_example_data() or not %s.is_example)';
 const examples = (alias) => EXAMPLES.replace('%s', alias);
+/** SQL: the entry `alias` belongs to a live project (D8). */
+const onLiveProject = (alias) => `exists (select 1 from projects lp where lp.id = ${alias}.project_id and ${liveProjectSql('lp')})`;
 
 // ---------------------------------------------------------------------------------
 // Inquiries
@@ -244,6 +355,7 @@ const ENTRIES_CTE = `
        and fr.status <> 'withdrawn'
        and ${examples('fr')}
        and fr.client_app_version is distinct from 'srca-program-data'
+       and ${onLiveProject('fr')}
   ),
   sb as (
     select distinct a.entity_id from audit_log a
@@ -319,6 +431,7 @@ export async function entriesTotal(since, until) {
     .andWhereNot('fr.status', 'withdrawn')
     .andWhereRaw(examples('fr'))
     .andWhereRaw("fr.client_app_version is distinct from 'srca-program-data'")
+    .andWhereRaw(onLiveProject('fr'))
     .first(db.raw('count(*)::int as n'));
   return row?.n ?? 0;
 }
@@ -385,10 +498,38 @@ export async function projectProgressList() {
   const projects = await db('projects as p')
     .whereIn('p.status', ['active', 'completed', 'paused'])
     .andWhereRaw(examples('p'))
+    .andWhereRaw(liveProjectSql('p'))
     .orderBy('p.name')
     .select('p.id', 'p.name', 'p.status');
   const progress = await progressFor(projects.map((p) => Number(p.id)));
   return projects.map((p) => ({ id: Number(p.id), name: p.name, status: p.status, href: `/admin/projects/${p.id}`, progress: progress.get(Number(p.id)) }));
+}
+
+// ---------------------------------------------------------------------------------
+// Share buttons (final polish R33, optional: shown only if the footer's first-party
+// counter writes share_click_counts, R41). Counts per platform, no personal data.
+
+export const SHARE_PLATFORMS = Object.freeze([
+  ['facebook', 'Facebook'],
+  ['whatsapp', 'WhatsApp'],
+  ['instagram', 'Instagram'],
+  ['tiktok', 'TikTok'],
+  ['x', 'X'],
+  ['copy_link', 'Copy link'],
+]);
+
+/**
+ * Share-button clicks per platform between two days (both included), most first;
+ * an empty list when nothing was counted (the page then shows nothing).
+ * @returns {Promise<Array<{ platform: string, label: string, clicks: number }>>}
+ */
+export async function shareClicks({ from, to }) {
+  const rows = await db('share_click_counts').whereBetween('day', [from, to]).groupBy('platform').select('platform', db.raw('sum(clicks)::int as clicks'));
+  const labels = new Map(SHARE_PLATFORMS);
+  return rows
+    .filter((r) => r.clicks > 0 && labels.has(r.platform))
+    .map((r) => ({ platform: r.platform, label: labels.get(r.platform), clicks: r.clicks }))
+    .sort((a, b) => b.clicks - a.clicks || a.label.localeCompare(b.label));
 }
 
 // ---------------------------------------------------------------------------------
@@ -407,12 +548,24 @@ function changeText(value, previous, short) {
 }
 
 /**
+ * The words for "the period before" in a change line: "3 months", or for a custom
+ * range "91 days" ("Up 12% on the 91 days before"); null when there is none (all time).
+ */
+export function periodWordOf(win) {
+  if (win.key === '30d') return '30 days';
+  if (win.key === '3m') return '3 months';
+  if (win.key === 'year') return 'year';
+  if (win.key === CUSTOM_RANGE) return win.days === 1 ? 'day' : `${win.days} days`;
+  return null;
+}
+
+/**
  * Everything the Data page shows for one period.
- * @param {string} rangeKey
+ * @param {string|{ key: string, from?: string, to?: string }} period a RANGES key or a custom range
  * @param {{ now?: Date }} [opts]
  */
-export async function insightsData(rangeKey, { now = new Date() } = {}) {
-  const win = await rangeWindow(rangeKey, { now });
+export async function insightsData(period, { now = new Date() } = {}) {
+  const win = await rangeWindow(period, { now });
   const prev = win.previous;
   const [inquiries, sources, reply, entries, workers, progress, views, viewsByB, projectsTop, pages, firstDay, inqPrev, entPrev, viewsPrev, replyPrev] = await Promise.all([
     inquiriesOverTime(win),
@@ -432,7 +585,7 @@ export async function insightsData(rangeKey, { now = new Date() } = {}) {
     prev ? replySpeed(win, { since: prev.since, until: prev.until }) : null,
   ]);
   const entriesReceived = entries.buckets.reduce((a, b) => a + b.received, 0);
-  const periodWord = win.key === '30d' ? '30 days' : win.key === '3m' ? '3 months' : win.key === 'year' ? 'year' : null;
+  const periodWord = periodWordOf(win);
   return {
     win,
     inquiries,

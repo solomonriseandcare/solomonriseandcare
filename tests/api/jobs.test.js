@@ -262,6 +262,9 @@ describe('email_log.prune', () => {
 // digest.send is the Monday summary since the 2026-12 redesign (services/notify.js
 // sendWeeklySummary): it goes to staff who get it (admins by default, anyone who switched
 // it on), each seeing what their role can act on; the team inbox gets team alerts only.
+// Final polish D4: only people who see the Dashboard (dashboard.view) get it, so the
+// second person here is a View only account, never a Website editor (whom
+// weekly-summary-data.test.js checks).
 describe('digest.send', () => {
   const tag = `${process.pid}-${Date.now().toString(36)}`;
   const SHARED = `team-${tag}@solomonriseandcare.org`;
@@ -301,7 +304,7 @@ describe('digest.send', () => {
 
   before(async () => {
     admin = await createUser({ roles: ['admin'], displayName: 'Ana Admin', email: `admin-${tag}@solomonriseandcare.org` });
-    owner = await createUser({ roles: ['editor'], displayName: 'Olu Owner', email: `owner-${tag}@solomonriseandcare.org` });
+    owner = await createUser({ roles: ['viewer'], displayName: 'Olu Owner', email: `owner-${tag}@solomonriseandcare.org` });
     await settings.setSetting('notification_email', SHARED, admin);
     await settings.setSetting('show_example_data', false, admin);
     settings.clearSettingsCache();
@@ -372,7 +375,7 @@ describe('digest.send', () => {
 
   test('each person gets what their role can act on, and nothing private about the visitors', async () => {
     let byTo = mine(await notify.buildWeeklySummary());
-    assert.deepEqual(Object.keys(byTo), [admin.email], 'admins by default; an editor only once they switch it on');
+    assert.deepEqual(Object.keys(byTo), [admin.email], 'admins by default; View only once they switch it on');
     await db('user_preferences').insert({ user_id: owner.id, notify_weekly_summary: true }).onConflict('user_id').merge();
     const summary = await notify.buildWeeklySummary();
     byTo = mine(summary);
