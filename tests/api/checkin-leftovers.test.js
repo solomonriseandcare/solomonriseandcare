@@ -71,7 +71,8 @@ const savedRows = async (projectId) => (await projectCheckins(projectId)).rows.m
 const lateOf = (ruleId) => db('checkins').where({ rule_id: ruleId }).where('due_date', '<=', today).orderBy('due_date');
 
 before(async () => {
-  people.editor = await session(['editor']);
+  // Final polish R23: the Website editor opens only the Website now, so the staff member who does this work here is an admin (team lane's list, integration).
+  people.editor = await session(['admin']);
   people.field = await session(['field']);
   today = await staffToday();
   refs = {

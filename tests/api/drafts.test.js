@@ -154,7 +154,7 @@ describe('the Drafts tab and the draft page (R19)', () => {
 
   test('Delete from the Drafts tab sends it to Recently deleted (admins)', async () => {
     const d = await saveDraft(people.admin, required());
-    await form(people.editor, `/admin/projects/${d.id}/delete`, { back: '/admin/projects/drafts' }).expect(403);
+    await form(people.viewer, `/admin/projects/${d.id}/delete`, { back: '/admin/projects/drafts' }).expect(403);
     const res = await form(people.admin, `/admin/projects/${d.id}/delete`, { back: '/admin/projects/drafts' }).expect(303);
     assert.equal(res.headers.location, '/admin/projects/drafts');
     assert.ok((await db('projects').where({ id: d.id }).first()).deleted_at);
