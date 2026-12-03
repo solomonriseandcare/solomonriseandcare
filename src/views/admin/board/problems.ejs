@@ -21,6 +21,11 @@
   reportsWaitingCount, fundingText, isExample, moves[]}], waiting {applications,
   examplesLeftOut, progressReports}, totals {committedText, releasedText}, canManage,
   bulk.
+  Rendered by GET /admin/board/problems (routes/admin/board.js). Every status button is
+  its own small form with the CSRF token, so the page works without JavaScript; the
+  data-confirm question comes from the admin shell's script, and Select more from
+  /js/admin/select-more.js (loaded at the foot, as a module: the CSP allows no inline
+  script).
 %><%
   const tone = { open: 'badge--ok', draft: 'badge--waiting', closed: 'badge--off', archived: 'badge--off' };
   const shortStatus = { open: 'Open', draft: 'Draft', closed: 'Closed', archived: 'Archived' };
@@ -32,10 +37,19 @@
 <p class="board-waiting" data-card="applications-to-review"><strong data-waiting-count><%= waiting.applications %></strong> <%= waiting.applications === 1 ? 'application' : 'applications' %> waiting for your <%= canManage ? 'decision' : 'review' %><% if (waiting.progressReports) { %> · <strong data-reports-count><%= waiting.progressReports %></strong> progress <%= waiting.progressReports === 1 ? 'report' : 'reports' %> waiting for your review<% } %>. Open a problem to see its applications.<% if (waiting.examplesLeftOut) { %>
   <span class="field__help">The problems also list <%= waiting.examplesLeftOut %> example <%= waiting.examplesLeftOut === 1 ? 'application' : 'applications' %>, not counted here because example data is hidden.</span><% } %></p>
 
+<%#
+  The two views as chips. aria-current marks the one shown, so a screen reader says
+  which list this is.
+-%>
 <nav class="chips board-chips" aria-label="Show problems">
   <% for (const v of views) { %><a class="chip" href="<%= v.href %>"<% if (v.current) { %> aria-current="true"<% } %> data-problems-view="<%= v.key %>"><%= v.label %> (<%= v.count %>)</a><% } %>
 </nav>
 
+<%#
+  The list. On narrow screens table--cards turns each row into a card, and each cell's
+  data-label becomes its visible label. The select-bar partial draws Select more's
+  toggle, the row checkboxes and the action bar (partials/admin/select-bar.ejs).
+-%>
 <section class="admin-section" aria-labelledby="problems-title">
   <div class="list-head">
     <h2 id="problems-title" class="board-list-title"><%= archived ? 'Archived problems' : 'Open problems' %> (<%= n %>)</h2>
@@ -70,6 +84,11 @@
             <% if (p.applicationCount) { %><a href="/admin/board/problems/<%= p.id %>#applications" data-applications-link aria-label="<%= p.applicationCount %> <%= p.applicationCount === 1 ? 'application' : 'applications' %> for <%= p.title %>"><%= p.applicationCount %></a><% if (p.waitingCount) { %> <span class="muted">(<%= p.waitingCount %> waiting)</span><% } %><% if (canManage && p.reportsWaitingCount) { %><span class="muted board-row-note"><%= p.reportsWaitingCount %> progress <%= p.reportsWaitingCount === 1 ? 'report' : 'reports' %> to review</span><% } %><% } else { %>None yet<% } %>
           </td>
           <% if (canManage) { %>
+<%#
+  Admins only: Edit (a link to the problem's form) and the next step of the problem's
+  life. Each button's aria-label names the problem, so a screen-reader user hears
+  "Close: Clean water for Auki", not a list of identical "Close" buttons.
+-%>
           <td data-label="Actions">
             <a class="button button--small board-move" href="/admin/board/problems/<%= p.id %>#details" data-problem-edit aria-label="Edit: <%= p.title %>">Edit</a>
             <% for (const m of p.moves) { %>
@@ -88,6 +107,7 @@
     </table>
   </div>
   <%- include('../../partials/admin/select-bar', { bulk }) %>
+<%# No rows: an empty state that says what this view is for. -%>
   <% } else if (archived) { %>
   <%- include('../../partials/admin/empty', {
         emptyTitle: 'No archived problems.',
@@ -103,6 +123,11 @@
   <% } %>
 </section>
 
+<%#
+  The money line: committed (every milestone not cancelled) and released, across
+  funded teams (services/board.js boardTotals; example teams left out while example
+  data is hidden).
+-%>
 <details class="panel board-money" data-board-totals>
   <summary>Money for funded teams: committed <%= totals.committedText %>, released <%= totals.releasedText %></summary>
   <dl class="details-list">

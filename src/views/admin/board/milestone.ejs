@@ -3,6 +3,9 @@
   reported on it. Moving the due date more than <reportDueDays> days out puts a "Report
   due" milestone back to Planned; moving it closer asks the team for the report at once.
   Locals: app, milestone, values, errors, reportDueDays.
+  Rendered by routes/admin/board.js renderMilestone: GET …/milestones/:mid/edit and a
+  refused POST …/milestones/:mid (board.manage). The form posts to
+  services/board.js updateMilestone, which refuses once the team has reported.
 %>
 <%- include('../../partials/admin/page-header', {
   title: `Change milestone ${milestone.seq}`,

@@ -3,7 +3,11 @@
   the team and its CRM record, the proposal and its files, the reviews with the weighted
   score, your own review (or your conflict of interest), the decision, then for a funded
   team its milestones with their progress reports, the linked project and the
-  public-site toggle. Editors score; only admins see the forms after "Your review".
+  public-site toggle. Scoring needs board.score and the forms after "Your review" need
+  board.manage; since final polish D4 both are admins' alone, so an admin sees all of
+  it (the canScore / canManage branches stay for a future scorer role).
+  Rendered by routes/admin/board.js renderApplication: GET /admin/board/applications/:id
+  and any refused POST from this page (then with status 4xx and `problem` set).
   Each form posts to its own address and comes back here; a refused one redraws the
   page with its messages beside it (`problem` = {form, errors, values}).
   Back goes to the application's problem, whose page lists its applications (final
@@ -34,6 +38,13 @@
   ],
 }) %>
 
+<%#
+  The team and how to reach them. The lead contact's address is shown to staff here
+  only; the CRM record link needs crm.view. A submission's work link was checked as
+  http(s) when it was sent (and the schema CHECK refuses anything else), so it can't
+  be a javascript: link; rel="noopener noreferrer" keeps the other site from reaching
+  back.
+-%>
 <section class="admin-section panel" aria-labelledby="team-title" id="team">
   <h2 id="team-title">The team</h2>
   <dl class="details-list">
@@ -55,6 +66,10 @@
   </dl>
 </section>
 
+<%#
+  The proposal text (printed escaped, line by line) and its files. Files open through
+  /media/:id, which serves board files to board.view holders only.
+-%>
 <section class="admin-section" aria-labelledby="proposal-title" id="proposal">
   <h2 id="proposal-title"><%= app.isSubmission ? 'What they made' : 'Proposal' %></h2>
   <% for (const para of app.proposalParagraphs) { %><p><% para.forEach((line, i) => { %><% if (i) { %><br><% } %><%= line %><% }) %></p><% } %>
@@ -71,6 +86,11 @@
   <% } %>
 </section>
 
+<%#
+  Every review. Submitted ones (without a conflict) are in the table that feeds the
+  weighted score; drafts and conflicts are listed under it so staff can see who is
+  still working.
+-%>
 <section class="admin-section" aria-labelledby="reviews-title" id="reviews">
   <h2 id="reviews-title">Reviews</h2>
   <% if (app.weighted) { %>
@@ -115,6 +135,12 @@
   <% } %>
 </section>
 
+<%#
+  Your own review: the conflict-of-interest box first (its own form), then the scoring
+  form unless a conflict is declared or the problem has no criteria. Two submit
+  buttons share one form: intent=submit or intent=draft. A refused form redraws with
+  the typed values (vals) and its messages.
+-%>
 <% if (canScore) { %>
 <section class="admin-section panel" aria-labelledby="your-review-title" id="your-review">
   <h2 id="your-review-title">Your review</h2>
@@ -183,6 +209,10 @@
 </section>
 <% } %>
 
+<%#
+  The decision: a form while undecided (admins), then a record of who decided, when
+  and the note. Mark as completed shows once every milestone is final.
+-%>
 <section class="admin-section panel" aria-labelledby="decision-title" id="decision">
   <h2 id="decision-title">Decision</h2>
   <% if (app.undecided) { %>
@@ -226,6 +256,10 @@
   <% } %>
 </section>
 
+<%#
+  Everything below is for a funded team only (approved or completed): milestones, the
+  project link and the public-site toggle.
+-%>
 <% if (app.funded) { %>
 <section class="admin-section" aria-labelledby="milestones-title" id="milestones">
   <h2 id="milestones-title">Milestones</h2>
@@ -241,6 +275,12 @@
         emptyText: canManage ? 'Add the first one below: what the team will deliver, when, and the amount it releases.' : 'An admin adds them after approving the application.' }) %>
   <% } %>
 
+<%#
+  One milestone: its details, its progress report (with the Accept / Request changes
+  form while the report waits), the release form once approved, and Change / Cancel
+  while it is still open. Every form id carries the milestone or report id, so several
+  forms on one page never share ids.
+-%>
   <% for (const m of app.milestones) { %>
   <article class="panel" id="milestone-<%= m.id %>" data-milestone-id="<%= m.id %>" data-milestone-status="<%= m.status %>" aria-labelledby="milestone-<%= m.id %>-title">
     <h3 id="milestone-<%= m.id %>-title"><%= m.seq %>. <%= m.title %> <span class="badge <%= milestoneTone[m.status] ?? '' %>"><%= m.statusLabel %></span></h3>
@@ -305,6 +345,7 @@
   </article>
   <% } %>
 
+<%# Add a milestone: open by default while the team has none. -%>
   <% if (canManage && app.status === 'approved') { const ne = errs('milestone-new'); const nv = vals('milestone-new'); %>
   <details class="panel" id="milestone-new"<% if (formOf('milestone-new') || !app.milestones.length) { %> open<% } %>>
     <summary>Add a milestone</summary>
@@ -321,6 +362,10 @@
   <% } %>
 </section>
 
+<%#
+  The linked project. The select offers live projects only, plus the current link
+  whatever its state, marked "(draft)" or "(in Recently deleted)".
+-%>
 <section class="admin-section panel" aria-labelledby="project-title" id="project">
   <h2 id="project-title">Project</h2>
   <p>Link the team to a project so its check-ins and the project’s public page track the work.</p>
@@ -353,6 +398,10 @@
   <% } %>
 </section>
 
+<%#
+  Show on the public site: only the team name, university, problem and milestone
+  progress ever appear there (services/portal.js listFundedTeams).
+-%>
 <section class="admin-section panel" aria-labelledby="public-site-title" id="public-site">
   <h2 id="public-site-title">On the public site</h2>
   <p><%= app.isPublished ? 'This team and its milestone progress show among the funded teams on Get involved → Universities.' : 'This team does not show on the public site.' %></p>
