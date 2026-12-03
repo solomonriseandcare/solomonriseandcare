@@ -13,6 +13,7 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const checkinsSvc = await import('../../src/services/checkins.js');
 
 let seq = 0;
 const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
@@ -66,6 +67,7 @@ async function makeProject({ members = [], indicators = [], due = [], photosDue 
 
 const field = (cookie) => ({
   post: (url, body) => request.post(url).set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body),
+  get: (url) => request.get(url).set('Cookie', cookie).set('X-SRCA-Client', 'field'),
 });
 
 function post(projectId, overrides = {}) {
@@ -336,6 +338,74 @@ describe('the due check-in is linked automatically', () => {
   });
 });
 
+describe('the form\'s × means "not for this check-in" (noAutoLink, field app 2.1.1)', () => {
+  test('a post sent after the × is linked to no check-in; the next one without it takes the due one', async () => {
+    const p = await makeProject({ members: [worker], due: [-5], photosDue: [-4], storyDue: [-3] });
+    const f = field(worker.cookie);
+    const declined = post(p.id, { note: 'Not the monthly update', noAutoLink: true });
+    await f.post('/api/field/reports', declined).expect(201);
+    assert.deepEqual(await linksOf(declined.id), [], 'not linked to Monthly update');
+    for (const [form, extra] of [['photos', { photoIds: [randomUUID()] }], ['story', { note: 'A story' }]]) {
+      const other = post(p.id, { form, entryType: form, noAutoLink: true, ...extra });
+      await f.post('/api/field/reports', other).expect(201);
+      assert.deepEqual(await linksOf(other.id), [], `${form}: not linked either`);
+    }
+    // The check-ins are still open: the next posts without the × take them.
+    const next = post(p.id, { note: 'The monthly update' });
+    await f.post('/api/field/reports', next).expect(201);
+    assert.deepEqual(await linksOf(next.id), p.checkins);
+    const photos = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', photos).expect(201);
+    assert.deepEqual(await linksOf(photos.id), p.photosCheckins);
+  });
+
+  test('a check-in the post ticks is still linked; a Fix with noAutoLink is not linked either', async () => {
+    const p = await makeProject({ members: [worker], due: [-5, -2] });
+    const f = field(worker.cookie);
+    const ticked = post(p.id, { note: 'From a 1.0 draft', checkinIds: [p.checkins[1]], noAutoLink: true });
+    await f.post('/api/field/reports', ticked).expect(201);
+    assert.deepEqual(await linksOf(ticked.id), [p.checkins[1]]);
+    // A ticked check-in that is gone leaves the post without a link, never another one.
+    const gone = post(p.id, { note: 'Its check-in was removed', checkinIds: [2_000_000_000], noAutoLink: true });
+    await f.post('/api/field/reports', gone).expect(201);
+    assert.deepEqual(await linksOf(gone.id), []);
+    // Fix of a post sent after the ×: still linked to nothing.
+    const declined = post(p.id, { note: 'Not for it', noAutoLink: true });
+    await f.post('/api/field/reports', declined).expect(201);
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'Fixed', checkinIds: [], photoIds: [], appVersion: '2.1.1', noAutoLink: true };
+    await f.post(`/api/field/reports/${declined.id}/revisions`, fix).expect(201);
+    assert.deepEqual(await linksOf(declined.id), []);
+    // Without it (an older shell's Fix) it is linked, as before.
+    await f.post(`/api/field/reports/${declined.id}/revisions`, { ...fix, revisionId: randomUUID(), baseVersion: 2, noAutoLink: undefined }).expect(201);
+    assert.deepEqual(await linksOf(declined.id), [p.checkins[0]]);
+  });
+
+  test('every older payload shape is still accepted, and links as before; noAutoLink must be true or false', async () => {
+    const p = await makeProject({ members: [worker], due: [-9, -6, -3] });
+    const f = field(worker.cookie);
+    // Production's 1.0.0-p9.2 (5bd0a58 reportBody): no form, no noAutoLink; it ticks.
+    const v1 = { id: randomUUID(), projectId: p.id, entryType: 'visit', visitDate: today, deviceCreatedAt: new Date().toISOString(), note: 'Old app', checkinIds: [p.checkins[2]], metrics: {}, gps: { status: 'denied', lat: null, lon: null, accuracy: null }, consentIds: [], photoIds: [], planAsOf: null, appVersion: '1.0.0-p9.2' };
+    await f.post('/api/field/reports', v1).expect(201);
+    assert.deepEqual(await linksOf(v1.id), [p.checkins[2]]);
+    // Older still: no photoIds, no planAsOf. Never linked automatically (no form).
+    const { photoIds: _p, planAsOf: _a, ...v0 } = { ...v1, id: randomUUID(), checkinIds: [], appVersion: '1.0.0' };
+    await f.post('/api/field/reports', v0).expect(201);
+    assert.deepEqual(await linksOf(v0.id), []);
+    // 2.0.x and 2.1.0: a form, no noAutoLink: linked to the earliest due one.
+    for (const appVersion of ['2.0.3', '2.1.0']) {
+      const body = post(p.id, { note: appVersion, appVersion, planAsOf: new Date().toISOString() });
+      await f.post('/api/field/reports', body).expect(201);
+      assert.equal((await linksOf(body.id)).length, 1, appVersion);
+    }
+    // noAutoLink: false is the same as leaving it out.
+    const no = post(p.id, { note: 'false', noAutoLink: false });
+    await f.post('/api/field/reports', no).expect(201);
+    assert.deepEqual(await linksOf(no.id), [], 'the last one was taken by 2.1.0');
+    const bad = await f.post('/api/field/reports', post(p.id, { note: 'x', noAutoLink: 'yes' })).expect(400);
+    assert.equal(bad.body.error.code, 'invalid_input');
+  });
+});
+
 describe('Fix (a revision from the new app)', () => {
   test('replaces the content, keeps the stored GPS and check-in link, goes back to waiting', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-5] });
@@ -436,6 +506,123 @@ describe('final sweep: numbers that belong to the project (FP-6)', () => {
     await f.post('/api/field/reports', post(q.id, { metrics: { [other]: 5 }, planAsOf: shown })).expect(201);
     res = await f.post('/api/field/reports', post(q.id, { metrics: { [other]: 5 }, planAsOf: new Date().toISOString() })).expect(422);
     assert.equal(res.body.error.code, 'indicator_not_on_project');
+  });
+});
+
+describe('numbers of a check-in that changed while the phone was offline', () => {
+  // planAsOf is the server's clock (bootstrap serverTime) and the changes are stamped by
+  // the database's (created_at, audit_log.at). A database in Docker can run some
+  // milliseconds apart from the host, so each step waits until it is clearly on its
+  // side of the plan on both clocks, rather than for a fixed time.
+  const dbClock = async () => Date.parse((await db.raw('select clock_timestamp() as t')).rows[0].t.toISOString());
+  const pause = () => new Promise((r) => setTimeout(r, 5));
+  const serverClockPast = async (ms) => {
+    while (Date.now() <= ms + 5) await pause();
+  };
+  const dbClockPast = async (ms) => {
+    while ((await dbClock()) <= ms + 5) await pause();
+  };
+  // A School project whose only number is the one its check-in asks for (Attendance, not
+  // one of the project's indicators): the Entry form shows its box while linked. The
+  // phone downloads the plan, the worker fills the form offline, then the admin changes
+  // the check-in before the post arrives.
+  async function offlinePost(change) {
+    const p = await makeProject({ members: [worker] });
+    await db('projects').where({ id: p.id }).update({ start_date: addDays(today, -40) });
+    const { rule } = await checkinsSvc.createProjectRule(p.id, { name: 'Weekly check-in', entryType: 'visit', schedule: 'weekly', firstDueOffsetDays: 0, metricIds: [attendance] }, { user: { id: null } });
+    await checkinsSvc.generateForProject(p.id, { backfill: true });
+    await serverClockPast(await dbClock());
+    const boot = await field(worker.cookie).get('/api/field/bootstrap').expect(200);
+    const shown = boot.body.projects.find((x) => x.id === p.id);
+    assert.deepEqual(shown.indicators, []);
+    const upcoming = shown.checkins.find((c) => c.state === 'upcoming');
+    assert.deepEqual(upcoming.metricIds, [attendance]);
+    const body = post(p.id, { note: 'Visit', checkinIds: [upcoming.id], metrics: { [attendance]: 25 }, planAsOf: boot.body.serverTime, appVersion: '2.1.1' });
+    await dbClockPast(Date.parse(boot.body.serverTime));
+    await db.transaction((trx) => change({ trx, p, rule, upcoming }));
+    return { p, rule, upcoming, body };
+  }
+  const saveRow = (trx, p, row) => checkinsSvc.saveProjectCheckins(trx, p.id, [{ n: 1, ...row }], { user: { id: null } });
+
+  test('the check-in was removed: its number is kept, not refused for good', async () => {
+    const { upcoming, body } = await offlinePost(({ trx, p, rule }) => saveRow(trx, p, { id: rule.id, remove: true }));
+    assert.equal(await db('checkins').where({ id: upcoming.id }).first('id'), undefined, 'the check-in is gone');
+    await field(worker.cookie).post('/api/field/reports', body).expect(201);
+    const stored = await db('field_metric_values').where({ report_id: body.id }).select('metric_definition_id', 'value');
+    assert.deepEqual(stored.map((m) => [Number(m.metric_definition_id), Number(m.value)]), [[attendance, 25]]);
+  });
+
+  test('its type changed (no number any more): the number is kept and so is the link', async () => {
+    const { upcoming, body } = await offlinePost(({ trx, p, rule }) => saveRow(trx, p, { id: rule.id, name: 'Weekly check-in', type: 'photos', every: 'week', startOn: addDays(today, -40), remove: false }));
+    assert.ok(await db('checkins').where({ id: upcoming.id }).first('id'), 'the check-in is still there');
+    await field(worker.cookie).post('/api/field/reports', body).expect(201);
+    assert.deepEqual(await linksOf(body.id), [upcoming.id]);
+  });
+
+  test('the project was paused: the number is kept', async () => {
+    const { upcoming, body } = await offlinePost(async ({ trx, p }) => {
+      await trx('projects').where({ id: p.id }).update({ status: 'paused' });
+      await checkinsSvc.rescheduleProject(trx, p.id);
+    });
+    assert.equal(await db('checkins').where({ id: upcoming.id }).first('id'), undefined);
+    await field(worker.cookie).post('/api/field/reports', body).expect(201);
+  });
+
+  test('still refused: a number none of the project\'s check-ins asked for then, or one the phone showed a newer plan for', async () => {
+    const stray = (await db('metric_definitions').whereNull('retired_at').whereNot('id', attendance).orderBy('id').first('id')).id;
+    // Asked for only after the phone's plan, then the check-in removed. The edit kept its
+    // past check-ins on an earlier, inactive copy of the rule (out of the plan, still
+    // asking for Attendance), and the removal then deleted the rule itself.
+    const { p, rule, body } = await offlinePost(async ({ trx, p: q, rule: r }) => {
+      await checkinsSvc.updateProjectRule(r.id, { metricIds: [attendance, stray] }, { trx, user: { id: null } });
+      await saveRow(trx, q, { id: r.id, remove: true });
+    });
+    assert.equal(await db('project_checkin_rules').where({ id: rule.id }).first('id'), undefined);
+    const earlier = await db('project_checkin_rules').where({ project_id: p.id, is_active: false }).first('id');
+    assert.deepEqual((await db('project_checkin_rule_metrics').where({ rule_id: earlier.id }).pluck('metric_definition_id')).map(Number), [attendance]);
+    let res = await field(worker.cookie).post('/api/field/reports', { ...body, metrics: { [attendance]: 25, [stray]: 3 } }).expect(422);
+    assert.equal(res.body.error.code, 'indicator_not_on_project');
+    assert.deepEqual(res.body.error.details.metricIds, [stray]);
+    // A phone that showed a plan from after the removal (a sync while the form stayed
+    // open, and the post sent with that newer plan) is not forgiven the removed
+    // check-in's own number: the check-in was out of that plan. The phone sends the plan
+    // the form was drawn with (screens-forms.js savePost), which is. (The database's
+    // clock, which stamped the removal: the test's own may run a little behind it.)
+    const afterRemoval = (await db.raw('select clock_timestamp() as t')).rows[0].t.toISOString();
+    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [attendance]: 25 }, planAsOf: afterRemoval }).expect(422);
+    assert.deepEqual(res.body.error.details.metricIds, [attendance]);
+    await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [attendance]: 25 } }).expect(201);
+    // Nor, with any planAsOf, a number the check-in never asked for.
+    const other = (await db('metric_definitions').whereNull('retired_at').whereNotIn('id', [attendance, stray]).orderBy('id').first('id')).id;
+    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [other]: 1 } }).expect(422);
+    assert.deepEqual(res.body.error.details.metricIds, [other]);
+    // And a ticked check-in that changed elsewhere does not open the catalogue either.
+    const q2 = await makeProject({ members: [worker], due: [-2] });
+    res = await field(worker.cookie).post('/api/field/reports', post(q2.id, { checkinIds: [2_000_000_001], metrics: { [stray]: 1 }, planAsOf: new Date(Date.now() - 3_600_000).toISOString() })).expect(422);
+    assert.deepEqual(res.body.error.details.metricIds, [stray]);
+    assert.ok(p);
+  });
+
+  test('still refused, with a made-up check-in id: the numbers of a check-in added after the phone\'s plan', async () => {
+    const sys = { user: { id: null } };
+    const [later, gone] = (await db('metric_definitions').whereNull('retired_at').whereNot('id', attendance).orderBy('id').limit(2).pluck('id')).map(Number);
+    const p = await makeProject({ members: [worker] });
+    // The phone's plan, on the database's clock (which stamps the changes below).
+    const planAsOf = (await db.raw('select clock_timestamp() as t')).rows[0].t.toISOString();
+    await new Promise((r) => setTimeout(r, 20));
+    // Added after the plan, then renamed (a change since, audited with the rule before it).
+    const { rule: renamed } = await checkinsSvc.createProjectRule(p.id, { name: 'New check', entryType: 'visit', schedule: 'monthly', firstDueOffsetDays: 90, metricIds: [later] }, sys);
+    await checkinsSvc.updateProjectRule(renamed.id, { name: 'New check renamed' }, sys);
+    // Added after the plan and removed again before anyone sent it: deleted outright.
+    const { rule: removed } = await checkinsSvc.createProjectRule(p.id, { name: 'Later', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 120, metricIds: [gone] }, sys);
+    await checkinsSvc.deleteProjectRule(removed.id, sys);
+    assert.equal(await db('project_checkin_rules').where({ id: removed.id }).first('id'), undefined, 'the rule is gone');
+    for (const m of [later, gone]) {
+      const res = await field(worker.cookie)
+        .post('/api/field/reports', post(p.id, { checkinIds: [2_000_000_002], metrics: { [m]: 1 }, planAsOf, appVersion: '2.1.1' }))
+        .expect(422);
+      assert.deepEqual(res.body.error.details.metricIds, [m]);
+    }
   });
 });
 

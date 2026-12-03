@@ -129,6 +129,11 @@ const reportFields = {
   // The redesigned app (2.0.0) says which form it sent: Entry, Photos or Story (brief
   // §1.4). Without it the post is an older shell's and takes the old path unchanged.
   form: z.enum(FORMS).optional(),
+  // Field app 2.1.1: true when the worker took the check-in off the form with its ×
+  // ("Not for Monthly update"), or a draft from the 1.0 app ticked its own check-ins.
+  // Such a post is never linked automatically (autoLinkCheckin). Optional: posts from
+  // older shells, and those still queued on phones, leave it out and link as before.
+  noAutoLink: z.boolean().optional(),
   // "Who is it about?" on a Story: a first name, staff only (never public, never audited).
   aboutName: z
     .string()
@@ -297,19 +302,21 @@ const givenMetricIds = (p) => new Set(Object.entries(p.metrics).filter(([, v]) =
 /**
  * The half of assertRequirementsMet both paths share: drop ticked ids that vanished
  * (kept post, see above), 422 `checkin_not_in_project` for one on another project.
- * @returns {Promise<{ids: number[], byId: Map<number, object>, changedSinceShown: (r: object) => boolean}>}
+ * `vanished`: the ticked ids that no longer exist (dropped, see above).
+ * @returns {Promise<{ids: number[], byId: Map<number, object>, vanished: number[], changedSinceShown: (r: object) => boolean}>}
  */
 async function checkinsOfProject(conn, projectId, p) {
   const ticked = [...new Set(p.checkinIds)];
   const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
   const changedSinceShown = (r) =>
     Number.isFinite(shownMs) && r.checkin_created_at.getTime() <= shownMs && r.rule_updated_at.getTime() > shownMs;
-  if (!ticked.length) return { ids: [], byId: new Map(), changedSinceShown };
+  if (!ticked.length) return { ids: [], byId: new Map(), vanished: [], changedSinceShown };
   const rows = await conn('checkins as c')
     .join('project_checkin_rules as r', 'r.id', 'c.rule_id')
     .whereIn('c.id', ticked)
     .select(
       'c.id',
+      'c.rule_id',
       'r.project_id',
       'r.name',
       'r.entry_type',
@@ -325,7 +332,7 @@ async function checkinsOfProject(conn, projectId, p) {
   if (foreign.length) {
     throw new HttpError(422, 'checkin_not_in_project', 'A ticked check-in is not part of this project.', { checkinIds: foreign });
   }
-  return { ids, byId, changedSinceShown };
+  return { ids, byId, vanished: ticked.filter((id) => !byId.has(id)), changedSinceShown };
 }
 
 /**
@@ -390,12 +397,17 @@ async function assertIndicatorsMet(conn, projectId, p, catalog) {
  * a Fix, the numbers the entry already holds (the form keeps them). Like the other
  * checks, an indicator taken off the project after the plan the phone showed (planAsOf,
  * else deviceCreatedAt) is forgiven, so an offline phone is never stuck with a 422.
+ * For the same reason, so is a number a ticked check-in asked for in that plan when the
+ * check-in has vanished since (removed, or its project paused) or its rule changed
+ * since (another type, other numbers): see numbersAskedWhenShown. A number none of
+ * those asked for is still refused.
  * 422 `indicator_not_on_project` { metricIds }.
- * @param {{ticked: {ids: number[], byId: Map<number, object>}, reportId?: string}} ctx
+ * @param {{ticked: {ids: number[], byId: Map<number, object>, vanished: number[], changedSinceShown: (r: object) => boolean}, reportId?: string}} ctx
  */
 async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, reportId = null }) {
   const given = [...givenMetricIds(p)];
   if (!given.length) return;
+  const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
   const allowed = new Set((await conn('project_indicators').where({ project_id: projectId }).pluck('metric_definition_id')).map(Number));
   for (const id of ticked.ids) {
     const r = ticked.byId.get(id);
@@ -406,12 +418,76 @@ async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, rep
   }
   let stray = given.filter((id) => !allowed.has(id));
   if (stray.length) {
-    const removed = await indicatorsRemovedSince(conn, projectId, Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? ''));
+    const removed = await indicatorsRemovedSince(conn, projectId, shownMs);
     stray = stray.filter((id) => !removed.has(id));
+  }
+  if (stray.length) {
+    const asked = await numbersAskedWhenShown(conn, projectId, shownMs, catalog, ticked);
+    stray = stray.filter((id) => !asked.has(id));
   }
   if (stray.length) {
     throw new HttpError(422, 'indicator_not_on_project', 'One of the numbers is not one this project counts.', { metricIds: stray });
   }
+}
+
+/**
+ * The numbers the post's ticked check-ins asked for in the plan the phone showed
+ * (shownMs: planAsOf, else deviceCreatedAt), for those that changed since: the Entry
+ * form showed a box for each (screens-forms.js), and the phone may have been offline
+ * while an admin removed the check-in, changed its type or paused the project.
+ *   - A ticked check-in whose rule changed since (checkinsOfProject changedSinceShown):
+ *     what its rule asked for then.
+ *   - A ticked check-in that has vanished: its rule can no longer be told, so what any
+ *     check-in in the project's plan then asked for.
+ * "What a rule asked for then" is its entry type's numbers and its own, read from the
+ * rule as it was before its first change since (services/checkins.js audits each
+ * `checkin_rule.update` and `.delete` with the rule before it), else from the rule as
+ * it is now, for a rule in the plan then with no audited change since. Only rules in
+ * the plan then count: one added after it (its `checkin_rule.create` is audited, and
+ * one still there says so itself) never does, and nor does one already out of the plan
+ * by then (inactive, with no change since: an earlier version or a removed check-in).
+ * A check-in only vanishes while its rule is in the plan (deleteProjectRule and
+ * removeUnscheduledFuture take those nobody sent of an active rule), so a vanished one's
+ * rule is one of these. Empty when nothing ticked changed, so the check stays as strict
+ * as before for every other post.
+ * @returns {Promise<Set<number>>}
+ */
+async function numbersAskedWhenShown(conn, projectId, shownMs, catalog, ticked) {
+  const asked = new Set();
+  if (!Number.isFinite(shownMs)) return asked;
+  const changedRuleIds = ticked.ids.map((id) => ticked.byId.get(id)).filter((r) => ticked.changedSinceShown(r)).map((r) => String(r.rule_id));
+  if (!changedRuleIds.length && !ticked.vanished.length) return asked;
+  const shown = new Date(shownMs);
+  const asksOf = (entryType, metricIds) => requiredMetricIds({ entryType, metricIds: (metricIds ?? []).map(Number) }, catalog).map(Number);
+  const audited = await conn('audit_log')
+    .where({ entity_type: 'checkin_rule' })
+    .whereIn('action', ['checkin_rule.create', 'checkin_rule.update', 'checkin_rule.delete', 'checkin_rule.delete_with_history'])
+    .where('at', '>', shown)
+    .whereRaw("coalesce(before, after)->>'projectId' = ?", [String(projectId)])
+    .orderBy([{ column: 'at' }, { column: 'id' }])
+    .limit(500)
+    .select('action', 'entity_id', 'before');
+  const rules = await conn('project_checkin_rules as r')
+    .where('r.project_id', projectId)
+    .select('r.id', 'r.entry_type', 'r.is_active', 'r.created_at', conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as own_metric_ids'));
+  // Rules the plan then did not have: added since.
+  const added = new Set([
+    ...audited.filter((a) => a.action === 'checkin_rule.create').map((a) => String(a.entity_id)),
+    ...rules.filter((r) => r.created_at > shown).map((r) => String(r.id)),
+  ]);
+  const byRule = new Map();
+  // The first change since is the rule as the plan then had it (only an active rule
+  // can be changed or removed, so it was in the plan).
+  for (const a of audited) {
+    const id = String(a.entity_id);
+    if (a.action !== 'checkin_rule.create' && a.before && !added.has(id) && !byRule.has(id)) byRule.set(id, asksOf(a.before.entryType, a.before.metricIds));
+  }
+  if (ticked.vanished.length) {
+    // In the plan then and still, unchanged since (rules never become active again).
+    for (const r of rules) if (r.is_active && !added.has(String(r.id)) && !byRule.has(String(r.id))) byRule.set(String(r.id), asksOf(r.entry_type, r.own_metric_ids));
+  }
+  for (const ruleId of ticked.vanished.length ? [...byRule.keys()] : changedRuleIds) for (const m of byRule.get(ruleId) ?? []) asked.add(m);
+  return asked;
 }
 
 /**
@@ -464,6 +540,8 @@ async function dropPhotosLeftOut(trx, reportId, user, p) {
  * (an Entry covers Entry check-ins, which are visits, people served and business
  * numbers; Photos covers Photos; a Story covers Story; services/checkins.js
  * checkinFormOf) at or before its visit date that nothing covers yet, so To do clears.
+ * Not for a post that says `noAutoLink` (field app 2.1.1: the worker tapped the form's
+ * × to say it is not for its check-in, or a 1.0 draft ticked its own check-ins).
  * Runs inside the insert transaction; an advisory lock per project serialises
  * concurrent posts so two entries never take the same check-in. (`r.is_active or
  * c.due_date <= r.end_date` is v_checkins.is_tracked without its coverage clauses,
@@ -673,7 +751,7 @@ export async function createReport(user, input) {
       return reportRepeat(await trx('field_reports').where({ id: p.id }).first('submitted_by', 'status'), user, p.id);
     }
     await writeLinks(trx, p.id, p);
-    if (p.form && !p.checkinIds.length && onTeam) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form);
+    if (p.form && !p.checkinIds.length && onTeam && !p.noAutoLink) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form);
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
   });
@@ -799,7 +877,7 @@ export async function createRevision(user, reportId, input) {
     // status alone says it is waiting again.
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
-    if (p.form && onTeam && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
+    if (p.form && onTeam && !p.noAutoLink && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
       await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form);
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);
