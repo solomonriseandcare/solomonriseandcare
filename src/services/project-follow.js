@@ -144,3 +144,179 @@ export async function countFollowers(projectId, { trx } = {}) {
   const row = await (trx ?? db)('project_followers').where({ project_id: pid }).whereNull('stopped_at').first(db.raw('count(*)::int as n'));
   return row?.n ?? 0;
 }
+
+// ---------------------------------------------------------------------------------
+// The evening update emails (R12; job project_updates.send, src/jobs/project-updates.js)
+//
+// Each run takes its start time T. For every active follower of a live, published,
+// non-example project, the entries of that project approved after the follower's
+// watermark (last_sent_through) and at or before T, as the public site shows them
+// (services/public-safe.js listApprovedUpdates: no note, no GPS, no private figure, no
+// unapproved entry, only usable photos), go into one email, and the watermark moves to
+// T only when that email went out ('sent' or 'logged'), or when there was nothing to
+// send. So an entry approved at 19:00 goes in the next evening's email, a run that did
+// not happen is caught up by the next one in a single email, a follower over a cap or
+// held by "mail not ready" is deferred, never dropped, and a run repeated after a
+// restart sends nothing twice: email_log (related 'project_update', '<follower>:<T>')
+// shows what went out, and a run that finds an email for a later T than the watermark
+// (it crashed between sending and moving it) first moves the watermark there.
+// A watermark older than 7 days (sending was off, a long outage) is caught up for the
+// last 7 days only, so the first email after switching on is not a backlog.
+
+/** How far back a run catches up for one follower. */
+export const PROJECT_UPDATES_CATCH_UP_DAYS = 7;
+const DAY_MS = 86_400_000;
+const DONE = ['sent', 'logged'];
+
+const UPDATE_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+function dayText(value) {
+  if (!value) return '';
+  const iso = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+  const d = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? '' : UPDATE_DAY.format(d);
+}
+
+/** The followers a run may email: active, of a project the public site shows. */
+async function followersToEmail() {
+  return db('project_followers as f')
+    .join('projects as p', 'p.id', 'f.project_id')
+    .join('crm_contacts as c', 'c.id', 'f.contact_id')
+    .join('crm_records as r', 'r.id', 'c.record_id')
+    .whereNull('f.stopped_at')
+    .whereRaw(`p.is_published and ${LIVE_PROJECT_SQL} and not p.is_example`)
+    .whereNotNull('c.email')
+    .where('r.is_example', false)
+    .orderBy([{ column: 'f.project_id' }, { column: 'f.id' }])
+    .select('f.id', 'f.project_id', 'f.contact_id', 'f.last_sent_through', 'c.email', 'c.name', 'p.name as project_name', 'p.slug');
+}
+
+/** The latest run time whose email to this follower went out, from email_log. */
+async function lastSentRun(followerId) {
+  const rows = await db('email_log')
+    .where({ template_key: 'project_update', related_type: 'project_update' })
+    .where('related_id', 'like', `${followerId}:%`)
+    .whereIn('status', DONE)
+    .pluck('related_id');
+  let latest = null;
+  for (const id of rows) {
+    const t = new Date(id.slice(String(followerId).length + 1));
+    if (!Number.isNaN(t.getTime()) && (!latest || t > latest)) latest = t;
+  }
+  return latest;
+}
+
+/**
+ * The {updates} list of one email, line by line from the owner's words
+ * (src/content/pages/emails.js PROJECT_UPDATE_LINES).
+ */
+function updatesText(updates, { words, kinds, fillLine, keys, figureValue }) {
+  const say = (name, vars) => fillLine(words.get(keys[name]), vars);
+  const blocks = [];
+  // Oldest first: the email reads as what happened since the last one.
+  for (const u of [...updates].sort((a, b) => new Date(a.approvedAt) - new Date(b.approvedAt))) {
+    const lines = [say('updateLine', { date: dayText(u.visitDate ?? u.approvedAt), kind: kinds.get(u.type) ?? u.type })];
+    for (const f of u.figures) lines.push(say('figureLine', { label: f.label, value: figureValue(f) }));
+    if (u.photos.length === 1) lines.push(say('photosLineOne', {}));
+    else if (u.photos.length > 1) lines.push(say('photosLine', { count: u.photos.length }));
+    blocks.push(lines.join('\n'));
+  }
+  return blocks.join('\n\n');
+}
+
+/**
+ * One run of the evening update emails.
+ * @param {{now?: Date}} [opts]
+ * @returns {Promise<{at: string, held: null|'switched_off'|'mail_not_ready', followers: number, sent: number,
+ *   nothing: number, suppressed: number, capped: number, failed: number, deferred: number}>}
+ */
+export async function sendProjectUpdates({ now = new Date() } = {}) {
+  const T = new Date(now);
+  const out = { at: T.toISOString(), held: null, followers: 0, sent: 0, nothing: 0, suppressed: 0, capped: 0, failed: 0, deferred: 0 };
+  const { getSetting } = await import('./settings.js');
+  const email = await import('./email.js');
+  const { listApprovedUpdates } = await import('./public-safe.js');
+  const { PROJECT_UPDATE_LINES } = await import('../content/pages/emails.js');
+  const { formatFigure } = await import('./metrics.js');
+  const { default: logger } = await import('../logger.js');
+  const { default: config } = await import('../config.js');
+  const figureValue = (f) => {
+    const v = formatFigure(f.value, { unit: f.unit, valueType: f.valueType });
+    return v.unit ? `${v.number} ${v.unit}` : v.number;
+  };
+
+  // Going live (D5, house rule 19): while the switch is off, or mail is not ready,
+  // nothing is sent and no watermark moves.
+  if (!(await getSetting('project_updates_enabled'))) {
+    logger.info({ job: 'project_updates.send' }, 'project updates: not sent, the "Send project updates" switch is off (Settings → Organization)');
+    return { ...out, held: 'switched_off' };
+  }
+  if (!email.mailFromReady()) {
+    logger.warn({ job: 'project_updates.send' }, 'project updates: held, mail is not ready (MAIL_FROM is blank)');
+    return { ...out, held: 'mail_not_ready' };
+  }
+
+  const followers = await followersToEmail();
+  out.followers = followers.length;
+  if (!followers.length) return out;
+  const { liveTexts, fillLine } = email.digestParts;
+  const typeKeys = new Map();
+  const { REGISTRY } = await import('../content/registry.js');
+  for (const d of REGISTRY) if (d.key.startsWith('project.updates.type.')) typeKeys.set(d.key.slice('project.updates.type.'.length), d.key);
+  const words = await liveTexts([...Object.values(PROJECT_UPDATE_LINES), ...typeKeys.values()], 'project_update');
+  const kinds = new Map([...typeKeys].map(([kind, key]) => [kind, words.get(key)]));
+  const floor = new Date(T.getTime() - PROJECT_UPDATES_CATCH_UP_DAYS * DAY_MS);
+  const moveTo = (id, at) => db('project_followers').where({ id }).where('last_sent_through', '<', at).update({ last_sent_through: at, updated_at: db.fn.now() });
+
+  for (const f of followers) {
+    let after = new Date(f.last_sent_through);
+    // A run that sent this follower's email but stopped before moving the watermark.
+    const sentRun = await lastSentRun(f.id);
+    if (sentRun && sentRun > after) {
+      await moveTo(f.id, sentRun);
+      after = sentRun;
+    }
+    if (after >= T) {
+      out.nothing += 1;
+      continue;
+    }
+    if (after < floor) after = floor;
+    const updates = await listApprovedUpdates([Number(f.project_id)], { approvedAfter: after, approvedThrough: T, limit: 50 });
+    if (!updates.length) {
+      await moveTo(f.id, T);
+      out.nothing += 1;
+      continue;
+    }
+    const first = !sentRun && !(await db('email_log').where({ template_key: 'project_update', related_type: 'project_update' }).where('related_id', 'like', `${f.id}:%`).whereIn('status', DONE).first('id'));
+    const list = updatesText(updates, { words, kinds, fillLine, keys: PROJECT_UPDATE_LINES, figureValue });
+    const res = await email.sendEmail({
+      to: f.email,
+      templateKey: 'project_update',
+      data: {
+        name: f.name,
+        project: f.project_name,
+        updates: first ? `${fillLine(words.get(PROJECT_UPDATE_LINES.firstNote), { project: f.project_name })}\n\n${list}` : list,
+        project_link: `${config.publicBaseUrl}/projects/${f.slug}`,
+      },
+      related: { type: 'project_update', id: `${f.id}:${T.toISOString()}` },
+      unsubscribe: { projectId: Number(f.project_id) },
+    });
+    if (DONE.includes(res.status)) {
+      await moveTo(f.id, T);
+      out.sent += 1;
+    } else if (res.status === 'suppressed') {
+      // They asked to stop: nothing is owed later either.
+      await moveTo(f.id, T);
+      out.suppressed += 1;
+    } else if (res.status === 'held') {
+      // Mail stopped being ready part-way: the rest wait for the next run.
+      out.deferred += followers.length - followers.indexOf(f);
+      out.held = 'mail_not_ready';
+      break;
+    } else if (res.status === 'capped') {
+      out.capped += 1;
+    } else {
+      out.failed += 1;
+    }
+  }
+  return out;
+}
