@@ -178,12 +178,15 @@ let pendingWrite = null;
 
 // Write the open form's draft to IndexedDB, or delete it when it holds nothing (a new
 // form with nothing typed is not kept; a Fix draft always is). `now` writes at once (a
-// photo added or taken off); otherwise after 300 ms of quiet.
+// photo added or taken off); otherwise after 300 ms of quiet. A draft marked `gone` (sent
+// to the outbox, or deleted) is never written again: a photo still being prepared when it
+// went would otherwise put it back in the drafts store, holding photos already queued.
 function saveDraft({ now = false, draft = open?.draft } = {}) {
   const d = draft;
   if (!d) return Promise.resolve();
   d.updatedAt = Date.now();
   const write = async () => {
+    if (d.gone) return;
     if (draftHasContent(d) || d.mode === 'fix') await tx(S.drafts, 'readwrite', (s) => s[S.drafts].put(d));
     else await del(S.drafts, d.key);
   };
@@ -789,6 +792,8 @@ async function deleteDraft() {
   clearTimeout(saveTimer);
   pendingWrite = null;
   for (const ph of open.draft.photos) releaseBlob(`photo:${ph.id}`);
+  // A photo still being prepared must not write the deleted draft back (saveDraft).
+  open.draft.gone = true;
   await del(S.drafts, open.draft.key);
   hooks.render();
 }
@@ -842,10 +847,16 @@ function showProblems(problems) {
   box.focus();
 }
 
-// A double tap on Send must not save the post twice.
+// A double tap on Send must not save the post twice. Nor does Send go while photos are
+// still being prepared: the post would leave without them, and the photos still coming
+// would land in a draft already moved to the outbox.
 let sending = false;
 async function send() {
   if (sending || !open) return;
+  if (preparing) {
+    toast(t('form.preparing'));
+    return;
+  }
   sending = true;
   try {
     await savePost();
@@ -956,6 +967,8 @@ async function savePost() {
     toast(t('form.failed'));
     return;
   }
+  // The draft is in the outbox now: nothing may write it back (saveDraft).
+  d.gone = true;
   // A position that arrives while the post is still on the phone fills in one it went
   // without (§10.5); a Fix keeps the original visit's.
   if (!entry) locate((fix) => update(S.reports, id, (r) => (r && r.state === 'saved' && r.payload.gps && r.payload.gps.status !== 'captured' ? { ...r, payload: { ...r.payload, gps: gpsPayload(fix) } } : r)));
