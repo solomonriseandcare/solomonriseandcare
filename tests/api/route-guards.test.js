@@ -15,6 +15,16 @@
 //
 // Path parameters are filled with a placeholder: every guard checked here runs before a
 // route reads its parameters.
+//
+// Set-up: one app and database for the file. Four callers are prepared once: a
+// visitor (an agent that opened /login, so it holds a CSRF token but no account), and
+// field-only, viewer and admin sessions from signedInCookie. Each test sends one
+// request per route, six at a time, collects every route that answered wrongly, and
+// asserts the list is empty, so a failure names every broken route at once rather
+// than stopping at the first. The admin is used for the CSRF checks on purpose: if a
+// request got past CSRF it would be allowed to act, so a 403 can only come from CSRF.
+// This file checks the guard layer only (sign-in, role, CSRF, the field header);
+// which admin role may open which screen is checked in each area's own tests.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,6 +72,8 @@ const adminApis = routes.filter(under('/api/admin')).filter((r) => !allowlisted(
 const fieldApis = routes.filter(under('/api/field'));
 const writesOutsideField = routes.filter((r) => r.method !== 'GET' && !under('/api/field')(r));
 
+// Runs the checks in small parallel batches: fast, but gentle on the 3-connection
+// test pool.
 /** Run `fn` over `items`, a few at a time; returns the failures it reports. */
 async function each(items, fn, width = 6) {
   const failures = [];
@@ -72,6 +84,8 @@ async function each(items, fn, width = 6) {
   return failures;
 }
 
+// One request to a route with every path parameter filled by sample() (':id' -> '1').
+// Pages get a form body and APIs a JSON body, as each would really receive.
 /** Send `route` with the given headers and, for writes, a body of the given kind. */
 function send(client, route, { headers = {}, body = 'json', token } = {}) {
   let req = client[route.method.toLowerCase()](sample(route.path));
@@ -82,6 +96,8 @@ function send(client, route, { headers = {}, body = 'json', token } = {}) {
   return req.set('Content-Type', 'application/json').send('{}');
 }
 
+// How a refusal is recognised: APIs answer JSON with error.code; pages render the
+// error page, whose heading carries data-cms-key="errors.<kind>.title".
 const isApi = (r) => r.path.startsWith('/api/');
 const errorCode = (res) => res.body?.error?.code;
 const pageKind = (res) => /data-cms-key="errors\.(\w+)\.title"/.exec(res.text ?? '')?.[1];
@@ -113,6 +129,8 @@ const admin = await roleSession(['admin']);
 
 // ---------------------------------------------------------------------------------
 
+// Guards against a silent pass: if the router walk found nothing, every "for each
+// route" test below would pass on an empty list.
 describe('the inventory', () => {
   test('finds the routers app.js mounts (an empty walk can never pass)', () => {
     // Floors only prove the walk found the routers. Lowered for the 2026-12 redesign,
@@ -164,6 +182,10 @@ describe('/admin and /api/admin: deny by default (§4, §21.1 #4)', () => {
   });
 });
 
+// The field API is called by the PWA with the X-SRCA-Client: field header. A
+// browser cannot send a custom header cross-site without a CORS preflight (which
+// the app never grants), so the header is a second CSRF guard on top of the token
+// and the Origin check.
 describe('/api/field: a field session and the field client (§11.2, §15)', () => {
   const fieldHeaders = { 'X-SRCA-Client': 'field' };
 
@@ -237,6 +259,9 @@ describe('CSRF on every write outside /api/field (§15, §21.1 #10)', () => {
     assert.deepEqual(failures, []);
   });
 
+  // The single CSRF exception: the exact one-click body is accepted on the
+  // unsubscribe route and nowhere else, so it cannot be used to skip CSRF on any other
+  // write.
   test('the one-click unsubscribe body gets past CSRF only on its allowlisted route', async () => {
     const [entry] = CSRF_BODY_ALLOWLIST;
     const failures = await each(writesOutsideField, async (r) => {
