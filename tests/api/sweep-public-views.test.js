@@ -168,3 +168,29 @@ describe('3. a submission sent back for "a link or a PDF"', () => {
     assert.ok(doc.querySelector('[data-error-summary] a[href="#app-work_link"]') ?? doc.querySelector('a[href="#app-work_link"]'), 'summary link to the box');
   });
 });
+
+describe('4. a field-only account’s 403 under /admin', () => {
+  test('the page’s button goes to the field app, not to another 403', async () => {
+    const field = await createUser({ roles: ['field'] });
+    const f = agent();
+    await signIn(f, field);
+    const res = await f.get('/admin/inquiries').expect(403);
+    const button = html(res).querySelector('.error-page a.button');
+    assert.ok(button, 'the error page has its button');
+    assert.equal(button.getAttribute('href'), '/field/');
+    assert.equal(button.text.trim(), 'Go to the field app');
+    // The address the button names opens for this account.
+    const app = await f.get('/field/');
+    assert.notEqual(app.status, 403);
+  });
+
+  test('an admin’s 404 under /admin still offers the Dashboard', async () => {
+    const admin = await createUser({ roles: ['admin'] });
+    const a = agent();
+    await signIn(a, admin);
+    const res = await a.get('/admin/no-such-page').expect(404);
+    const button = html(res).querySelector('.error-page a.button');
+    assert.equal(button.getAttribute('href'), '/admin');
+    assert.equal(button.text.trim(), 'Go to the Dashboard');
+  });
+});
