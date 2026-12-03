@@ -1343,10 +1343,13 @@ const FEATURE_TEXT_MAX = 280;
 export async function setProjectFeature(trx, projectId, { featured, cardText }, opts = {}) {
   const user = actorOf(opts);
   const text = String(cardText ?? '').trim();
-  // FOR UPDATE locks the pin when there is one. When there is none it locks nothing, and
-  // unlike createPin this function does not lock the project row, so two saves that both
-  // create the first pin at once collide on ux_map_pins_project_live (the second gets a
-  // unique-violation error).
+  // The project row first, then the pin: createPin's and saveProjectPage's order. A pin's
+  // FOR UPDATE locks nothing when the project has no pin yet, so without the project lock
+  // two saves that both create the first pin at once (Projects on the website, a double
+  // Save, two tabs) would collide on ux_map_pins_project_live and the second would answer
+  // 500. With it the second waits, then finds the first one's pin and updates it. When
+  // the caller already holds the row (saveProjectPage's lockProject) this re-lock is free.
+  await trx('projects').where({ id: projectId }).forUpdate().first('id');
   let pin = await trx('map_pins').where({ project_id: projectId }).whereNull('deleted_at').forUpdate().first();
   if (!featured) {
     if (!pin) return { changed: false, pinId: null, live: false, waitingForEntry: false };
