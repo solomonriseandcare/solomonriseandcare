@@ -891,6 +891,24 @@ describe('per-check-in indicators', () => {
     assert.equal(none.body.error.code, 'indicators_missing');
   });
 
+  test('review M1: a post made before an admin changed the check-in\'s list is kept, not refused for good', async () => {
+    const p = await narrowProject();
+    const shown = new Date(Date.now() - 60 * 60_000);
+    // The check-in existed when the phone downloaded its plan (attendance only) ...
+    await db('checkins').where({ id: p.narrowCheckin }).update({ created_at: new Date(shown.getTime() - 60 * 60_000) });
+    // ... and then the admin switched the list to people served.
+    const { rule_id: ruleId } = await db('checkins').where({ id: p.narrowCheckin }).first('rule_id');
+    await db('project_checkin_rule_metrics').where({ rule_id: ruleId }).del();
+    await db('project_checkin_rule_metrics').insert({ rule_id: ruleId, metric_definition_id: served });
+    await db('project_checkin_rules').where({ id: ruleId }).update({ updated_at: db.fn.now() });
+    const f = field(worker.cookie);
+    const queued = post(p.id, { checkinIds: [p.narrowCheckin], metrics: { [attendance]: 12 }, planAsOf: shown.toISOString(), deviceCreatedAt: shown.toISOString() });
+    await f.post('/api/field/reports', queued).expect(201);
+    // A phone that downloaded the new plan is held to it.
+    const fresh = await f.post('/api/field/reports', post(p.id, { checkinIds: [p.narrowCheckin], metrics: { [attendance]: 12 }, planAsOf: new Date().toISOString() })).expect(422);
+    assert.deepEqual(fresh.body.error.details.metrics.map((m) => m.metricId), [served]);
+  });
+
   test('a Fix of an entry for that check-in is held to the same list', async () => {
     const p = await narrowProject();
     const f = field(worker.cookie);
