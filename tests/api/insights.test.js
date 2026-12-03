@@ -4,6 +4,18 @@
 // that every chart can be read without seeing it (summary, table, legend) under a CSP
 // with no inline style or script.
 
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). One account per role is signed in with signedInCookie() at load time. The
+// clock is the CRM's own (crmClock(): the staff time zone and today), so day maths
+// agree with the page. before() switches example data off (the launch state) and
+// builds a known small world: seven inquiries (one spam, one example), one project
+// with a check-in plan, a goal indicator, a field worker with entries that are on time,
+// late and sent back once, waiting, and the data loader's baseline entry, plus an idle
+// worker and page views. Each figure on the page is then checked against those rows.
+// Why it matters: Data is what SRCA reports to its board and funders. A spam message,
+// an example row or the loader's baseline entry counted as real work would overstate
+// what SRCA did.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
@@ -14,6 +26,7 @@ const insights = await import('../../src/services/insights.js');
 const crm = await import('../../src/services/crm.js');
 const { startOfDayIn, makeCalendar } = await import('../../src/services/holidays.js');
 
+// One signed-in cookie per role, and a shortcut to open a Data page as one of them.
 const who = {};
 for (const role of ['admin', 'editor', 'viewer', 'field']) who[role] = await signedInCookie([role]);
 const page = (role, url = '/admin/data') => request.get(url).set('Cookie', who[role].cookie);
@@ -28,6 +41,8 @@ const noon = (iso) => new Date(startOfDayIn(tz, iso).getTime() + 12 * 3600_000);
 const mondayOf = (iso) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 let seq = 0;
+// An inquiry through the real intake service, received daysAgo days ago, optionally
+// spam or an example, so the figures can be checked for what they leave out.
 async function inquiry(type, { daysAgo = 3, sourcePage = '/contact', spam = false, example = false } = {}) {
   seq += 1;
   const out = await crm.receiveInquiry(
@@ -126,6 +141,7 @@ before(async () => {
 
 // ---------------------------------------------------------------------------------
 
+// Data is for admins and view-only staff; downloads and Tables are admin-only.
 describe('who may open it', () => {
   test('admin and view-only: 200; a Website editor (R23) and field staff 403; visitors sign in', async () => {
     for (const role of ['admin', 'viewer']) await page(role).expect(200);
@@ -148,6 +164,7 @@ describe('who may open it', () => {
   });
 });
 
+// The period chips (30 days, 3 months, this year) and how each buckets its chart.
 describe('the period', () => {
   test('a bad period shows the last 3 months; every chip works', async () => {
     const res = await page('admin', '/admin/data?range=bogus').expect(200);
@@ -173,6 +190,7 @@ describe('the period', () => {
   });
 });
 
+// Each figure's rule, checked against the rows made in before().
 describe('the figures', () => {
   test('inquiries by kind leave out spam and examples', async () => {
     const win = await insights.rangeWindow('30d');
@@ -306,6 +324,9 @@ describe('the figures', () => {
   });
 });
 
+// WCAG and the CSP: every chart has a name, a text summary and a data table (a reader
+// who can't see the picture gets the same facts), and is drawn without inline style or
+// script.
 describe('readable without the picture, and the CSP', () => {
   test('every chart names itself, has a summary and a table; legends for two or more series', async () => {
     const res = await page('admin', '/admin/data?range=30d').expect(200);

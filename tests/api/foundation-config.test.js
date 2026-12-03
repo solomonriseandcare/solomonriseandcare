@@ -8,6 +8,17 @@
 //   - EMAIL_MODE=ses only in production; HOLIDAYS_FETCH gates the Nager.Date refresh.
 //   - The new settings and their defaults (key_figures is exactly today's three).
 //   - npm test and npm run dev:lane run with the outbound block.
+//
+// How it sets up: createTestApp() builds this file's own database (for the settings and
+// job tests). src/config.js reads the environment once per process, so each start-up
+// rule is checked by loading config.js in a fresh child process with chosen variables
+// (configWith()), which prints the resulting config as JSON or exits with the error.
+// The child starts from this process's environment with every AI, email and holidays
+// variable blanked, so a developer's .env can't change the outcome. No key here is
+// real, and the mock Claude client is used for every AI behaviour.
+// Why it matters: production holds real secrets and tests must never spend money or
+// send anything. These rules make a bad value fail loudly at boot without printing the
+// secret, and make a real AI client or real email impossible under NODE_ENV=test.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,6 +35,7 @@ const settings = await import('../../src/services/settings.js');
 const { runJobNow, loadJobs } = await import('../../src/jobs.js');
 const { runHolidaysRefresh, holidaysDueAtBoot } = await import('../../src/jobs/holidays.js');
 const { OUTBOUND_BLOCK_ENV, LANE_ENV } = await import('../../scripts/lib/outbound-block.mjs');
+// execFile as a promise, for the child processes below.
 
 const run = promisify(execFile);
 // A plausible-looking key that is not a real one.
@@ -53,6 +65,8 @@ const PROD = {
   PUBLIC_BASE_URL: 'https://solomonriseandcare.org',
 };
 
+// The key is optional (AI features are off without it) but must look like a key when
+// set. A bad value stops start-up and the message names the problem, never the key.
 describe('ANTHROPIC_API_KEY (src/config.js)', () => {
   test('unset: the app starts, AI is off and no key is held', async () => {
     const out = await configWith({});
@@ -89,6 +103,8 @@ describe('ANTHROPIC_API_KEY (src/config.js)', () => {
   });
 });
 
+// AI_MODE: off, mock or live. Live (real API calls that cost money) is allowed only in
+// production, or with AI_LIVE=on in development, and never under NODE_ENV=test.
 describe('AI_MODE (src/config.js)', () => {
   test('a key in development stays off by default; mock is allowed', async () => {
     assert.equal((await configWith({ ANTHROPIC_API_KEY: KEY })).config.ai.mode, 'off');
@@ -127,6 +143,8 @@ describe('AI_MODE (src/config.js)', () => {
   });
 });
 
+// A last line of defence: even with a key in the environment, the test process can't
+// build a real client.
 describe('no real Claude client under NODE_ENV=test', () => {
   test('with a key set in the environment, this process resolves AI to off and builds no client', async () => {
     assert.equal(config.isTest, true);
@@ -152,6 +170,9 @@ describe('no real Claude client under NODE_ENV=test', () => {
   });
 });
 
+// The mock client stands in for Claude in tests and the lane server. It can simulate
+// each answer the real API can give (success, refusal, max_tokens, a rate limit, a hang)
+// so the app's handling of each is tested without the network.
 describe('the mock Claude client', () => {
   const params = {
     model: AI_MODEL,
@@ -226,6 +247,8 @@ describe('the mock Claude client', () => {
   });
 });
 
+// Real email (ses) only in production; everywhere else the default writes emails to the
+// log. EMAIL_LINK_SECRET, which signs links in emails, must be long enough when set.
 describe('EMAIL_MODE and EMAIL_LINK_SECRET (src/config.js)', () => {
   test('ses is refused outside production; log is the default; production may use ses', async () => {
     for (const env of [{ EMAIL_MODE: 'ses' }, { EMAIL_MODE: 'ses', NODE_ENV: 'test' }]) {
@@ -247,6 +270,8 @@ describe('EMAIL_MODE and EMAIL_LINK_SECRET (src/config.js)', () => {
   });
 });
 
+// HOLIDAYS_FETCH decides whether the daily job asks Nager.Date for public holidays;
+// "auto" means on in production only.
 describe('HOLIDAYS_FETCH (src/config.js, src/jobs/holidays.js)', () => {
   test('auto is on in production only; on and off are explicit', async () => {
     assert.equal((await configWith({})).config.holidaysFetch.enabled, false);
@@ -278,6 +303,8 @@ describe('HOLIDAYS_FETCH (src/config.js, src/jobs/holidays.js)', () => {
   });
 });
 
+// The settings that arrived with final polish, their defaults, their validation and
+// their audit row.
 describe('the new settings (src/services/settings.js)', () => {
   test('defaults: key_figures is exactly the three the site showed; the switches are off', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(settings.SETTING_DEFAULTS.key_figures)), [
@@ -333,6 +360,8 @@ describe('the new settings (src/services/settings.js)', () => {
   });
 });
 
+// House rule 13: tests and lane servers run with a proxy that points at a closed port,
+// so any outside call fails at once instead of reaching the internet.
 describe('the outbound block (house rule 13, F10)', () => {
   const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
 
