@@ -9,7 +9,10 @@
 //     address>" fetches the item's panel HTML (a server-escaped EJS partial from this
 //     origin, the same /panel addresses split-panel.js uses), puts it in the dialog and
 //     opens it with showModal(); the address gains ?<param>=<id> (pushState), so Back
-//     closes it and Forward opens it again;
+//     closes it and Forward opens it again. A load that fails or is redirected (the
+//     session has ended: the guard answers 303 /login) falls back to the row's own
+//     address as a full page load; when a second row is clicked before the first
+//     row's panel has arrived, only the last click opens;
 //   - Close (a 44 px button), Escape and a click on the backdrop (the dialog element
 //     itself, not its content; closedby is not relied on) close it; focus goes to the
 //     item's heading on open and back to the row's link on close;
@@ -58,7 +61,8 @@ export function holdsItem(panel) {
 
 // Wires one dialog: its panel, its rows' links, Back and Forward, and closing.
 // State kept per dialog: `opener` (the row link to return focus to), `pushed` (whether
-// this dialog added the history entry it is showing) and `downOnBackdrop`.
+// this dialog added the history entry it is showing), `downOnBackdrop` and `latest`
+// (the number of the newest panel request, so an older answer arriving late is dropped).
 function wire(dialog) {
   const param = dialog.dataset.param;
   const body = dialog.querySelector('[data-dialog-body]');
@@ -68,6 +72,7 @@ function wire(dialog) {
   let opener = null;
   let pushed = false;
   let downOnBackdrop = false;
+  let latest = 0;
 
   // The row link that opens item `value` (for focus on close after Back/Forward or a
   // reload), found by the ?param in its href.
@@ -119,29 +124,44 @@ function wire(dialog) {
     (heading ?? dialog).focus();
   }
 
-  // Fetches one item's panel HTML into the dialog body. true on success; false on any
-  // failure (network, an error status, an answer that is not HTML), and the caller then
-  // falls back to a full page load of the row's own address.
+  // Fetches one item's panel HTML into the dialog body. Three answers:
+  //   true  – the newest request succeeded and its HTML is in the body;
+  //   false – the newest request failed (network, an error status, an answer that is not
+  //           HTML, or a redirect), and the caller falls back to a full page load of the
+  //           row's own address;
+  //   null  – a newer request started while this one was out (two rows clicked before
+  //           the first panel arrived, easy on a slow connection): this answer is
+  //           dropped, the body is left alone, and the caller does nothing, so only the
+  //           last click opens, pushes history and moves focus.
+  // A redirect is a failure: fetch follows it, so when the session has ended the
+  // guard's 303 to /login?next=<panel address> would arrive as a 200 HTML sign-in page
+  // and go into the dialog (with the public site's stylesheets, which the browser would
+  // then apply to the admin page). The full page load instead lets the guard send the
+  // whole page to /login?next=<the list address with ?param=id>.
   // innerHTML is safe here because the HTML is the server's own EJS output from this
-  // origin, with every stored value escaped there. Note: fetch follows redirects, so if
-  // the session has ended, the guard's 303 to /login is followed and the sign-in page
-  // arrives as a 200 HTML answer and is shown inside the dialog (res.redirected is not
-  // checked here).
+  // origin, with every stored value escaped there.
+  // Not AbortController for the older request: an aborted fetch rejects into the catch,
+  // and its caller would then fall back to loading the older row's page.
   async function load(src) {
+    const mine = ++latest;
     try {
       const res = await fetch(src, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
-      if (!res.ok || !(res.headers.get('content-type') ?? '').includes('text/html')) return false;
-      body.innerHTML = await res.text();
+      if (res.redirected || !res.ok || !(res.headers.get('content-type') ?? '').includes('text/html')) return mine === latest ? false : null;
+      const html = await res.text();
+      if (mine !== latest) return null;
+      body.innerHTML = html;
       return true;
     } catch {
-      return false;
+      return mine === latest ? false : null;
     }
   }
 
   // A row link was clicked: load its item, mark it, add ?param=id to the address (a
-  // new history entry, so Back closes the dialog) and open.
+  // new history entry, so Back closes the dialog) and open. Returns load()'s answer:
+  // true (open), false (fall back to the row's address) or null (a later click won).
   async function openFrom(link) {
-    if (!(await load(link.dataset.dialogSrc))) return false;
+    const ok = await load(link.dataset.dialogSrc);
+    if (ok !== true) return ok;
     opener = link;
     markCurrent(link);
     const value = new URL(link.href).searchParams.get(param);
@@ -195,7 +215,7 @@ function wire(dialog) {
     if (!link || !link.dataset.dialogSrc) return;
     event.preventDefault();
     openFrom(link).then((ok) => {
-      if (!ok) location.assign(link.href);
+      if (ok === false) location.assign(link.href);
     });
   });
 
@@ -210,10 +230,12 @@ function wire(dialog) {
       return;
     }
     if (dialog.open) return;
-    const src = srcFor(dialog.dataset.srcTemplate, value);
-    // No template, or the load failed: a reload draws the item from the address on the
-    // server instead.
-    if (!dialog.dataset.srcTemplate || !(await load(src))) {
+    // No template, or the load failed (a redirect to sign-in included): a reload draws
+    // the item from the address on the server instead (or the guard sends the page to
+    // /login). A newer load started meanwhile (null): that one decides.
+    const ok = dialog.dataset.srcTemplate ? await load(srcFor(dialog.dataset.srcTemplate, value)) : false;
+    if (ok === null) return;
+    if (!ok) {
       location.reload();
       return;
     }
