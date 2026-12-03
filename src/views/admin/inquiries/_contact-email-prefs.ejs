@@ -13,6 +13,12 @@
   for news again", the only way to lift the stop.
   Locals: emailPrefs (contactEmailPrefs(), from the route; when the Contacts route does
   not pass it yet, the panel links to the page instead), standalone.
+  Every form posts to src/routes/admin/inquiries-email-prefs.js with a hidden `back`
+  (panel or page) so the answer returns where the person was. Forms that stop emails
+  carry data-confirm (the admin's confirm dialog asks first; without JavaScript they
+  submit at once). The heading is h2 on its own page and h3 inside the panel, so the
+  outline stays right in both places. Help texts are tied to their buttons with
+  aria-describedby, one id per person.
 -%>
 <%
   const standalone = locals.standalone === true;
@@ -37,6 +43,7 @@
 <% if (prefs.people.length > 1) { -%>
     <p class="inq-email-prefs__name"><strong><%= p.name %></strong><% if (p.email) { %> (<%= p.email %>)<% } %></p>
 <% } -%>
+<%# What is true now: news (a stop wins over the ticked box), stops, follows. -%>
     <dl class="details-list inq-kv">
       <div><dt>Gets news</dt><dd>
 <% if (newsStopped) { -%>
@@ -72,6 +79,8 @@
 <% } -%>
       </dd></div>
     </dl>
+<%# What staff with crm.edit can record: a spoken yes (only offered when news is off or
+    stopped), Stop news, and an unsubscribe request (stops all public mail). -%>
 <% if (perms.canEdit && p.email) { -%>
     <details class="inq-details"<% if (standalone) { %> open<% } %>>
       <summary>Record a choice about emails<span class="visually-hidden"> for <%= p.name %></span></summary>

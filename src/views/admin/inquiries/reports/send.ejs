@@ -3,6 +3,11 @@
   with a sign-in code from the last 15 minutes (the POST checks it again). It names the
   exact number of people and can cap this send (the rest get it with a later Send).
   Locals: tabs, report, numbers {total, done, remaining, failed}, blockers, errors, cap, base.
+  Rendered by GET and POST /admin/inquiries/reports/:id/send (news.manage and a recent
+  sign-in code). The hidden `expected` field carries the count shown here; if the count
+  has changed by the time Send is pressed, the POST refuses and this page shows the new
+  number. Blockers (no test yet, news switched off, another report sending, one a week)
+  replace the form.
 %>
 <%- include('../_header', { tabs }) %>
 <section class="card inq-form-card qr-confirm" aria-labelledby="qr-confirm-title">

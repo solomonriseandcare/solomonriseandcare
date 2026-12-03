@@ -5,9 +5,16 @@
   screen (email-edit.ejs). The reply settings moved to Settings → Organization (R8).
   Locals: tabs, rows {main, other}, sender {from, replyTo}, signature {text, logo,
   preview, me}, errors, perms.
+  Rendered by GET /admin/inquiries/emails (and by the signature POST after a refused
+  save, 422). Everyone with crm.view sees it; the buttons read "Edit" for people who can
+  publish and "View" for the rest. The signature form shows only with settings.manage;
+  others see it read-only. The preview's two buttons (aria-pressed) and the live update
+  of the preview as the signature is typed are public/js/admin/inquiries.js; without
+  JavaScript the preview shows the saved signature as a reply from the signed-in person.
 %><% const e = errors; const sigErr = e.signature || e.logo; %>
 <%- include('_header', { tabs }) %>
 
+<%# The list: where emails come from, the four main emails, then the others folded. -%>
 <div class="inq-emails-top">
   <section class="card inq-card" aria-labelledby="emails-title">
     <h2 class="card__title" id="emails-title">Emails</h2>
@@ -29,6 +36,7 @@
   </section>
 </div>
 
+<%# The team signature: the form (or the read-only text) and its preview side by side. -%>
 <section class="card inq-card" id="signature" aria-labelledby="signature-title">
   <h2 class="card__title" id="signature-title">Email signature</h2>
   <p class="muted">Added to the end of every email. <strong>{name}</strong> becomes the name of the admin who sends a reply (on automatic emails: “The SRCA team”).</p>

@@ -15,7 +15,17 @@
   team signature, Inquiries → Automatic emails), footer (string), line (Array<node>:
   the line after the footer, final polish D5: how to stop these emails, or why they
   can't be stopped; built in src/services/email.js, which adds the link back if the
-  words lost it), lang (string).
+  words lost it), lang (string), preheader (string or absent: the hidden first line an
+  inbox shows after the subject; the quarterly report passes its preview line).
+
+  Rendered by: src/services/email.js renderEmail (ejs.renderFile), for every email
+  SRCA sends and for the previews on the Automatic emails and Quarterly reports screens
+  (they read the text copy; the HTML is what the email carries). Only http(s) links ever
+  appear: renderEmail links nothing else.
+
+  Layout for mail programs: one centred column at most 560px wide, the signature in a
+  role="presentation" table (the one layout tool every mail program draws the same),
+  the footer under a rule, and the line after it on a Mist band.
 
   Colours are the brand guide's (final polish D12): Ink #153746 text on White, Forest
   Green #287A57 links (5.3:1 on white), Deep Ocean #123A52 for the small print, and a
@@ -43,17 +53,24 @@
 </style>
 </head>
 <body>
+<%# The preheader: hidden in every way mail programs honour (display none, zero size,
+    mso-hide for Outlook), so it shows only in the inbox list. Escaped like everything. -%>
 <% if (locals.preheader) { %><div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px"><%= preheader %></div><% } %>
 <div class="email">
+<%# The message: one paragraph element per paragraph; each node is text, a line break or
+    a link (href and text both escaped). -%>
 <% for (const para of paragraphs) { %>
 <p><% for (const n of para) { %><% if (n.t === 'br') { %><br><% } else if (n.t === 'a') { %><a href="<%= n.href %>"><%= n.v %></a><% } else { %><%= n.v %><% } %><% } %></p>
 <% } %>
+<%# The team signature: the logo cell only when the signature shows it (the image is
+    the inline attachment named by contentId), then the lines. -%>
 <% if (locals.signature && signature.lines.length) { %>
 <table class="email__signature" role="presentation"><tr>
 <% if (signature.logo) { %><td class="email__logo-cell"><img src="cid:<%= signature.contentId %>" width="48" height="48" alt="Solomon Rise &amp; Care Association"></td><% } %>
 <td class="email__signature-cell"><p class="email__signature-text"><% signature.lines.forEach((line, i) => { %><% if (i > 0) { %><br><% } %><% for (const n of line) { %><% if (n.t === 'a') { %><a href="<%= n.href %>"><%= n.v %></a><% } else { %><%= n.v %><% } %><% } %><% }) %></p></td>
 </tr></table>
 <% } %>
+<%# The footer, then the line after it (how to stop these emails, or why not). -%>
 <p class="email__footer"><%= footer %></p>
 <% if (locals.line && line.length) { %>
 <p class="email__unsubscribe"><% for (const n of line) { %><% if (n.t === 'br') { %><br><% } else if (n.t === 'a') { %><a href="<%= n.href %>"><%= n.v %></a><% } else { %><%= n.v %><% } %><% } %></p>

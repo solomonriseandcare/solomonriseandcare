@@ -6,17 +6,26 @@
 //   writes on <html>: data-text-size, class hc / reduce-motion), then saves; a failure
 //   puts it back.
 // The Save buttons are .js-hidden: with this file running, saving is automatic.
+//
+// Runs on Settings → Notifications and Settings → Display (/admin/settings/...). It finds
+// its forms by data-prefs-form="notifications" | "display" and each notification switch
+// by data-kind (a key of services/preferences.js NOTIFY_KINDS). adminFetch (shell.js)
+// posts JSON with the page's CSRF token in X-CSRF-Token and throws with a plain
+// message on a refusal or a network failure; toast shows the outcome.
 
 import { adminFetch, toast } from './shell.js';
 
 const root = document.documentElement;
 
+// Show a display choice on this page at once, the way the admin layout writes it on
+// every page load (so what the person sees here is what the next page will look like).
 function applyDisplay({ textSize, highContrast, reduceMotion }) {
   if (textSize) root.dataset.textSize = textSize;
   if (highContrast !== undefined) root.classList.toggle('hc', highContrast);
   if (reduceMotion !== undefined) root.classList.toggle('reduce-motion', reduceMotion);
 }
 
+// The Display form's current choices, in the shape POST expects.
 function displayOf(form) {
   return {
     textSize: form.querySelector('input[name="textSize"]:checked')?.value,
@@ -25,6 +34,9 @@ function displayOf(form) {
   };
 }
 
+// Notifications: one listener on the form (event delegation) for every switch. The
+// switch has already flipped when `change` fires; on a refusal it is flipped back so the
+// page never shows a choice that was not saved.
 const notify = document.querySelector('form[data-prefs-form="notifications"]');
 notify?.addEventListener('change', async (event) => {
   const input = event.target.closest('input[type="checkbox"][data-kind]');
@@ -39,6 +51,8 @@ notify?.addEventListener('change', async (event) => {
   }
 });
 
+// Display: `saved` is the last choice the server accepted, so a refusal can put the
+// page and the form back exactly as they were.
 const display = document.querySelector('form[data-prefs-form="display"]');
 if (display) {
   let saved = displayOf(display);

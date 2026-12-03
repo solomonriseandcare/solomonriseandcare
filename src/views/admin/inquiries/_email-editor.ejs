@@ -6,6 +6,13 @@
   signature, and earlier versions with "Use this version". A save held for its tokens
   shows an error summary that links to the words and takes the focus.
   Locals: ed (see routes/admin/inquiries-emails.js renderEditor), values, errors, perms.
+  Accessibility: every box has its label, its help and its error tied with
+  aria-describedby, and aria-invalid when refused; boxes are readonly (still readable
+  and focusable) for people who may not save. The token list is printed into a JSON
+  script element (jsonForScript escapes it for a script context; no inline code runs) so
+  inquiries.js checks the words with the same rules as the server.
+  Each box carries a hidden seen.<key> field (the block's updated_at when drawn), which
+  the save sends back so a change made by someone else meanwhile is refused (409).
 %><% const canSave = ed.canSave; const tpl = ed.tpl; %>
 <section class="card inq-card inq-editor" id="email-editor" aria-labelledby="email-editor-title" tabindex="-1">
   <h2 class="card__title" id="email-editor-title"><%= tpl.label %></h2>
@@ -24,6 +31,7 @@
     <p>Change the words, or tick “Keep these words anyway” and save again.</p>
   </div>
   <% } %>
+<%# The form: main words, then any extra words folded below, then the warnings and Save. -%>
   <form method="post" action="/admin/inquiries/emails/<%= tpl.key %>#email-editor" novalidate data-email-form>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% const fieldHtml = (f) => { const bad = Boolean(errors[f.key]); const helpId = f.help ? `${f.anchor}-help` : null; const described = [helpId, bad ? `${f.anchor}-error` : null].filter(Boolean).join(' '); %>
@@ -66,6 +74,7 @@
   </form>
   <script type="application/json" id="email-tokens"><%- jsonForScript(ed.tokenJson) %></script>
 
+<%# The preview: the words with example values in [brackets], and the signature. -%>
   <% if (ed.preview) { %>
   <h3 class="inq-h3">Preview</h3>
   <div class="inq-sig-preview inq-email-preview">
@@ -81,6 +90,7 @@
   <p class="field__help">Words in [square brackets] stand for what each email fills in.<%= ed.signedBySender ? ' This email is signed with the name of whoever sends it.' : ' Automatic emails are signed “The SRCA team”.' %></p>
   <% } %>
 
+<%# Earlier versions of each block (shown only for blocks with more than one). -%>
   <% if (ed.versions.length) { %>
   <details class="inq-details">
     <summary>Earlier versions</summary>

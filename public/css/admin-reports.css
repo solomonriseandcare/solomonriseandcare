@@ -2,7 +2,12 @@
  * admin.css and admin-inquiries.css; this sheet only lays the screen out: the list and
  * New report side by side on wide screens, the report's words beside the AI, Send and
  * Preview cards, and the preview drawn like the email. Colours come from the admin's
- * tokens, so High contrast and the brand tokens apply. */
+ * tokens, so High contrast and the brand tokens apply.
+ *
+ * Used by views/admin/inquiries/reports/list.ejs, report.ejs and send.ejs (every class
+ * starts with qr-). One column by default; two from 64rem (1024px at the default text
+ * size), so a larger text size moves to one column sooner. min-width: 0 on grid items
+ * lets long words wrap instead of widening the column. */
 
 .qr-layout {
   display: grid;
@@ -31,6 +36,7 @@
   font-weight: 600;
 }
 
+/* The report page's head: back link, title, status badge and the progress notice. */
 .qr-head {
   margin-bottom: 1rem;
 }
@@ -50,6 +56,8 @@
   margin-top: 0.75rem;
 }
 
+/* The words form: tall text boxes that grow only downwards, each section in a bordered
+ * fieldset with its legend. */
 .qr-text {
   min-height: 6rem;
   resize: vertical;
@@ -67,6 +75,7 @@
   font-weight: 600;
 }
 
+/* The side cards: AI drafting and Send (small print, inline forms, numbers, blockers). */
 .qr-small {
   font-size: 0.875rem;
 }
@@ -89,7 +98,9 @@ ul.qr-blockers {
 }
 
 /* The preview, drawn like the email (src/views/email/layout.ejs): plain paragraphs with
- * their line breaks, the signature, then the footer lines. */
+ * their line breaks, the signature, then the footer lines. White behind it like an
+ * inbox; the text is the admin's --ink, which keeps its contrast on white in every
+ * display mode. white-space: pre-line shows the line breaks the text copy carries. */
 .qr-email {
   padding: 1rem;
   border: 1px solid var(--line);
@@ -123,6 +134,7 @@ ul.qr-blockers {
   font-size: 0.875rem;
 }
 
+/* The Send confirmation page. */
 .qr-confirm__count {
   font-size: 1.125rem;
 }
