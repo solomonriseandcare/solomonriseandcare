@@ -81,7 +81,8 @@ const sharedPictureText = (first, second) => `${first} and ${second} show the sa
  * settings and figures for Projects on the website, the Share kit's data for Share
  * kit, the link picker's pages for the others. `editorData` goes to the page as JSON
  * (a <script type="application/json">, allowed by the CSP) for editor.js: the views,
- * the frame and preview addresses, the tokens and the person's permissions.
+ * the frame and preview addresses, the tokens, the staff time zone and the person's
+ * permissions.
  * `errors`/`values`/`status` redraw a refused Projects form (422) with what was typed.
  */
 async function render(req, res, current, views, { projects = null, exampleProjects = 0, errors = {}, values = {}, status = 200 } = {}) {
@@ -101,6 +102,8 @@ async function render(req, res, current, views, { projects = null, exampleProjec
     // marked, cms.js cmsMode); Preview loads it with ?preview=1 (drafts, no marks).
     frameSrc: current.kind === 'page' ? `${current.path}?edit=1` : current.kind === 'chrome' ? `${current.path}?edit=1&chrome=1` : null,
     previewSrc: current.path && current.kind !== 'projects' ? `${current.path}?preview=1&ribbon=0` : null,
+    // Earlier versions prints its dates on the staff clock, like the rest of the admin.
+    staffTz: await getSetting('staff_time_zone'),
     ...perms,
   };
   // Viewers see the page with drafts but cannot change it (cmsMode: preview).

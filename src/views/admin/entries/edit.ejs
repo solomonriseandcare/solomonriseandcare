@@ -3,8 +3,9 @@
   note and the numbers. Saving keeps the earlier version in the entry's history. A
   phone still holding the earlier version will send its own fix as a second version,
   shown side by side, so neither change is lost.
-  Locals: entry, numbers [{id, label, unit, valueType, value}], values {visitDate,
-  note, expectedVersion}, errors.
+  Locals: entry, maxDate (the latest visit date the picker offers: today on the staff
+  clock, or the entry's own date if later), numbers [{id, label, unit, valueType,
+  value}], values {visitDate, note, expectedVersion}, errors.
   Rendered by GET and POST /admin/entries/:id/edit (routes/admin/entries.js renderEdit;
   entries.review). Number boxes are named metric-<definition id>, the names the route
   reads back; an emptied box removes that number. Each box's step and inputmode follow
@@ -25,7 +26,7 @@
   <input type="hidden" name="expectedVersion" value="<%= values.expectedVersion %>">
   <div class="field">
     <label class="field__label" for="edit-visit-date">Visit date</label>
-    <input class="control" id="edit-visit-date" name="visitDate" type="date" required value="<%= values.visitDate %>"<% if (errors.visitDate) { %> aria-invalid="true" aria-describedby="edit-visit-date-error"<% } %>>
+    <input class="control" id="edit-visit-date" name="visitDate" type="date" required max="<%= maxDate %>" value="<%= values.visitDate %>"<% if (errors.visitDate) { %> aria-invalid="true" aria-describedby="edit-visit-date-error"<% } %>>
     <% if (errors.visitDate) { %><p class="field__error" id="edit-visit-date-error"><%= errors.visitDate %></p><% } %>
   </div>
   <div class="field">

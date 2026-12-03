@@ -180,6 +180,15 @@ export function formatDay(value) {
   return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short' }).format(d);
 }
 
+/**
+ * When the last good run ended, for Settings' "Last sent {time}": "4:12 PM" when that
+ * was today on the phone's calendar, else "30 Nov, 4:12 PM", so a phone that last
+ * synced days ago never reads as if it had sent today.
+ */
+export function formatLastSent(ms, now = new Date()) {
+  return todayISO(new Date(ms)) === todayISO(now) ? formatTime(ms) : `${formatDay(ms)}, ${formatTime(ms)}`;
+}
+
 /** "Fri" */
 export const weekday = (isoDate) => new Intl.DateTimeFormat(intlLocale(), { weekday: 'short' }).format(fromISODate(isoDate));
 

@@ -438,7 +438,7 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ checkinIds: [91] }, refused)] }).size, 0);
     assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [entryPost({}, refused)] }).size, 0);
     assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [{ projectId: 9, createdAt: 'a', ...refused, payload: { form: 'photos', entryType: 'photos', checkinIds: [], visitDate: TODAY } }] }).size, 0);
-    // Waiting, sending and sent (photos still going) ones still cover theirs.
+    // Waiting, sending and sent (photos still going, no good run since) ones still cover theirs.
     for (const state of ['saved', 'sending', 'sent']) assert.deepEqual([...localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ checkinIds: [91] }, { state })] })], ['91'], state);
   });
 
