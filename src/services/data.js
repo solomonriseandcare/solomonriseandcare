@@ -550,6 +550,7 @@ const CONSTRAINT_MESSAGES = {
 const DETAIL_COLUMNS = /Key \(([^)]+)\)/;
 const DETAIL_TABLE = /table "([a-z_]+)"/;
 
+// A column's label for a message, or its name in words when tables.js doesn't know it.
 function labelOf(t, name) {
   return t.columnsByName.get(name)?.label ?? name.replace(/_/g, ' ');
 }
@@ -1004,6 +1005,7 @@ function foreignKeys() {
   return foreignKeysPromise;
 }
 
+// Knex wants a single column as a string and a composite key as an array.
 const inCols = (cols) => (cols.length === 1 ? cols[0] : cols);
 
 /**

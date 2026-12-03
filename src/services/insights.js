@@ -272,6 +272,7 @@ export const INQUIRY_SERIES = Object.freeze([
   { key: 'other', label: 'Other', className: 'chart__s4', kinds: null },
 ]);
 
+// The series an inquiry type falls in; a kind not named above (and "none") is Other.
 const seriesOfKind = (kind) => INQUIRY_SERIES.find((s) => s.kinds?.includes(kind))?.key ?? 'other';
 
 // Real inquiries per bucket, stacked by kind (INQUIRY_SERIES), plus every kind's count for
