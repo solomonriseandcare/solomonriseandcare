@@ -8,6 +8,14 @@
   inside the Help tab and alone by GET /admin/team/help/:id/panel (the full-screen
   detail dialog).
   Locals: panel (routes/admin/team.js helpPanel), replyValue, replyError.
+  Every button is its own small POST form with the CSRF token, so each works without
+  JavaScript and comes back to the message (303). The message text keeps its line
+  breaks (CSS pre-wrap) and is printed escaped. The picture is a private help_picture
+  served by /media/<id> only to admins (team.manage) and to the person who sent it.
+  tel: links keep only digits and +.
+  The reply box's error is tied to it with aria-describedby and aria-invalid; the draft
+  status line is a polite live region, so "Draft saved." is announced without moving
+  focus. maxlength="5000" matches the server's limit.
 %><%
   const m = panel;
 %>
@@ -17,12 +25,14 @@
 <% if (m.picture) { %>
 <p><a href="/media/<%= m.picture.id %>"><img class="team-help__picture" src="/media/<%= m.picture.id %>?size=thumb" alt="Picture sent with the message"<% if (m.picture.width && m.picture.height) { %> width="<%= m.picture.width %>" height="<%= m.picture.height %>"<% } %>></a></p>
 <% } %>
+<%# Who and how to reach them, when it was sent (and when it arrived, if the phone was offline), its status and pin. -%>
 <dl class="details-list team-help__facts">
   <dt>Email</dt><dd><a href="mailto:<%= m.email %>"><%= m.email %></a></dd>
   <dt>Phone</dt><dd><% if (m.phone) { %><a href="tel:<%= m.phone.replace(/[^0-9+]/g, '') %>"><%= m.phone %></a><% } else { %><span class="muted">Not given</span><% } %></dd>
   <dt>Sent</dt><dd><%= m.sentText %><% if (m.receivedText) { %><br><span class="muted">Arrived <%= m.receivedText %> (the phone was offline)</span><% } %></dd>
   <dt>Status</dt><dd><%= m.statusText %><% if (m.pinnedText) { %><br><span class="muted"><%= m.pinnedText %></span><% } %></dd>
 </dl>
+<%# Mark as answered / new (audited), Mark as unread (back to the list) and Pin / Unpin. -%>
 <div class="button-row team-help__actions">
   <form method="post" action="/admin/team/help/<%= m.id %>/status" class="team-help__status">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -42,6 +52,7 @@
 </div>
 <p class="team-help__person"><a href="<%= m.personHref %>">See <%= m.name %> in People</a><% if (m.deactivated) { %> <span class="muted">(their account is deactivated)</span><% } %></p>
 
+<%# Reply by email. "Save draft" posts the same box to the draft address instead (formaction), skipping the browser's required check. -%>
 <form method="post" action="/admin/team/help/<%= m.id %>/reply" class="team-help__reply" novalidate data-help-reply data-draft-url="/admin/team/help/<%= m.id %>/draft">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <%# The newest reply when this box was drawn: a draft save that arrives after this author has replied since is not kept (a late autosave never brings a sent reply back as a draft). %>
@@ -55,6 +66,7 @@
   <p class="button-row"><button type="submit" class="button button--primary">Send reply</button> <button type="submit" class="button" formaction="/admin/team/help/<%= m.id %>/draft" formnovalidate>Save draft</button> <span class="muted team-help__draft-status" role="status" aria-live="polite" data-draft-status><%= m.draft ? 'Draft saved.' : '' %></span></p>
 </form>
 
+<%# Replies already sent, oldest first, each with who sent it and whether the email really went. -%>
 <% if (m.replies.length) { %>
 <h3 class="team-help__replies-title">Replies sent</h3>
 <ol class="team-help__replies">

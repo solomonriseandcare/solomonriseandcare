@@ -11,6 +11,10 @@
   Locals: tabs, rows [{id, name, email, initials, status, roleText, projectsText,
   lastActiveText, panelHref, selected, isSelf}], panel, panelMissing, invite, choices,
   inviteDays.
+  Rendered by GET /admin/team (and by POST /admin/team/invite when the invite is refused,
+  status 422). The table is a "cards" table on phones (each cell labelled by
+  data-label); its caption is for screen readers. Deactivated rows are muted, and say
+  "Deactivated" in words too. Scripts: detail-dialog.js then team.js, both modules.
 %>
 <%- include('../_header', { title: 'Team', tabs }) %>
 
@@ -46,6 +50,7 @@
         </tbody>
       </table>
     </div>
+<%# The chosen person (?person=), under the list; with JavaScript, detail-dialog.js moves it into the centred dialog. -%>
     <section class="detail-panel team-panel" id="person" data-panel data-dialog-panel="person-dialog" aria-labelledby="person-title" tabindex="-1">
       <% if (panel) { %>
       <%- include('_person', { panel }) %>
@@ -55,6 +60,7 @@
       <% } %>
     </section>
   </div>
+<%# Invite someone, beside the list on wide screens and after it on narrow ones. -%>
   <div class="team-side">
     <%- include('_invite-card', { invite, choices, inviteDays }) %>
   </div>

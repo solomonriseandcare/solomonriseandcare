@@ -2,6 +2,14 @@
  * Admin area styles: team (MASTER_PLAN §3.5). Linked by the admin layout after admin.css.
  * Shared classes (buttons, cards, tables, chips, switches, tabs, badges) are in admin.css;
  * rules here are for this area only and use its prefix.
+ *
+ * src/views/layouts/admin.ejs links this file on every admin page, so each rule is
+ * scoped by its screen's prefix (or by .team-split / .board-split / .act-split) to keep
+ * it off other screens. Screens: Team → People and Field app help (team-),
+ * University board (board-), Activity history (act-, activity-list), Settings (set-).
+ * Colours come from the tokens in public/css/tokens.css (--ink, --muted, --note-bg,
+ * --ok-bg, --bad-bg …), so the high-contrast display choice (html.hc in admin.css) and
+ * any token change reach these screens too. No inline style anywhere (the CSP forbids it).
  */
 
 /* ---------------------------------------------------------------------------------
@@ -24,6 +32,9 @@
 .team-table .is-muted > td {
   color: var(--muted);
 }
+/* The panel beside or under a list: scroll-margin keeps it clear of the top when the
+ * address's #person / #message / #entry scrolls to it. The panel itself takes focus
+ * (tabindex -1) without a ring; its heading shows one when focused by keyboard. */
 .detail-panel {
   scroll-margin-top: 1rem;
 }
@@ -64,6 +75,8 @@
 }
 
 /* --- Team → People ------------------------------------------------------------- */
+/* The table of people, each name with its avatar and badges (You, Invited, Deactivated),
+ * the person panel (_person.ejs), the Invite card and the role chips (_role-choice.ejs). */
 .team-split {
   align-items: start;
 }
@@ -268,6 +281,7 @@
 }
 
 /* --- University board ------------------------------------------------------------ */
+/* Rules for the University board's screens live here too (same owner when written). */
 .board-chips,
 .act-chips {
   margin: 0 0 0.75rem;
@@ -329,6 +343,10 @@
 }
 
 /* --- Activity history ------------------------------------------------------------- */
+/* The list of entries (avatar, sentence, who · area · when), the entry panel and the
+ * "What happened" detail (_detail.ejs): before and after as tinted boxes with words,
+ * never colour alone. Text that people wrote (replies, notes) keeps its line breaks
+ * (pre-wrap) and breaks long words so nothing overflows on a phone. */
 .act-split {
   margin-bottom: 1rem;
 }
@@ -406,7 +424,9 @@
   color: var(--ink);
   border-left: 4px solid var(--ok);
 }
-/* The shell's .muted (#557079) is 4.49:1 on the before colour: a shade darker here. */
+/* Written when the shell's .muted (#557079) was 4.49:1 on the before colour. --muted is
+ * now #4d6570 (tokens.css), which passes on both backgrounds, so this rule only restates
+ * .muted; it stays so a later token change is checked here too. */
 .act-diff .muted {
   color: var(--muted);
 }
@@ -425,6 +445,9 @@
 }
 
 /* --- Settings ---------------------------------------------------------------------- */
+/* Settings → Your account and Organization: the cards, the rows of switches, the QR
+ * code for the sign-in code app (white behind it so a phone camera can read it in any
+ * theme) and the spaced-out code inputs. */
 .set-card {
   max-width: 40rem;
   margin-bottom: 1rem;

@@ -12,9 +12,29 @@
 //   save carries the newest reply the page showed, after_reply). The outcome is said in
 //   the box's status line (role="status"). Without JavaScript the "Save draft" button
 //   does the same.
+//
+// Where it runs: loaded as a module (CSP: no inline script) by
+// src/views/admin/team/people.ejs, help.ejs and roles.ejs, after detail-dialog.js. It
+// finds its elements by data attributes the views print: [data-role-choice] (the role
+// fieldset), [data-also-field] (the tick box's wrapper), form[data-help-reply] with
+// data-draft-url, [data-help-draft] (the reply box), [data-draft-status] (the live
+// status line) and dialog[data-detail-dialog] (the shared dialog). It talks to one
+// address: POST /admin/team/help/<uuid>/draft (routes/admin/team.js), which answers
+// JSON {saved, deleted, replied} to fetch and 204 to a beacon.
+//
+// Offline or on error: a failed save says so in the status line and leaves the text in
+// the box (nothing is lost until the page goes away); the no-JS Save draft button still
+// works. The CSRF token for fetch comes from <meta name="csrf-token"> in the admin layout.
 
+// How long typing must pause before a draft is saved.
 const DRAFT_DELAY_MS = 1000;
 
+/**
+ * Show "Also works in the field app" only while Website editor or View only is chosen,
+ * and untick it otherwise so a hidden box is never sent ticked. The server ignores it
+ * for Field staff and Admin anyway (services/team.js rolesForChoice).
+ * @param {Element} group a [data-role-choice] fieldset
+ */
 function sync(group) {
   const also = group.querySelector('[data-also-field]');
   if (!also) return;
@@ -27,6 +47,8 @@ function sync(group) {
   }
 }
 
+// Each role fieldset on the page (Invite someone has none of the tick box; Change role
+// has it): react to every radio change, and set the starting state once.
 for (const group of document.querySelectorAll('[data-role-choice]')) {
   group.addEventListener('change', () => sync(group));
   sync(group);
@@ -35,9 +57,19 @@ for (const group of document.querySelectorAll('[data-role-choice]')) {
 // ---------------------------------------------------------------------------------
 // Reply drafts
 
+// The page's CSRF token (the same one every form on the page carries), read at each save.
 const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+// Every wired reply form on this page ({form, save, beacon}). A form replaced by a newer
+// dialog load stays in the set but is skipped: the dialog test below and isConnected.
 const drafts = new Set();
 
+/**
+ * Wire one reply form for draft saving (once: data-draft-wired marks it).
+ * `saved` is the text the server holds (the box's starting value is the stored draft);
+ * nothing is sent while the box still equals it. One save at a time: a newer save
+ * aborts the one in flight. `leaving` turns everything off once the form is submitted.
+ * @param {HTMLFormElement} form
+ */
 function wireDraft(form) {
   if (form.dataset.draftWired) return;
   const box = form.querySelector('[data-help-draft]');
@@ -54,6 +86,8 @@ function wireDraft(form) {
     if (status) status.textContent = text;
   };
 
+    // Save now (the timer's callback, and the dialog closing): JSON with the token in a
+    // header, and after_reply so the server can drop a save that arrives after a reply.
   async function save() {
     clearTimeout(timer);
     timer = null;
@@ -85,6 +119,9 @@ function wireDraft(form) {
     }
   }
 
+    // Save as the page goes away: sendBeacon survives the page unloading where fetch may
+    // not. It can't set headers, so the CSRF token goes in the body as _csrf and the body is
+    // form-encoded; beacon=1 asks for a bare 204. The answer is never read.
   function beacon() {
     clearTimeout(timer);
     if (leaving || box.value === saved || !navigator.sendBeacon) return;
@@ -92,6 +129,7 @@ function wireDraft(form) {
     if (navigator.sendBeacon(url, data)) saved = box.value;
   }
 
+    // Each keystroke restarts the one-second wait.
   box.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(save, DRAFT_DELAY_MS);
@@ -106,10 +144,13 @@ function wireDraft(form) {
   drafts.add(entry);
 }
 
+// Wire every reply form under `root` (the page, or a dialog's freshly loaded content).
 function wireAll(root = document) {
   for (const form of root.querySelectorAll('form[data-help-reply]')) wireDraft(form);
 }
 
+// The reply form may be on the page already (a server-drawn ?message=, which
+// detail-dialog.js has just moved into the dialog), or arrive later with a dialog load.
 wireAll();
 document.addEventListener('admin:dialog-loaded', (event) => {
   if (event.target instanceof Element) wireAll(event.target);

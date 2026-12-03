@@ -3,6 +3,10 @@
   email is what they sign in with; a change is audited with before and after (the phone
   number never is). Your own details are in Settings → Your account.
   Locals: person {id, name}, values {displayName, email, phone}, errors.
+  Rendered by GET and POST /admin/team/:id/details (routes/admin/team.js; admins, with a
+  sign-in code from the last 15 minutes). Changing the email also ends any sign-up link
+  still open for the old address. novalidate: the server's messages are shown beside
+  each field (aria-invalid, aria-describedby).
 %><%
   const err = (k) => errors[k] ?? null;
 %>

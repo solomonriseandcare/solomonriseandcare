@@ -6,12 +6,18 @@
   JSON and the hashed network address are never shown (§2.9, §15).
   Rendered by src/routes/admin/activity.js. Locals: entry (services/activity.js
   getActivityEntry), canUndo.
+  GET /admin/activity/:id renders it, from the panel's "Open this entry on its own page"
+  link or a bookmark. Unlike the panel, this page shows the Before / After table for any
+  scope (only website changes reach the 'website' scope). The request reference is the
+  request id the server put in its log line for the change, so a problem report can be
+  matched to the logs.
 %><%
   const e = entry;
   const item = e.item;
 %>
 <%- include('../_header', { title: e.what, lede: `Activity entry ${e.id}. Entries can’t be changed or deleted.`, back: { href: e.scope === 'all' ? '/admin/activity' : '/admin/activity?group=website', label: 'Activity history' }, tabs: false, help: 'activity-history' }) %>
 
+<%# What happened, by kind (_detail.ejs), with Undo for website changes. -%>
 <% if (e.detail || e.undo) { %>
 <section class="admin-section" aria-labelledby="entry-what-title">
   <h2 id="entry-what-title">What happened</h2>
@@ -19,6 +25,7 @@
 </section>
 <% } %>
 
+<%# The facts: when, who, what, the item and its links, the reason and the request reference. -%>
 <section class="admin-section" aria-labelledby="entry-details-title">
   <h2 id="entry-details-title">Details</h2>
   <dl class="details-list">
@@ -64,6 +71,7 @@
   </dl>
 </section>
 
+<%# Before / After as a table of plain field names and values (services/activity.js changeRows). -%>
 <section class="admin-section" aria-labelledby="entry-changes-title">
   <h2 id="entry-changes-title">Before / After</h2>
   <% if (e.changes.length) { %>
