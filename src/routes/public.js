@@ -498,7 +498,9 @@ async function loadProjects({ pillarId, slug } = {}) {
     .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
     // "Featured" mirrors what the map can show (§7.10, §11.1): a live published pin on
     // a project with at least one approved entry, so the star never promises a pin
-    // the tour leaves out.
+    // the tour leaves out. The tour's own gate (listPublicPins in services/pins.js) also
+    // needs a public location and card text; featuring a project requires both, but a
+    // location cleared later would leave the project "featured" here and off the tour.
     .leftJoin('map_pins as mp', (j) => {
       j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at').andOnVal('mp.status', 'published').andOnNotNull('mp.published_version_id');
     })
@@ -1010,8 +1012,10 @@ async function impactData(req) {
   // Only tags that some shown project carries are offered, so no chip filters to nothing.
   const offered = new Map();
   for (const list of tags.values()) for (const t of list) offered.set(t.slug, t);
-  // Chips keep the order in which their tags first appear across the cards. Each
-  // project's list is already in the tags' own order, so this follows it too.
+  // Chips keep the order in which their tags first appear across the cards (featured
+  // projects first). Each project's own list is in the tags' order, but across
+  // projects a tag with a later place can come first, so the chips follow Admin's tag
+  // order only when the cards happen to list the tags that way.
   const tagOrder = [...tags.values()].flat();
   const chipsTags = [...offered.values()].sort((a, b) => tagOrder.findIndex((t) => t.id === a.id) - tagOrder.findIndex((t) => t.id === b.id));
   const raw = impactQuerySchema.parse(req.query ?? {});
