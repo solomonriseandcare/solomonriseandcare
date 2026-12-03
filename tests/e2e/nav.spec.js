@@ -11,6 +11,11 @@
 //     expandable groups, and focus is trapped while it is open (Pixel 7).
 // Timings are measured inside the page from the pointer events and class changes
 // themselves, so the gap between the test runner and the browser can't skew them.
+//
+// Set-up: no account and no database access; every test starts on /contact (a page
+// with no menu of its own open). The file runs in the phone project; the desktop block
+// switches to a 1440 px mouse-and-keyboard viewport with test.use. foundation.spec.js
+// has a shorter smoke test of the same menus; this file is the full specification.
 
 import { test, expect } from '@playwright/test';
 
@@ -24,6 +29,7 @@ const MENUS = {
   },
 };
 
+// Locators for one menu: its list, its chevron button, and its parent label link.
 const menu = (page, m) => page.locator(`#${m.id}`);
 const toggle = (page, m) => page.locator(`button[aria-controls="${m.id}"]`);
 const parentLink = (page, m) => page.locator(`li:has(> #${m.id}) > .site-nav__row > a`);
@@ -31,6 +37,7 @@ const parentLink = (page, m) => page.locator(`li:has(> #${m.id}) > .site-nav__ro
 const ownLinks = (page, m) => page.locator(`#${m.id} > li > a, #${m.id} > li > .site-nav__row > a`);
 
 /** Record pointer events and open/close changes on a menu's item, timed in the page. */
+// Returns a reader: at('open') gives the times the item gained is-open, and so on.
 async function watchTiming(page, m) {
   await page.evaluate((id) => {
     const item = document.getElementById(id).closest('[data-nav-item]');
@@ -55,6 +62,8 @@ test.describe('desktop menus (§6.1)', () => {
     await expect(page.locator('html.js')).toHaveCount(1);
   });
 
+  // The menu's structure is fixed in code (only labels are CMS words), so the exact list
+  // of addresses is asserted here; a page added to or dropped from a menu fails this test.
   test('parent labels are real links and every item points where §6.1 says', async ({ page }) => {
     for (const m of Object.values(MENUS)) {
       await expect(parentLink(page, m)).toHaveAttribute('href', m.href);
@@ -108,6 +117,8 @@ test.describe('desktop menus (§6.1)', () => {
     });
   }
 
+  // The opening delay exists so a pointer crossing the bar on its way down the page does
+  // not flash menus open over the content.
   test('a quick pass over a parent never opens its menu (the 120 ms delay)', async ({ page }) => {
     const at = await watchTiming(page, MENUS.about);
     const box = await parentLink(page, MENUS.about).boundingBox();
@@ -118,6 +129,8 @@ test.describe('desktop menus (§6.1)', () => {
     await expect(menu(page, MENUS.about)).toBeHidden();
   });
 
+  // WCAG 1.4.13 "dismissible": content that appears on hover must close with Escape
+  // without the pointer moving, and without stealing focus from where the user was.
   test('Escape dismisses a hover menu without moving focus (1.4.13)', async ({ page }) => {
     await page.locator('main h1').click();
     await parentLink(page, MENUS.about).hover();
@@ -156,6 +169,7 @@ test.describe('desktop menus (§6.1)', () => {
     await expect(menu(page, MENUS.about)).toBeHidden();
   });
 
+  // The full keyboard path in one test, because each step starts where the last left focus.
   test('keyboard: Tab onto a parent opens its menu, Tab walks into it, Enter and Space work the chevrons, Escape returns focus', async ({ page }) => {
     // From the logo, Tab reaches About's label, which opens About ("on hover or focus").
     await page.locator('.site-top__logo').focus();
@@ -193,6 +207,8 @@ test.describe('desktop menus (§6.1)', () => {
   });
 });
 
+// At 760 px and below the bar collapses to the logo and Menu. The panel is a modal: it
+// covers the page, traps focus, makes the page inert and gives focus back to Menu.
 test.describe('the phone Menu panel (§6.1, Pixel 7)', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/contact');

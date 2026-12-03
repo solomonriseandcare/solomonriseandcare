@@ -12,8 +12,10 @@
 //      focus and its links move focus to the field (item 6). The form is not sent
 //      here: the run shares the five-an-hour form limit with the specs that do send one.
 //   3. The four §21.4 admin tasks with the keyboard alone: set up the check-in line (the project page),
-//      approve a field entry, publish an update, export the CRM; and posting from the
-//      field app with the keyboard (the entry the admin then approves).
+//      approve a field entry, publish an update, and the contacts list's Select more
+//      (the inquiries spreadsheet download by keyboard is in
+//      data-spending.desktop.spec.js); and posting from the field app with the
+//      keyboard (the entry the admin then approves).
 // Items 4 and 5 (the About and Get involved menus and the phone Menu panel by
 // keyboard, Escape returning focus) are nav.spec.js and foundation.spec.js. What a
 // script can't judge (that the order makes sense, that a screen reader reads the
@@ -21,6 +23,11 @@
 //
 // Each step reaches its control with Tab (tabTo below): if a control can only be
 // reached with the mouse, the step fails saying so.
+//
+// Set-up: the desktop project, the run's shared server and database. Part 1 needs no
+// account; part 3 signs in as the admin, makes its own unpublished example project and
+// its own field account (addAccount 'kbfield') so its entry cannot be confused with
+// another spec's, and drives a Pixel 7 context for the field app.
 
 import { test, expect, devices } from '@playwright/test';
 import { addAccount } from './helpers/accounts.js';
@@ -55,6 +62,9 @@ async function tabTo(page, locator, { max = 150, back = false } = {}) {
 // ---------------------------------------------------------------------------------
 // 1. Every public page
 
+// The list of public pages is found once (by following links, helpers/site-pages.js) and
+// shared by the desktop and phone walks. Pages that differ only by a query value (each
+// project's "Help with this project" form) are walked once.
 let found = null;
 async function publicPages(request) {
   if (found) return found;
@@ -84,6 +94,10 @@ async function publicPages(request) {
   return found;
 }
 
+// The walk itself. Problems are collected per page and returned together, so one run
+// lists every page that fails instead of stopping at the first. tabThrough (helpers/
+// axe.js) presses Tab until focus comes back round, checking each stop's focus ring and
+// whether the sticky bar covers it.
 async function walkEveryPage(page, request) {
   test.setTimeout(10 * 60_000);
   const paths = await publicPages(request);
@@ -159,6 +173,9 @@ test.describe('public controls with the keyboard', () => {
     }
   });
 
+  // Sending the empty form shows the error summary with focus on it (so a screen reader
+  // reads it at once); each link in it moves focus to its field, which is marked invalid
+  // and tied to its message with aria-describedby (WCAG 3.3.1, 1.3.1).
   test('the inquiry form: its error summary takes focus and each error leads to its field (item 6)', async ({ page }) => {
     await page.goto('/contact');
     await expect(page.locator('html.js')).toHaveCount(1);
@@ -187,6 +204,9 @@ test.describe('public controls with the keyboard', () => {
 test.describe('the four §21.4 admin tasks and a field post, with the keyboard alone', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
+  // One story in steps, each reaching its controls with Tab only. The test name keeps its
+  // original wording; the last step is now the contacts list's Select more (see the
+  // header).
   test('set up the check-in line, post from the phone, approve it, publish an update, export the CRM', async ({ page, browser, baseURL }) => {
     test.setTimeout(4 * 60_000);
     await signIn(page, 'admin');
@@ -202,6 +222,8 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
       await page.goto(`/admin/projects/${projectId}`);
       const every = page.locator('#ckEvery-1');
       await tabTo(page, every, { max: 300 });
+      // Typing on a focused <select> picks the option whose text starts with what is typed
+      // ("Every 2 weeks"), the keyboard way to choose without opening the list.
       await page.keyboard.type('every 2');
       await expect(every).toHaveValue('two_weeks');
       await tabTo(page, page.locator('.proj-savebar button[type="submit"]'), { max: 300 });
@@ -287,6 +309,8 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
         await expect(dialog).toBeHidden();
         await expect(page.locator('[data-editor-unpublished]')).toHaveText('Up to date');
       };
+      // The words are put back afterwards, so the public Accessibility page is as seeded for
+      // the specs that run later.
       const before = 'Draft for SRCA review';
       await publish('Draft for SRCA review (keyboard check)');
       const visitor = await browser.newContext({ baseURL });
