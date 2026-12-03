@@ -4,6 +4,15 @@
 // spoken yes (refused while the address asked to stop, unless staff confirm they asked
 // again), Stop news, Record an unsubscribe request (an `all` stop from an "unsubscribe"
 // reply, source mailto, which the next news send respects), and Stop on a follow.
+//
+// How it sets up: createTestApp({ files: ['seed-demo.sql'] }) builds this file's own
+// database with the example build. before() makes a real (non-example) project with the
+// shared email-mail fixtures, and signs in an admin and a viewer through the real
+// sign-in and MFA pages (signIn()), so their sessions and CSRF tokens are real. Each
+// test makes its own contact with makePerson(), so no test sees another's stops.
+// Why it matters: news emails need consent, and a request to stop must always win. A
+// stop recorded here is what every later send checks (email_suppressions), so a
+// mistake would email someone who asked SRCA not to.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,9 +42,14 @@ before(async () => {
   ({ csrfToken: viewerCsrf } = await signIn(viewerAgent, viewer));
 });
 
+// Shortcuts: the contact's email-choices panel, a POST to its news actions (as staff by
+// default), the stops stored for an address (by its hash, the table never holds the
+// address itself), and the flash message shown after an action.
 const prefsPage = async (recordId) => (await staff.get(`/admin/inquiries/contacts/${recordId}/email-prefs`).expect(200)).text;
 const post = (recordId, form, who = staff, token = csrf) => who.post(`/admin/inquiries/contacts/${recordId}/news`).type('form').send({ _csrf: token, back: 'page', ...form });
 const stopsOf = async (address) => (await db('email_suppressions').where({ email_hash: links.emailHash(address) }).orderBy('id').select('category', 'source')).map((r) => `${r.category}/${r.source}`);
+// Whether a news email to this address would go out now: sends one in log mode and
+// returns its status ('suppressed' when a stop applies).
 const newsStatus = async (address) => {
   email.setEmailTransportForTests({ mode: 'log' });
   const r = await email.sendEmail({ to: address, templateKey: 'quarterly_report', data: { name: 'x', subject: 's', report: 'r', website_link: 'https://solomonriseandcare.org' } });
@@ -48,6 +62,7 @@ const flashOf = async (recordId) => {
   return m ? [m[1], m[2]] : null;
 };
 
+// What the contact panel shows about news consent and stops.
 describe('what the panel shows', () => {
   test('an existing opt-in reads “Yes (ticked the box on …)” (the backfill); none reads “No”', async () => {
     const yes = await makePerson(db, { optIn: true });
@@ -79,6 +94,8 @@ describe('what the panel shows', () => {
   });
 });
 
+// A spoken yes recorded by staff, with who and when. It can't override an earlier stop
+// unless staff confirm the person asked for news again.
 describe('Record a spoken yes', () => {
   test('sets the opt-in with source staff, who and when, and is audited without an address', async () => {
     const p = await makePerson(db);
@@ -121,6 +138,9 @@ describe('Record a spoken yes', () => {
   });
 });
 
+// Stop news and an unsubscribe request recorded from a reply: both are stops every
+// later news send respects, while automatic emails (replies to their own inquiries)
+// still go.
 describe('Stop news and Record an unsubscribe request', () => {
   test('Stop news writes a news stop (source staff) and clears the opt-in; automatic emails still go', async () => {
     const p = await makePerson(db, { optIn: true });
@@ -146,6 +166,7 @@ describe('Stop news and Record an unsubscribe request', () => {
   });
 });
 
+// A follow of a project's updates, listed with its own Stop.
 describe('follows', () => {
   test('“Follows {project} since {date}” with Stop', async () => {
     const p = await makePerson(db);

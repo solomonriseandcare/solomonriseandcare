@@ -2,6 +2,16 @@
 // (src/services/project-state.js, D7/D8), the map-pin seams for Recently deleted
 // (removeProjectPin / restoreProjectPin in src/services/pins.js, R18) and project
 // follows (src/services/project-follow.js, call 9 / R12).
+//
+// How it sets up: createTestApp({ files: ['seed-demo.sql'] }) builds this file's own
+// database with the example build, so there are published example projects with pins
+// to work on (books-by-canoe and others, by slug). The services are called directly.
+// setSetting() writes a switch straight into the settings table, which the SQL
+// functions srca_show_example_data() and srca_show_example_projects() read on every
+// query, so no cache needs clearing. Tests that change a project put it back.
+// Why it matters: these small shared rules ("is this project live?", "may the public
+// see this example?") are used by every public page, total, email and the field app.
+// Testing them once here means every caller gets the same answer.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,11 +22,14 @@ const { LIVE_PROJECT_SQL, liveProjectSql, isLiveProject, exampleProjectVisible, 
 const { removeProjectPin, restoreProjectPin } = await import('../../src/services/pins.js');
 const follow = await import('../../src/services/project-follow.js');
 
+// Write a settings row directly (insert or update).
 async function setSetting(key, value) {
   await db.raw(`insert into settings (key, value) values (?, ?::jsonb) on conflict (key) do update set value = excluded.value`, [key, JSON.stringify(value)]);
 }
 const projectIdBySlug = async (slug) => (await db('projects').where({ slug }).first('id')).id;
 
+// D8: a project is live when it is neither a draft nor deleted. The SQL fragment takes
+// only a plain table alias, so it can never carry injected SQL.
 describe('the live rule (D8)', () => {
   test('the SQL fragment and the row check', () => {
     assert.equal(LIVE_PROJECT_SQL, '(not p.is_draft and p.deleted_at is null)');
@@ -42,6 +55,8 @@ describe('the live rule (D8)', () => {
   });
 });
 
+// D7: an example project is public while either switch (example data, or example
+// projects) is on, and never when both are off.
 describe('the public example rule (D7)', () => {
   test('example projects show when either switch is on, never when both are off', async () => {
     assert.equal(exampleProjectVisibleSql('p.is_example'), '(srca_show_example_data() or srca_show_example_projects() or not p.is_example)');
@@ -60,6 +75,9 @@ describe('the public example rule (D7)', () => {
   });
 });
 
+// R18: deleting a project soft-deletes its map pin, and restoring it brings the pin
+// back at the end of the tour, without touching another live pin the project has since
+// gained.
 describe('map pin seams (R18)', () => {
   test('removeProjectPin soft-deletes the live pin and returns its id; none left gives null', async () => {
     const pid = await projectIdBySlug('books-by-canoe');
@@ -96,6 +114,9 @@ describe('map pin seams (R18)', () => {
   });
 });
 
+// Following a project's updates: only live, real projects; one follow per contact and
+// project; a stop keeps the row, and a new follow starts from now with no backlog of old
+// updates.
 describe('project follows (call 9, R12)', () => {
   let realId;
   let exampleId;
