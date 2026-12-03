@@ -5,6 +5,11 @@
 // collect real views; those, a draft's and a deleted project's must not be listed (or
 // linked) on Data. Their views still count in the period's total.
 
+// Set-up: one database (plain seed); a viewer session (View only staff read Data). The
+// before() hook makes four projects (live, deleted, draft, example) and gives each a
+// different number of page views two days ago in page_view_counts (daily counts per
+// path, never per visitor), with the hidden ones viewed most, so a leak would put them
+// at the top of the list. The settings are set as in production for the whole file.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -71,6 +76,8 @@ before(async () => {
 
 const hidden = () => [p.deleted, p.draft, p.example];
 
+// Lists name only projects the reader may be pointed to; the total is still the honest
+// number of views the site received.
 describe('Most-viewed projects and the pages list (D7, D8)', () => {
   test('a viewer’s Data page lists the live project only: no draft, deleted or example project, no link to them', async () => {
     const res = await request.get('/admin/data?range=30d').set('Cookie', viewer).expect(200);

@@ -3,6 +3,11 @@
 // functions, so no database: moved here from settings-screen.test.js, whose other tests
 // went with the old Settings and Website screens (LC-22).
 
+// The accent is the one colour the owner may choose (buttons and highlights). The rule:
+// it must stay visible on the white page (3:1, WCAG 1.4.11 for UI parts), and either
+// Ink or white words on it must reach 4.5:1; the module picks whichever does. The same
+// file runs in the browser (live feedback while typing) and on the server (the final
+// say at publish), so the two can never disagree.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
