@@ -196,3 +196,34 @@ describe('a consent stamped in the future by the phone clock (§17)', () => {
     );
   });
 });
+
+describe('Contact us email gap (§94)', () => {
+  before(async () => {
+    await db('settings').insert({ key: 'notification_email', value: JSON.stringify('team@example.org') }).onConflict('key').merge();
+    clearSettingsCache();
+  });
+
+  function sendHelp(cookie, message) {
+    const meta = { id: randomUUID(), message, deviceCreatedAt: new Date().toISOString(), appVersion: '2.0.0' };
+    return request.post('/api/field/help').set('Cookie', cookie).set('X-SRCA-Client', 'field').field('meta', JSON.stringify(meta)).then((res) => ({ res, id: meta.id }));
+  }
+  const staffMailsFor = async (id) =>
+    Number((await db('email_log').where({ related_type: 'field_help', related_id: id, template_key: 'field_help_notification' }).count('* as n').first()).n);
+
+  test("a staff reply to the worker does not hold back the email about the worker's next message", async () => {
+    const sender = await signedInCookie(['field']);
+    const a = await sendHelp(sender.cookie, 'My photos are stuck on the phone.');
+    assert.equal(a.res.status, 201);
+    assert.ok((await staffMailsFor(a.id)) >= 1, 'the first message is emailed to staff');
+    // Staff were emailed about A longer ago than the gap.
+    await db('email_log').where({ related_type: 'field_help', related_id: a.id, template_key: 'field_help_notification' }).update({ created_at: db.raw("now() - interval '16 minutes'") });
+
+    // An admin replies now (an email TO the worker, logged under the same message).
+    await fieldHelp.replyToHelpMessage(a.id, 'Try turning sync off and on again.', { user: admin });
+    assert.equal(Number((await db('email_log').where({ related_type: 'field_help', related_id: a.id, template_key: 'field_help_reply' }).count('* as n').first()).n), 1);
+
+    const b = await sendHelp(sender.cookie, 'Still not working.');
+    assert.equal(b.res.status, 201);
+    assert.ok((await staffMailsFor(b.id)) >= 1, 'staff are emailed about the follow-up');
+  });
+});

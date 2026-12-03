@@ -26,7 +26,7 @@ import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { LIMITS, insertMedia, sha256Hex, validateUpload } from './media.js';
 import { assertHelpQuota, logQuota, overUploadQuota, reserveUpload } from './field-quota.js';
-import { notifyStaff } from './notify.js';
+import { NOTIFY_TEMPLATES, notifyStaff } from './notify.js';
 import { adminLinks } from '../admin/nav.js';
 
 /** Same characters and length as users.phone (users_phone_check). */
@@ -195,16 +195,17 @@ export const HELP_EMAIL_GAP_MINUTES = 15;
 
 /**
  * True when staff were emailed about another message from this sender inside the gap.
- * email_log.related_id is text, so the join casts the message id. Any logged email
- * with related type field_help counts, a failed one included, and so does a staff
- * reply TO the sender (services/field-help.js logs field_help_reply under the same
- * related type and id): the template is not checked, so a follow-up sent within 15
- * minutes of a staff reply is not emailed to staff.
+ * email_log.related_id is text, so the join casts the message id. Only the staff
+ * notification counts (template field_help_notification), a failed one included. A
+ * staff reply TO the sender is logged under the same related type and id
+ * (services/field-help.js, template field_help_reply) and must not count: the
+ * worker's answer to it is news staff should hear about.
  */
 async function emailedAboutSenderRecently(id, userId) {
   const row = await db('email_log as e')
     .joinRaw('join field_help_messages as m on m.id::text = e.related_id')
     .where('e.related_type', 'field_help')
+    .where('e.template_key', NOTIFY_TEMPLATES.field_help)
     .where('m.user_id', userId)
     .whereNot('m.id', id)
     .where('e.created_at', '>', db.raw(`now() - make_interval(mins => ?)`, [HELP_EMAIL_GAP_MINUTES]))
