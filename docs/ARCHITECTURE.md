@@ -170,7 +170,14 @@ entries-to-review email, report reminders, the daily AWS cost copy) run inside t
 app process. Since the admin and field app redesign (DECISIONS §64 to §91) the app also
 calls the AWS Cost Explorer API once a day (read-only, for the admin's Spending & traffic
 page), and staff and field app pages load satellite map tiles from Esri in the browser
-(never on the public pages). The README's "Architecture" section has the longer description.
+(never on the public pages). Since the final polish (DECISIONS §124, §128) the app also
+calls the **Claude API** (Anthropic) when an admin asks for an AI draft of the quarterly
+report, from the server with the key in Secrets Manager and only the public facts of the
+quarter, and fetches Solomon Islands holidays from Nager.Date (production only); jobs send
+project update emails each evening and resume a quarterly report's sending. No new
+browser origin: the share buttons are plain links, and the content security policy is
+unchanged. The README's "How the pieces fit" and "Outside services" sections have the
+longer description.
 
 ## Not built
 

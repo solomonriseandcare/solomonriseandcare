@@ -12,6 +12,7 @@
 // Emails, which Inquiries → Automatic emails edits.
 
 import db from '../db.js';
+import { LIVE_PROJECT_SQL } from './project-state.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
 import { declarationFor, isDeclared, listNeedsContent } from './cms.js';
 
@@ -76,7 +77,8 @@ function registryPageOf(key, storedPage) {
 async function recordPaths() {
   const [pillars, project, business] = await Promise.all([
     db('pillars').orderBy(['sort_order', 'id']).select('name', 'page_slug'),
-    db('projects').where({ is_published: true }).orderBy('id').first('slug'),
+    // D8: a draft or a deleted project's page is not the one to preview.
+    db('projects as p').where({ 'p.is_published': true }).whereRaw(LIVE_PROJECT_SQL).orderBy('p.id').first('p.slug'),
     db('business_profiles').where({ is_published: true }).orderBy('id').first('slug'),
   ]);
   return {

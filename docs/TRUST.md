@@ -56,9 +56,10 @@ including what has not yet been tested on AWS.
 - **Deploys without downtime:** rolling deployments start a new instance before an old
   one is taken out, and instances finish requests in progress before stopping.
   Evidence: `docs/DECISIONS.md` §42, `server.js`.
-- **Backups:** RDS automated daily backups kept for 7 days. The restore test is
-  written step by step but **has not yet been run on AWS**; its result goes in
-  `docs/RUNBOOK.md` "The restore test". Evidence: `infra/README.md` steps (b) and (n).
+- **Backups:** RDS automated daily backups kept for 7 days. The restore test **ran on
+  2026-12-01**: a point-in-time restore to a new private instance in about 14 minutes,
+  and all 11 smoke checks passed against it (`docs/RUNBOOK.md`, "The restore test").
+  Evidence: `infra/README.md` steps (b) and (n).
 - **Field work survives bad connections:** posts and photos are saved on the phone and
   sent when a connection returns, exactly once, even when a connection drops mid-photo.
   Evidence: `tests/e2e/offline.spec.js`, `tests/api/field-reports.test.js`,

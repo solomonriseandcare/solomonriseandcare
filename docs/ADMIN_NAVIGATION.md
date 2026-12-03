@@ -9,11 +9,18 @@ with the screen that replaced them, so bookmarks and links in old emails keep wo
 This file replaces the maps of DECISIONS §59 (sidebar sections), §60 (top bar and
 contextual menus) and §62 ("where everything went" after the decluttering). It maps
 every sidebar item, every screen inside each area, and every old address to where it is
-now.
+now. **Updated for the final polish** (2026-12-02, DECISIONS §101 to §138): the Website
+editor role sees only Website (§113), new tabs (Quarterly reports, Drafts, Recently
+deleted, Reports & documents), Select more on five lists, and the University board's
+Applications page removed (§116). Lines marked `<!-- verify at integration -->` were
+written from the plan while its lanes were building.
 
-Roles: **A** admin, **E** Website editor (the `editor` role), **V** View only (`viewer`).
-Field-only accounts cannot open the admin (unchanged); their 403 page links to the field
-app.
+Roles: **A** admin, **E** Website editor (the `editor` role), **V** View only (`viewer`,
+kept for existing accounts, no longer offered). Field-only accounts cannot open the admin
+(unchanged); their 403 page links to the field app. Since the final polish a Website
+editor's sidebar shows every other item **locked** (not a link, not focusable, a lock
+icon), every other route answers 403, and `GET /admin` sends them to `/admin/website`
+(DECISIONS §113; `tests/api/editor-guards.test.js`).
 
 ## How it is checked
 
@@ -38,49 +45,66 @@ app.
 
 ## The sidebar
 
-In the brief's order. Items 7 to 11 sit below a line. At the bottom: the signed-in
-person (their name opens Settings → Your account), **View the website**, **Open the
-field app** (for people who use it) and **Sign out**. Below 64rem the sidebar is behind a
-**Menu** button.
+In the brief's order. Items 7 to 11 sit below a line. At the bottom: **View the website**
+and **Open the field app** (for people who use it) above the signed-in person (their name
+opens Settings → Your account) and **Sign out** (DECISIONS §121). Below 64rem the sidebar
+is behind a **Menu** button.
 
 | # | Item | Address | Badge | Roles |
 |---|---|---|---|---|
-| 1 | Dashboard | `/admin` | – | A E V |
-| 2 | Inquiries | `/admin/inquiries` | new or late inquiries (A E) | A E V |
-| 3 | Projects | `/admin/projects` | entries to review + field stories waiting for consent (A E) | A E V |
+| 1 | Dashboard | `/admin` | – | A V |
+| 2 | Inquiries | `/admin/inquiries` | new or late inquiries (A) | A V |
+| 3 | Projects | `/admin/projects` | entries to review + field stories waiting for consent (A) | A V |
 | 4 | Website | `/admin/website` | – | A E V |
-| 5 | University board | `/admin/board` | new (submitted) applications (A E) | A E |
+| 5 | University board | `/admin/board/problems` | – (the applications badge went with the Applications page, §116) | A |
 | 6 | Team | `/admin/team` | unanswered field app help (A) | A |
-| 7 | Activity history | `/admin/activity` | – | A E |
-| 8 | Data | `/admin/data` | – | A E V |
+| 7 | Activity history | `/admin/activity` | – | A |
+| 8 | Data | `/admin/data` | – | A V |
 | 9 | Spending & traffic | `/admin/spending` | – | A V |
 | 10 | Settings | `/admin/settings` | – | A E V |
 | 11 | Admin guide | `/admin/guide` | – | A E V |
 
 Viewers see no badges (they can't act on them); the Dashboard's cards show them the
-numbers. Website editors see only the website's changes in Activity history (§84).
+numbers. Website editors see Website, Settings (Your account, Notifications, Display) and
+the Admin guide; the rest is drawn locked (§113). <!-- verify at integration -->
 
 ## Inside each area
 
-**Dashboard** `/admin`: seven cards, each linking to its area: **Inquiries** (the ones
-nobody has answered yet), **Field entries to review**, **University board** (A E), **This
-month's hosting cost** (A V), **Website visits, last 7 days**, **Team** (unanswered field
-app help, A) and **Latest website changes**.
+**Dashboard** `/admin`: cards, each linking to its area: **Inquiries** (the ones nobody
+has answered yet), **Key figures**, **Field entries to review**, **Check-ins overdue** (A,
+since the final polish), **This month's hosting cost** (A V), **Website visits, last 7
+days**, **Team** (unanswered field app help, A) and **Latest website changes**. The
+University board card went with the Applications page (§116).
 
-**Inquiries** (tabs Messages, Contacts, Automatic emails):
+**Inquiries** (tabs Messages, Contacts, Automatic emails, Quarterly reports):
 
-- Messages `/admin/inquiries` (`?show=new|replied|spam`, `&kind=`), one message
-  `/admin/inquiries/messages/:id` (reply, status, answered another way, spam).
-- Contacts `/admin/inquiries/contacts` (search; tick two → merge), new contact
-  `/admin/inquiries/contacts/new`, one contact `/admin/inquiries/contacts/:id`, merge
-  `/admin/inquiries/contacts/merge`, delete (A, fresh sign-in code)
-  `/admin/inquiries/contacts/:id/delete`.
-- Automatic emails `/admin/inquiries/emails` (reply settings, signature), one email's
-  wording `/admin/inquiries/emails/:template`.
+- Messages `/admin/inquiries` (Donor type `?kind=`, Message type
+  `&show=new|replied|spam|archived`; `&select=1` shows Select more without JavaScript),
+  one message `/admin/inquiries/messages/:id` (reply, status, answered another way, Move
+  to, Archive), Select more `POST /admin/inquiries/bulk` and its confirmation page
+  `/admin/inquiries/bulk/confirm` (Delete: A, fresh sign-in code). <!-- verify at integration -->
+- Contacts `/admin/inquiries/contacts` (search, Show archived, Select more), new contact
+  `/admin/inquiries/contacts/new`, one contact `/admin/inquiries/contacts/:id` (with news
+  consent and follows), delete (A, fresh sign-in code)
+  `/admin/inquiries/contacts/:id/delete`, Select more `POST /admin/inquiries/contacts/bulk`
+  and `/admin/inquiries/contacts/bulk/confirm`. Merge and its address are gone (§108).
+  <!-- verify at integration -->
+- Automatic emails `/admin/inquiries/emails` (the list and the signature; the reply
+  settings moved to Settings → Organization, §109), one email's wording on its own screen
+  `/admin/inquiries/emails/:template`.
+- Quarterly reports (A, `news.manage`) `/admin/inquiries/reports`, one report
+  `/admin/inquiries/reports/:id` (§124). <!-- verify at integration -->
 
-**Projects** (tabs All projects, To review, Stories, Tags & indicators):
+**Projects** (tabs All projects, Drafts, To review, Stories, Tags & indicators, Recently
+deleted):
 
-- All projects `/admin/projects`, New project `/admin/projects/new`.
+- All projects `/admin/projects` (a filter All / On the website / Hidden from the website;
+  Select more `POST /admin/projects/bulk`, its confirmation page
+  `/admin/projects/bulk/confirm`), New project `/admin/projects/new` (Add project or Save
+  as draft). <!-- verify at integration -->
+- Drafts `/admin/projects/drafts` (`projects.edit`); Recently deleted
+  `/admin/projects/deleted` (A, `projects.delete`; Restore, Delete for good with a fresh
+  sign-in code, Select more) (§104, §105). <!-- verify at integration -->
 - A project `/admin/projects/:id`, its sections `#basics`, `#location`, `#team`,
   `#indicators`, `#progress`, `#checkins`, `#website`, `#entries`, `#stories`; one Save.
 - To review `/admin/projects/review` (`?status=waiting|sent_back|approved&project=`, a
@@ -95,32 +119,44 @@ app help, A) and **Latest website changes**.
 - Kept: a consent record `/admin/consent/:id` and its withdrawal
   `/admin/consent/:id/withdraw`; a business profile `/admin/projects/:id/business`.
 
-**Website** (one screen) `/admin/website`, a page `?page=<view>`: `projects` (Projects on
-the website), `home`, `about`, `impact`, `our-work-<slug>`, `accountability`,
+**Website** (tabs Pages, Reports & documents). Pages `/admin/website`, a page
+`?page=<view>`: `projects` (Projects on the website, with the example projects switch for
+admins), `home`, `about`, `impact`, `our-work-<slug>`, `accountability`, `reports`,
 `get-involved`, `donate`, `contact`, `universities`, `privacy`, `accessibility`,
 `header-footer`, and under Other words `project-page`, `business-page`, `errors`,
 `sign-in`; one part `?block=<key>`. Projects on the website saves with `POST
-/admin/website/projects`.
+/admin/website/projects`; the three impact numbers with `POST /admin/website/key-figures`
+(A); the Share kit and its flyers under `/admin/website/share-kit`. Reports & documents
+`/admin/website/documents` (new `/admin/website/documents/new`, edit
+`/admin/website/documents/:id/edit`; a bare `/admin/website/documents/:id` answers 303 to
+the list's `#doc-:id`) (§119, §122, §132, §138). <!-- verify at integration -->
 
-**University board** (tabs Applications, Open problems): `/admin/board`
-(`?stage=new|scoring|funded|declined|finished`, the panel `&app=:id`), the full page
-(kept) `/admin/board/applications/:id`, Open problems `/admin/board/problems`.
+**University board** (A; no tabs since the final polish): Open problems
+`/admin/board/problems` (`?show=archived` for the Archived view; Select more `POST
+/admin/board/problems/bulk`), one problem `/admin/board/problems/:id` (its details
+`#details` and its applications), an application's page (kept)
+`/admin/board/applications/:id`. `/admin/board` answers 301 to Open problems (below;
+§116). <!-- verify at integration -->
 
 **Team** (tabs People, Field app help): People `/admin/team` (a person `?person=:id`,
-Invite someone `#invite`), Field app help `/admin/team/help` (a message `?message=:id`);
-the person actions (sign out all devices, reset sign-in codes, new invite, deactivate)
-keep their addresses under `/admin/team/:id/…`.
+opened in a dialog; Invite someone `#invite`), Field app help `/admin/team/help` (a message
+`?message=:id`, opened full screen; its panel `/admin/team/help/:id/panel`, reply draft
+`POST /admin/team/help/:id/draft`); the person actions (sign out all devices, reset
+sign-in codes, new invite, deactivate, and Unlock now since the final polish) keep their
+addresses under `/admin/team/:id/…` (§114, §115, §127). <!-- verify at integration -->
 
 **Activity history** `/admin/activity` (`?group=website|projects|inquiries|team`, an
 item `&entry=:id`), one entry (kept) `/admin/activity/:id`, Undo `POST
 /admin/activity/:id/undo`.
 
-**Data** (tabs Insights, Tables): Insights `/admin/data` (`?range=30d|3m|year|all`),
+**Data** (tabs Insights, Tables): Insights `/admin/data` (`?range=30d|3m|year|all`, or
+`?range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD`; the Indicators section `#indicators`, §118),
 downloads `/admin/data#downloads` and `/admin/data/download/:kind` (A, fresh sign-in
 code), Tables `/admin/data/tables` (A); every table's own address (kept)
 `/admin/data/:table…`.
 
-**Spending & traffic** `/admin/spending`; Check now `POST /admin/spending/check` (A).
+**Spending & traffic** `/admin/spending`; Check now `POST /admin/spending/check` (A); the
+hosting-cost CSV is one of Data's downloads (§120).
 
 **Settings** (tabs Your account, Notifications, Display, Organization): Your account
 `/admin/settings` (password `/admin/settings/account/password`, sign-in code app
@@ -129,7 +165,8 @@ code), Tables `/admin/data/tables` (A); every table's own address (kept)
 `/admin/settings/account/sign-out-everywhere`, a confirmation whose button posts to
 `/logout` with `everywhere=1`), Notifications
 `/admin/settings/notifications`, Display `/admin/settings/display`, Organization (A)
-`/admin/settings/organization`.
+`/admin/settings/organization` (the team inbox, the reply settings and the Send news, Send
+project updates and AI drafting switches since the final polish, §109).
 
 **Admin guide** `/admin/guide`; each screen's **Help with this screen** opens its topic
 (`/admin/guide#<id>`).
@@ -191,8 +228,9 @@ as `&project=` on To review.
 | `/admin/website/review` | `/admin/website` | Website → Changes to approve (keeps `?page=`) |
 | `/admin/website/navigation` | `/admin/website?page=header-footer` | Website → Navigation & footer |
 | `/admin/website/brand` | `/admin/website?page=header-footer` | Website → Brand |
-| `/admin/website/documents{/*rest}` | `/admin/website?page=accountability` | Website → Documents |
+| `/admin/website/documents{/*rest}` | `/admin/website?page=accountability` | Website → Documents (until the final polish: the address is now the Reports & documents screen, §138) |
 | `/admin/media{/*rest}` | `/admin/website` | Photos & files |
+| `/admin/board` | `/admin/board/problems` | University board → Applications (removed in the final polish, §116); `?problem=ID` goes to that problem, `?app=ID` to `/admin/board/applications/ID` |
 | `/admin/team/invite` | `/admin/team#invite` | Team → Invite someone |
 | `/admin/account` | `/admin/settings` | Your account (user menu) |
 | `/admin/account/recovery-codes` | `/admin/settings/account/recovery-codes` | Recovery codes |
@@ -226,7 +264,7 @@ What the removed screens did, and where that work is done now.
 | Needs review → Also needs attention: sections that need SRCA content | The Website editor's **Needs SRCA content** marks on each page |
 | CRM records → Replies panel: replies overdue, not answered yet | Inquiries → Messages, **Late** and **New** |
 | CRM records → Replies panel: how fast we answer (the IS 403 key metric) | The Dashboard's **Key figures** (the median over the last 30 days and the share within 5 working days); Data → **How fast the team replies** shows the average for any period |
-| CRM records list, record page, owner, contacts, partner listing | Inquiries → Contacts (several emails and phones, Make main, merge); owners retired; partners are a list on About (Website) |
+| CRM records list, record page, owner, contacts, partner listing | Inquiries → Contacts (several emails and phones, Make main; merge removed in the final polish, §108); owners retired; partners are a list on About (Website) |
 | CRM CSV exports | Data → **Download a spreadsheet** |
 | The 08:00 daily digest | The **weekly summary**, Mondays 08:00 staff time (`STAFF_TZ`, Solomon Islands time in production) |
 | People & consent: list, add from a paper form | Consents are recorded on review cards and stories (**+ Record new consent**) |

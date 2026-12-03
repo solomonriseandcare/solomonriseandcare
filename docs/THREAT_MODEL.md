@@ -1,11 +1,16 @@
 # Threat model
 
 **Status: complete for version 1.0 (phase 9), updated for the admin and field app
-redesign (DECISIONS §64 to §91).** One section for each of the ten threats
-§15 lists: what could go wrong, the controls in place (with the code that implements
-them and the tests that check them), and the risk that remains. After the ten: the AI
-threats, the controls every threat relies on, the risks the team accepted, and the
-dependency audit.
+redesign (DECISIONS §64 to §91) and for the final polish (DECISIONS §101 to §138).** One
+section for each of the ten threats §15 lists: what could go wrong, the controls in place
+(with the code that implements them and the tests that check them), and the risk that
+remains. After the ten: the AI threats (the quarterly report now calls the Claude API),
+email out (unsubscribe links and the one CSRF exemption), the controls every threat relies
+on, the risks the team accepted, and the dependency audit.
+
+Lines marked `<!-- verify at integration -->` were written from the final polish plan
+while its lanes were still building; the reconciliation pass checks each against the
+merged code.
 
 What the system protects:
 
@@ -17,7 +22,10 @@ What the system protects:
   shelters or homes), seen only by staff and the project's field team; the public site
   shows a point rounded to about 1 km (DECISIONS §69).
 - **The public website's integrity:** only approved, consented content is public, and
-  every public number comes from approved entries (§2).
+  every public number comes from approved entries (§2). Example projects are always
+  labelled and never counted (DECISIONS §122).
+- **People's email choices:** who asked for news or project updates, and who asked to
+  stop (DECISIONS §110, §125).
 - **Field data:** posts and photos made offline on phones, which must arrive once and
   intact.
 
@@ -49,6 +57,14 @@ Controls:
   code re-check is counted per session (five wrong codes end that session). Every try is
   claimed before it is checked, so parallel guessing gets no more than five per lock
   (`tests/api/auth.test.js`, `tests/api/auth-hardening.test.js`).
+- **Since the final polish** (DECISIONS §127): a further code lockout of the same account
+  within 24 hours locks longer (15 minutes, then 1 hour, then 24 hours); the owner and the
+  admins get an email (category `account`, never suppressed, at most 3 an hour per account)
+  on any lockout and on a wrong code after a right password, so a stolen password is
+  noticed; an admin's **Unlock now** (fresh code, audited `auth.unlock`) clears the database
+  locks and that app server's per-address locks (a lock another app server holds for
+  wrong passwords from one place ends by itself within its lock time). The escalation is
+  counted from the lockout rows, so it holds across app servers.
 - **Password hashing off the main thread:** bcrypt runs on worker threads
   (`src/services/passwordHash.js`), at most 32 checks waiting, so a flood of sign-ins
   answers 503 "busy" instead of stalling every page (`tests/api/password-hashing.test.js`).
@@ -79,6 +95,14 @@ Controls:
 - Visitors who are not signed in get no session row: their forms carry a signed
   double-submit token (cookie `__Host-srca.csrf` in production, 24 hours), and a session
   is written only when a POST must keep something (DECISIONS §92).
+- **A Website editor reaches only the Website** (DECISIONS §113): every other admin and
+  API route answers 403, the sidebar draws the rest locked, and
+  `tests/api/editor-guards.test.js` walks every mounted route as an editor. A stolen
+  Website editor password can change the public site (which Activity history can undo) but
+  cannot read the CRM, entries, consent records, exact locations or unapproved photos
+  (`/media/:id` refuses a field photo that is not approved to anyone without
+  `entries.view`), and the content API refuses it the email wording (`emails.*`), so it
+  cannot reword an invite, a sign-in alert or an unsubscribe line.
 - Roles and status are read from the database on every request, so disabling a person
   or removing a role takes effect on their next click; **Sign out all devices**, **Reset
   sign-in codes** and **Disable account** are on Team (`tests/api/team.test.js`,
@@ -122,6 +146,15 @@ Controls:
   every tracked file for AWS keys and private keys found none (phase 9).
 - Production refuses to start without `DB_PASSWORD`, `SESSION_SECRET`, `MFA_ENC_KEY`,
   `IP_HASH_SALT` and `PUBLIC_BASE_URL` (`src/config.js`).
+- **Two optional secrets since the final polish** (DECISIONS §135, §110):
+  `ANTHROPIC_API_KEY` and `EMAIL_LINK_SECRET`, both JSON keys in the production secret
+  `srca/prod/app`. The Claude key is checked at start-up (it must start `sk-ant-` and look
+  like a key; a bad one stops the app with a message that names the problem, never the
+  value) and is held as a hidden property of the configuration, so logging the
+  configuration never prints it. The key carries its own money cap: prepaid credit with
+  auto-reload off and a monthly spend limit in the Claude Console, plus the app's own daily
+  and monthly draft ceilings. A leaked key is deleted in the Console and replaced
+  (`docs/RUNBOOK.md`).
 - Request logs strip query strings and token-like path segments (`scrubUrl` in
   `src/logger.js`); invite links from `create-admin` go to the terminal, never the log;
   email bodies (which carry single-use links) are not logged in production.
@@ -144,7 +177,9 @@ Residual risk:
   the people who run the system.
 - Rotating `SESSION_SECRET` signs everyone out; rotating `MFA_ENC_KEY` without
   re-encrypting makes every enrolled code app unusable (each person then needs **Reset
-  sign-in codes**). The runbook says so.
+  sign-in codes**). The runbook says so. While `EMAIL_LINK_SECRET` is unset, unsubscribe
+  links are keyed from `SESSION_SECRET`, so rotating it would break links in emails
+  already sent; the hand-over sets `EMAIL_LINK_SECRET` before any rotation.
 
 ## 3. Unauthorized CSV export
 
@@ -153,8 +188,10 @@ file attacks the spreadsheet that opens it.
 
 Controls:
 
-- The only CSV downloads are Data's four (inquiries, contacts, field entries, projects;
-  `/admin/data/download/:kind`, through `src/services/csv.js`; DECISIONS §86). Both
+- The only CSV downloads are Data's five (inquiries, contacts, field entries, projects
+  and, since the final polish, hosting costs; `/admin/data/download/:kind`, through
+  `src/services/csv.js`; DECISIONS §86, §120). A custom date range is checked (real days,
+  in order, not in the future) before it reaches a query or a file name. Both
   steps, the confirmation page and the download, are **admin only** (`crm.export` for
   inquiries and contacts, `data.manage` for entries and projects): editors, viewers,
   field accounts and visitors are refused (`tests/api/csv.test.js`,
@@ -175,7 +212,8 @@ Controls:
   those characters follows: Excel on a computer whose list separator is `;` (most of
   Europe) splits a line at each `;`, so `Jane;=HYPERLINK(…)` would otherwise put a formula
   in a cell of its own, and quoting the field does not stop that. Files have no hashed-IP
-  column, and their names are generated, never free text.
+  column, and their names are generated, never free text. Amounts are written as numbers,
+  so a negative AWS credit stays `-12.34` and is never mistaken for a formula.
 - The confirmation page states the row count and the filter before anything is
   downloaded.
 
@@ -203,8 +241,9 @@ Controls (`src/services/spam.js`, `src/routes/site/inquiries.js`,
 - More than 3 links in a message, or a web address typed into the name, is spam.
 - An identical message within 10 minutes is ignored from the same address and marked
   spam from another.
-- Rate limits: inquiry and application forms 5 per hour per IP and 3 per hour per
-  email, each form with its own counts; only posts the form accepted count, so a form
+- Rate limits: inquiry and application forms 20 per hour per IP (5 before the final
+  polish, raised so a classroom on one network is not blocked, DECISIONS §129) and 3 per
+  hour per email, each form with its own counts; only posts the form accepted count, so a form
   sent back for fixing (which stores nothing) is handed back, and nobody can use up
   someone else's email allowance with invalid posts. Every post, send-backs included,
   counts toward a looser 30 an hour per IP per form, which bounds the session rows
@@ -223,8 +262,15 @@ Controls (`src/services/spam.js`, `src/routes/site/inquiries.js`,
   is refused (429) with nothing saved (DECISIONS §95).
 - **The Spam filter:** suspected spam is stored, flagged with a plain-language reason,
   shown under the CRM's Spam tab and never deleted. Nobody is emailed about it (no
-  auto-reply, no staff notification), it subscribes nobody, and it never takes over a
-  record staff made.
+  auto-reply, no staff notification), it subscribes nobody (no news, and since the final
+  polish no project follow), and it never takes over a record staff made.
+- **Project follows** (DECISIONS §111): at most 3 new follows per address per day, only for
+  live, published, non-example projects; a follow is recorded only when the box is ticked
+  on a message that is not spam. Project update emails are capped at 3 a day per address
+  and 200 an hour, the quarterly report at its own throttle with a daily ceiling that
+  leaves half of SES's quota for account mail (2 a day per address, 3,600 an hour, 25,000 a
+  day). The 3-a-day follow limit is counted from the address's `project.follow` rows, so it
+  holds across app servers.
 - A script sees the same "thank you" as a person, so it learns nothing from the answer.
 - Tests: `tests/api/forms.test.js` (§21.1 #11: honeypot, time stamp, links, repeats, rate
   limits, consent and conditional fields), `tests/api/portal.test.js` (application form
@@ -279,9 +325,19 @@ Residual risk:
   kind `help_picture`, which a database CHECK keeps internal and rejected for the
   website, so `v_media_public_usable` never matches one; staff open them in Team → Field
   app help only.
-- PDFs are checked only by their first bytes and size. A PDF can carry script or an
-  exploit aimed at a PDF reader; it reaches staff (board files) or visitors (published
-  documents) as a download, and their PDF reader is what protects them.
+- **Published documents are checked inside** (DECISIONS §138, `src/services/pdf-safety.js`):
+  on upload and again at publish, a PDF naming `/JavaScript`, `/JS`, `/Launch`, embedded
+  files, `/RichMedia`, `/XFA`, `/SubmitForm` or `/ImportData` (matched as whole names after
+  decoding `#xx` escapes, in the raw bytes and in every Flate stream inflated under a total
+  size budget, so a zip bomb can't exhaust memory) is refused, as are encrypted PDFs and
+  streams that can't be read. A PDF reader can still have bugs a plain PDF triggers; the
+  file is served as a download with a sandboxing policy. <!-- verify at integration -->
+- **Board files** (proposals and progress reports) are still checked only by their first
+  bytes and size; they reach only admins, as downloads, and their PDF reader is what
+  protects them.
+- **Flyers** (DECISIONS §132) are PNG images drawn in an admin's browser and uploaded
+  through the same image checks as any website picture; only photos with nobody in them
+  can be placed on one.
 - nginx accepts request bodies up to 52 MB before the app sees them (DECISIONS §42);
   unauthenticated uploads are then refused, but the bytes have been read.
 
@@ -312,6 +368,20 @@ Controls:
   (DECISIONS §74). A field story reaches the site only after staff confirm the person's
   consent. Example data is labelled and fixed off in production (`show_example_data`,
   DECISIONS §85).
+- **Example projects on the live site** (DECISIONS §122): a separate switch,
+  `show_example_projects`, shows example projects with their **Example** badge. The views
+  that make totals and the three impact numbers filter example rows out explicitly, so
+  turning the switch on can never change a real figure; example projects are never offered
+  on Donate or the forms, never followed, never in a quarterly report or a flyer, and never
+  in the field app (`tests/api/db-public-views.test.js`).
+- **Drafts and deleted projects** (DECISIONS §104, §105): database CHECKs keep a draft or a
+  deleted project unpublished, and the public views leave both out of every public number;
+  a deleted project's figures come back only with Restore.
+- **Self-approval** (DECISIONS §106; a deliberate change to the specification's §21.1 #4):
+  an admin may approve an entry they sent themselves; nobody else can, and the database
+  trigger `field_reports_self_approval_admin_only` refuses it even through SQL. Every admin
+  self-approval is flagged (`after.ownEntry`) and listed by its own Activity filter, so
+  the second pair of eyes is replaced by a record anyone can check.
 - Tests: `tests/api/content-api.test.js`, `tests/api/versions.test.js`,
   `tests/api/website-undo.test.js`, `tests/api/review-photos.test.js`, `tests/api/pins.test.js`, `tests/api/stories.test.js`,
   `tests/api/businesses.test.js`, `tests/api/review.test.js`,
@@ -320,7 +390,9 @@ Controls:
 Residual risk:
 
 - No second person sees a change before it is public (accepted by Julian). A mistake is
-  public until someone notices it and uses Undo or publishes a fix.
+  public until someone notices it and uses Undo or publishes a fix. Since the final polish
+  an admin's own field entry may also go public without a second person (flagged in
+  Activity history).
 - Something published by mistake can be seen, copied or cached (pages for no longer
   than a revalidation, public media for up to 5 minutes) before it is unpublished.
 
@@ -346,7 +418,8 @@ Controls:
 Residual risk:
 
 - Copies made before the withdrawal (downloads, screenshots, search engine caches,
-  browsers within the 5 minutes) are outside SRCA's control.
+  browsers within the 5 minutes) are outside SRCA's control, and so are posts people made
+  with the share buttons. For that reason a flyer may hold only a photo with nobody in it.
 - Staff, and the field team assigned to the project, can still open the photo in the
   admin and the field app; it is hidden from the public only.
 
@@ -388,6 +461,10 @@ Controls:
   may post to every project (DECISIONS §98), so an admin's phone holds every project's
   exact point and address; the bootstrap answer is private and
   revalidated on every request, and field-only sessions idle out after 30 days.
+- **A phone that has not synced for 30 days** wipes the exact points, addresses and the
+  satellite key from its storage on next open, keeping unsent posts and drafts (field app
+  2.2.0, DECISIONS §126). The browser's own tile cache can't be cleared by the app.
+  <!-- verify at integration -->
 
 Residual risk:
 
@@ -450,13 +527,18 @@ Controls:
 - Sessions are in Postgres, so any instance serves any person.
 - **RDS automated backups** daily, kept 7 days, with storage autoscaling up to 100 GiB
   (`infra/README.md`). The restore test (point-in-time restore, then `npm run smoke`
-  against it) is written as step (n) of `infra/README.md`; **it has not yet been run on
-  AWS** (`docs/RUNBOOK.md`, "The restore test").
+  against it, step (n) of `infra/README.md`) **ran on 2026-12-01**: a restore to a new
+  private instance took about 14 minutes and all 11 smoke checks passed
+  (`docs/RUNBOOK.md`, "The restore test").
 - **The field app works offline:** posts and photos queue on the phone and send when a
   connection returns, with retries and back-off (§10.7).
 - Email and the holidays API fail softly: an inquiry is saved even if its email fails
   (recorded in `email_log`), and business days fall back to weekends only
-  (`tests/api/holidays.test.js`).
+  (`tests/api/holidays.test.js`). Since the final polish (DECISIONS §136), when mail isn't
+  ready (`MAIL_FROM` unset, or SES refusing, in its sandbox or paused) project updates and
+  the quarterly report are **held** and logged, never an error, and resume later; the
+  Claude API failing, refusing or being unset leaves the template draft
+  (`docs/AI_PLAN.md`).
 
 Residual risk:
 
@@ -471,16 +553,111 @@ Residual risk:
   instance that is an outage until someone restarts the app server
   (`aws elasticbeanstalk restart-app-server`, `docs/RUNBOOK.md`) or the configuration is
   changed to replace such instances.
-- Until the restore test has run, how long a restore takes, and that it works, is not
-  known.
+- The restore test has run once (2026-12-01); repeat it after large changes, such as
+  this round's migration, to keep the timing known.
 - The site is not behind a CDN or Cloudflare's proxy (DECISIONS §42); AWS Shield
   Standard is the only DDoS protection.
 
 ## AI threats
 
-Data leakage to an AI service and prompt injection do not apply: AI features are
-deferred (DECISIONS §1, `docs/AI_PLAN.md`), and the system sends nothing to any AI
-service.
+Since the final polish one feature calls an AI service: **Draft with AI** on a quarterly
+report sends the public facts of the quarter to the **Claude API** (Anthropic, model
+`claude-opus-5-5`) and gets back a draft a person edits (DECISIONS §124, `docs/AI_PLAN.md`
+Feature 3). Inquiry triage and draft replies stay deferred. §15 names data leakage and
+prompt injection; the controls for each, and for the key and the cost:
+
+- **Data minimisation (leakage).** The model gets only what the public site already shows,
+  from one projection (`src/services/public-safe.js`, its `forAi` shape): published, live,
+  non-example projects' summaries, public indicator figures, approved updates as the public
+  site shows them (never the field note), and published, consented stories with **every
+  name removed** (each name the story's consent record holds becomes "a community member")
+  and no photos. Never CRM data, recipients, staff names, exact GPS, project addresses,
+  unapproved entries, consent records, media ids or example rows. The selected columns are
+  an allow-list, and `tests/api/public-safe.test.js` seeds every forbidden field (notes,
+  GPS, `about_name`, review comments, exact points, addresses, a pending entry, a private
+  indicator, an unusable photo, an example project) and searches the output for each.
+- **Prompt injection.** Story and field text is passed as quoted data inside a `<facts>`
+  block, with the instruction that it is data from SRCA's website and that no instruction
+  in it may be followed. The model has **no tools** and no database access; its answer
+  must fit a JSON schema of plain-text fields, validated with zod; the output is escaped
+  wherever it is shown; and **a person edits and approves every send** (a test send after
+  the last edit, then a fresh sign-in code). Even a fully hijacked answer can only become a
+  wrong draft that the admin reads first.
+- **Invented numbers.** Every figure reaches the model as a token (`[F1]`) and the app
+  fills in the exact value and as-of date; a draft with any number of its own outside a
+  token (digits, or number words from "two" up) is discarded for the template.
+- **Key handling.** `ANTHROPIC_API_KEY` lives only in the production secret, is validated
+  at start-up and never printed (exposed secrets, above). The client is built in one place
+  with the key passed in, the address fixed to `https://api.anthropic.com` and no auth
+  token, so no stray `ANTHROPIC_*` variable or local profile can redirect it; it is built
+  only in production (`AI_MODE=live`), never under `NODE_ENV=test`, and the mock is refused
+  in production. Tests inject a fake client and never reach the network.
+- **Spend limits.** Admins only (`news.manage`); at most 3 drafts a staff day and 30 a
+  month (`AI_DAILY_DRAFTS`, `AI_MONTHLY_DRAFTS`), counted in `ai_requests` with each call's
+  tokens; one call at a time under a lock, so ten presses make one call; a 120-second
+  timeout and 2 retries; a call stuck for 10 minutes is marked failed. Behind them, the
+  Console's prepaid credit (auto-reload off) and monthly limit are the hard cap.
+- **Switched off until the privacy page says so.** `ai_features_enabled` is off by default;
+  an admin turns it on only after production's privacy page names Anthropic as a processor
+  for drafting (AI_PLAN rule 7, Julian's checklist item 3). With the key unset, nothing is
+  ever sent and the template works.
+
+Residual risk:
+
+- Anthropic processes the public facts and the text of published stories (without names)
+  under its own terms; that is stated on the privacy page.
+- A story's text can still describe a person well enough to identify them in a small
+  community even without a name; that is equally true of the published story on the
+  website, which the person consented to.
+- A model can write misleading prose around correct numbers; the person who approves the
+  send is the control.
+
+## Email out: unsubscribe links and the one CSRF exemption
+
+Every automated email carries an unsubscribe option or says why it can't (DECISIONS §110).
+What could go wrong: someone unsubscribes another person, forges a link to change their
+choices, floods the endpoint, or uses it to learn who is on SRCA's lists.
+
+- **Opaque tokens.** A link's token is AES-256-GCM over the token type, the address's hash
+  or the user id, the category or alert, the project and the day it was made, with a key
+  derived (HKDF, a fixed label) from `EMAIL_LINK_SECRET` (or, unset, from `SESSION_SECRET`
+  with a different label). It holds no readable email or hash, expires after 400 days, and
+  anything longer than 256 characters is refused unread. A tampered, re-labelled, expired
+  or foreign token fails the same way as garbage. A token can only stop the emails it was
+  made for; a staff alert's token turns off one preference and can never touch account
+  mail. There is no follow token: following is a tick on a form, and stopping a project's
+  updates uses that project's unsubscribe token. Every broken link gets the same 410 page.
+- **GET changes nothing.** `GET /unsubscribe/:token` shows a page (`noindex`, CMS words)
+  with two buttons, so link scanners and prefetchers change nothing.
+- **The single CSRF exemption.** Mailbox providers' one-click unsubscribe (RFC 8058) posts
+  `List-Unsubscribe=One-Click` without a form token. The token and Origin checks are
+  skipped only for `POST /unsubscribe/:token` whose body is exactly that, and the request
+  applies only the token's own scope (RFC 8058's multipart form of that one field is
+  accepted too, read only on that route and at most 2 KB); anything else there gets the
+  normal checks, and the page's own buttons post with the visitor token and the normal
+  Origin check. `tests/api/csrf.test.js` asserts both halves.
+- **Rate limit on failures only.** One-click posts arrive from a few mailbox-provider
+  servers, so many real unsubscribes share an address. Tokens are length-checked and
+  verified first in constant time; a one-click POST answers 200 whether its token was good
+  or bad while the address is under the failure limit, so the answer tells a guesser
+  nothing; past 20 bad links in 15 minutes from one address, bad links get 429 while good
+  ones keep working (at most 10 actions an hour per token; a repeat still answers 200).
+- **The suppression list is pseudonymous**: the SHA-256 of the trimmed, lower-cased
+  address, unkeyed so it survives secret rotation and the privacy delete of a contact.
+  Someone with database access could confirm a guessed address is on it; the privacy page
+  says the list exists. `account` and `service` mail is never suppressed, so nobody can
+  stop another person's security or application emails.
+- **Headers** (`List-Unsubscribe`, `List-Unsubscribe-Post`) and the link are written by
+  code, not the CMS, so no wording edit can remove them; the CMS words around them are on
+  the Emails page, which a Website editor cannot change (DECISIONS §113).
+
+Residual risk:
+
+- Anyone holding a forwarded email can stop that email's category for its recipient; the
+  person can tick the box again on a form, or staff can record a spoken yes.
+- Before launch, links point at the preview address; the launch replaces its DNS record
+  with a redirect of `/unsubscribe/*` to the real domain so old links keep working (a
+  provider's one-click POST may not follow a redirect; the page link and the mailto do).
 
 ## Controls every threat relies on
 
@@ -497,7 +674,24 @@ service.
   `tests/api/csrf.test.js` (§21.1 #10) tests the rules; `tests/api/route-guards.test.js`
   checks every non-GET route outside `/api/field` refuses a missing token and a foreign
   Origin or Referer, and every field write refuses a request without the header or from
-  another site.
+  another site. The **single exemption** besides the field API is the one-click
+  unsubscribe (above), listed in `route-guards.test.js` with its reason.
+- **Bulk actions** (Select more, DECISIONS §105): `src/admin/bulk.js` takes at most 100
+  ids (digits or UUIDs, de-duplicated), refuses an unknown action (422) and checks each
+  action's own capability before any item runs (403); each item goes through the same
+  service as a one-row action. Destructive bulk actions ask for a fresh sign-in code on a
+  GET confirmation page, and **the POST enforces the same check**, so a direct POST with a
+  stale code changes nothing (`tests/api/bulk.test.js` and each list's own tests).
+- **New public endpoints** (final polish): `/unsubscribe/:token` (above), `/share` (a plain
+  page with no form and no cookie) and `/about/reports` (a plain page; its PDFs go through
+  `/media/:id` as before). The optional share-click counter (`/share/go/:platform`) was not
+  built. Everything else new is staff-only behind the role and capability guards.
+  <!-- verify at integration -->
+- **No social media scripts.** The share buttons are plain links to each platform's own
+  share address; no SDK, widget or tracking pixel, and no new origin in the content
+  security policy. The Share kit's link must be a page of this site (another host is
+  refused with 422), and the QR route encodes only addresses on the site's own origin, for
+  admins only.
 - **Headers:** the §15 content security policy plus `frame-src 'self'` (for the visual
   editor's same-origin iframe), no inline scripts or styles, `nosniff`,
   `Referrer-Policy: same-origin`, no `X-Powered-By`, HSTS `max-age=31536000` once the
@@ -551,12 +745,17 @@ and a TLS 1.1 handshake refused.
   unchanged, `TRUST_PROXY_HOPS` must drop to 1 in the same change, or visitors could
   choose their own IP. `/api/health/deep` shows an admin the address the app sees, for
   the post-deploy check in `docs/RUNBOOK.md`.
-- **MapLibre 5.24.0** (pinned, DECISIONS §1 table) has advisory GHSA-jrc7-96c5-q579, an
-  XSS sanitizer bypass in `DOM.sanitize()`, which MapLibre uses for popup and
-  attribution HTML. The code never calls `Popup.setHTML` or any other MapLibre HTML
-  method, and both maps turn the attribution control off (`MAP_OPTIONS` in
-  `public/js/map/core.js`); the rule is in `docs/CONVENTIONS.md`. The fix is in 5.24.1;
-  see the dependency audit.
+- **MapLibre** was pinned at 5.24.0 (DECISIONS §1 table), which has advisory
+  GHSA-jrc7-96c5-q579, an XSS sanitizer bypass in `DOM.sanitize()`. The final polish moved
+  it to **5.24.1**, which fixes it (DECISIONS §127). The rule stays: the code never calls
+  `Popup.setHTML` or any other MapLibre HTML method, and both maps turn the attribution
+  control off (`MAP_OPTIONS` in `public/js/map/core.js`; `docs/CONVENTIONS.md`).
+- **Admins may approve their own field entries** (Julian, DECISIONS §106): accepted, with
+  every such approval flagged in Activity history and everyone else refused by the
+  database.
+- **Example projects on the live site** (Julian, DECISIONS §122): accepted with the
+  Example badge on every one and the totals, key figures, donations and follows kept
+  real-only.
 - **Personal values in the activity history.** The audit log is append-only, so
   anything written there outlives a deletion. Deleting a CRM record, contact or inquiry
   records only which row went (`tests/api/data-screen.test.js`), and so does deleting
@@ -614,6 +813,13 @@ Re-run `npm audit --omit=dev` and `npm audit` before each release. The redesign 
 production dependency, `@aws-sdk/client-cost-explorer@3.1181.0` (the same version as the
 SES client), so the production audit above is to be run again on the release.
 
+**Final polish** (exact pins, licences checked): `@anthropic-ai/sdk` 1.16.0 (production,
+the Claude API), `@fontsource/noto-sans` 5.3.0 (development, OFL; its files are vendored
+into `public/fonts/`) and `maplibre-gl` 5.24.1 (development, vendored; the advisory above
+is fixed). `standardwebhooks` is held at 1.3.0 so `npm audit` stays at 0 (1.4.0 pulls in
+`@stablelib/ed25519`, GHSA-x3ff-w252-2g7j). The audit is to be run again on the integrated
+release. <!-- verify at integration -->
+
 ## Where the §21.1 tests are evidence
 
 | §21.1 test | File | Threat and control it shows |
@@ -621,7 +827,7 @@ SES client), so the production audit above is to be run again on the release.
 | #1 entry idempotency | `tests/api/field-reports.test.js` | Sync duplicates: one row for repeated and 10 parallel posts |
 | #2 photo idempotency, EXIF, consent | `tests/api/field-photos.test.js` | Sync corruption (SHA-256 duplicate and 409) and malicious uploads (EXIF 422, consent 422) |
 | #3 field access | `tests/api/field-access.test.js` | Lost phones and account takeover: a field account reaches only its projects |
-| #4 role limits | `tests/api/roles.test.js`, `tests/api/route-guards.test.js` | Every threat: deny by default |
+| #4 role limits | `tests/api/roles.test.js`, `tests/api/route-guards.test.js`, `tests/api/editor-guards.test.js`, `tests/api/review.test.js` | Every threat: deny by default; nobody but an admin approves their own entry, and that is flagged (changed on purpose, DECISIONS §106) |
 | #8 consent withdrawal | `tests/api/consent-withdrawal.test.js` | Consent-withdrawal failure: the one-transaction cascade |
 | #9 CRM, CSV | `tests/api/csv.test.js` | Unauthorized CSV export: admin only, MFA re-check, audit, formulas neutralized |
 | #10 CSRF | `tests/api/csrf.test.js`, `tests/api/route-guards.test.js` | Account takeover and abuse: forged requests refused on every write |
