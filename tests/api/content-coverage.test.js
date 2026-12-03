@@ -466,8 +466,7 @@ test('the routers list every §6.3 page, and each dynamic route has real records
     '/',
     '/about',
     '/about/impact',
-    '/about/accountability',
-    '/about/reports', // R-DOCS (web-docs request 6)
+    '/about/accountability', // with Reports and documents (DECISIONS §151; /about/reports redirects here)
     '/contact',
     '/get-involved',
     '/get-involved/donate',
@@ -541,12 +540,12 @@ test('with the owner’s own entries filled in (contact person, board, footer em
   // The new words are CMS text and records now, so the rules are built again.
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   const start = results.length;
-  for (const path of ['/', '/about', '/about/accountability', '/about/reports', '/contact', '/get-involved/donate']) await check('owner content', path);
+  for (const path of ['/', '/about', '/about/accountability', '/contact', '/get-involved/donate']) await check('owner content', path);
   const rows = results.slice(start);
   const about = await get('/about');
   assert.match(about.text, new RegExp(`data-cms-key="about\\.partners\\.items\\.${partnerItemId}\\.name"`), 'the partner really rendered');
   assert.match((await get('/about/accountability')).text, new RegExp(`data-cms-source="document:${documentId}"`), 'the report really rendered');
-  assert.match((await get('/about/reports')).text, new RegExp(`data-cms-source="document:${documentId}"`), 'and on Reports and documents');
+  assert.equal((await get('/about/reports')).status, 301, 'the old Reports and documents page redirects to Accountability (DECISIONS §151)');
   assert.match((await get('/contact')).text, /Test Contact Person/, 'the contact person really rendered');
   assert.match(about.text, /href="mailto:test-contact@example.org"/, 'the footer email became a link');
   assert.equal(report(rows), '', 'nothing visible outside the CMS');

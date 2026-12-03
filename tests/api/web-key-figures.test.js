@@ -6,9 +6,9 @@
 // view; each change is audited settings.update with before and after.
 //
 // How it works: the key_figures setting holds three slots (education, water, jobs),
-// each naming an indicator key and optionally an area (pillar) to count over. Home,
-// Our impact and Reports' At a glance all read the same three slots, so they always
-// agree. When no row is stored the code default in SETTING_DEFAULTS applies.
+// each naming an indicator key and optionally an area (pillar) to count over. Home and
+// Our impact read the same three slots, so they always agree (the separate Reports
+// page's At a glance went with that page, DECISIONS §151). When no row is stored the code default in SETTING_DEFAULTS applies.
 // Set-up: one app and database, example data off, the stored key_figures row removed
 // so the default applies, and one real project with one approved entry (7 wash
 // stations, 3 employees, 250 trees). The admin and editor sign in through the real
@@ -131,29 +131,23 @@ describe('the default (key_figures code default)', () => {
   });
 });
 
-// Review finding (integration): Reports and documents' At a glance shows only once a
-// figure has a value above 0 and its as-of date; with none it is left out, not 0 / 0 / 0.
-describe('Reports and documents: At a glance', () => {
-  test('with an approved figure above 0 the block shows the three figures', async () => {
-    const page = html(await request.get('/about/reports').expect(200));
-    assert.ok(page.querySelector('.reports-glance'), 'At a glance is there');
-    assert.deepEqual(numbers(page), ['0', '7', '3']);
+// The separate Reports and documents page had an "At a glance" band with the three
+// figures (§138). Since DECISIONS §151 the documents are a section of Accountability,
+// and the figures stay on Home and Our impact only: Accountability's "Where the money
+// goes" is about money, not these counts, and repeating them there would be a third copy.
+describe('Reports and documents on Accountability: no impact figures', () => {
+  test('Accountability shows none of the three figures, even with an approved figure above 0', async () => {
+    const page = html(await request.get('/about/accountability').expect(200));
+    assert.deepEqual(numbers(page), []);
+    assert.equal(page.querySelector('.reports-glance'), null);
+    assert.equal(page.querySelector('[data-cms-key="reports.glance.heading"]'), null);
+    // The same figures are still on Our impact.
+    assert.deepEqual(numbers(html(await request.get('/about/impact').expect(200))), ['0', '7', '3']);
   });
 
-  test('with no approved figure behind any slot the block is left out', async () => {
-    await makeMetric('kf_none');
-    const slots = SETTING_DEFAULTS.key_figures.map((f) => ({ ...f, metric: 'kf_none', pillar: null }));
-    await db('settings').insert({ key: 'key_figures', value: JSON.stringify(slots) }).onConflict('key').merge();
-    clearSettingsCache();
-    try {
-      const page = html(await request.get('/about/reports').expect(200));
-      assert.equal(page.querySelector('.reports-glance'), null, 'no 0 / 0 / 0 block');
-      assert.deepEqual(numbers(page), []);
-      assert.ok(page.querySelector('main'), 'the page itself still renders');
-    } finally {
-      await db('settings').where({ key: 'key_figures' }).del();
-      clearSettingsCache();
-    }
+  test('the old Reports page answers 301 to Accountability’s section', async () => {
+    const res = await request.get('/about/reports').expect(301);
+    assert.equal(res.headers.location, '/about/accountability#reports-and-documents');
   });
 });
 

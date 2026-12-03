@@ -43,7 +43,8 @@ describe('the page list', () => {
     assert.equal(labels[0], 'Projects on the website');
     const pages = views.filter((v) => v.group === 'pages').map((v) => v.label);
     const fixed = pages.filter((l) => !l.startsWith('Our work:'));
-    assert.deepEqual(fixed, ['Home', 'About', 'Our impact', 'Accountability', 'Reports and documents', 'Get involved', 'Donate', 'Contact', 'University board', 'Privacy', 'Accessibility']);
+    // No Reports and documents: its documents and words are Accountability's (DECISIONS §151).
+    assert.deepEqual(fixed, ['Home', 'About', 'Our impact', 'Accountability', 'Get involved', 'Donate', 'Contact', 'University board', 'Privacy', 'Accessibility']);
     assert.equal(pages.filter((l) => l.startsWith('Our work:')).length, await db('pillars').count({ n: '*' }).first().then((r) => Number(r.n)));
     assert.deepEqual(views.filter((v) => v.group === 'every-page').map((v) => v.label), ['Header & footer']);
     assert.deepEqual(views.filter((v) => v.group === 'other').map((v) => v.label), ['A project’s page', 'A business’s page', 'Error messages', 'Staff sign-in']);
