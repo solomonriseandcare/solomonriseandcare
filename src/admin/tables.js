@@ -26,7 +26,7 @@
 //   ref       the table a reference points at (its one-column key)
 //   help      one line under the input
 //   auditValue false: staff-only or personal (exact spot, address, phones, the story
-//             subject's name, help messages). A change is named in the activity
+//             subject's name, consent names, help messages). A change is named in the activity
 //             history (after.changed) but its value never reaches audit_log, which is
 //             append-only (services/data.js).
 //   versionField  on a *_versions table: the camelCase field services/versions.js saves
@@ -996,10 +996,14 @@ T.push({
   deleteNeedsReason: true,
   columns: [
     uuidKey(),
-    text('consenter_name', 'Who agreed', 120, { required: true }),
+    // The names stay out of the activity history (auditValue false), as services/consent.js
+    // keeps them out of its own entries (§15 minimal data): the person shown is often a
+    // child, audit_log can't be changed, and overwriting a name here is the only way to
+    // anonymise a record that is never deleted.
+    text('consenter_name', 'Who agreed', 120, { required: true, auditValue: false }),
     choice('relationship', 'Who they are', [['self', 'The person shown'], ['parent_or_guardian', 'Their parent or guardian']], { required: true, fixed: true }),
     choice('subject_kind', 'Person shown is', [['adult', 'An adult'], ['child', 'A child']], { required: true, fixed: true }),
-    text('subject_name', 'Name of the person shown', 120, { help: 'When it is not the person who agreed.' }),
+    text('subject_name', 'Name of the person shown', 120, { auditValue: false, help: 'When it is not the person who agreed.' }),
     bool('allows_photo', 'Agreed to photos', { fixed: true }),
     bool('allows_story', 'Agreed to stories', { fixed: true }),
     bool('allows_name', 'Agreed to their name being shown', { fixed: true }),

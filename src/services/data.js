@@ -2068,8 +2068,9 @@ function diff(t, before, after) {
 // and keeps the values of the non-personal ones only (crm.js AUDIT_VALUE_COLUMNS), as the
 // CRM screen's own entries do. Every other table keeps its before and after values.
 // Columns a descriptor marks auditValue: false (src/admin/tables.js: a project's exact
-// spot and address, a story subject's name, phones, field app help messages) are
-// treated the same way on every table: named in after.changed, never their values.
+// spot and address, a story subject's name, the names on a consent record, phones, field
+// app help messages) are treated the same way on every table: named in after.changed,
+// never their values.
 function auditDiff(t, before, after) {
   const d = diff(t, before, after);
   const c = auditableChange(t.name, d.before, d.after);
