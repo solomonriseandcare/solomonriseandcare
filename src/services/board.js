@@ -1353,11 +1353,15 @@ export async function saveReview(applicationId, input = {}, opts = {}) {
   try {
     return await db.transaction(async (trx) => {
       const app = await lockUndecided(trx, aid);
-      // The rubric is read without a row lock, and the review_scores_guard trigger reads
-      // max_score without one too. A score saved while an admin's updateCriterion is
-      // lowering the maximum (between its check of the highest score and its commit)
-      // is checked against the old maximum and kept, above the new one.
-      const criteria = await trx('rubric_criteria').where({ problem_id: app.problem_id }).orderBy(['sort_order', 'id']).select('id', 'max_score', 'name');
+      // The rubric is read FOR KEY SHARE (sweep F4). updateCriterion holds its criterion
+      // FOR UPDATE from its check of the highest score to its commit, so a score saved
+      // meanwhile waits here and is then checked against the new maximum (reviewSchema
+      // refuses one above it); an updateCriterion that comes second waits for this
+      // review and sees its scores (409 max_below_scores). The review_scores_guard
+      // trigger reads max_score without a lock, so without this a score could be kept
+      // above a maximum lowered at the same moment. KEY SHARE does not block the
+      // reorder's plain UPDATEs (moveCriterion).
+      const criteria = await trx('rubric_criteria').where({ problem_id: app.problem_id }).orderBy(['sort_order', 'id']).forKeyShare().select('id', 'max_score', 'name');
       // One review per person per application (UNIQUE in the schema): an existing one is
       // updated, otherwise one is inserted. Locked so a double click can't race itself.
       const existing = await trx('application_reviews').where({ application_id: aid, reviewer_id: actor.id }).forUpdate().first();
@@ -2034,13 +2038,17 @@ export async function reviewProgressReport(reportId, input = {}, opts = {}) {
   const rid = idOf(reportId, NO_REPORT);
   const data = reportReviewSchema.parse(input ?? {});
   const out = await db.transaction(async (trx) => {
-    // Lock order here is report, then milestone. The portal's submitProgressReport locks
-    // milestone, then report: a team re-posting at the very moment an admin reviews could
-    // deadlock, and Postgres then cancels one of the two (error 40P01, an error page for
-    // whichever side it picked).
+    // Locks in the portal's order (submitProgressReport): the milestone, then the report.
+    // Taken the other way round, a team re-posting at the very moment an admin reviews
+    // could deadlock, and Postgres would cancel one of the two (error 40P01, an error
+    // page for whichever side it picked; sweep F5). The report's milestone is read
+    // first without a lock (a report never moves to another milestone), then checked
+    // again under both locks.
+    const ref = await trx('progress_reports').where({ id: rid }).first('milestone_id');
+    if (!ref) throw new HttpError(404, 'not_found', NO_REPORT);
+    const milestone = await lockMilestone(trx, ref.milestone_id);
     const report = await trx('progress_reports').where({ id: rid }).forUpdate().first();
-    if (!report) throw new HttpError(404, 'not_found', NO_REPORT);
-    const milestone = await lockMilestone(trx, report.milestone_id);
+    if (!report || report.milestone_id !== milestone.id) throw new HttpError(404, 'not_found', NO_REPORT);
     if (report.status !== 'submitted') throw new HttpError(409, 'already_reviewed', 'This progress report has already been reviewed. The team can send it again from their page.');
     // A report can be reviewed only while its milestone waits on it: not once cancelled,
     // paid or already approved.

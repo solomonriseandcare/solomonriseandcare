@@ -217,3 +217,73 @@ describe('F3: opening a problem after its closing day is refused', () => {
     assert.deepEqual(await board.updateProblem(open.id, { ...fields, title: unique('Renamed'), status: 'open' }, { user: admin.user }), { changed: true });
   });
 });
+
+// ---------------------------------------------------------------------------------
+
+describe('F4: a score saved while the maximum is lowered', () => {
+  test('is checked against the new maximum and refused', async () => {
+    const p = await problemWithRubric();
+    const [c] = await db('rubric_criteria').insert({ problem_id: p.id, name: 'Ten', weight: 1, max_score: 10, sort_order: 2 }).returning('id');
+    await db('rubric_criteria').where({ id: p.criterionId }).delete();
+    const app = await application(p.id);
+    // updateCriterion's own steps, held open before its COMMIT: lock the criterion, read
+    // the highest score (none yet), lower the maximum to 5.
+    const t1 = await db.transaction();
+    let saving;
+    try {
+      await t1('rubric_criteria').where({ id: c.id }).forUpdate().first();
+      const { highest } = await t1('review_scores').where({ criterion_id: c.id }).max('score as highest').first();
+      assert.equal(highest, null);
+      await t1('rubric_criteria').where({ id: c.id }).update({ max_score: 5 });
+      saving = board.saveReview(app.id, { [`score_${c.id}`]: '8', recommendation: 'fund', submit: '1' }, { user: admin.user }).then(
+        (v) => ({ ok: v }),
+        (e) => ({ err: e }),
+      );
+      await sleep(300);
+      await t1.commit();
+    } catch (err) {
+      await t1.rollback().catch(() => {});
+      throw err;
+    }
+    const out = await saving;
+    assert.ok(out.err, 'the 8 is refused');
+    assert.equal(out.err.name, 'ZodError');
+    assert.ok(out.err.issues.some((i) => i.path[0] === `score_${c.id}` && /from 0 to 5/.test(i.message)));
+    assert.equal(await db('review_scores').where({ criterion_id: c.id }).first('score'), undefined);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('F5: a report review and a team’s re-post at the same moment', () => {
+  test('both finish, one after the other (no deadlock)', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id, { status: 'approved' });
+    const [m] = await db('milestones').insert({ application_id: app.id, seq: 1, title: 'M1', due_date: '2027-01-01', amount_usd: 10, status: 'report_submitted' }).returning('id');
+    const [r] = await db('progress_reports').insert({ milestone_id: m.id, body: 'Done.' }).returning('id');
+    // Hold the application row: the team's re-post takes the milestone, then waits here
+    // (it reads the application FOR SHARE) before it reaches the report.
+    const t0 = await db.transaction();
+    let team;
+    let review;
+    try {
+      await t0('applications').where({ id: app.id }).forUpdate().first('id');
+      team = portal.submitProgressReport(app.id, m.id, { body: 'Done.' }).then((v) => v.status, (e) => e.code ?? e.message);
+      await sleep(200);
+      // The admin's review starts while the team holds the milestone.
+      review = board.reviewProgressReport(r.id, { decision: 'accept' }, { user: admin.user }).then((v) => v.decision, (e) => e.code ?? e.message);
+      await sleep(200);
+      await t0.commit();
+    } catch (err) {
+      await t0.rollback().catch(() => {});
+      throw err;
+    }
+    const [teamOut, reviewOut] = await Promise.all([team, review]);
+    assert.notEqual(teamOut, '40P01');
+    assert.notEqual(reviewOut, '40P01');
+    // The team's identical re-post is already received; the review then accepts it.
+    assert.equal(teamOut, 'unchanged');
+    assert.equal(reviewOut, 'accept');
+    assert.equal((await db('milestones').where({ id: m.id }).first('status')).status, 'approved');
+  });
+});
