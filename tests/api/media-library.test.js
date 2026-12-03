@@ -86,6 +86,8 @@ async function makeProject() {
       status: 'active',
       start_date: '2026-01-01',
       is_example: true,
+      // On the website: a field photo is public only while its project is (media.js).
+      is_published: true,
     })
     .returning(['id', 'name']);
   return p;

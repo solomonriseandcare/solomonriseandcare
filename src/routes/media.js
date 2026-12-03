@@ -7,6 +7,10 @@
 //     unpublished document answers 404 from the moment its transaction commits (§9.9).
 //     The public copy may then live on in a browser for at most the 5 minutes
 //     max-age allows (§9.9 "cached for at most 5 minutes").
+//     A field photo also needs its project on the website: once the project is in
+//     Recently deleted, a draft or hidden from the website, its photos are not public
+//     (DECISIONS §104 "takes it off the website"), unless a live website record still
+//     shows one (shownElsewhere below). The view itself does not check this yet.
 //   * Admin-site staff (admin, editor, viewer) see any item, deleted ones included:
 //     reviewing photos, consent and drafts needs the ones the public can't see. Those
 //     answers are private and never stored, so a hidden photo doesn't linger in a
@@ -59,6 +63,7 @@ import { HttpError } from '../middleware/errors.js';
 import { createSemaphore } from '../middleware/concurrency.js';
 import { chargeMediaBytes, media as mediaLimit } from '../middleware/rateLimits.js';
 import { ADMIN_SITE_ROLES, can, hasRole } from '../middleware/roles.js';
+import { mediaUsage } from '../services/consent.js';
 import { detectType, isBoardFile } from '../services/media.js';
 
 const router = Router();
@@ -179,6 +184,28 @@ function reviewOnlyFor(user, meta) {
 }
 
 /**
+ * Does a live website record show this picture, other than through a project that is
+ * off the website? A website image (content block) always counts; a project cover, map
+ * pin or business photo counts only while its project is live (not deleted, not a
+ * draft, published). Asked only for a field photo whose own project is off the website,
+ * so the deleted project's own cover or pin never keeps its photo public.
+ * @param {string} mediaId
+ */
+async function shownElsewhere(mediaId) {
+  const uses = (await mediaUsage(db, [mediaId])).filter((u) => u.live);
+  if (uses.some((u) => u.kind === 'content_block')) return true;
+  const idsOf = (kind) => uses.filter((u) => u.kind === kind).map((u) => u.id);
+  const projectIds = [
+    ...idsOf('project'),
+    ...(await db('map_pins').whereIn('id', idsOf('map_pin')).pluck('project_id')),
+    ...(await db('business_profiles').whereIn('id', idsOf('business_profile')).pluck('project_id')),
+  ];
+  if (!projectIds.length) return false;
+  const live = await db('projects').whereIn('id', projectIds).whereNull('deleted_at').where({ is_draft: false, is_published: true }).first('id');
+  return Boolean(live);
+}
+
+/**
  * An ASCII-only slug of a document's title and year: lower case letters, digits and
  * hyphens, at most 80 characters, so the quoted filename needs no escaping.
  * @param {string} title
@@ -234,6 +261,11 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       'm.uploaded_by',
       'm.deleted_at',
       db.raw('(u.media_id is not null) as is_public'),
+      // A field photo whose project is in Recently deleted, a draft or hidden.
+      db.raw(
+        `(m.kind = 'field_photo' and exists (select 1 from field_reports r join projects p on p.id = r.project_id
+           where r.id = m.report_id and (p.deleted_at is not null or p.is_draft or not p.is_published))) as own_project_hidden`,
+      ),
       db.raw('(b.media_id is not null) as has_data'),
       db.raw('(b.thumb is not null) as has_thumb'),
       // Sizes from the values' headers, without reading them (TOAST keeps the length).
@@ -241,6 +273,9 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       db.raw('octet_length(b.thumb) as thumb_bytes'),
     );
   if (!meta?.has_data) throw notFound();
+  // A photo of a project taken off the website stops being public with it (see the
+  // top of the file); staff and the project's field team still get it privately below.
+  if (meta.is_public && meta.own_project_hidden && !(await shownElsewhere(meta.id))) meta.is_public = false;
 
   // Decide who this answer is for: 'public' (anyone, cacheable), 'private' (this
   // signed-in person only, never stored) or null (404). The branches are tried in

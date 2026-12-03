@@ -5,7 +5,10 @@
 //     the stolen device stayed signed in;
 //   - the Website editor's source lookup (GET /api/admin/content/sources/:type/:id)
 //     names Projects records (projects, stories, photos waiting for review, indicators)
-//     only to people who may open Projects.
+//     only to people who may open Projects;
+//   - an approved field photo stops being public (/media/:id) once its project is in
+//     Recently deleted or hidden from the website, unless a live website record of
+//     another live project (or a website image) still shows it.
 //
 // Set-up: one database with seed-demo.sql (a withdrawn story, a photo waiting for
 // review, pins); sessions from signedInCookie().
@@ -14,7 +17,7 @@ import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { randomBytes, createHmac } from 'node:crypto';
+import { randomBytes, randomUUID, createHmac, createHash } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
@@ -229,5 +232,93 @@ describe('the content source lookup names Projects records only to people who ma
     const pinned = await ask(editor, 'pin', pin.id);
     assert.ok(pinned.name);
     assert.equal(pinned.href, '/admin/website?page=projects');
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('a field photo leaves the public with its project (DECISIONS §104)', () => {
+  const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(200), Buffer.from([0xff, 0xd9])]);
+
+  async function approvedPhoto(projectId, fieldUserId, adminId) {
+    const reportId = randomUUID();
+    await db('field_reports').insert({
+      id: reportId,
+      project_id: projectId,
+      entry_type: 'visit',
+      submitted_by: fieldUserId,
+      device_created_at: new Date(),
+      visit_date: '2026-11-01',
+      gps_status: 'skipped',
+      status: 'approved',
+      reviewed_by: adminId,
+      reviewed_at: new Date(),
+      client_app_version: 'test',
+    });
+    const data = jpeg();
+    const [m] = await db('media')
+      .insert({ kind: 'field_photo', mime_type: 'image/jpeg', width: 800, height: 600, byte_size: data.length, sha256: createHash('sha256').update(data).digest('hex'), people_in_photo: 'none', review_status: 'approved', report_id: reportId, uploaded_by: fieldUserId })
+      .returning('id');
+    await db('media_blobs').insert({ media_id: m.id, data, thumb: jpeg() });
+    return m.id;
+  }
+
+  /** Make `mediaId` the live cover of this project (a published project version). */
+  async function coverOf(projectId, mediaId) {
+    const [v] = await db('project_versions').insert({ project_id: projectId, version_no: 1, summary: 'Cover test', cover_media_id: mediaId }).returning('id');
+    await db('projects').where({ id: projectId }).update({ published_version_id: v.id, draft_version_id: v.id });
+  }
+
+  const visitor = (id) => request.get(`/media/${id}`);
+
+  test('Delete and Hide from the website make its photos 404 to visitors; staff still get them privately', async () => {
+    const projects = await import('../../src/services/projects.js');
+    const [admin, field] = await Promise.all([signedInCookie(['admin']), signedInCookie(['field'])]);
+    const adminUser = { id: admin.id, roles: ['admin'] };
+
+    const deleted = await makeProject();
+    const deletedPhoto = await approvedPhoto(deleted.id, field.id, admin.id);
+    // Its own cover does not keep it public once the project is deleted.
+    await coverOf(deleted.id, deletedPhoto);
+    const hidden = await makeProject();
+    const hiddenPhoto = await approvedPhoto(hidden.id, field.id, admin.id);
+
+    for (const id of [deletedPhoto, hiddenPhoto]) {
+      const res = await visitor(id).expect(200);
+      assert.equal(res.headers['cache-control'], 'public, max-age=300');
+    }
+
+    await projects.deleteProject(deleted.id, { user: adminUser });
+    await projects.setProjectShown(hidden.id, false, { user: adminUser });
+
+    for (const id of [deletedPhoto, hiddenPhoto]) {
+      await visitor(id).expect(404);
+      await visitor(id).query({ size: 'thumb' }).expect(404);
+      const staff = await request.get(`/media/${id}`).set('Cookie', admin.cookie).expect(200);
+      assert.equal(staff.headers['cache-control'], 'private, no-store', 'staff get it privately, never cached');
+    }
+
+    // Shown on the website again: public again.
+    await projects.restoreProject(deleted.id, { user: adminUser });
+    await projects.setProjectShown(hidden.id, true, { user: adminUser });
+    await visitor(deletedPhoto).expect(200);
+    await visitor(hiddenPhoto).expect(200);
+  });
+
+  test('a live project that uses the photo as its cover keeps it public', async () => {
+    const projects = await import('../../src/services/projects.js');
+    const [admin, field] = await Promise.all([signedInCookie(['admin']), signedInCookie(['field'])]);
+    const adminUser = { id: admin.id, roles: ['admin'] };
+    const owner = await makeProject();
+    const photo = await approvedPhoto(owner.id, field.id, admin.id);
+    const other = await makeProject();
+    await coverOf(other.id, photo);
+
+    await projects.deleteProject(owner.id, { user: adminUser });
+    await visitor(photo).expect(200);
+
+    // Once that project leaves the website too, nothing live shows it.
+    await projects.setProjectShown(other.id, false, { user: adminUser });
+    await visitor(photo).expect(404);
   });
 });
