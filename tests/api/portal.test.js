@@ -691,6 +691,19 @@ describe('the application form (§9.10)', () => {
     assert.equal(contact.status, 303);
   });
 
+  // Team review (team-requests 15): a cut-off multipart body under the limit answers 400,
+  // not 500.
+  test('a multipart body cut off before its closing boundary answers 400', async () => {
+    const problem = await makeProblem();
+    await resetRateLimits();
+    const v = await visitor();
+    const res = await v.a
+      .post(`${portal.APPLY_PATH}/${problem.slug}?_csrf=${encodeURIComponent(v.csrf)}`)
+      .set('Content-Type', 'multipart/form-data; boundary=----srca')
+      .send('------srca\r\nContent-Disposition: form-data; name="proposal"; filename="p.pdf"\r\n\r\n%PDF-1.4 cut off');
+    assert.equal(res.status, 400);
+  });
+
   test('a closed, draft or unknown problem takes no application', async () => {
     const closed = await makeProblem({ status: 'closed' });
     const ended = await makeProblem({ applications_close_at: db.raw("now() - interval '1 minute'") });
