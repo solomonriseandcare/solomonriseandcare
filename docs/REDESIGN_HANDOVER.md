@@ -167,9 +167,10 @@ sent on a try after that hour.
 2. Snapshot the database; record the pre-flight numbers (`infra/DB_INIT.md`, Applying a migration).
 3. Apply, in order: `2026-12-01-website-image-framing.sql` (if production still lacks it),
    `2026-12-02-admin-field-redesign.sql`, `2026-12-03-users-last-seen-updated-at.sql` and
-   `2026-12-04-final-polish.sql`, all four **before** the deploy. The new app refuses to start
-   without them (`missingColumns()` and, for the 2026-12-03 and final-polish triggers,
-   `missingTriggers()` in server.js). `db-init --migrate` now waits at most 5 s
+   `2026-12-04-final-polish.sql`, all four **before** the deploy, then
+   `2026-12-05-adjustments-removals.sql` before deploying indicator adjustments (DECISIONS
+   §158). The new app refuses to start without them (`missingColumns()` and, for the
+   2026-12-03, final-polish and adjustments triggers, `missingTriggers()` in server.js). `db-init --migrate` now waits at most 5 s
    for a lock and prints each file's notices; on "deadlock detected" or a lock timeout nothing
    changed: look for "idle in transaction" in `pg_stat_activity` and run the file again.
    **Correction to a comment in `2026-12-04-final-polish.sql` (review MIG-1):** lines 120-124 say
