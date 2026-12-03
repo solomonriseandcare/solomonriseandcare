@@ -1,6 +1,14 @@
 // Role limits (§4, §21.1 #4) as far as phase 1 has routes: who may open the admin, an
 // admin-only API, and the capability map every later route uses through requireCan.
 // Data-level rules (own entries, assigned projects) are tested with their features.
+//
+// How roles work: a person holds one or more roles (admin, editor = "Website editor",
+// viewer = "View only", field = "Field staff"). Routes never test role names; they ask
+// for a capability (requireCan('crm.export')), and src/middleware/roles.js maps each
+// capability to the roles that hold it. Holding several roles gives the union.
+// Set-up: one app and database; one account per role, each signed in through the real
+// /login and /mfa (createUser + signIn). The last group builds a tiny Express app with
+// a fake user header so requireCan and requireRole can be checked on their own.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -105,6 +113,8 @@ describe('capability map (§4 table)', () => {
     assert.deepEqual(holders('news.manage'), ['admin']);
   });
 
+  // A snapshot of the whole capability map, so any change to who may do what fails
+  // here and has to be made on purpose, with this table updated.
   test('the map as of final polish: only the Website editor changed, View only kept its grants (D4)', () => {
     // The §4 table as it stood on 2026-12-01 (DECISIONS: "Roles: no permission changes"),
     // with the editor narrowed to the Website (final polish D4, R23; Clint and Jaemin:
@@ -159,6 +169,8 @@ describe('capability map (§4 table)', () => {
   });
 });
 
+// The guard middleware on its own: allowed, signed in without the capability (403
+// as a page or JSON), and signed out (pages redirect to sign-in with next=, APIs 401).
 describe('requireCan and requireRole responses', () => {
   const mini = express();
   mini.use((req, res, next) => {

@@ -8,6 +8,13 @@
 // Each limiter keeps its counts in this process's memory (one store per app instance,
 // documented in src/middleware/rateLimits.js and docs/THREAT_MODEL.md), so the tests
 // start from zero with resetRateLimits().
+//
+// Set-up: one app and database. Requests that reach a limiter but are cheap to answer
+// are used as probes (an empty field post fails validation with 400, a malformed media
+// id answers 404), so hundreds of requests run quickly while every one is counted.
+// X-Forwarded-For sets the client address (the app trusts the load balancer's hop),
+// so different "visitors" can be simulated from one test process. burst() sends
+// requests in small parallel batches.
 
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -110,6 +117,9 @@ describe('media: 1200 per minute per IP (§15)', () => {
   });
 });
 
+// The backstop is a general per-IP limit for routes without a limiter of their
+// own, so no address can hammer an unlimited route; the health probe stays free so
+// the load balancer never sees a 429.
 describe('the backstop counts every request without a limit of its own (BB-6)', () => {
   const from = (ip) => (path) => request.get(path).set('X-Forwarded-For', `${ip}, 10.42.0.9`);
 
@@ -131,6 +141,8 @@ describe('the backstop counts every request without a limit of its own (BB-6)', 
   });
 });
 
+// The public forms: a post that is only sent back to fix a field does not use up
+// the 20 accepted posts an hour, but every post counts toward a hard 30 an hour.
 describe('form limits: send-backs are handed back, each form has its own counts (BB-3, FP-1)', () => {
   async function visitor(ip) {
     const a = agent();
