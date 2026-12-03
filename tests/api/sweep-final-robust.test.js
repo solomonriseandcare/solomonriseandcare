@@ -8,6 +8,8 @@
 //     recovery codes another page shows (services/users.js enableMfa, routes/auth.js);
 //   - the same new indicator added several times at once answers no 500, and two new
 //     numbers at once get different keys (services/metrics.js lockCreates);
+//   - a refused story, business, entry or quarterly report form puts the focus on its
+//     error notice (autofocus in projects/_errors.ejs and inquiries/_errors.ejs);
 // (The once-only submit guard itself is a browser behaviour: tests/e2e/sweep-final-robust.spec.js.)
 
 import { test, describe, before, after } from 'node:test';
@@ -225,5 +227,36 @@ describe('new indicators and numbers made at the same moment', () => {
     const input = { label, definitionText: 'People who came.', unit: 'people', valueType: 'integer', aggregation: 'sum', period: 'all_time' };
     const out = await Promise.all([metrics.createMetric(input, { user: { id: adminUser.id } }), metrics.createMetric(input, { user: { id: adminUser.id } })]);
     assert.notEqual(out[0].key, out[1].key);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('a refused form puts the focus on its error notice', () => {
+  // The notice's opening tag, or ''.
+  const noticeOf = (html, marker) => new RegExp(`<div class="notice notice--error[^"]*"[^>]*${marker}[^>]*>`).exec(html)?.[0] ?? '';
+
+  test('story edit with an empty title (projects/_errors.ejs)', async () => {
+    const story = await db('stories').orderBy('id').first('id', 'project_id');
+    assert.ok(story, 'the demo seed has a story');
+    const page = await admin.get(`/admin/projects/${story.project_id}/stories/${story.id}`).expect(200);
+    const res = await admin.post(`/admin/projects/${story.project_id}/stories/${story.id}`).type('form').send({ _csrf: csrfFrom(page.text), title: '', body: '' });
+    assert.equal(res.status, 422);
+    assert.match(noticeOf(res.text, 'id="form-errors"'), /\bautofocus\b/);
+  });
+
+  test('business profile with no name (projects/_errors.ejs)', async () => {
+    const project = await db('projects').whereNull('deleted_at').orderBy('id').first('id');
+    const page = await admin.get(`/admin/projects/${project.id}/business`);
+    const res = await admin.post(`/admin/projects/${project.id}/business`).type('form').send({ _csrf: csrfFrom(page.text), name: '', whatItDoes: '' });
+    assert.equal(res.status, 422);
+    assert.match(noticeOf(res.text, 'id="form-errors"'), /\bautofocus\b/);
+  });
+
+  test('a quarterly report for a quarter that does not exist (inquiries/_errors.ejs)', async () => {
+    const page = await admin.get('/admin/inquiries/reports').expect(200);
+    const res = await admin.post('/admin/inquiries/reports').type('form').send({ _csrf: csrfFrom(page.text), quarter: 'nonsense' });
+    assert.equal(res.status, 422);
+    assert.match(noticeOf(res.text, 'data-form-errors'), /\bautofocus\b/);
   });
 });
