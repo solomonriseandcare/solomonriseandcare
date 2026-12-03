@@ -52,11 +52,12 @@ function parseRoute(hash = location.hash) {
   // location.js linked to during development, still opens it.
   if ((m = /^(?:p|project)\/([^/]+)\/map$/.exec(s))) return { name: 'map', projectId: m[1] };
   // A form, and the check-in it answers when opened from To do, "Due now" or "Next"
-  // (#p/:id/entry/c/:checkinId). An old Photos address is read as Entry's (route()
-  // also puts the Entry address in the bar).
-  if ((m = /^p\/([^/]+)\/(entry|photos|story)(?:\/c\/([^/]+))?$/.exec(s))) {
+  // (#p/:id/entry/c/:checkinId), or "unlinked" once its × took the check-in off
+  // (#p/:id/entry/unlinked, todo.js unlinkedHref). An old Photos address is read as
+  // Entry's (route() also puts the Entry address in the bar).
+  if ((m = /^p\/([^/]+)\/(entry|photos|story)(?:\/c\/([^/]+)|\/(unlinked))?$/.exec(s))) {
     const form = m[2] === 'story' ? 'story' : 'entry';
-    return { name: form, form, projectId: m[1], checkinId: m[3] ?? null };
+    return { name: form, form, projectId: m[1], checkinId: m[3] ?? null, unlinked: Boolean(m[4]) };
   }
   if ((m = /^e\/([^/]+)\/fix$/.exec(s))) {
     const e = entryById(m[1]);

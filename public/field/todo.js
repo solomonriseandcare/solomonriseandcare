@@ -9,7 +9,7 @@
 // left for months is still one row). Pure: no DOM, no IndexedDB, no strings, so
 // `node --test` imports it.
 
-import { legacyForm, formOfEntryType } from './form-rules.js';
+import { MAX_PHOTOS, legacyForm, formOfEntryType } from './form-rules.js';
 
 /** Days ahead an upcoming update shows (brief §1.5). */
 export const UPCOMING_DAYS = 14;
@@ -47,28 +47,83 @@ export const nameOf = (c) => String(c?.ruleName ?? c?.name ?? '').trim();
 export const checkinHref = (row) => `#p/${row.projectId}/${row.form}/c/${row.checkinId}`;
 
 /**
- * An address of the old Photos form (#p/:id/photos, #p/:id/photos/c/:checkinId: a link,
- * a bookmark, a screen open when the app updated) as the Entry form's, linked to the
- * same check-in; null for any other address. app.js replaces the address with it.
+ * An address of the old Photos form (#p/:id/photos, #p/:id/photos/c/:checkinId,
+ * #p/:id/photos/unlinked: a link, a bookmark, a screen open when the app updated) as
+ * the Entry form's, linked to the same check-in or unlinked by its ×; null for any
+ * other address. app.js replaces the address with it.
  * @param {string} hash
  * @returns {string|null}
  */
 export function entryHashFor(hash) {
-  const m = /^#\/?p\/([^/]+)\/photos(\/c\/[^/]+)?$/.exec(String(hash ?? ''));
+  const m = /^#\/?p\/([^/]+)\/photos(\/c\/[^/]+|\/unlinked)?$/.exec(String(hash ?? ''));
   return m ? `#p/${m[1]}/entry${m[2] ?? ''}` : null;
 }
 
 /**
- * The check-in a new post's form is for: the first one its draft ticks that the phone
- * still lists as open and that this form answers (a link to a check-in of another type
- * is ignored). A draft the 1.0 app left (`oldTicks`, form-rules.js fromOldDraft) may tick
- * check-ins of any type, as that app allowed: when none is this form's, its first one
- * listed is shown. null when none.
+ * The hash of a form whose check-in the worker took off with its × (field app 2.1.1).
+ * A draft with nothing in it is not kept (screens-forms.js saveDraft), so after a
+ * reload, Back, or the browser closing while the camera is open, this address is what
+ * remembers the × (linkFromRoute).
+ */
+export const unlinkedHref = (projectId, form) => `#p/${projectId}/${form}/unlinked`;
+
+/**
+ * A new post's draft as its form's address says (screens-forms.js renderForm), changed
+ * in place:
+ *   - a check-in passed by To do, "Due now" or a project's "Next" (checkinHref) links
+ *     it, when the phone still lists it and this form answers it (DECISIONS overnight);
+ *     linking it again undoes an earlier × (noAutoLink) and the 1.0 app's ticks;
+ *   - the address of a form after its × (unlinkedHref) keeps the post unlinked when
+ *     the draft has no link (one linked again since keeps that link).
+ * @param {object} draft
+ * @param {{checkins?: object[]}} project
+ * @param {'entry'|'story'} form
+ * @param {{checkinId?: string|number|null, unlinked?: boolean}} route
+ */
+export function linkFromRoute(draft, project, form, route) {
+  draft.checkinIds ??= [];
+  if (route?.checkinId) {
+    const c = (project?.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
+    if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) {
+      draft.checkinIds = [c.id];
+      delete draft.noAutoLink;
+      delete draft.oldTicks;
+    }
+  } else if (route?.unlinked && !draft.checkinIds.length) {
+    draft.noAutoLink = true;
+  }
+  return draft;
+}
+
+/**
+ * Whether a post of this form can count for check-in c: one of its own type (a Photos
+ * check-in is an Entry one, formOf). A Story never counts for another type, nor another
+ * type for a Story.
+ */
+const answers = (c, form) => formOf(c) === form;
+
+/** The photos check-in c asks of a post of this form (a Story holds one). */
+export function photosAsked(c, form) {
+  return Math.min(Math.max(0, Number(c?.photosRequired) || 0), form === 'story' ? 1 : MAX_PHOTOS);
+}
+
+/**
+ * The check-ins a new post's draft ticks that the phone still lists as open and that
+ * this form answers, in the phone's order (late first, then by date). One at most,
+ * except for a draft the 1.0 app left, which may tick several.
+ */
+export function linkedCheckins(project, draft, form) {
+  const ticked = new Set((draft?.checkinIds ?? []).map(String));
+  return (project?.checkins ?? []).filter((c) => ticked.has(String(c.id)) && answers(c, form));
+}
+
+/**
+ * The check-in a new post's form is for, the one its line names (with its × and the
+ * photos it needs): the first of linkedCheckins. A link to a check-in of another type
+ * is ignored. null when none.
  */
 export function linkedCheckin(project, draft, form) {
-  const ticked = new Set((draft?.checkinIds ?? []).map(String));
-  const listed = (project?.checkins ?? []).filter((c) => ticked.has(String(c.id)));
-  return listed.find((c) => formOf(c) === form) ?? (draft?.oldTicks ? listed[0] : null) ?? null;
+  return linkedCheckins(project, draft, form)[0] ?? null;
 }
 
 /**
@@ -77,15 +132,21 @@ export function linkedCheckin(project, draft, form) {
  *   - after the form's × (`draft.noAutoLink`): none, and noAutoLink, so neither the
  *     server nor localCoverage links it to another (field app 2.1.1: the × says "Not
  *     for Monthly update", and the earliest due one is usually that very check-in);
- *   - a draft the 1.0 app left that ticked check-ins (`draft.oldTicks`): every one it
- *     ticked, as that app sent them (the server keeps those that still exist, of any
- *     type), and noAutoLink, so it never counts for one the worker did not tick;
+ *   - a draft the 1.0 app left that ticked check-ins (`draft.oldTicks`): every one of
+ *     linkedCheckins the post meets, as a linked form asks (its type, and the photos it
+ *     needs: `photoCount`), and noAutoLink, so it never counts for one the worker did
+ *     not tick. The form checks only the one its line names (linkedCheckin); another
+ *     tick the post does not meet, or that the phone no longer lists as open, is left
+ *     out and stays on To do, never counted as sent without what it asks for;
  *   - otherwise none: the server links it to the earliest due one of its form.
+ * @param {{photoCount?: number}} [opts]
  * @returns {{checkinIds: Array<number|string>, noAutoLink: boolean}}
  */
-export function postLinks(project, draft, form) {
-  const ticked = draft?.checkinIds ?? [];
-  if (draft?.oldTicks && ticked.length) return { checkinIds: [...new Set(ticked)], noAutoLink: true };
+export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
+  if (draft?.oldTicks && draft.checkinIds?.length) {
+    const met = linkedCheckins(project, draft, form).filter((c) => photoCount >= photosAsked(c, form));
+    return { checkinIds: met.map((c) => c.id), noAutoLink: true };
+  }
   const c = linkedCheckin(project, draft, form);
   if (c) return { checkinIds: [c.id], noAutoLink: false };
   return { checkinIds: [], noAutoLink: draft?.noAutoLink === true };
