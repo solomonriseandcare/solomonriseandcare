@@ -158,8 +158,8 @@
 /* Final polish R24 (Clint and Jaemin: "it should darken a little more with color when
  * hovering over that message. And you should be able to click anywhere on that message
  * box"): the name's link covers the whole row, the row darkens to --note-bg (the muted
- * words stay 4.8:1 on it) with a 4 px bar on hover and focus, and a focus ring goes
- * round the row. The state never rests on colour alone: Unread, Pinned and Draft are
+ * words stay 4.8:1 on it) with a 4 px bar on hover and focus, and the name shows the
+ * focus ring. The state never rests on colour alone: Unread, Pinned and Draft are
  * words. */
 .team-help-row {
   padding-left: 0.75rem;
@@ -182,17 +182,16 @@
 .team-help-row__link:focus-visible {
   text-decoration: underline;
 }
+/* The link keeps its own focus ring (the admin's 2 px ink outline: WCAG 2.4.7 checks
+ * the focused element), and the whole row darkens with the bar as on hover. */
 .team-help-row__link:focus-visible {
-  outline: none;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 .team-help-list .team-help-row:hover,
 .team-help-list .team-help-row:has(.team-help-row__link:focus-visible) {
   background: var(--note-bg);
   box-shadow: inset 4px 0 0 var(--ink);
-}
-.team-help-list .team-help-row:has(.team-help-row__link:focus-visible) {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
 }
 .team-help-row__head {
   display: flex;
