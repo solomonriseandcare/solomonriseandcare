@@ -238,4 +238,4 @@ merged code and tests.
 | README for an outsider, proved on a clean clone | Done | DECISIONS §131; `README.md` |
 | Share footer, share page, flyers, Share kit, Open Graph tags | Built | DECISIONS §132, §133: `tests/api/web-share.test.js` (share and Open Graph), `tests/e2e/web-share.desktop.spec.js` (the flyer), the cookie and Cache-Control test |
 | One additive migration, frozen once on main; new secrets in the hand-over | Done | DECISIONS §134 to §137: `db/migrations/2026-12-04-final-polish.sql`, `tests/api/final-polish-migration.test.js`, `tests/api/db-migrate.test.js`, the `missingColumns()` coverage test |
-| Reports and documents | Built | DECISIONS §138: `tests/api/reports-documents.test.js`, `tests/api/pdf-safety.test.js`, `tests/e2e/reports-documents.spec.js` |
+| Reports and documents | Built | DECISIONS §138, and §151 (a section of Accountability, not its own page; `/about/reports` answers 301 there): `tests/api/reports-documents.test.js`, `tests/api/accountability-documents.test.js`, `tests/api/pdf-safety.test.js`, `tests/e2e/reports-documents.spec.js` |

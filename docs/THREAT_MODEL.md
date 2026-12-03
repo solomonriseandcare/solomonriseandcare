@@ -683,8 +683,9 @@ Residual risk:
   GET confirmation page, and **the POST enforces the same check**, so a direct POST with a
   stale code changes nothing (`tests/api/bulk.test.js` and each list's own tests).
 - **New public endpoints** (final polish): `/unsubscribe/:token` (above), `/share` (a plain
-  page with no form and no cookie) and `/about/reports` (a plain page; its PDFs go through
-  `/media/:id` as before). The optional share-click counter (`/share/go/:platform`) was not
+  page with no form and no cookie) and `/about/reports`, now a 301 to Accountability's
+  Reports and documents section (DECISIONS §151: a fixed path with the query kept, so it
+  cannot redirect off the site); the documents' PDFs go through `/media/:id` as before. The optional share-click counter (`/share/go/:platform`) was not
   built (the `share_click_counts` table stays empty). Everything else new is staff-only
   behind the role and capability guards.
 - **No social media scripts.** The share buttons are plain links to each platform's own

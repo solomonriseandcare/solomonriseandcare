@@ -7649,6 +7649,10 @@ standing papers apart, a short statement first and "more on request" at the end.
   (a link to it from the report's page is left for later).
 - **What SRCA puts here is its call.** The site states nothing beyond what SRCA uploads;
   which Solomon Islands registration papers apply depends on how SRCA is constituted.
+
+*Amended by §151 (Julian, 2026-12-03)*: there is no separate page. The full list is
+Accountability's "Reports and documents" section, `/about/reports` answers 301 there, and
+the menus and the footer have no Reports and documents item.
 ## 139. Review fixes to the several check-ins and picture framing (main 13156e9, 2026-12-02)
 
 GitHub `main` at `13156e9` (§100 merged) was verified again before the deploy. Reviewers
@@ -8035,3 +8039,72 @@ stays as the section cited describes it.
    recorded the opt-in; capitalised words are removed from story text before Claude.
 10. The privacy page's words about Claude stay as built: story text is sent "without names"
     (`src/content/pages/privacy.js`, `docs/PRIVACY_POLICY.md`).
+
+## 151. Reports and documents is a section of Accountability, not its own page (Julian, 2026-12-03)
+
+*Julian, 2026-12-03*: "also reports and doucments wasn't supposed to be its own tab, it is
+supposed to be where this screenshot is in the accountability section". His screenshot is
+Accountability's "Reports and documents" section in its empty state ("SRCA reports to its
+donors every month on how their money is spent. To ask for a copy of a report, contact
+us."). This amends §138: the separate page `/about/reports` and its menu and footer items
+are gone. Everything else in §138 stands: the seven kinds in their fixed order, how each
+document looks, the year and position model, Website → Reports & documents, the PDF
+checks, no seeded examples. Code only: no migration and no change to the schema or seeds.
+
+- **Where the documents are.** Accountability's "Reports and documents" section, in the
+  same place (after "Where the money goes", before Governance), is the full list. With
+  nothing on the website it is the screenshot: the heading and the one sentence with its
+  link to Contact. With documents, under the section's h2: "Last updated {date}", "Latest
+  annual report" (the newest annual report, featured; it is also listed in its kind), the
+  jump list, the seven kinds (h3; yearly kinds split by year, h4, newest first; standing
+  kinds as one list), each document as before (title, year or period, "Dated …", a
+  description, "PDF, {size}"), and "Asking for a document" last. Ids are unique on the
+  page: the section is `#reports-and-documents`, a kind `#documents-<kind>`, a year
+  `#documents-<kind>-<year>`.
+- **The jump list stays, from three kinds on** (`JUMP_LIST_FROM` in
+  `src/services/public-documents.js`), headed "In this section" (the block's default was
+  "On this page", which no longer fits inside one section; changed only where nobody
+  edited it). With one or two kinds the links would only repeat the headings right under
+  them; from three the section is long enough, on a phone especially, that going
+  straight to Policies or Financial statements helps. At 960 px and wider it stays a
+  narrow sticky list beside the documents.
+- **No impact numbers here.** The separate page's "At a glance" (the three key figures) is
+  not carried over: "Where the money goes" is about money, not these counts, the figures
+  are on Home and Our impact, and no test or decision needs a third copy. The block
+  `reports.glance.heading` is retired.
+- **Landmarks and headings.** The section is one region named by its h2; the jump list is
+  a nav inside it; the kinds are not landmarks of their own (seven more regions would
+  crowd a screen reader's landmark list), but each takes focus when its jump link is
+  followed (`tabindex="-1"`).
+- **The old address.** `GET /about/reports` (and HEAD, with or without a trailing slash)
+  answers **301** to `/about/accountability#reports-and-documents`, keeping the query
+  string before the anchor (utm tags, an editor's `?edit=1`), so old links, emails and
+  search results land on the documents. 301 rather than the 302 of `/our-businesses`
+  (§49): this page is not coming back, and search engines should move the result to
+  Accountability. A redirect is not counted as a page view (only 200 and 304 are);
+  Spending & traffic names the old address's earlier days "Reports and documents (now on
+  Accountability)".
+- **Menus.** The About menu and the footer have no Reports and documents item;
+  `global.nav.reports` and `global.footer.reports` are retired.
+- **Website editor.** No "Reports and documents" page in the list. The section's words
+  keep their keys (`accountability.documents.category_<kind>`, `reports.updated`,
+  `reports.latest.heading`, `reports.jump.heading`, `reports.section.<kind>.intro`,
+  `reports.item.file`, `reports.item.date`, `reports.request.heading`,
+  `reports.request.body`) and are filed under the registry page Accountability (parts
+  "Reports and documents", "Kinds of document", "Asking for a document"; declared in
+  `src/content/pages/reports.js`, spread into `accountability.js` in the page's order);
+  `syncRegistry` moves the stored rows to their new page and part at boot, words and
+  drafts included. They are edited in place on Accountability. Clicking a document opens
+  the documents summary as before; unpublished documents are listed in edit mode, marked
+  "Not on the website"; "Asking for a document" is drawn in edit mode even before a
+  document is published, so its words can be reached. An old
+  `/admin/website?page=reports` link answers 301 to `?page=accountability`.
+- **Retired keys.** The separate page's own blocks (`reports.meta.title`,
+  `reports.meta.description`, `reports.hero.title`, `reports.hero.intro`,
+  `reports.hero.image`, `reports.glance.heading`, `reports.empty_note`), the link
+  `accountability.documents.all_link` ("See all reports and documents") and the two menu
+  labels are no longer declared. Their rows and history stay in `content_blocks`, as for
+  any retired key (§49), so nothing SRCA wrote is lost; the boot log lists them.
+- **Admin.** Website → Reports & documents (upload, publish, Move up and Move down) is
+  unchanged; its hints, the Data table's description and the Website editor's summary now
+  say the documents are listed on Accountability.
