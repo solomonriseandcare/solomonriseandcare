@@ -16,6 +16,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
+import { planWithoutSeqScan } from '../helpers/plan.js';
 
 const { request, db } = await createTestApp();
 const { audit } = await import('../../src/services/audit.js');
@@ -87,18 +88,14 @@ describe('chips', () => {
     assert.match(bad.text, /Part of this filter could not be used/);
   });
 
-  // Note: the two SET statements and the EXPLAIN run as separate pool queries, so they
-  // may land on different connections (activity.test.js uses SET LOCAL inside one
-  // transaction for this reason). The test can pass without the setting applied.
+  // planWithoutSeqScan sets enable_seqscan off with SET LOCAL inside one transaction:
+  // the setting and the EXPLAIN share a connection, and the setting ends with it (on
+  // this small table the plan is a Seq Scan without it). sweep-tests-api-1.test.js
+  // checks the helper when the pool hands out a different connection each time.
   test('the chips are served by the action index, never a scan of the whole log', async () => {
     const qb = activity.applyActivityFilter(db('audit_log as a'), { group: 'inquiries' }, 'UTC').orderBy('a.at', 'desc').limit(50).select('a.id');
-    await db.raw('set enable_seqscan = off');
-    try {
-      const plan = (await db.raw(`explain ${qb.toString()}`)).rows.map((r) => r['QUERY PLAN']).join('\n');
-      assert.match(plan, /ix_audit_log_(action|at)/);
-    } finally {
-      await db.raw('set enable_seqscan = on');
-    }
+    const plan = await planWithoutSeqScan(db, qb);
+    assert.match(plan, /ix_audit_log_(action|at)/, plan);
   });
 });
 
