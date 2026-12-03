@@ -436,6 +436,8 @@ describe('dynamic content (§8.1 data-cms-source)', () => {
     assert.deepEqual(await source('document', doc.id), { type: 'document', id: String(doc.id), area: 'Website → Reports & documents', name: 'Example annual report', href: `/admin/website/documents#doc-${doc.id}`, from: 'website' });
     assert.equal((await source('media', media)).href, null, 'a website photo has no screen of its own (Photos & files is gone)');
     assert.equal((await source('map_tour', 'all')).href, '/admin/website?page=projects');
+    // web-late-requests 2: a flyer on the Share page opens Website → Share kit.
+    assert.deepEqual(await source('share_kit', 'square'), { type: 'share_kit', id: 'square', area: 'Website', name: 'Share kit', href: '/admin/website?page=share-kit', from: 'projects' });
     for (const [type, table, area] of [
       ['giving_range', 'giving_ranges', 'Data → Giving ranges'],
       ['support_type', 'support_types', 'Data → Support types'],

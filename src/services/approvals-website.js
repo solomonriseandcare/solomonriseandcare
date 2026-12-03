@@ -1466,6 +1466,10 @@ export async function describeSource(type, id, opts = {}) {
   if (type === 'map_tour') {
     return { type, id: String(id), area: 'Website', name: 'Projects on the website', href: '/admin/website?page=projects', from: 'projects' };
   }
+  // The Share page's flyers (share.ejs marks each one share_kit): Website → Share kit.
+  if (type === 'share_kit') {
+    return { type, id: String(id), area: 'Website', name: 'Share kit', href: '/admin/website?page=share-kit', from: 'projects' };
+  }
   const fn = Object.hasOwn(SOURCE_TYPES, type) ? SOURCE_TYPES[type] : null;
   const parsed = sourceIdSchema.safeParse(id);
   const boardHidden = Object.hasOwn(opts, 'user') && !can(opts.user, 'board.view');
