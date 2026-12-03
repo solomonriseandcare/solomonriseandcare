@@ -68,7 +68,7 @@ import { formatDay } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
 import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
 import { listPublicStories } from '../services/stories.js';
-import { listApprovedUpdates } from '../services/public-safe.js';
+import { listApprovedUpdates, shownOnProjectSql } from '../services/public-safe.js';
 import { publicBoard } from '../services/portal.js';
 import { accountabilityDocuments } from '../services/public-documents.js';
 import { exampleProjectVisible } from '../services/project-state.js';
@@ -402,6 +402,7 @@ async function projectResults(projectId) {
   const rows = await db('v_project_results as r')
     .join('v_public_metrics as m', 'm.id', 'r.metric_definition_id')
     .where('r.project_id', projectId)
+    .whereRaw(shownOnProjectSql('r.project_id', 'r.metric_definition_id'))
     .whereNotNull('r.value')
     .orderBy('r.metric_definition_id')
     .select(

@@ -74,6 +74,7 @@ import { can } from '../middleware/roles.js';
 // pages); the map's metric line uses it too so "14 people" reads the same everywhere.
 import { formatFigure } from './metrics.js';
 import { exampleProjectVisibleSql } from './project-state.js';
+import { shownOnProjectSql } from './public-safe.js';
 
 export const PIN_STATUSES = Object.freeze(['draft', 'in_review', 'published', 'withdrawn']);
 
@@ -260,6 +261,7 @@ async function firstMetrics(projectIds) {
   const rows = await db('v_project_results as r')
     .distinctOn('r.project_id')
     .whereIn('r.project_id', [...new Set(projectIds)])
+    .whereRaw(shownOnProjectSql('r.project_id', 'r.metric_definition_id'))
     .whereNotNull('r.value')
     .orderBy([{ column: 'r.project_id' }, { column: 'r.metric_definition_id' }])
     .select('r.project_id', 'r.label', 'r.value', 'r.unit', 'r.value_type', 'r.as_of_date', 'r.is_example');

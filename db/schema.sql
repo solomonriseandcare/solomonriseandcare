@@ -702,6 +702,10 @@ create table project_indicators (
   sort_order            smallint not null default 0 check (sort_order between 0 and 999),
   created_at            timestamptz not null default now(),
   updated_at            timestamptz(3) not null default now(),
+  -- Added (2026-12-05 migration): shown on the project's public page, its updates and
+  -- its update emails (when the indicator is also approved for the public site); off =
+  -- tracked internally only. Org-wide totals still count it.
+  on_website            boolean not null default true,
   primary key (project_id, metric_definition_id)
 );
 create index ix_project_indicators_metric on project_indicators (metric_definition_id);

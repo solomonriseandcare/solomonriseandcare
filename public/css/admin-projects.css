@@ -484,6 +484,14 @@
 .proj-ind__name {
   font-weight: 700;
 }
+.proj-ind {
+  flex-wrap: wrap;
+}
+.proj-ind__note {
+  flex-basis: 100%;
+  margin: -0.5rem 0 0.25rem 2rem;
+  font-size: 0.875rem;
+}
 .proj-newind {
   margin-top: 0.75rem;
 }

@@ -185,6 +185,9 @@ sent on a try after that hour.
    numbers it now also adds every number from the project's approved, non-example entries as an
    optional indicator after them (never Required). Production has not applied it, so nothing to
    undo; a local database that recorded the old file needs `npm run db:reset` to see the change.
+   Later (§158, 2026-12-03): `2026-12-05-project-indicator-website.sql` adds
+   `project_indicators.on_website` (default true, idempotent); apply it before deploying any
+   main that includes it, since `missingColumns()` refuses to start without it.
 4. Environment: `STAFF_TZ=Pacific/Guadalcanal`; once the mailbox exists `MAIL_FROM` and
    `MAIL_REPLY_TO` = `contact@solomonriseandcare.org` (optional `MAIL_FROM_NAME`); `MAP_TILES_URL`
    through Secrets Manager (never printed); `MAP_TILES_ATTRIBUTION` unset for Esri; `COST_EXPLORER`

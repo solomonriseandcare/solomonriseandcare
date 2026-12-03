@@ -780,6 +780,7 @@ T.push({
     ref('metric_definition_id', 'Indicator', 'metric_definitions', { required: true, fixed: true }),
     bool('required', 'Required', { help: 'Every entry must give this number.' }),
     int('sort_order', 'Position', 0, 999, { help: 'Lower numbers come first on the Entry form.' }),
+    bool('on_website', 'On website', { help: 'Shown on the project’s public page. Off: tracked internally only.' }),
     ...stamps(),
   ],
 });
