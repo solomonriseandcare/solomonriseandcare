@@ -1924,9 +1924,15 @@ class WebsiteEditor {
       return;
     }
     const uidBase = uid('kf');
+    // An indicator retired, made an example or deleted since it was chosen is no longer
+    // in data.indicators: it stays the selected (disabled) first option, so the panel
+    // shows the figure's real choice, and a Save that keeps it is refused (422) rather
+    // than quietly switching to the first indicator. As _key-figures.ejs does.
+    const gone = !data.indicators.some((i) => i.key === slot.metric);
     const metric = h(
       'select',
       { class: 'control', id: `${uidBase}-m` },
+      gone ? h('option', { value: slot.metric, selected: true, disabled: true, text: `${slot.label} (No longer on the website)` }) : null,
       data.indicators.map((i) =>
         h('option', { value: i.key, selected: i.key === slot.metric, disabled: !i.isPublic && i.key !== slot.metric, text: i.isPublic ? i.label : `${i.label} (Not on the website yet)` }),
       ),

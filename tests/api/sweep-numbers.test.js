@@ -218,3 +218,43 @@ describe('the Dashboard cost card before AWS has reported a whole day of the mon
   });
 });
 
+// ---------------------------------------------------------------------------------
+// 3. An impact figure whose indicator was retired
+
+describe('an impact figure whose indicator has been retired', () => {
+  test('the Website page still shows that indicator as the figure’s choice, not the first one', async () => {
+    const [m] = await db('metric_definitions')
+      .insert({ key: 'sweep_wash_stations', unit: 'stations', value_type: 'integer', aggregation: 'sum', period: 'all_time', is_public: true, approved_at: db.fn.now() })
+      .returning('id');
+    const [v] = await db('metric_definition_versions')
+      .insert({ metric_definition_id: m.id, version_no: 1, label: 'Sweep wash stations', definition_text: 'Wash stations built.', dedupe_rule_text: 'Each station once.' })
+      .returning('id');
+    await db('metric_definitions').where({ id: m.id }).update({ published_version_id: v.id, draft_version_id: v.id });
+    const slots = SETTING_DEFAULTS.key_figures.map((f) => (f.id === 'water' ? { ...f, metric: 'sweep_wash_stations', pillar: null } : { ...f }));
+    await db('settings').insert({ key: 'key_figures', value: JSON.stringify(slots) }).onConflict('key').merge();
+    clearSettingsCache();
+    try {
+      const selectedOf = async () => {
+        const doc = parse((await page(admin, '/admin/website?page=projects').expect(200)).text);
+        const select = doc.querySelector('#figure-water-metric');
+        assert.ok(select, 'the figure’s form');
+        return select.querySelectorAll('option').filter((o) => o.hasAttribute('selected'));
+      };
+      const live = await selectedOf();
+      assert.deepEqual(live.map((o) => o.getAttribute('value')), ['sweep_wash_stations']);
+
+      // Tags & indicators → Remove on an indicator in use retires it (metrics.js removeIndicator).
+      await db('metric_definitions').where({ id: m.id }).update({ retired_at: db.fn.now() });
+      clearSettingsCache();
+      const retired = await selectedOf();
+      assert.equal(retired.length, 1, 'the figure still has its own choice selected');
+      assert.equal(retired[0].getAttribute('value'), 'sweep_wash_stations');
+      assert.ok(retired[0].hasAttribute('disabled'), 'it cannot be saved again');
+      assert.match(retired[0].text, /No longer on the website/);
+    } finally {
+      await db('settings').where({ key: 'key_figures' }).del();
+      clearSettingsCache();
+    }
+  });
+});
+
