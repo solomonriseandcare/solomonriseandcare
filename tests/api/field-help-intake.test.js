@@ -2,6 +2,17 @@
 // /api/field/help stores the message (and an optional private picture), is safe to
 // resend from the offline queue, fills an empty account phone (audited, without the
 // number), and emails staff without copying the message.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() resets the rate limits, sets a team inbox address (so staff
+// alerts have somewhere to go; email is only logged in tests) and signs in a field
+// worker with signedInCookie(). Messages are sent to the real POST /api/field/help as the
+// phone's outbox sends them: multipart, with the message as a JSON "meta" part and an
+// optional picture and thumbnail from tests/fixtures.
+// Why it matters: Contact us is the field worker's lifeline when something is wrong,
+// often from a phone that was offline. A resend must never make a second message, a
+// picture must stay private and carry no hidden location, and the staff email must not
+// copy the worker's words (it links to the message instead, §15 minimal data).
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,12 +25,14 @@ const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const { clearSettingsCache } = await import('../../src/services/settings.js');
 
+// The fixture pictures and a sha256 helper (the phone sends each picture's hash).
 const fixture = (name) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
 const CLEAN = fixture('photo-clean.jpg');
 const THUMB = fixture('thumb-clean.jpg');
 const EXIF = fixture('photo-exif-gps.jpg');
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 
+// A message as the phone builds it: the phone's own UUID makes a resend idempotent.
 function meta(overrides = {}) {
   return {
     id: randomUUID(),
@@ -30,6 +43,7 @@ function meta(overrides = {}) {
   };
 }
 
+// POST a message as the field app does (the X-SRCA-Client header is required).
 function send(cookie, m, { picture, thumb } = {}) {
   let req = request.post('/api/field/help').set('Cookie', cookie).set('X-SRCA-Client', 'field');
   if (picture) req = req.attach('picture', picture, { filename: 'p.jpg', contentType: 'image/jpeg' });
@@ -45,6 +59,8 @@ before(async () => {
   worker = await signedInCookie(['field'], { displayName: 'Mere Example Worker' });
 });
 
+// The intake itself: storage, idempotent resends, the private picture, the account
+// phone, the staff email and its 15-minute gap per sender, and who may post.
 describe('POST /api/field/help', () => {
   test('stores the message as new; nothing is audited', async () => {
     const m = meta();
@@ -181,6 +197,8 @@ describe('POST /api/field/help', () => {
   });
 });
 
+// The field app's language and text size, saved to the account so they follow the
+// worker to another phone. The last change wins and nothing is audited.
 describe('PUT /api/field/prefs', () => {
   const put = (cookie, body) => request.put('/api/field/prefs').set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body);
 
@@ -219,6 +237,9 @@ describe('PUT /api/field/prefs', () => {
   });
 });
 
+// SC-2, BB-2: a daily allowance per account, so a lost phone still signed in can't
+// fill the database. Over the limit the message waits on the phone (429), and a resend
+// of one that already arrived is still acknowledged.
 describe('final sweep: a daily allowance per account (SC-2, BB-2)', () => {
   test('20 messages a day; the 21st waits on the phone (429 too_many_messages, Retry-After); a resend is still acknowledged', async () => {
     const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');

@@ -4,6 +4,17 @@
 // last day, "In this period", goal targets, each filter (project, area of work,
 // search, show removed), examples off, a removed indicator, drafts and deleted
 // projects left out, baseline entries in, and the page itself.
+//
+// How it sets up: createTestApp() builds this file's own database (schema and seed, no
+// demo data). before() signs in an admin and a field worker, switches example data off
+// (the launch state), and builds indicators of each aggregation kind (sum, latest, max,
+// a percentage), plus a removed one and an example one, and projects in each state
+// (live with goals, deleted, draft, example). Entries are inserted directly with fixed
+// visit dates around the October 2026 window (WIN), so every reading has one right
+// answer no matter when the suite runs.
+// Why it matters: Data → Indicators is where staff read "where each number stands now"
+// for reports. Each kind of number must be combined the way it means (a percentage is
+// never added), and drafts, deleted projects and examples must never inflate it.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,12 +27,15 @@ const readings = await import('../../src/services/indicator-readings.js');
 const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
 
 const tag = randomUUID().slice(0, 6).replace(/[^a-z]/g, 'x');
+// The reporting window most tests read: October 2026. Readings are "as of" its last day.
 const WIN = { from: '2026-10-01', to: '2026-10-31' };
 let admin;
 let field;
+// m holds the indicator ids by name; p the project ids.
 const m = {};
 const p = {};
 
+// An indicator (metric definition with a first published version) of a given kind.
 async function metric(key, { unit = 'people', aggregation = 'sum', label, example = false, retired = false, isPublic = false } = {}) {
   const [row] = await db('metric_definitions')
     .insert({ key: `${key}_${tag}`, unit, value_type: unit === 'percent' ? 'decimal' : 'integer', aggregation, period: 'all_time', is_example: example, retired_at: retired ? new Date() : null })
@@ -31,6 +45,7 @@ async function metric(key, { unit = 'people', aggregation = 'sum', label, exampl
   return Number(row.id);
 }
 
+// A project in a given state, optionally with a goal on one indicator.
 async function project(name, { pillar = 'education', example = false, deleted = false, draft = false, goal = null, mode = 'goal' } = {}) {
   const focus = await db('focus_areas as f').join('pillars as pl', 'pl.id', 'f.pillar_id').where('pl.key', pillar).first('f.id');
   const type = await db('project_types').first('id');
@@ -75,6 +90,7 @@ async function entry(projectId, visitDate, values, { status = 'approved', exampl
   return id;
 }
 
+// The row for one indicator in a readings answer.
 const rowOf = (out, key) => out.rows.find((r) => r.id === m[key]);
 
 before(async () => {
@@ -111,6 +127,9 @@ before(async () => {
   await entry(p.example, '2026-10-07', { served: 900, example: 9 }, { example: true });
 });
 
+// Each aggregation kind read as of the period's last day: sum adds every approved
+// value, latest takes each project's newest, max the highest, and a percentage is
+// averaged across projects.
 describe('readings by each indicator’s own rule (as of the period’s last day)', () => {
   test('sum adds every approved value; In this period is what the period added', async () => {
     const r = rowOf(await readings.indicatorReadings(WIN), 'served');
@@ -161,6 +180,8 @@ describe('readings by each indicator’s own rule (as of the period’s last day
   });
 });
 
+// Targets count only projects working toward a goal, so an Ongoing project's stored
+// goal never makes the percentage look further along than it is.
 describe('targets: only projects working toward the goal (v_project_goal_progress’s goal_countable)', () => {
   test('an Ongoing project’s stored goal is no target; a project with no goal adds to Now, not to the %', async () => {
     m.reached = await metric('reached', { label: `Families reached ${tag}` });
@@ -187,6 +208,8 @@ describe('targets: only projects working toward the goal (v_project_goal_progres
   });
 });
 
+// Each filter on the page, and the address read safely (an unknown or malformed value
+// falls back instead of failing).
 describe('filters', () => {
   test('project: only that project’s readings and indicators', async () => {
     const out = await readings.indicatorReadings(WIN, { project: p.b });
@@ -236,6 +259,8 @@ describe('filters', () => {
   });
 });
 
+// The page itself: the figures, the filter form, the mobile chips and screen-reader
+// text for an empty figure.
 describe('the page', () => {
   const page = (url) => request.get(url).set('Cookie', admin.cookie);
   test('the Indicators section: figures, the projects in details, the filter form keeping the period', async () => {
