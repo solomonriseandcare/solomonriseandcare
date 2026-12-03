@@ -14,7 +14,8 @@
 //   - app.js runs cmsLocals (middleware) on every page request; it calls cmsMode() and
 //     loadContent() and puts helpersFor(req) on res.locals.cms, which every public EJS
 //     view calls as cms.text(), cms.rich(), cms.img(), cms.link(), cms.list() …
-//   - server start-up calls syncRegistry() once per boot, before traffic arrives.
+//   - server.js calls syncRegistry() once per boot, before it starts listening
+//     (scripts/load-srca-projects.mjs also runs it after loading data).
 //   - services/versions.js and services/approvals-website.js call clearCache() after a
 //     publish, and reuse the sanitizing and link rules below (sanitizeRich, safeHref,
 //     checkFormat) so a save, a publish and a page render agree on what is safe.

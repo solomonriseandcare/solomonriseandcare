@@ -166,9 +166,10 @@ router.get('/content/blocks/:key', canView, async (req, res) => {
   res.json({ block: await getBlock(blockKey.parse(req.params.key)) });
 });
 
-// PUT /content/blocks/:key (website.edit): save a draft (the editor autosaves every
-// 2 s). Body: blockInputSchema in approvals-website.js, e.g. {textValue,
-// expectedUpdatedAt}. Answers the block as saved; nothing changes on the public site.
+// PUT /content/blocks/:key (website.edit): save a draft (editor.js autosaves after a
+// pause in typing, 800 ms, inside §8.3's "within 2 s"). Body: blockInputSchema in
+// approvals-website.js, e.g. {textValue, expectedUpdatedAt}. Answers the block as
+// saved; nothing changes on the public site.
 router.put('/content/blocks/:key', canEdit, async (req, res) => {
   const key = blockKey.parse(req.params.key);
   guardEmailWords(req.user, { keys: [key] });
