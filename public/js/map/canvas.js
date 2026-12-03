@@ -60,8 +60,8 @@ export function drawCanvasBase(octx, W, H, dpr, cam) {
 export function drawGraticule(octx, W, H, project, unproject) {
  const [lonA, latA] = unproject(0, 0), [lonB, latB] = unproject(W, H), [lonC, latC] = unproject(W / 2, H / 2);
  const step = lonB - lonA > 12 ? 2 : 1;
- octx.beginPath(); octx.strokeStyle = "rgba(232,242,240,.07)"; octx.lineWidth = 1;
- octx.font = "500 11px Figtree, system-ui, sans-serif"; octx.fillStyle = "rgba(232,242,240,.34)"; octx.textBaseline = "middle"; octx.textAlign = "left";
+ octx.beginPath(); octx.strokeStyle = "rgba(234,242,243,.07)"; octx.lineWidth = 1;
+ octx.font = "600 11px 'Noto Sans', system-ui, sans-serif"; octx.fillStyle = "rgba(234,242,243,.34)"; octx.textBaseline = "middle"; octx.textAlign = "left";
  for (let lon = Math.ceil(lonA / step) * step; lon <= lonB; lon += step) { const x = Math.round(project(lon, latC)[0]) + .5; octx.moveTo(x, 0); octx.lineTo(x, H); octx.fillText(lon + "°E", x + 5, H - 14); }
  for (let lat = Math.floor(latA / step) * step; lat >= latB; lat -= step) { const y = Math.round(project(lonC, lat)[1]) + .5; octx.moveTo(0, y); octx.lineTo(W, y); octx.fillText(lat < 0 ? -lat + "°S" : lat > 0 ? lat + "°N" : "0°", 8, y - 9); }
  octx.stroke();
@@ -76,9 +76,9 @@ export function drawLabels(octx, W, H, project, hide = () => false) {
  for (const [lon, lat, txt, kind] of LABELS) {
   const [X, Y] = project(lon, lat);
   if (X < -240 || X > W + 240 || Y < -40 || Y > H + 40 || hide(X, kind)) continue;
-  if (kind === "s") { octx.font = 'italic 400 24px "Instrument Serif", Georgia, serif'; octx.fillStyle = "rgba(232,242,240,.24)"; }
-  else if (kind === "n") { octx.font = "500 12px Figtree, system-ui, sans-serif"; octx.fillStyle = "rgba(232,242,240,.4)"; }
-  else { octx.font = "600 13px Figtree, system-ui, sans-serif"; octx.fillStyle = "rgba(239,230,211,.8)"; }
+  if (kind === "s") { octx.font = "600 22px 'Noto Sans', system-ui, sans-serif"; octx.fillStyle = "rgba(234,242,243,.24)"; }
+  else if (kind === "n") { octx.font = "600 11px 'Noto Sans', system-ui, sans-serif"; octx.fillStyle = "rgba(234,242,243,.4)"; }
+  else { octx.font = "600 11px 'Noto Sans', system-ui, sans-serif"; octx.fillStyle = "rgba(242,193,78,.8)"; }
   octx.fillText(txt, X, Y);
  }
 }

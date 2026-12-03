@@ -78,10 +78,9 @@ test('the public site’s stylesheets and pages no longer name the old faces', (
 });
 
 // Review finding (late fix): the Home map tour draws its canvas labels in JavaScript, so
-// the stylesheet scan above misses them. public/js/map/canvas.js and tour.js belong to the
-// examples lane (request in NOTES/lanes/web-late-requests.md); this turns green when they
-// use Noto Sans and the tokens' colours.
-test('the public site’s scripts name no old face and draw no old-palette colour', { todo: 'public/js/map/canvas.js and tour.js: examples lane (web-late-requests.md 1)' }, () => {
+// the stylesheet scan above misses them. Since integration (web-late-requests.md 1)
+// public/js/map/canvas.js and tour.js use Noto Sans and Mist / Sunrise Gold.
+test('the public site’s scripts name no old face and draw no old-palette colour', () => {
   const scripts = (dir) => readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? scripts(path.join(dir, d.name)) : d.name.endsWith('.js') ? [path.join(dir, d.name)] : []));
   const found = [];
   for (const file of [...scripts('public/js/site'), ...scripts('public/js/map')]) {

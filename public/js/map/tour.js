@@ -561,9 +561,9 @@ addEventListener("resize", floatBar);
 if (document.fonts) {
  // A new face changes the pin labels' widths too (placeTip measures them again).
  document.fonts.ready.then(() => { tipW = []; dirty = true; });
- // The canvas labels use faces no page text asks for (the serif italic), and a
+ // The canvas labels use Noto Sans weights and sizes page text may not ask for, and a
  // browser only fetches a font something uses; ask for them so the labels redraw.
- for (const f of ["500 11px Figtree", "600 13px Figtree", '400 italic 24px "Instrument Serif"']) document.fonts.load(f).then(() => { tipW = []; dirty = true; }, () => {});
+ for (const f of ["600 11px 'Noto Sans'", "600 13px 'Noto Sans'", "600 22px 'Noto Sans'"]) document.fonts.load(f).then(() => { tipW = []; dirty = true; }, () => {});
 }
 // Port (§7.11): the stage clips the map rather than scrolling it (tour.css overflow:
 // clip). A browser without overflow: clip keeps the prototype's overflow: hidden, which
