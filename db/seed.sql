@@ -16,12 +16,40 @@
 --
 -- Runs as srca_owner (db:reset does SET ROLE; in CloudShell the master user is a member
 -- of srca_owner with INHERIT, granted by roles.sql), in one transaction.
+--
+-- Who runs it: `npm run db:reset` and the test helper (scripts/lib/dbsetup.mjs), right
+-- after db/schema.sql; scripts/db-init.mjs once for a new production database. Rows
+-- added here after production was built reach production through a migration instead
+-- (db/migrations/), because production never re-runs this file.
+--
+-- What depends on it, list by list:
+--   roles             src/middleware/roles.js (capabilities by role key)
+--   pillars, focus areas, project types, provinces, countries
+--                     the project and inquiry forms, public filters and pillar pages
+--   metric definitions and check-in templates
+--                     the Entry form's default numbers (by key, services/checkins.js),
+--                     new projects' check-in plans, the public figures views
+--   inquiry types, support types, giving ranges
+--                     the public forms (src/content/pages/forms.js) and services/crm.js
+--   settings          services/settings.js (typed defaults and validation) and the
+--                     views' srca_today(), srca_show_example_data() and
+--                     srca_show_example_projects()
+--   logos and map illustrations
+--                     the media library, Website → Brand and the map tour's cards
+--
+-- Two sections near the end are written by scripts, between ">>>" and "<<<" marker
+-- lines: never edit inside them by hand. tests/api/brand-files.test.js and
+-- tests/api/map-art.test.js compare them with what the scripts would write today.
 
 begin;
 
 -- -----------------------------------------------------------------------------
 -- Roles (§4). Labels are what the Team screen shows.
 -- -----------------------------------------------------------------------------
+-- Out of date: since the final polish the Team screen's words come from
+-- src/middleware/roles.js ROLE_LABELS ("Website editor" for editor, "View only" for
+-- viewer). These labels are only what Data → Tables shows on the roles rows. The keys
+-- are what matter: code looks roles up by key, never by id or label.
 insert into roles (key, label) values
   ('admin',  'Admin'),
   ('editor', 'Editor'),
@@ -32,6 +60,9 @@ on conflict (key) do nothing;
 -- -----------------------------------------------------------------------------
 -- Pillars and focus areas (§1.1, §5.2)
 -- -----------------------------------------------------------------------------
+-- page_slug is the public address of each pillar page (/our-work/education,
+-- /our-work/basic-needs, /our-work/job-creation). Renaming a pillar later changes
+-- name only; the slug and key stay, so links and code keep working.
 insert into pillars (key, name, page_slug, sort_order) values
   ('education',   'Education',         'education',    1),
   ('basic_needs', 'Basic human needs', 'basic-needs',  2),
@@ -392,6 +423,11 @@ left join pillars pl on pl.key = v.pillar_key
 order by v.ord
 on conflict (key) do nothing;
 
+-- Code relies on these keys, so never rename one: services/checkins.js
+-- ENTRY_TYPE_DEFAULT_METRIC_KEYS asks for people_served on a people_served entry and for
+-- employees, hours_worked, monthly_revenue and self_sustaining_progress on a
+-- business_metrics entry, and v_business_figures reads employees and
+-- self_sustaining_progress by key. (The label is what staff may change.)
 -- Version 1 of each metric's public text, published like every CMS default (§8.1):
 -- the draft and published pointers both start at it, so "has unpublished changes"
 -- starts false. created_by is null because the system wrote it.
@@ -487,6 +523,9 @@ on conflict do nothing;
 -- -----------------------------------------------------------------------------
 -- Inquiry form lists (§5.2, §6.3)
 -- -----------------------------------------------------------------------------
+-- The public forms' choices. Keys are what services/crm.js checks (for example which
+-- fields a university or a donor must fill in); labels are what visitors read and may
+-- be reworded on Data → Tables. sort_order is the order in the dropdown.
 insert into inquiry_types (key, label, sort_order) values
   ('donor',            'Individual donor',    1),
   ('funder',           'Funder',              2),
@@ -548,6 +587,14 @@ on conflict (label) do nothing;
 --                                                    never in the totals; srca_show_example_projects()
 -- "Empty" and "—" in §9.13 are stored as JSON null, meaning "not set".
 -- -----------------------------------------------------------------------------
+-- Each value is a JSON literal written as SQL text: 'true' is a JSON boolean, '"..."'
+-- (double quotes inside single quotes) a JSON string, '[1, 2, 3, 4, 5]' an array.
+-- The views read show_example_data and show_example_projects only when the stored value
+-- is a real JSON boolean, so a hand edit that stores "true" (a string) falls back to the
+-- default instead of breaking every public page.
+-- ON CONFLICT (key) DO NOTHING: a re-run never overwrites what the owner set. A value
+-- production must change is changed by a migration (as 2026-12-02-admin-field-
+-- redesign.sql did for show_example_data, staff_time_zone and business_days).
 insert into settings (key, value) values
   ('show_example_data',              'true'),
   ('require_publish_approval',       'false'),
@@ -567,6 +614,11 @@ insert into settings (key, value) values
   ('show_example_projects',          'false')
 on conflict (key) do nothing;
 
+-- The two script-written sections follow. Each is one statement: a VALUES list of SVG
+-- files (each held in a $svg$ ... $svg$ dollar-quoted string, so quotes inside the SVG
+-- need no escaping), an insert into media for the ones not already there (matched by
+-- SHA-256), and an insert of their bytes into media_blobs. Comments about them belong
+-- here, outside the markers: the scripts replace everything between the marker lines.
 -- >>> brand kit logos
 -- -----------------------------------------------------------------------------
 -- Logo files as website images (§6.5, §8.4). Written by scripts/brand-export.mjs from

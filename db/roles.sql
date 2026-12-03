@@ -29,7 +29,36 @@
 -- both are caught. There are deliberately no ALTER ROLE or COMMENT ON ROLE statements:
 -- concurrent updates to the shared role catalog fail with "tuple concurrently updated".
 -- No psql meta-commands either: db-reset also runs this file through node-pg.
+--
+-- Who runs this file
+--   * `npm run db:reset` and `npm run seed:demo` (scripts/db-reset.mjs), through
+--     resetDatabase() in scripts/lib/dbsetup.mjs: it drops and recreates DB_NAME, runs
+--     this file inside the new database, then sets srca_app's password with ALTER ROLE
+--     (from DB_PASSWORD) and makes srca_owner the database owner. Those two ALTERs live
+--     in the script, not here, for the race reason above: the script holds a cluster-
+--     wide advisory lock while it runs them.
+--   * The test helper (tests/helpers/testDb.js) builds one database per test file the
+--     same way, often several at once; that is why every step here tolerates a race.
+--   * scripts/db-init.mjs in AWS CloudShell builds production once (infra/DB_INIT.md),
+--     connected as the RDS master user, which is not a superuser.
+--
+-- What the app does with these roles
+--   src/db.js connects as DB_USERNAME (srca_app in every environment). Nothing in the
+--   app ever runs SET ROLE, so a bug or an injected query is limited to srca_app's
+--   grants: it can read and write rows, but it can't create, alter or drop anything,
+--   and it can't change or delete audit_log rows (db/schema.sql "Grants").
+--   docs/DB_ROLES.md is the human-readable summary of every grant.
+--
+-- Rules this file enforces
+--   * No role is a superuser, may create databases or roles, may replicate, or may
+--     bypass row-level security (the explicit "no..." options, so a role that somehow
+--     already existed with more rights is not silently trusted: the block simply skips
+--     it, and db/schema.sql's grants are what the app gets either way).
+--   * Only srca_app logs in. srca_owner and srca_readonly are NOLOGIN, so they have no
+--     password to steal.
 
+-- The three roles. Each CREATE is in its own DO block so one "already exists" does not
+-- stop the others; the empty handler (null) turns that error into success.
 do $$
 begin
   create role srca_owner nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
@@ -59,6 +88,8 @@ $$;
 -- the schema must be able to SET ROLE srca_owner (and, with INHERIT, read the tables to
 -- load seeds), so grant that explicitly. A local superuser can already; skip it there
 -- so parallel local runs never touch the shared membership catalog.
+-- format('%I') quotes the user name as an identifier, so an unusual master user name
+-- can't change the statement.
 do $$
 begin
   if not (select r.rolsuper from pg_roles r where r.rolname = current_user) then
@@ -91,5 +122,7 @@ $$;
 
 -- Postgres 15+ already withholds CREATE on public from PUBLIC; revoking again keeps the
 -- guarantee explicit if this ever runs on a server upgraded from an older version.
+-- USAGE on the schema only lets the two roles name objects in it; what they may do
+-- with each table and view is granted table by table at the end of db/schema.sql.
 revoke create on schema public from public;
 grant usage on schema public to srca_app, srca_readonly;
