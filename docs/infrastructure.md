@@ -132,20 +132,30 @@ no secret values are recorded anywhere.
 | Network | CloudFormation stack `srca-prod-network` (`infra/vpc.yaml`): VPC `vpc-02100044d1ae66a2b`, `10.42.0.0/16` (the build spec's range; the earlier plan said `10.20.0.0/16`), 2 public + 2 private subnets, internet gateway, **no NAT gateway** |
 | Security groups | alb-sg `sg-0c2741997cef19727`, app-sg `sg-04702a24154675a6c`, db-sg `sg-07c0eafdf91b0dbf6` (5432 from app-sg and cloudshell-sg only), cloudshell-sg `sg-0dc7e3e305db3556a` |
 | Database | RDS `srca-prod-db`: PostgreSQL 17.12, db.t4g.micro, 20 GB gp3, encrypted, not public, deletion protection on, 7-day backups, CA `rds-ca-rsa2048-g1`. Master user `srca_master`, password managed by RDS in Secrets Manager. Database `srca` initialised with `scripts/db-init.mjs --seed-demo` (example data, labelled as such) |
-| Secrets | `srca/prod/db-app` (`srca_app` login), `srca/prod/app` (session secret, MFA encryption key, IP-hash salt), plus the RDS-managed master secret. Values were generated inside AWS and never displayed |
+| Secrets | `srca/prod/db-app` (`srca_app` login), `srca/prod/app` (session secret, MFA encryption key, IP-hash salt, and since 2026-12-03 `EMAIL_LINK_SECRET`, the key that signs unsubscribe links: never replace it), plus the RDS-managed master secret. Values were generated inside AWS and never displayed |
 | IAM | Instance role/profile `srca-eb-ec2-role` (reads only the two app secrets; SES send from `@solomonriseandcare.org`; AWSElasticBeanstalkWebTier with an explicit deny on its unused Marketplace/Bedrock actions). Service role `aws-elasticbeanstalk-service-role` |
-| App hosting | Elastic Beanstalk application `srca-web`, environment `srca-prod` (`e-vbuhpcsnsj`), Node.js 24 on Amazon Linux 2023, ALB with HTTPS (the ACM certificate above), t4g.small, Auto Scaling 1 to 2. Environment secrets map the Secrets Manager keys to `DB_USERNAME`, `DB_PASSWORD`, `SESSION_SECRET`, `MFA_ENC_KEY`, `IP_HASH_SALT` |
+| App hosting | Elastic Beanstalk application `srca-web`, environment `srca-prod` (`e-vbuhpcsnsj`), Node.js 24 on Amazon Linux 2023, ALB with HTTPS (the ACM certificate above), t4g.small, Auto Scaling 1 to 2. Environment secrets map the Secrets Manager keys to `DB_USERNAME`, `DB_PASSWORD`, `SESSION_SECRET`, `MFA_ENC_KEY`, `IP_HASH_SALT`, `EMAIL_LINK_SECRET` |
 | Cost | About US$70 a month at this size (`docs/COSTS.md`). The existing AWS Budgets alert "Solomon Rise and Care Budget" is $25/month, so it fires; the team chose to leave it |
 
-**Not public yet.** The team does not want the site visible before launch, so
-`solomonriseandcare.org` and `www` still point at the Cloudflare Worker `srca-placeholder`.
-The app is reachable only at an unlinked preview name:
+**Live since 2026-12-03** (the switch at 17:36 UTC, `PUBLIC_BASE_URL` at 17:42 UTC):
 
-- `preview-rl9vjv.solomonriseandcare.org`: a Cloudflare CNAME (DNS only) to the Beanstalk
-  name `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`, which also has a random prefix.
-- The environment's `PUBLIC_BASE_URL` is `https://preview-rl9vjv.solomonriseandcare.org`.
-  At launch, point the apex at the environment (`infra/README.md` step (h)) and change
-  `PUBLIC_BASE_URL`. Then **replace** the preview record, do not just delete it: every email
+- `solomonriseandcare.org`: a Cloudflare CNAME, **DNS only** (flattened at the apex), to the
+  Beanstalk name `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`. The ALB's ACM
+  certificate covers the apex and `*.solomonriseandcare.org`.
+- `www.solomonriseandcare.org`: A `192.0.2.1`, **proxied** (nothing answers there), plus the
+  Redirect Rule "Redirect from WWW to root": `https://www.*` → `https://${1}`, 301, query
+  string kept. The rule answers at Cloudflare's edge, so the record's address is never used.
+- `admin.solomonriseandcare.org`: A `192.0.2.1`, proxied, plus the Redirect Rule "admin
+  subdomain to staff sign-in": `*://admin.solomonriseandcare.org/*` → a 302 to
+  `https://solomonriseandcare.org/login?next=/admin`.
+- The environment's `PUBLIC_BASE_URL` is `https://solomonriseandcare.org`; emailed links,
+  `og:url` and `security.txt` name it.
+- The Worker `srca-placeholder` is detached from the apex (its Custom Domain was removed)
+  but kept, so the switch can be undone: delete the apex CNAME, then add the Custom Domain
+  `solomonriseandcare.org` back to the Worker.
+- `preview-rl9vjv.solomonriseandcare.org` is still a DNS-only CNAME to the same Beanstalk
+  name and still serves the app: field phones and the preview Android build use it. Once
+  staff and phones use the real domain, **replace** the preview record, do not just delete it: every email
   sent before launch carries an unsubscribe link on the preview host. Replace the CNAME with a
   proxied record (an AAAA to `100::`, as `field` has) plus a Redirect Rule that sends
   `https://preview-rl9vjv.solomonriseandcare.org/unsubscribe/*` with a **308** to the same path
@@ -155,15 +165,16 @@ The app is reachable only at an unlinked preview name:
 **Short field address.** `field.solomonriseandcare.org` is a Cloudflare AAAA record to
 `100::` (proxied; nothing answers there) plus the Redirect Rule "field subdomain to
 /field/": `http*://field.solomonriseandcare.org/*` is sent with a 302 to
-`https://solomonriseandcare.org/field/`. Until launch that lands on the placeholder Worker,
-so it exposes nothing; once the apex points at the app it opens the field app with no
-further change. It is a 302 so the target can still change without old browsers holding a
+`https://solomonriseandcare.org/field/`, which opens the field app since the launch. It is a 302 so the target can still change without old browsers holding a
 cached redirect; switch it to 301 after launch if wanted. The Android app opens its own host
 (`twa/README.md`), not this address.
 
-**Temporary, delete after the last database change:** stack `srca-prod-dbinit-endpoints`
-(a Secrets Manager interface endpoint, a few cents an hour, and an S3 gateway endpoint) and
-the bucket `srca-prod-dbinit-366622680836` (`infra/DB_INIT.md` step 7).
+**Temporary database-setup resources:** stack `srca-prod-dbinit-endpoints` (a Secrets
+Manager interface endpoint, a few cents an hour, and an S3 gateway endpoint) and the bucket
+`srca-prod-dbinit-366622680836` were deleted on 2026-12-03 after the last migration
+(`infra/DB_INIT.md` step 7). Re-create them with `infra/DB_INIT.md` steps 2 and 3 for the
+next migration (for example `2026-12-02-team-inbox.sql`, launch checklist), and delete them
+again afterwards.
 
 **Console sessions** in this account end after about an hour; sign in again from the
 account list.
