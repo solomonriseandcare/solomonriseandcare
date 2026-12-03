@@ -4,6 +4,15 @@
 // impact follow; every figure has its "As of {date}" line; non-public, example, retired
 // and unknown indicators are refused (422); a Website editor gets 403 and a read-only
 // view; each change is audited settings.update with before and after.
+//
+// How it works: the key_figures setting holds three slots (education, water, jobs),
+// each naming an indicator key and optionally an area (pillar) to count over. Home,
+// Our impact and Reports' At a glance all read the same three slots, so they always
+// agree. When no row is stored the code default in SETTING_DEFAULTS applies.
+// Set-up: one app and database, example data off, the stored key_figures row removed
+// so the default applies, and one real project with one approved entry (7 wash
+// stations, 3 employees, 250 trees). The admin and editor sign in through the real
+// pages (createUser + signIn).
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +24,7 @@ import { createUser, signIn } from '../helpers/auth.js';
 const { request, db, agent } = await createTestApp();
 const { clearSettingsCache, SETTING_DEFAULTS } = await import('../../src/services/settings.js');
 
+// The numbers and "As of" lines of the three headline figures, in slot order.
 const html = (res) => parse(res.text, { comment: false });
 const numbers = (doc) => doc.querySelectorAll('.impact-figure').map((f) => f.querySelector('.impact-figure__number').text.trim());
 const asOfLines = (doc) => doc.querySelectorAll('.impact-figure').map((f) => f.querySelector('[data-cms-key="impact.results.as_of"]')?.text.trim() ?? null);
@@ -97,6 +107,8 @@ before(async () => {
   await approvedEntry(ctx.project, '2026-05-04', { wash_stations_built: 7, employees: 3, kf_trees: 250 });
 });
 
+// The default's education slot counts people_served over the education area, which
+// has no entries here, so it reads 0 with no date while the other two show 7 and 3.
 describe('the default (key_figures code default)', () => {
   test('reproduces the three figures the site showed before (education share, water, jobs)', () => {
     assert.deepEqual(
@@ -145,6 +157,8 @@ describe('Reports and documents: At a glance', () => {
   });
 });
 
+// Only public, approved, real and current indicators may be chosen, so a headline
+// number can never be private, example or retired data.
 describe('an admin changes a figure (POST /admin/website/key-figures)', () => {
   let a;
   let csrf;

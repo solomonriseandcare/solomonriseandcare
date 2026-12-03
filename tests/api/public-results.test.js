@@ -4,6 +4,12 @@
 // entries counted. Entries are written straight to the database in each state a
 // review can leave them in, so these tests pin the public side of the rule whatever
 // screen did the reviewing.
+//
+// Set-up: one app and database for the file. The fixture in before() is chosen so a
+// mistake shows twice: the two approved entries add to 15 with a latest date of Apr 15,
+// while every other review state carries 1000 on Jun 1, so letting any one of them
+// count would change both the value and the date. Each test reads the public API
+// anonymously; example data is switched back on before each test.
 
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,6 +69,8 @@ async function makeProject(slug, { isExample = false } = {}) {
 }
 
 /** One field entry in a given review state, carrying one value of one metric. */
+// A sent-back entry needs a review comment (database CHECK), so one is filled in
+// for that state.
 async function entry({ projectId, metricId, value, visitDate, status = 'approved', isExample = false }) {
   const id = randomUUID();
   await db('field_reports').insert({
@@ -85,6 +93,7 @@ async function entry({ projectId, metricId, value, visitDate, status = 'approved
   return id;
 }
 
+// The whole public results list, and one figure from it by key.
 const results = async () => (await request.get('/api/public/results').expect(200).expect('Content-Type', /json/)).body;
 const byKey = async (key) => (await results()).find((r) => r.key === key);
 
@@ -151,6 +160,8 @@ describe('GET /api/public/results (§11.1, §21.1 #6)', () => {
     assert.deepEqual([r.value, r.asOf, r.sourceCount], [3, '2026-02-01', 1]);
   });
 
+  // Example rows count only while the switch is on, and then the figure is flagged
+  // isExample so the page can show the Example badge next to it.
   test('example entries count only while show_example_data is on, and flag the figure', async () => {
     // An example entry on the real project and an approved entry on an example project,
     // both newer than the real data.
@@ -195,6 +206,8 @@ describe('GET /api/public/results (§11.1, §21.1 #6)', () => {
     }
   });
 
+  // A percentage cannot be added up across projects: each project's latest value is
+  // averaged instead (60 and 90 give 75, not 150).
   test('percentages are averaged across projects, never added', async () => {
     const metric = await makeMetric({ key: 'test_percent', unit: 'percent', valueType: 'decimal', aggregation: 'latest' });
     const other = await makeProject('results-real-2');
