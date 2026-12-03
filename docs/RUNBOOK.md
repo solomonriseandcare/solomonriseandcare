@@ -88,7 +88,7 @@ deployment steps.
 |---|---|
 | The site is down right after a deploy | Roll back (below), then read both logs. |
 | Environment not green; `Missing required secrets` or `Invalid configuration` in `web.stdout.log` | The symptom table in `infra/README.md` step (g). |
-| A warning `CMS blocks in the database that no page declares any more` (count about 172 since the admin and field app redesign; about 131 before it) at every start | Expected: website blocks of the pages and screens earlier releases removed or replaced, kept for their version history. Nothing to do (`infra/DB_INIT.md`, "Applying a migration", step 7). |
+| A warning `CMS blocks in the database that no page declares any more` (count about 41 since the final polish; about 172 for the admin and field app redesign alone, and for 5bd0a58 rolled back; about 131 before the redesign) at every start | Expected: website blocks of the pages and screens earlier releases removed or replaced, kept for their version history. Nothing to do (`infra/DB_INIT.md`, "Applying a migration", step 7). |
 | The deploy block in step (k) stops with `NOT Ready, Green and on …` | The new version did not take over. Read the events it printed and both logs: usually the new instance could not start (`Invalid configuration`, or `The database is missing …` when a migration was not applied) and the old version is still serving. Fix the cause and deploy again; roll back (below) only if the environment is left red or on a mix of versions. |
 | A `db-init --migrate` run waits and prints nothing | A session holds a lock it needs. Do not rely on Ctrl-C (the wait goes on in the database): find and cancel it from a second shell (`infra/DB_INIT.md`, "Before each file, and if one hangs"). Running the file again afterwards is safe. |
 | Pages return 500 but `/api/health` is fine | The database: `/api/health/deep`, then the step (g) table ("Green, but pages return 500"). |
@@ -96,12 +96,14 @@ deployment steps.
 | Everyone signed out at once | Expected after `SESSION_SECRET` changes (rotating secrets, below). |
 | The Play app shows an address bar | `twa/README.md`, "If the address bar still shows". |
 | Security group errors when creating or changing the environment | The security group rows of the step (g) table, and "Repairing `app-sg`". |
-| The new version will not start and the log says `The database is missing …` (columns, or `the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql`) | A migration was not applied before the deploy (`missingColumns()` and `missingTriggers()` in `server.js`; the line names the file for a trigger). The old version usually keeps serving (the deploy block says `NOT Ready, Green and on …`); if not, roll back. Apply the file (`infra/README.md` step (k)0) and deploy again. |
+| The new version will not start and the log says `The database is missing …` (columns, or `the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql`, or `the trigger field_reports.field_reports_self_approval_admin_only of 2026-12-04-final-polish.sql`) | A migration was not applied before the deploy (`missingColumns()` and `missingTriggers()` in `server.js`; the line names the file for a trigger). Without the final-polish file the line names 27 columns (`projects.is_draft` … `public_documents.sort_order`) and its trigger. The old version usually keeps serving (the deploy block says `NOT Ready, Green and on …`); if not, roll back. Apply the file (`infra/README.md` step (k)0; for the final-polish file, with nobody on the site: `infra/DB_INIT.md`, "Applying a migration", "When") and deploy again. |
+| Every instance stops at boot with `Invalid configuration:` naming `EMAIL_LINK_SECRET`, `ANTHROPIC_API_KEY` or `AI_MODE` | `EMAIL_LINK_SECRET` is under 32 characters; the Claude API key does not look like one (it must start `sk-ant-`; the message never shows the key); or `AI_MODE` is set (`mock` is refused in production, and `live` needs the key). Never set `AI_MODE`, `AI_LIVE` or `AI_MOCK_SCENARIO` in production. Remove the faulty option (`--options-to-remove Namespace=aws:elasticbeanstalk:application:environment,OptionName=AI_MODE`, or the `environmentsecrets` namespace for the two secrets); for `AI_MODE` that is all. For `ANTHROPIC_API_KEY`, set the key again with its checking block, which overwrites it (`infra/README.md` (k), the redesign release, item 11). For `EMAIL_LINK_SECRET`, item 3's first block would keep the bad value ("already there: nothing written") and its second block would wire it again: first take the bad key out of `srca/prod/app` with the block under "If `EMAIL_LINK_SECRET` is malformed" in item 3 (it prints no value), then run both blocks of item 3 and deploy again. No link was ever signed with the bad key, because the version that signs links could not start with it. Never replace a working `EMAIL_LINK_SECRET`. |
+| Someone says an unsubscribe or "stop these alerts" link shows "This link doesn't work" | The same page answers every bad link (`src/routes/site/unsubscribe.js`). Check the usual causes first: the link is more than 400 days old (`TOKEN_VALID_DAYS` in `src/services/email-links.js`), or the mail program cut it off or changed it. Suspect a key change only when many links fail at once: `EMAIL_LINK_SECRET` was added, replaced or lost after the email went out, or `SESSION_SECRET` was rotated while `EMAIL_LINK_SECRET` was not set; those links cannot be repaired. Either way, record it by hand (Inquiries → Contacts → the contact → News, project updates and unsubscribe requests → Record an unsubscribe request; a staff member switches the alert off in their own notification settings). After a key change, make sure `EMAIL_LINK_SECRET` is in place ("Rotating secrets" below). |
 | Someone can't sign in from a new place (another phone, network or Wi-Fi) though they are sure of the password, and admins got the email "Sign-in alert: many wrong passwords for …" | The account-wide password ceiling (DECISIONS §97): after 30 wrong passwords for one account within 24 hours, counted from the failed sign-ins in Activity history since its last completed sign-in, a password from an address the account has never signed in from is refused without being checked, with the usual sign-in error. Addresses it signed in from before still work. It clears by itself as the failures pass 24 hours, or at the next completed sign-in. An admin cannot reset the count (it is read from the audit log), but can send them a new invite (Team → People → the person → **Send new invite**, which also sets a new password): accepting it is a completed sign-in and clears it. Activity history shows the tries ("Sign-in refused") and one "Account locked after too many wrong tries" row with scope `account` and "Admins emailed" (a second one only if the account signed in and the guessing started again). If that row says "Admin emails held back", every admin had already had 10 of these alerts that hour: the email goes out on a try after the hour (DECISIONS §99). If the person did not make those tries, someone is guessing that password: consider turning on `require_mfa_for_field` (launch checklist). |
 | A field worker says the app shows "You are signed out" (or "This account can't use the field app") and their projects and map are gone | Expected since field app 2.0.3 (DECISIONS §97): when SRCA itself answers that the session has ended (Deactivate, Sign out all devices, a new invite accepted, a password change on another device, the 30-day idle or 90-day limit, or a rollback past the redesign) or that the account lost the field role, the phone clears the downloaded projects, exact points, addresses, history and map key. Posts and drafts waiting to send stay. They sign in again with a signal, and their projects download again and the waiting posts send. Never happens without a signal. For "can't use the field app", check their role in Team → People. |
 | Spending & traffic says "Not connected yet" | Expected until the instance role may call `ce:GetCostAndUsage` and Cost Explorer is on in the account (`infra/README.md` (d2)). Then an admin chooses **Check now**. Nothing else depends on it. |
-| The field app and the admin show only the simple island map, no satellite | `MAP_TILES_URL` is not set (an environment secret, `infra/README.md` (k), the redesign release, item 3), or Esri refuses the key (its allowed referrers must include the site's address; check the ArcGIS account's usage page). Field phones pick up a map set after their version's deploy only with the next field app version (`APP_VERSION`). |
-| Every instance stops at boot with `Invalid configuration: MAP_TILES_URL: …` | The tile URL in `srca/prod/app` is a template `src/config.js` refuses (for example Esri's `{level}/{row}/{col}` form). Remove the option (`aws elasticbeanstalk update-environment --environment-name srca-prod --options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL`), then set a checked URL with the block in `infra/README.md` (k), the redesign release, item 3. |
+| The field app and the admin show only the simple island map, no satellite | `MAP_TILES_URL` is not set (an environment secret, `infra/README.md` (k), the redesign release, item 3's second block, the settings block), or Esri refuses the key (its allowed referrers must include the site's address; check the ArcGIS account's usage page). Field phones pick up a map set after their version's deploy only with the next field app version (`APP_VERSION`). |
+| Every instance stops at boot with `Invalid configuration: MAP_TILES_URL: …` | The tile URL in `srca/prod/app` is a template `src/config.js` refuses (for example Esri's `{level}/{row}/{col}` form). Remove the option (`aws elasticbeanstalk update-environment --environment-name srca-prod --options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL`), then set a checked URL with item 3's second block (the settings block) in `infra/README.md` (k), the redesign release. |
 
 ## Deploy and roll back
 
@@ -125,6 +127,36 @@ and one person's requests can reach either version (during the admin and field a
 redesign's deploy, a request that reaches the old instance after the new one has
 renamed the session cookie looks signed out, and a form can be refused). Deploy at a quiet hour,
 tell staff not to work during it, and have field staff sync their phones before it.
+
+**Emails the final polish sends by itself** (DECISIONS §101 to §149). Production sends
+through SES (`EMAIL_MODE=ses`). Nothing is emailed by the migrations, phase 10, the
+deploy or the first start; from then on these go out without anyone pressing a button,
+so Julian OKs them before the deploy (`infra/README.md` (k), the redesign release):
+
+- **Field entries to review**: every 15 minutes, one email to every admin when field
+  entries have arrived (new; a test post, or an old phone sending its queued posts,
+  triggers it).
+- **Security alerts, which cannot be switched off**: on a lockout or a single wrong
+  sign-in code, one to the account's owner and one to every other active admin (at
+  most 3 an hour per account); after 30 wrong passwords for one account in 24 hours,
+  one to every active admin.
+- **Field-app help alerts** to admins when a field worker asks for help, and staff
+  replies to those messages, emailed to the field worker.
+- **University board application alerts**: off by default, but with nobody opted in
+  and no team inbox they go to every active admin.
+- **The weekly summary**, Mondays at 08:00 staff time, in place of the daily digest.
+- The inquiry alert and the inquiry auto-reply, as before, now with an unsubscribe
+  link.
+
+Each person can switch off the entries, help, inquiry, application and weekly-summary
+emails in their own notification settings; if everyone switches off a help, inquiry or
+application alert and no team inbox is set, every admin still gets it. Send news and
+Send project updates stay off until the email go-live (`infra/README.md` (k), the
+redesign release, item 10), and AI drafting until item 11. **`EMAIL_MODE=log` is not a
+pause**: a logged email
+counts as sent, so the weekly summary is not sent again, followers' updates move on,
+and an inquiry counts as auto-replied. To stop automatic emails, switch them off in
+the app; do not change `EMAIL_MODE`.
 
 **Roll back** with the rollback block in step (k): it lists the last 10 versions and
 deploys the one you choose (Enter takes the label the deploy block saved), then checks
@@ -152,6 +184,53 @@ two costs to tell staff about:
   all comes back with the next deploy of the newer version. The settings the migration fixed stay
   (approval off, `Pacific/Guadalcanal`).
 
+Rolling back past the final polish (to 5bd0a58, the version before it; rehearsed on the
+database after all four migrations and phase 10) needs no database change, but has
+steps of its own:
+
+- **Before rolling back**, in the new version's admin (if it is up): (a) Settings →
+  Organization → Replies to forms: untick **Send an automatic reply when someone fills
+  in a form** and save, whether or not anyone has unsubscribed: the old version ignores
+  the unsubscribe list (Data → Tables → Unsubscribes shows who is on it) and has no
+  unsubscribe page. Turn it back on after rolling forward. (b) Website → Projects →
+  Example projects: untick **Show example projects on the website** and save: the
+  replaced views read that switch, so the old version would show the examples. If the
+  new admin is down, roll back anyway and switch the auto-reply off in the old admin
+  as soon as possible.
+- **Field phones.** A phone that has opened field app 2.2.0 keeps its on-phone storage
+  at version 2; the old field app (1.0.0-p9.2) asks for version 1 and cannot start
+  there (an IndexedDB VersionError) until the roll-forward. Nothing on the phone is
+  lost, but those phones cannot work while rolled back. Before the rollback, tell field
+  staff to wait, and **never to clear the app's site data, uninstall it or reinstall
+  it**: that deletes their unsent posts and drafts. Phones still on 1.0.0-p9.2 only sign
+  in again. So roll back only when the new version cannot serve staff at all; for a
+  field-app problem, fix forward.
+- **Drafts and Recently deleted projects** show in the old admin as ordinary unpublished
+  projects. **Do not publish them there**: the database refuses it and the old admin
+  shows an error page. Those still assigned to field users reappear on older phones.
+- The old version's daily digest comes back in place of the weekly summary. The old
+  version does not list documents of the two new kinds (financial statement, donor
+  report), and it still refuses self-approval in its own code. Followers, quarterly
+  reports, unsubscribes and the new switches stay in the database, unused, until the
+  roll-forward.
+- **Environment:** `EMAIL_LINK_SECRET` and `ANTHROPIC_API_KEY` need no change (the old
+  version ignores them), nor `STAFF_TZ` and `MAP_TILES_URL`. **Never remove
+  `EMAIL_LINK_SECRET` for a rollback**: every link emailed with it would stop working
+  after the roll-forward.
+- **After rolling forward**, list the entries sent to a project the new version had
+  deleted (they are hidden from To review and purged with the project 30 days after its
+  delete). From the VPC tab with `srca_ro` (`infra/DB_INIT.md`, "Applying a migration",
+  step 4):
+
+  ```bash
+  srca_ro -c "select fr.id, fr.project_id, fr.status, fr.received_at from field_reports fr
+                join projects p on p.id = fr.project_id
+               where p.deleted_at is not null and fr.status <> 'approved' order by fr.received_at"
+  ```
+
+  Then open Projects → Recently deleted and restore or review any project that
+  received entries during the rollback before its 30 days run out.
+
 **Restoring the database from the snapshot** is the last resort, only if a migration
 damaged data: `infra/README.md` step (k), "Database restore". It restores the snapshot
 taken before the migration to a new instance and points the app at it, after rolling
@@ -173,9 +252,11 @@ aws elasticbeanstalk wait environment-updated --environment-names srca-prod
 
 | Secret | Effect of a new value |
 |---|---|
-| `SESSION_SECRET` | Everyone is signed out. |
+| `SESSION_SECRET` | Everyone is signed out. **Rotate it only once `EMAIL_LINK_SECRET` is in place** (in `srca/prod/app` and wired, `infra/README.md` (k), the redesign release, item 3): without it, the key of every unsubscribe and "stop these alerts" link is derived from `SESSION_SECRET`, and every such link already emailed stops working. Step (l)'s block refuses while it is not wired. |
 | `MFA_ENC_KEY` | Do not rotate unless it leaked: nobody can finish signing in until an admin resets their sign-in codes, and the last admin needs `create-admin` (step (j)). |
 | `IP_HASH_SALT` | Repeat-submitter and spam checks start over. |
+| `EMAIL_LINK_SECRET` | Never rotate or replace it: every unsubscribe and "stop these alerts" link already emailed stops working. Set once, before the first deploy that sends those links. |
+| `ANTHROPIC_API_KEY` | Only the AI drafting of the quarterly report. Julian sets or replaces it himself, with the checking block (`infra/README.md` (k), the redesign release, item 11). |
 | `srca_app` password | Must change in Postgres too (step (l) gives the three steps). |
 | RDS master password | RDS rotates it every 7 days by itself; the app does not use it. |
 
@@ -387,14 +468,41 @@ together, at a quiet hour.
       website then). `MAIL_FROM` and `MAIL_REPLY_TO` wait for the contact@ mailbox (next
       item). Tell staff first: during the deploy someone may look signed out for a
       moment, and a rollback past it signs everyone out ("Deploy and roll back" above).
+- [ ] **The final polish** (DECISIONS §101 to §149, PR #12; deployed with the redesign,
+      `infra/README.md` step (k), "The admin and field app redesign release"). Before the
+      snapshot and the migrations: Julian's OK on the staff emails it sends by itself
+      ("Deploy and roll back" above) and his choice on the preview address in typed
+      staff email. Before the final-polish file: his decision for each Website editor
+      and open `editor` invite (`infra/DB_INIT.md`, "Applying a migration", step 4,
+      lists them). Then apply `db/migrations/2026-12-04-final-polish.sql` right
+      after the 2026-12-03 file, with nobody on the site (the new version refuses to
+      start without it); put `EMAIL_LINK_SECRET` in place and wire it (item 3). After
+      the deploy: Send news, Send project updates and AI drafting are off; add the
+      example projects with `node scripts/db-init.mjs --seed-demo-only --phase 10`
+      (never the whole seed on production: `infra/DB_INIT.md`, "Applying a migration",
+      step 7); Show example projects stays off until Julian wants the examples on the
+      site.
 - [ ] **contact@ mailbox.** Julian confirms `contact@solomonriseandcare.org` exists in
       Google Workspace and receives mail; only then set `MAIL_FROM` and `MAIL_REPLY_TO`
       to it and apply `db/migrations/2026-12-02-team-inbox.sql` (it sets the team inbox
       only where none is set): `infra/README.md` step (k), the redesign release, item 9.
+      Until then production keeps `MAIL_FROM=hello@solomonriseandcare.org` set
+      explicitly: without the property the app would send from its own default,
+      `SRCA <contact@solomonriseandcare.org>`.
+- [ ] **Email go-live** (the final polish, DECISIONS §136; `infra/README.md` (k), the
+      redesign release, item 10), in this order: the contact@ mailbox and the team
+      inbox (item above); SES account health, and `Max24HourSend` and `MaxSendRate`
+      read with `aws sesv2 get-account` and passed to the developers for the quarterly
+      report's send rate; one staff reply and one quarterly-report test to Julian's own
+      address, with his OK (SPF, DKIM, DMARC, `List-Unsubscribe` and
+      `List-Unsubscribe-Post`); only then an admin turns on Send news and Send project
+      updates. Bounces, complaints and unsubscribe replies are handled by hand. The
+      first real report send is SRCA's decision, after the test.
 - [ ] **Satellite map key.** Julian creates the ArcGIS Location Platform key (free tier,
       imagery only, referrers the production and test addresses, a usage alert) and the
-      build session stores it as the `MAP_TILES_URL` environment secret, with the block
-      in `infra/README.md` step (k), the redesign release, item 3: it checks the URL
+      build session stores it as the `MAP_TILES_URL` environment secret, with item 3's
+      second block (the settings block) in `infra/README.md` step (k), the redesign
+      release (not its first block, which is for `EMAIL_LINK_SECRET`): it checks the URL
       with the app's own `src/config.js` first, because a URL the app refuses stops
       every instance at boot. Best before the redesign's deploy: field phones keep the
       field app's security policy from the version they cached, so a key added later
@@ -465,13 +573,29 @@ together, at a quiet hour.
       the switch name the preview address, which goes away. Send new sign-up links from
       **Team**. An applicant's link still works with `preview-rl9vjv.` removed from
       the address, and every later email to the applicant carries a link on the real
-      domain.
+      domain. Unsubscribe links in emails sent before the switch keep working through
+      the redirect below. Quarterly report drafts made before the switch keep
+      preview-host links in their text: check every link before the first real send.
 - [ ] **Rebuild the Android app for the real domain** (`twa/README.md`, "Rebuilding
       for the real domain at launch") and install it on the field phones. The package
       ID and key stay the same, so `TWA_SHA256_FINGERPRINTS` does not change. The
-      preview build stops working when the preview record is deleted.
-- [ ] **Delete the preview record** `preview-rl9vjv` in Cloudflare, once staff and
-      phones use the real domain.
+      preview build stops working when the preview record stops pointing at the
+      environment.
+- [ ] **Replace the preview record** `preview-rl9vjv` in Cloudflare, once staff and
+      phones use the real domain: **do not just delete it**. Every email sent before
+      the switch (auto-replies, staff replies, alerts) carries an unsubscribe link on
+      `preview-rl9vjv.solomonriseandcare.org/unsubscribe/…`, and deleting the record
+      would break them all. Replace the CNAME with a proxied record (as `field` has: an
+      AAAA record to `100::`, proxied) plus a Redirect Rule that sends
+      `https://preview-rl9vjv.solomonriseandcare.org/unsubscribe/*` with a **308** to
+      the same path on `https://solomonriseandcare.org` (a 308 keeps the one-click POST
+      of mail programs' unsubscribe buttons). The links' keys do not depend on the host,
+      so they work there. Check one old link afterwards.
+- [ ] **The `admin.` redirect** (Julian's launch-day item, like `field.`): AAAA `admin`
+      to `100::`, proxied, plus a Redirect Rule with a 302 to
+      `https://solomonriseandcare.org/login?next=/admin`. Whether `admin.` should point
+      at the preview until launch is Julian's open question (R38); the default is this
+      redirect, at launch.
 
 **After the switch**
 
@@ -482,8 +606,20 @@ together, at a quiet hour.
 - [ ] **Delete the temporary database-setup stack and bucket** (`infra/DB_INIT.md`
       step 7): `srca-prod-dbinit-endpoints` and `srca-prod-dbinit-366622680836`, once
       no more database changes are planned. The endpoint is billed by the hour.
-- [ ] **Update `docs/infrastructure.md`**: remove "Not public yet" and the preview
-      record, and note the launch date.
+- [ ] **Brand files in Cloudflare's cache.** Purging the cache for `/brand/v1/*` (the
+      final polish's new logo files) has an effect only for hosts whose records are
+      **proxied** and serve the app; the apex stays DNS only (step (h)) and `www` only
+      redirects to it, so Cloudflare caches nothing of the app and there is nothing to
+      purge. If the apex is ever proxied, purge `/brand/v1/*` then. Pages load the
+      logo files with a version in the address, so they update anyway. Refreshing the
+      old logo items in Photos & files does not depend on Cloudflare, and is needed only
+      if Website → Brand uses a library logo.
+- [ ] **Never turn on Cloudflare Bot Fight Mode or Under Attack Mode**, for this zone
+      or any host of it: their challenges block the field app's sync and mail programs'
+      one-click unsubscribes.
+- [ ] **Update `docs/infrastructure.md`**: remove "Not public yet", record the preview
+      record's replacement (the `/unsubscribe/*` redirect) and the `admin.` redirect,
+      and note the launch date.
 
 ## Handing the accounts and the domain over to SRCA
 
@@ -500,8 +636,10 @@ two-factor sign-in, and no team member left with access unless SRCA wants it.
 - [ ] **Cloudflare** (DNS for the domain): the account or zone belongs to SRCA, with
       the records from `infra/README.md` step (h) and the ACM and SES records left in
       place. If the zone sits in a team member's own Cloudflare account, move it to an
-      account SRCA owns. The `field` redirect rule and the placeholder Worker
-      (`docs/infrastructure.md`) go with it, or are removed once unused.
+      account SRCA owns. The `field` and `admin` redirect rules, the preview host's
+      `/unsubscribe/*` redirect (keep it while pre-launch emails may still be clicked)
+      and the placeholder Worker (`docs/infrastructure.md`) go with it, or are removed
+      once unused. Bot Fight Mode and Under Attack Mode stay off.
 - [ ] **Google Workspace**: `admin@solomonriseandcare.org` is the central admin
       account; its password and 2-Step Verification are SRCA's, its backup codes are
       in SRCA's password manager, and at least one SRCA person is a second
@@ -523,7 +661,8 @@ two-factor sign-in, and no team member left with access unless SRCA wants it.
       verified sandbox addresses reviewed.
 - [ ] **Secrets**: after hand-over, rotate `SESSION_SECRET` and the `srca_app`
       password (step (l)) so no former team member holds a working value, then restart
-      the app servers.
+      the app servers. `EMAIL_LINK_SECRET` must be in place before `SESSION_SECRET` is
+      rotated ("Rotating secrets" above), and is itself never rotated.
 - [ ] **The app**: at least two SRCA admins with MFA, and team members' accounts
       disabled in **Team**.
 - [ ] **Google Play Console** (if the Play app was published): the developer account is
