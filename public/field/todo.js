@@ -9,11 +9,26 @@
 // left for months is still one row). Pure: no DOM, no IndexedDB, no strings, so
 // `node --test` imports it.
 
+// Who calls it: state.js derive() (localCoverage, todoItems), screens-projects.js
+// (projectTag, projectRows, checkinHref), screens-forms.js (the linking helpers),
+// screens-menu.js (needsYou, checkinHref), app.js (entryHashFor).
+//
+// Where the check-ins come from: the admin's plan (services/checkins.js) as the
+// bootstrap lists them per project: overdue, due, or upcoming within 14 days, each with
+// id, ruleName, form, dueDate, state, photosRequired, metricIds, schedule and every.
+// "Late" is the server's state 'overdue' or a due date before the phone's today.
+// How a post covers a check-in: linked (the form was opened from that check-in's row),
+// or, with no link and no × (noAutoLink), the earliest open one of the same form at or
+// before its visit date whose photos it gives. The server applies the same rule
+// (services/sync.js autoLinkCheckin); localCoverage mirrors it so To do clears on the
+// phone at once, offline included, before the server has the post.
 import { MAX_PHOTOS, legacyForm, formOfEntryType } from './form-rules.js';
 
 /** Days ahead an upcoming update shows (brief §1.5). */
 export const UPCOMING_DAYS = 14;
 
+// Dates here are calendar days (YYYY-MM-DD). They are compared as strings and counted in
+// UTC milliseconds, so daylight saving and the phone's time zone never shift a day.
 const fromISO = (s) => {
   const [y, m, d] = String(s).split('-').map(Number);
   return Date.UTC(y, m - 1, d);
@@ -178,16 +193,24 @@ export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
  */
 export function localCoverage({ projects = [], reports = [], history = [], lastSyncAt = null, today }) {
   const covered = new Set();
+  // Posts the server may not know about yet: every outbox report that was not refused,
+  // and sent posts newer than the last download. Note: sentAt was stamped by the phone's
+  // clock and lastSyncAt is the server's, so on a phone whose clock is hours fast a post
+  // the last download already counted still looks newer (a known gap, reported in the
+  // overnight review).
   const pending = [
     ...reports.filter((r) => r.state !== 'error').map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
     ...history.filter((h) => !lastSyncAt || (h.sentAt ?? h.createdAt) > lastSyncAt).map((h) => ({ projectId: h.projectId, payload: h.payload ?? {}, at: h.createdAt })),
   ];
   for (const x of pending) for (const id of x.payload.checkinIds ?? []) covered.add(String(id));
+  // Posts with no link, no × and not a Fix take the earliest open check-in, oldest post
+  // first, exactly as the server does when they arrive in that order.
   const autos = pending.filter((x) => !(x.payload.checkinIds ?? []).length && !x.payload.revisionOf && x.payload.noAutoLink !== true);
   autos.sort((a, b) => (a.at < b.at ? -1 : 1));
   for (const x of autos) {
     const p = projects.find((q) => String(q.id) === String(x.projectId));
     const form = formOfPost(x.payload);
+    // A post covers check-ins due on or before its visit date (never one due later).
     const until = (x.payload.visitDate ?? today) < today ? x.payload.visitDate : today;
     const photos = photosOfPost(x.payload);
     const photosOnly = isPhotosUpdate(x.payload);
@@ -213,6 +236,8 @@ export function whatOf(c) {
 }
 
 /** Several dates of one check-in (a weekly one, an edited one) share its name and type. */
+// A weekly check-in left for months has many open dates: this key groups them so To do
+// shows one row per check-in, not one per date.
 const sameCheckin = (c) => `${formOf(c)}|${nameOf(c) || `${c.schedule ?? ''}:${c.every ?? ''}`}`;
 
 const isLate = (c, today) => c.state === 'overdue' || c.dueDate < today;
@@ -226,6 +251,8 @@ export function projectRows(project, { today, covered = new Set(), upcomingDays 
   const until = addDays(today, upcomingDays);
   const first = new Map();
   const open = (project?.checkins ?? []).filter((c) => c.dueDate && !covered.has(String(c.id))).sort(byDue);
+  // Late ones always show; others only inside the window. Sorted by date first, so the
+  // first date seen for each check-in is its oldest late one, else its next one.
   for (const c of open) {
     if (!isLate(c, today) && c.dueDate > until) continue;
     const key = sameCheckin(c);
@@ -269,6 +296,7 @@ export function projectTag(project, opts) {
  */
 export function todoItems({ projects = [], entries = [], today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
   const assigned = new Set(projects.map((p) => String(p.id)));
+  // Fix rows only for projects still on the phone: one that left cannot be fixed here.
   const fix = entries
     .filter((e) => e.mine && e.status === 'sentBack' && assigned.has(String(e.projectId)))
     .sort((a, b) => (a.visitDate < b.visitDate ? 1 : a.visitDate > b.visitDate ? -1 : 0))

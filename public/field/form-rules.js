@@ -8,6 +8,12 @@
 // a photo"), so a photo-only Entry takes the old Photos form's place. Posts, drafts and
 // links an older shell left with `form: 'photos'` are read as Entry ones (legacyForm).
 
+// Who calls it: screens-forms.js (validation before Send, drafts, the Fix form),
+// screens-menu.js (helpProblems for Contact us), state.js (indicatorsOf), todo.js and
+// entries.js (legacyForm, formOfEntryType), app.js (fixFormOf).
+// The server repeats every check (services/sync.js, the field help intake). The phone
+// checks first so a post the server would refuse for good never waits in the outbox as
+// "Couldn't send" with no way to change it.
 export const FORMS = Object.freeze(['entry', 'story']);
 
 /**
@@ -41,6 +47,8 @@ export function numberKind(def) {
  */
 export function parseValue(raw, def) {
   if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  // A comma is read as a decimal point ("2,5" is 2.5): many phones' keypads only offer a
+  // comma in some languages.
   const n = Number(String(raw).trim().replace(',', '.'));
   if (!Number.isFinite(n) || n < 0 || n > NUMBER_MAX) return NaN;
   const kind = numberKind(def);
@@ -106,6 +114,8 @@ export function entryProblems({ visitDate, today, indicators = [], values = {}, 
   const metrics = {};
   const dp = dateProblem(visitDate, today);
   if (dp) problems.push(dp);
+  // How many boxes hold a number. With photos and no number at all this is a "photos
+  // update", which skips the required numbers (unless a linked check-in asks for them).
   const given = indicators.filter((ind) => parseValue(values[String(ind.metricId)], ind) !== null).length;
   const photosUpdate = photoCount > 0 && !given && !numbersAsked;
   for (const ind of indicators) {
@@ -120,6 +130,7 @@ export function entryProblems({ visitDate, today, indicators = [], values = {}, 
   const needed = photosNeededProblem(photoCount, photosNeeded);
   if (needed) problems.push(needed);
   if (photoCount > MAX_PHOTOS) problems.push({ key: 'form.tooManyPhotos', field: 'photos' });
+  // Nothing at all: no number, no words, no photo.
   if (!problems.length && !Object.keys(metrics).length && !String(note).trim() && !photoCount) problems.push({ key: 'form.empty', field: 'notes' });
   return { metrics, problems };
 }
@@ -187,6 +198,7 @@ export const fixDraftKey = (userId, reportId) => `${userId}:fix:${reportId}`;
  */
 export function indicatorsOf(project, metricDefinitions = [], entryTypeDefaults = {}) {
   const defs = new Map(metricDefinitions.map((m) => [String(m.id), m]));
+  // A retired indicator is never asked for again, even when the project still lists it.
   if (Array.isArray(project?.indicators)) {
     return project.indicators
       .map((i) => {
@@ -212,6 +224,8 @@ export function indicatorsOf(project, metricDefinitions = [], entryTypeDefaults 
 }
 
 /** True when a draft holds anything worth keeping. */
+// A Fix draft is kept even when empty (screens-forms.js saveDraft): it holds the photos
+// the entry keeps.
 export function draftHasContent(d) {
   if (!d) return false;
   return Boolean(d.photos?.length || String(d.note ?? '').trim() || String(d.aboutName ?? '').trim() || Object.values(d.metrics ?? {}).some((v) => String(v ?? '').trim() !== ''));

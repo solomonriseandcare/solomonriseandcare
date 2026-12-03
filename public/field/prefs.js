@@ -4,6 +4,13 @@
 // (PUT /api/field/prefs, sent by sync.js), so a new phone starts the way the person
 // left the last one. A change made on this phone wins while it waits to be sent.
 
+// Who calls it: app.js (earlyPrefs before the first paint, loadPrefs after start-up and
+// after a sync brings the account's prefs), screens-menu.js Settings (setPref, prefs),
+// app.js screenKey (the language, so a list redraws in the new language).
+// Where each preference lives: IndexedDB meta language / textSize / highContrast, plus a
+// mirror in localStorage ('srca-field-prefs') that can be read synchronously before
+// IndexedDB opens. High contrast stays on the phone: it is about this screen in this
+// sun, not the person.
 import { meta } from './idb.js';
 import { setLanguage, LANGUAGES } from './strings.js';
 
@@ -14,6 +21,8 @@ export const DEFAULTS = Object.freeze({ textSize: 'normal', highContrast: false,
 let current = { ...DEFAULTS };
 export const prefs = () => current;
 
+// Only known values pass: anything else falls back to the default, so a damaged mirror
+// or an odd server value cannot break the page.
 function clean(p) {
   return {
     textSize: TEXT_SIZES.includes(p?.textSize) ? p.textSize : DEFAULTS.textSize,

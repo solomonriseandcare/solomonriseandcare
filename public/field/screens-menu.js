@@ -2,6 +2,13 @@
 // Settings and Contact us (brief §1.5-§1.7; field-app-prototype.html #menu, #s-todo,
 // #s-mine, #s-settings, #s-contact).
 
+// Who calls it: app.js (openMenu from the Menu button, drawMenu while it is open,
+// renderTodo, renderMine, renderSettings and renderContact from drawScreen, and
+// menuNeedsYou for the dot). The Menu is a <dialog> (index.html #menu) opened as a
+// modal, so the browser keeps focus inside it and Escape closes it.
+// Writes: IndexedDB meta (mineOpen, wifiOnly, the preferences through prefs.js,
+// lastHelpPhone), outbox_reports and outbox_photos (Send again, Delete on a refused
+// post) and outbox_help (Contact us, Send again, Delete).
 import { S, tx, get, meta } from './idb.js';
 import { runSync, registerBackgroundSync, canTellWifi } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
@@ -19,10 +26,11 @@ import { APP_VERSION } from './version.js';
 // ---------------------------------------------------------------------------------
 // Counts the top bar and the menu show
 
+// The Menu's count on To do: every row (fix, late and due soon).
 export const todoCount = () => state.todo.length;
-/** The Menu's count on Your entries: the Fix group's entries that need the worker (not "Not used"). */
 /** The projects on this phone, for Your entries' groups (a sent-back entry of another can't be fixed). */
 const onPhone = () => ({ projectIds: state.projects.map((p) => p.id) });
+/** The Menu's count on Your entries: the Fix group's entries that need the worker (not "Not used"). */
 export const fixCount = () => fixCountOf(state.entries, onPhone());
 /** The Menu's dot (brief §1.1): something needs the worker. */
 export const menuNeedsYou = () => needsYou(state.todo, todayISO()) || state.summary.errors > 0 || state.authState === 'signed_out';
@@ -38,6 +46,9 @@ const ITEMS = [
   ['contact', 'contact', 'nav.contact', 'menu-contact'],
 ];
 
+// The drawer: the person's initials, name and email, the five places (the current one
+// marked aria-current="page"), counts on To do and Your entries, and Sign out at the
+// foot. Links are plain hash links, so app.js's click handler routes them.
 export function drawMenu() {
   const d = $('#menu');
   const who = me();
@@ -225,6 +236,10 @@ function failedActions(e) {
   );
 }
 
+// Send again on a refused post: the same post under a new outbox id (a Fix gets a new
+// revisionId and keeps the entry it fixes), its photos moved to it and refused ones set
+// back to 'waiting'. The old row goes in the same transaction, so the post is never
+// listed twice. Then a sync starts.
 async function retryPost(outboxId) {
   const r = state.outbox.reports.find((x) => x.id === outboxId);
   if (!r) return;
@@ -249,6 +264,8 @@ async function retryPost(outboxId) {
   runSync({ trigger: 'post', ignoreBackoff: true }).catch(() => {});
 }
 
+// Delete on a refused post: asks first, then removes the post and its photos from the
+// phone for good. It never reached SRCA, so nothing on the server changes.
 async function deletePost(outboxId) {
   const ok = await ask({ title: t('mine.deleteTitle'), message: t('mine.deleteText'), yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'entry-delete-confirm', danger: true });
   if (!ok) return;
@@ -265,6 +282,10 @@ async function deletePost(outboxId) {
 // ---------------------------------------------------------------------------------
 // Settings
 
+// A row of radio buttons drawn as a segmented control (text size, language): a fieldset
+// and legend for screen readers. The radios are see-through but still there, so they
+// stay focusable and work with the arrow keys; the chosen option's label is filled and
+// the focused one outlined (field.css .seg).
 function segment(name, legendKey, options, value, onPick, iconName) {
   return h(
     'fieldset',
@@ -285,6 +306,7 @@ function segment(name, legendKey, options, value, onPick, iconName) {
   );
 }
 
+// An on/off setting: a real checkbox with role="switch" inside its label.
 function switchRow(id, labelKey, hintKey, checked, onChange, iconName, testid) {
   return h(
     'label',
@@ -295,6 +317,10 @@ function switchRow(id, labelKey, hintKey, checked, onChange, iconName, testid) {
   );
 }
 
+// Settings: text size and language (saved on the phone and queued for the account,
+// prefs.js), high contrast (this phone only), "Wi-Fi only" (only where the phone can
+// tell Wi-Fi apart), Install (when Chrome offers it), last sync time and the app
+// version. A change redraws the screen and puts focus back on the chosen option.
 export function renderSettings(el) {
   const who = me();
   const p = prefs();
@@ -369,12 +395,22 @@ export function renderSettings(el) {
 // ---------------------------------------------------------------------------------
 // Contact us
 
+// The Contact us form's state, in memory only (not IndexedDB): its phone, message and
+// one picture. It is kept while the person moves around the app and dropped once sent
+// or when another person signs in. The phone number starts as the account's phone or
+// the last one used on this phone.
 let contact = null;
 function contactDraft() {
   if (!contact || contact.userId !== state.user?.id) contact = { userId: state.user?.id, phone: state.boot.user?.phone ?? state.lastHelpPhone ?? '', message: '', photos: [] };
   return contact;
 }
 
+// Contact us (brief §1.7): name and email (read-only, from the account), phone
+// (optional), the message and one picture. The picture goes through the same photo
+// pipeline as the forms, at 1280 px. On Send the message joins outbox_help and sync.js
+// posts it to /api/field/help, even with "Wi-Fi only" on (design D9). Staff find it
+// under Team > Field app help, and the team inbox gets an email without the message
+// text (src/routes/api/field.js).
 export function renderContact(el) {
   const who = me();
   const c = contactDraft();
@@ -469,6 +505,8 @@ function failedHelpBox() {
   );
 }
 
+// Send again on a refused message: a fresh copy with a new id, the old one removed in
+// the same transaction.
 async function retryHelp(x) {
   const copy = { ...x, id: crypto.randomUUID(), state: 'saved', attempts: 0, lastError: null };
   try {
@@ -514,6 +552,9 @@ async function deleteHelp(x) {
 }
 
 let savingHelp = false;
+// Send on Contact us: check the message and phone (form-rules.js helpProblems), check
+// the phone still belongs to this person, then save the message, with its picture, to
+// outbox_help in one transaction and go back.
 async function saveHelp() {
   if (savingHelp) return;
   savingHelp = true;

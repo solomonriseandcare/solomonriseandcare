@@ -2,6 +2,10 @@
 // photo-worker.js, and a main-thread fallback for browsers without OffscreenCanvas in
 // workers. Returns everything the outbox stores with a photo.
 
+// Who calls it: screens-forms.js onPhotoFiles (the Entry and Story forms and Contact us),
+// one file at a time. The result ({blob, thumb, width, height, bytes, sha256}) goes into
+// the draft in IndexedDB at once, then into outbox_photos on Send; sync.js uploads it.
+// Nothing here touches the network.
 import { processImage } from './photo-worker.js';
 
 /** §10.4 step 7: refuse before decoding; a 25 MB+ file can exhaust a cheap phone's memory. */
@@ -15,6 +19,9 @@ export class PhotoError extends Error {
   }
 }
 
+// One worker for the page's lifetime. workerUsable turns false for good after the first
+// failure that is not a bad image, and the page canvas takes over. `chain` serialises
+// calls: preparePhoto never runs two photos at once.
 let worker = null;
 let workerUsable = typeof Worker === 'function';
 let seq = 0;
@@ -30,6 +37,8 @@ const pageCanvas = {
   encode: (c, quality) => new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new PhotoError('decode_failed'))), 'image/jpeg', quality)),
 };
 
+// Send one file to the worker and wait for the answer with the same id. The File is
+// structured-cloned to the worker (a reference to the same bytes, not a copy).
 function inWorker(file, opts) {
   worker ??= new Worker(new URL('./photo-worker.js', import.meta.url), { type: 'module' });
   const id = ++seq;

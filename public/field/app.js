@@ -8,6 +8,24 @@
 // title, Sync, Menu with its dot), the banner, the update prompt, sync triggers, the
 // service worker, and sign-out. The screens live in screens-*.js.
 
+// Loaded by index.html (<script type="module" src="/field/app.js">), served at /field/
+// by the server and, after the first visit, from the service worker's shell cache, so it
+// starts in airplane mode. No inline script anywhere (CSP): every listener is attached
+// here or in the screens.
+//
+// Start-up, in order (start() at the bottom):
+//   1. earlyPrefs: text size, contrast and language from localStorage, before any paint.
+//   2. the static words in index.html (applyStrings), the listeners, the service worker.
+//   3. load(): the phone's own data (state.js). Nobody on the phone yet: ask the server
+//      who is signed in (the first sign-in needs signal, §10.10). Someone cached: ask the
+//      server again when there is signal, and drop their data if the session ended.
+//   4. one-off draft conversions, the 30-day wipe of exact places, preferences, storage
+//      checks, then the first screen and a first sync.
+// Routes are hashes so the app stays one page and works offline:
+//   #projects (home), #p/:id, #p/:id/map, #p/:id/entry[/c/:checkinId|/unlinked],
+//   #p/:id/story[...], #e/:id (one entry), #e/:id/fix, #todo, #mine, #settings, #contact.
+// Server routes it calls itself: GET /api/auth/session and POST /logout (sign-out).
+// Everything else goes through sync.js.
 import { meta } from './idb.js';
 import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, forgetEndedSession, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync } from './sync.js';
 import { t } from './strings.js';
@@ -22,6 +40,7 @@ import { detailTitleKey } from './entries.js';
 import { entryHashFor } from './todo.js';
 import { drawMenu, openMenu, renderTodo, renderMine, renderSettings, renderContact, menuNeedsYou } from './screens-menu.js';
 
+// The site's sign-in page, which sends the person back to /field/ afterwards.
 const LOGIN_URL = '/login?next=%2Ffield%2F';
 const TIMER_MS = 2 * 60 * 1000; // §10.7 rule 1: every 2 minutes while something waits
 // Field app 2.2.0: no Photos screen (call 23); an old #p/:id/photos address opens Entry.
@@ -33,6 +52,9 @@ earlyPrefs();
 // ---------------------------------------------------------------------------------
 // Words in index.html (data-t attributes)
 
+// Fill the words index.html marks with data-t (text), data-t-aria (aria-label),
+// data-t-alt and data-t-placeholder, in the current language. Called at start and after
+// a language change (Settings, or the account's language arriving with a sync).
 function applyStrings() {
   document.title = t('app.name');
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
@@ -44,6 +66,9 @@ function applyStrings() {
 // ---------------------------------------------------------------------------------
 // Routes (hash): see parseRoute
 
+// Turn the address hash into a route object {name, projectId?, entryId?, fixId?, form?,
+// checkinId?, unlinked?}. Anything unknown is the Projects home, so an old or mistyped
+// link never shows a blank screen. A Fix route looks its entry up to pick the form.
 function parseRoute(hash = location.hash) {
   const s = decodeURIComponent(hash.replace(/^#\/?/, ''));
   let m;
@@ -81,6 +106,7 @@ function parentOf(r) {
   return '#projects';
 }
 
+// The words in the top bar for a route. A project's own name for a project screen.
 function titleOf(r) {
   if (r.name === 'projects') return t('title.projects');
   if (r.name === 'project') return projectById(r.projectId)?.name ?? t('title.projects');
@@ -100,11 +126,17 @@ function go(hash) {
   return route();
 }
 
+// The top bar's Back. With an in-app history entry it is the phone's own Back; after a
+// reload or a link from outside, it replaces the address with the screen's parent so
+// Back never leaves the app.
 function back() {
   if (history.state?.inApp) history.back();
   else location.replace(parentOf(state.route));
 }
 
+// Where each screen was scrolled to, by hash, so Back returns to the same place.
+// `routing` chains route changes: a second hashchange waits for the first screen to be
+// drawn instead of drawing two screens over each other.
 const scrollMemo = new Map();
 let routing = Promise.resolve();
 function route(opts) {
@@ -112,6 +144,10 @@ function route(opts) {
   return routing;
 }
 
+// Draw the screen the address names. Order matters: the open draft is written first
+// (flushDraft), dialogs close, the open form lets go of its photo target, maps stop,
+// and only then is the next screen drawn. Focus moves to the title (WCAG 2.4.3) so a
+// screen reader starts at the new screen's heading.
 async function doRoute({ focus = true, force = false } = {}) {
   if (!state.user || state.route.name === 'gate') return;
   // The old Photos form's address (a link, or the screen open when 2.2.0 arrived): the
@@ -158,6 +194,9 @@ function screenKey() {
 }
 const drawn = { key: null };
 
+// Show one <section> of index.html and draw into it. fromSync: a redraw caused by a sync
+// or outbox event rather than by the person, which must never wipe what they are typing
+// and is skipped when nothing the screen shows has changed (screenKey).
 async function drawScreen({ fromSync = false } = {}) {
   const r = state.route;
   for (const id of SCREENS) $(`#screen-${id}`).hidden = id !== (r.name === 'gate' ? 'gate' : r.name);
@@ -194,6 +233,9 @@ async function drawScreen({ fromSync = false } = {}) {
 // ---------------------------------------------------------------------------------
 // Top bar, banner, update prompt
 
+// The Sync button's state (data-state, field.css colours and the spinner):
+// sending, error (something refused), offline (waiting with no way to send), waiting,
+// sent (nothing left).
 function syncState() {
   const s = state.summary;
   if (state.sync.running) return 'sending';
@@ -203,6 +245,9 @@ function syncState() {
   return 'sent';
 }
 
+// The top bar: logo on Projects, Back elsewhere, the screen title, the Sync button with
+// its badge (the number of posts and Contact us messages still on the phone) and its
+// screen-reader words, and the Menu's dot when something needs the worker.
 function renderTopbar() {
   const r = state.route;
   const home = r.name === 'projects';
@@ -231,6 +276,9 @@ function renderTopbar() {
   $('#menu-dot').hidden = !menuNeedsYou();
 }
 
+// The one line under the top bar, most important first: signed out, no field access,
+// phone storage full, offline, photos held for Wi-Fi, waiting for the next retry,
+// refused items, storage low. Null hides the banner.
 function bannerState() {
   const s = state.summary;
   if (!state.user) return null;
@@ -247,6 +295,7 @@ function bannerState() {
 }
 
 let bannerAction = null;
+// #banner is an aria-live region; its text is only replaced when the words change.
 function renderBanner() {
   const b = bannerState();
   const el = $('#banner');
@@ -303,6 +352,9 @@ function reload() {
 // ---------------------------------------------------------------------------------
 // Gate: not signed in on this phone
 
+// The gate screen (no account on this phone, or no field access). kind: 'offline' (the
+// first sign-in needs a connection), 'forbidden' (signed in without the field role), or
+// 'signedOut'. Called from start(), reload() and signOut().
 function showGate(kind) {
   state.route = { name: 'gate', hash: '' };
   // Nobody is signed in on this phone now: take down the screens that showed the
@@ -324,6 +376,11 @@ function showGate(kind) {
 // ---------------------------------------------------------------------------------
 // Signing in and out (§10.10)
 
+// Menu > Sign out (§10.10). Asks first when posts are still waiting (they stay on the
+// phone and send after the same person signs in again). Ends the server session with
+// POST /logout when there is signal; without it, meta pendingLogout makes the next sync
+// finish the job. Either way the account's cached projects, exact places, entries and
+// the map key leave the phone now (sync.js clearCachedData); outboxes and drafts stay.
 async function signOut() {
   const waiting = state.summary.items;
   if ($('#menu').open) $('#menu').close();
@@ -425,6 +482,9 @@ async function protectQueue() {
 // ---------------------------------------------------------------------------------
 // Sync triggers (§10.7 rule 1)
 
+// The Sync button and the banner's buttons. With photos held for Wi-Fi on mobile data it
+// asks "Send N photos using mobile data?" first (only where the phone can tell Wi-Fi
+// apart, sync.js canTellWifi). It ignores the backoff wait.
 async function syncNow() {
   const s = state.summary;
   let allowMobileData = false;
@@ -435,6 +495,9 @@ async function syncNow() {
   if (result.status === 'busy') renderChrome();
 }
 
+// A sync the app starts by itself (open, online, visible, timers, prefs). Nothing when
+// the browser says it is offline. With nobody signed in it only finishes an offline
+// sign-out.
 function autoSync(trigger, opts = {}) {
   if (!navigator.onLine) return;
   if (!state.user) {
@@ -453,6 +516,9 @@ async function finishSignOut() {
   if (await meta.get('pendingLogout')) runSync({ trigger: 'sign-out', ignoreBackoff: true });
 }
 
+// Messages from sync.js runs in this page or in the service worker (BroadcastChannel).
+// Without BroadcastChannel (very old browsers) the page still redraws after its own
+// actions and timers.
 function listenToSync() {
   if (typeof BroadcastChannel !== 'function') return;
   const ch = new BroadcastChannel(CHANNEL_NAME);
@@ -473,6 +539,9 @@ function listenToSync() {
   };
 }
 
+// §10.7 rule 1: a run every 2 minutes while something waits, and a 5-second check that
+// starts the retry once its backoff time has passed and keeps the banner's minutes
+// current.
 function startTimers() {
   setInterval(() => {
     if (state.summary.items) autoSync('timer');
@@ -486,6 +555,11 @@ function startTimers() {
 // ---------------------------------------------------------------------------------
 // Service worker, install and updates (§10.11)
 
+// Registers /field/sw.js as a module worker with scope /field/. updateViaCache 'none'
+// makes the browser check sw.js and its imports against the server, not its HTTP cache.
+// A new version that finished installing while a page is controlled shows "Update ready"
+// (state.swWaiting); the browser checks for one whenever the app comes back to the front.
+// data-sw-ready on <html> is for the end-to-end tests.
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   try {
@@ -511,12 +585,15 @@ async function registerServiceWorker() {
   }
 }
 
+// "Update ready" tapped: tell the waiting worker to take over; the controllerchange
+// listener above then reloads the page. Refused while a sync holds the lock (§10.11).
 async function applyUpdate() {
   if (!state.swWaiting || (await syncRunning())) return renderUpdate();
   state.reloadOnControllerChange = true;
   state.swWaiting.postMessage({ type: 'skip-waiting' });
 }
 
+// Chrome's install prompt, saved for the Settings screen's Install button.
 function listenForInstall() {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -549,6 +626,8 @@ function trackHeaderHeight() {
 // ---------------------------------------------------------------------------------
 // Start
 
+// The callbacks the screen modules use (state.js hooks), so they never import app.js
+// and there is no import cycle.
 Object.assign(hooks, {
   go,
   back,
@@ -564,6 +643,7 @@ Object.assign(hooks, {
   afterHelp: () => (history.state?.inApp ? history.back() : location.replace('#projects')),
 });
 
+// Listeners on index.html's fixed elements. Called once at start.
 function wire() {
   $('#back').addEventListener('click', back);
   $('#sync-btn').addEventListener('click', () => syncNow());
@@ -602,6 +682,8 @@ function wire() {
   });
 }
 
+// Boot (see the top of the file). data-field-ready on <html> tells the end-to-end tests
+// the first screen is drawn.
 async function start() {
   applyStrings();
   wire();

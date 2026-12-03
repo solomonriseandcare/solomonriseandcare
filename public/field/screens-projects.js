@@ -3,6 +3,12 @@
 // #s-detail). Built with createElement and textContent only: names, notes and staff
 // reasons come from the server and must never become markup.
 
+// Who calls it: app.js drawScreen (renderProjects, renderProject, renderMap, renderDetail)
+// and destroyMaps on every route change; screens-forms.js and screens-menu.js reuse the
+// shared pieces (entryCard, projectPicture, whatWords, whenWords, kindWords, FORM_ICON).
+// Every screen is drawn from `state` (state.js), never from the network: images are the
+// cover blob stored with the project, the service worker's cached thumbnails
+// (/media/:id?size=thumb) and the blobs of photos still in the outbox.
 import { t } from './strings.js';
 import { h, fill, $, toast, openSheet, blobUrl, formatDay, formatNumber } from './ui.js';
 import { icon, focusIcon, STATUS_ICON, STATUS_CLASS } from './icons.js';
@@ -45,6 +51,8 @@ export function projectPicture(p, cls) {
 /** A server photo's thumbnail URL (the service worker keeps these for offline use). */
 export const thumbUrl = (id) => `/media/${encodeURIComponent(id)}?size=thumb`;
 /** Full size online; the thumbnail on a weak or saving connection, or offline. */
+// The image's error handler (gallery, viewer) falls back to the thumbnail when the full
+// size cannot load, so an offline phone still shows the cached thumbnail.
 export function photoUrl(id) {
   if (navigator.onLine && !navigator.connection?.saveData) return `/media/${encodeURIComponent(id)}`;
   return thumbUrl(id);
@@ -71,10 +79,14 @@ function numberParts(n) {
   return { value, label: suffix === '%' ? n.label : `${n.label}${suffix}` };
 }
 
+// The coloured status circle on a card: an icon for the eye and the status in words for
+// a screen reader (entry.status.* in strings.json).
 function statusMark(status, cls = 'st') {
   return h('span', { class: `${cls} ${cls}--${STATUS_CLASS[status] ?? 'wait'}`, data: { testid: 'entry-status', status } }, icon(STATUS_ICON[status] ?? 'wait'), h('span', { class: 'sr-only', text: t(`entry.status.${status}`) }));
 }
 
+// "Why it was sent back": the reviewer's comment, shown only on the worker's own
+// sent-back entries (the server only sends it for those).
 function whyBox(reason, testid = 'entry-why') {
   return h(
     'div',
@@ -84,6 +96,8 @@ function whyBox(reason, testid = 'entry-why') {
   );
 }
 
+// Fix needs the project to be on the phone: a sent-back entry of a project that was
+// made a draft, deleted, or taken off the worker's team cannot be fixed here (D8).
 const canFix = (e) => e.mine && e.status === 'sentBack' && projectById(e.projectId);
 
 function fixButton(e, testid = 'fix') {
@@ -98,6 +112,9 @@ function cardTitle(e, showProject) {
 }
 
 /** One entry as a card (prototype .entry). The whole card opens it; Fix sits above. */
+// The whole card is one link: .entry__open is an empty <a> stretched over the card by
+// field.css, with only screen-reader words, so the card's own buttons (Fix, Send again,
+// Delete) stay separate targets above it.
 export function entryCard(e, { showProject = false, extra = null } = {}) {
   const thumbs = entryThumbs(e);
   const shown = thumbs.slice(0, 4);
@@ -142,8 +159,11 @@ export function entryCard(e, { showProject = false, extra = null } = {}) {
 // ---------------------------------------------------------------------------------
 // Projects (home)
 
+// Search ignores case and accents ("Tetere" finds "Tétéré").
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+// The Projects list: name, place, a Late / Due tag from todo.js projectTag, and a red "!"
+// when one of the worker's own entries there was sent back.
 function projectRows() {
   const q = fold(state.search.trim());
   const list = q ? state.projects.filter((p) => fold(p.name).includes(q) || fold(p.area).includes(q)) : state.projects;
@@ -186,6 +206,8 @@ function drawProjectList(el) {
   if (found && found.textContent !== words) found.textContent = words;
 }
 
+// Drawn once, then only the list is redrawn, so the search box keeps its focus and text
+// while the person types and while syncs arrive.
 export function renderProjects(el) {
   if (!$('#project-search', el)) {
     const input = h('input', {
@@ -218,6 +240,8 @@ export function renderProjects(el) {
 // ---------------------------------------------------------------------------------
 // A project
 
+// Every map block on screen. Maps hold listeners, a ResizeObserver and tile images, so
+// they are destroyed on every route change and before a sync redraw.
 let maps = [];
 /** Stop every map on screen (route changes call this). */
 export function destroyMaps() {
@@ -233,6 +257,9 @@ function locationSection(p, { full = false } = {}) {
   return block.el;
 }
 
+// The project's photo strip (bootstrap photoIds: the cover first, then the newest
+// approved field photos), as buttons that open the viewer. A horizontal scroller is a
+// focusable region (tabindex 0, labelled) so keyboard users can scroll it (WCAG 2.1.1).
 function gallery(p) {
   const ids = p.photoIds ?? [];
   if (!ids.length) {
@@ -304,6 +331,8 @@ function nextCheckins(p) {
   );
 }
 
+// A project screen, top to bottom: photos, Location (location.js), Entries with the
+// next check-ins, then the floating Add entry button that opens the sheet.
 export function renderProject(el, id) {
   const p = projectById(id);
   if (!p) return notFound(el, 'project.notFound');
@@ -329,6 +358,10 @@ export function renderMap(el, id) {
 // ---------------------------------------------------------------------------------
 // One entry in full
 
+// One entry in full (#e/:id): who sent it and when, its status, the reason when it was
+// sent back, its numbers, "Who is it about?" (own entries only), its words and photos.
+// Photos still on the phone have no server id yet, so only the server's photos open the
+// viewer.
 export function renderDetail(el, id) {
   const e = entryById(id);
   if (!e) return notFound(el, 'entry.notFound');
@@ -385,6 +418,8 @@ export function renderDetail(el, id) {
 // ---------------------------------------------------------------------------------
 // Photo viewer
 
+// The photo viewer (#photo-viewer dialog): one photo at a time with Previous, Next and
+// Close, opened from the gallery or an entry's photos.
 let viewer = { ids: [], i: 0 };
 function drawViewer() {
   const d = $('#photo-viewer');

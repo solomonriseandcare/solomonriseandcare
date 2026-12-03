@@ -22,9 +22,21 @@
 // byte the same and only an imported module (version.js) had changed (field decision
 // 10), so a release never leaves this file as it was.
 
+// Registered by app.js registerServiceWorker (scope /field/, type module). Its whole
+// import graph is sw.js -> sync.js -> idb.js and version.js; a test keeps it that small
+// (field decision 10), because a page-only module in that graph once stopped an update.
+// Note for releases: browsers compare sw.js and every module it imports byte for byte,
+// so any change to sync.js, idb.js or version.js (comments included) makes phones
+// install a new worker and show "Update ready". Files outside that graph (app.js, the
+// screens, field.css) are served cache first, so a phone only fetches them again when a
+// new worker installs, which takes a change inside the graph: normally the APP_VERSION
+// bump in version.js and the "Shell" line below.
 import { APP_VERSION } from './version.js';
 import { runSync, SYNC_TAG, THUMB_CACHE } from './sync.js';
 
+// SHELL is the app shell: every file the app needs to start and run offline, fetched
+// in one go at install. tests/api/budgets.test.js reads this list and keeps the total
+// under 250 KB on the wire (§10.12), so a new file here has a cost on every phone.
 const SHELL_CACHE = `srca-field-shell-v${APP_VERSION}`;
 const THUMB_MAX = 400;
 const SHELL = [
@@ -69,12 +81,16 @@ const SHELL = [
 ];
 const SHELL_PATHS = new Set(SHELL);
 
+// install: fill the new version's shell cache. If any file fails to download the
+// install fails and the old worker stays in charge (addAll is all or nothing).
 self.addEventListener('install', (event) => {
   // 'no-cache' revalidates with the server instead of trusting the HTTP cache, so a new
   // version never precaches yesterday's copy; unchanged files cost a 304, not a download.
   event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'no-cache' })))));
 });
 
+// activate: delete the shell caches of older versions. The thumbnail cache is kept
+// across versions: it is data, not code.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
@@ -87,10 +103,14 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Sent by app.js applyUpdate when the person taps "Update ready".
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'skip-waiting') self.skipWaiting();
 });
 
+// Cache first, then the network. ignoreSearch lets a cache-busting query (?v=...) still
+// find the precached file. A navigation to any /field/ address is answered with the
+// shell page itself (key '/field/'): the hash router in app.js picks the screen.
 async function fromShell(request, key = request) {
   const cache = await caches.open(SHELL_CACHE);
   const hit = await cache.match(key, { ignoreSearch: true });
@@ -98,12 +118,18 @@ async function fromShell(request, key = request) {
   return fetch(request);
 }
 
+// Keep the thumbnail cache at THUMB_MAX (400) entries, oldest out first.
 async function trim(cache) {
   const keys = await cache.keys();
   // Cache keys come back in insertion order, so the oldest go first.
   for (let i = 0; i < keys.length - THUMB_MAX; i += 1) await cache.delete(keys[i]);
 }
 
+// Thumbnails: answer from the cache at once when there is a copy and refresh it in the
+// background; with no copy, wait for the network. Offline with no copy gives a network
+// error, and the image's own error handler shows nothing. These thumbnails can be of
+// photos that are not public yet (waiting for review), so the cache is emptied on
+// sign-out with the rest of the account's data (sync.js clearCachedData).
 async function staleWhileRevalidate(event) {
   const cache = await caches.open(THUMB_CACHE);
   const cached = await cache.match(event.request);
@@ -124,6 +150,8 @@ async function staleWhileRevalidate(event) {
   return refresh;
 }
 
+// Only same-origin GETs are ever answered here. POST and PUT (the outbox) and every
+// /api/ request go straight to the network, so the cache can never answer for SRCA.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;

@@ -2,6 +2,8 @@
 // with createElementNS: no innerHTML, and every icon is decorative (aria-hidden) because
 // the words next to it, or an sr-only label, carry its meaning.
 
+// Who calls it: the screen modules (icon, focusIcon, STATUS_ICON, STATUS_CLASS). The
+// shapes are drawn in currentColor, so field.css (and High contrast) colour them.
 const NS = 'http://www.w3.org/2000/svg';
 
 // [shapes, stroke width]; a shape is a path "d", ['path', d, 'fill'] for a filled one,

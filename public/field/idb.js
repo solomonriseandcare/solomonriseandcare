@@ -4,6 +4,8 @@
 //
 // Shared by the page and the service worker (sync.js imports it), so it touches no DOM.
 
+// Bump DB_VERSION only together with a new branch in upgrade(): every phone runs each
+// missing step once, in order, the next time the app or the worker opens the database.
 const DB_NAME = 'srca-field';
 const DB_VERSION = 2;
 
@@ -82,6 +84,7 @@ export function openDb() {
   return opening;
 }
 
+// A single IDBRequest as a promise (resolves on its own success, not on the commit).
 const done = (req) =>
   new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -127,6 +130,8 @@ export async function tx(names, mode, fn) {
   });
 }
 
+// One-call helpers, each in its own transaction. put() takes an explicit key only for
+// the out-of-line `meta` store; the other stores use their keyPath (id or key).
 export const get = (store, key) => tx(store, 'readonly', (s) => s[store].get(key));
 export const put = (store, value, key) => tx(store, 'readwrite', (s) => s[store].put(value, key));
 export const del = (store, key) => tx(store, 'readwrite', (s) => s[store].delete(key));
@@ -134,6 +139,7 @@ export const clear = (store) => tx(store, 'readwrite', (s) => s[store].clear());
 export const getAll = (store) => tx(store, 'readonly', (s) => s[store].getAll());
 
 /** Every record in `store` whose `index` equals `key`. */
+// Used for the outboxes (index userId) so only the signed-in person's rows are read.
 export async function getAllBy(store, index, key) {
   const db = await openDb();
   return done(db.transaction(store, 'readonly').objectStore(store).index(index).getAll(key));

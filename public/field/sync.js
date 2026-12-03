@@ -15,6 +15,40 @@
 //   after a timeout (when the server may already have the data) is always safe.
 // - No DOM: this file also runs inside the service worker.
 
+// Who calls it:
+// - app.js: runSync on open, `online`, the page becoming visible, the 2-minute timer,
+//   the retry timer and "Sync now"; adoptUser, clearCachedData, forgetEndedSession and
+//   canUseField during start-up and sign-out; syncRunning before the update prompt.
+// - screens-forms.js and screens-menu.js: runSync({trigger:'post', wait:true}) after a
+//   post or a Contact us message is saved, and registerBackgroundSync.
+// - state.js: outboxFor and queueSummary when it reloads the screens' data.
+// - sw.js: runSync({trigger:'background'}) on the Background Sync event, THUMB_CACHE.
+//
+// One run (syncOnce), step by step:
+//   1. ping /api/health: only SRCA's own {ok:true} counts as a connection.
+//   2. a sign-out made offline (meta pendingLogout) is finished first, and nothing else.
+//   3. GET /api/auth/session: who is signed in, and do they still have field access.
+//   4. POST /api/field/consents, POST /api/field/reports (or .../revisions for a Fix),
+//      POST /api/field/help, PUT /api/field/photos/:id, PUT /api/field/prefs.
+//   5. finishPosts: a post whose report and photos are all confirmed moves to history.
+//   6. GET /api/field/bootstrap: projects, check-ins, entries and settings replace the
+//      cached copies (applyBootstrap), then finishPosts again.
+//   7. the backoff counters reset and lastSyncedAt is stamped.
+// A run that cannot reach SRCA records a failure (exponential backoff with jitter) and
+// asks the browser for a Background Sync; a 401 or a lost field role drops the cached
+// data and keeps every outbox (forgetEndedSession).
+//
+// IndexedDB stores read and written (idb.js S): outbox_reports, outbox_photos,
+// outbox_consents, outbox_help (the four outboxes), history (sent posts), projects,
+// entries and meta (user, bootstrap, bootstrapEtag, lastSyncAt, lastSyncedAt,
+// syncFailures, nextRetryAt, pendingLogout, prefsPending, wifiOnly, photoHoldUntil,
+// helpHoldUntil, placesWiped). On the server these requests end in field_reports,
+// field_photos, consents, help messages and user prefs (src/routes/api/field.js).
+//
+// The page learns what happened through a BroadcastChannel ('srca-field'): sync-start,
+// sync-end, sync-progress, outbox-changed, data-changed, user-changed and help-sent.
+// app.js listens and redraws. The service worker has no page to draw, so the channel is
+// the only way its runs reach an open app.
 import { S, tx, getAllBy, meta, update } from './idb.js';
 import { APP_VERSION } from './version.js';
 
@@ -38,9 +72,13 @@ const WARM_DAYS = 30;
 const HISTORY_KEEP_MS = 60 * 24 * 60 * 60 * 1000; // §10.6: history pruned after 60 days
 
 const FIELD_HEADERS = { 'X-SRCA-Client': 'field' };
+// True inside the service worker. Background Sync retries and page-only work (warming
+// thumbnails, the follow-up run) branch on it.
 const inWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
 
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL_NAME) : null;
+// Tell every open page (and the worker) what changed. Fire and forget: a page that is
+// not open simply misses the message and reads IndexedDB when it next loads.
 function emit(type, detail = {}) {
   channel?.postMessage({ type, ...detail });
 }
@@ -57,6 +95,10 @@ class SyncStop extends Error {
 // ---------------------------------------------------------------------------------
 // HTTP
 
+// fetch with a hard timeout (§10.7 rule 8) and the session cookie. `json` is sent as a
+// JSON body, `form` as multipart (photos, help pictures). Any network failure, including
+// our own abort, becomes SyncStop('unreachable') so the caller keeps the item queued.
+// cache: 'no-store' keeps the browser's HTTP cache out of the queue's way.
 async function request(url, { method = 'GET', json, form, headers = {}, timeoutMs }) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -92,6 +134,7 @@ function outcome(res) {
   return 'rejected';
 }
 
+// The body as JSON, or null when it is not JSON (a portal page, a proxy error).
 async function readJson(res) {
   try {
     return await res.json();
@@ -100,6 +143,8 @@ async function readJson(res) {
   }
 }
 
+// The server's error code ({"error":{"code"}}), else "http_<status>". Stored on the
+// item as lastError so Your entries and Contact us can say why it was refused.
 async function errorCode(res) {
   const body = await readJson(res);
   return body?.error?.code ?? `http_${res.status}`;
@@ -128,6 +173,8 @@ async function holding(key) {
   return ((await meta.get(key)) || 0) > Date.now();
 }
 
+// §10.7 rule 3: a 5-second health check before anything is sent. It stops a run early on
+// a captive portal or a dead connection, so no item is marked as sending in vain.
 async function ping() {
   const res = await request('/api/health', { timeoutMs: PING_MS });
   const body = res.ok ? await readJson(res) : null;
@@ -200,6 +247,11 @@ export async function forgetEndedSession(authState) {
   await meta.set('authState', authState);
 }
 
+// Who the server says is signed in (GET /api/auth/session). Throws SyncStop:
+// 'signed_out' for a 401 or `user: null`, 'forbidden' for an account without the field
+// role (or admin), 'unreachable' for anything that is not SRCA's own answer. On success
+// the person becomes the phone's user (adoptUser), which also wipes the previous
+// person's cached projects when someone else signed in.
 async function sessionUser() {
   const res = await request('/api/auth/session', { timeoutMs: PING_MS });
   if (!res.ok) throw new SyncStop(res.status === 401 ? 'signed_out' : 'unreachable');
@@ -239,6 +291,7 @@ async function finishPendingLogout() {
 // ---------------------------------------------------------------------------------
 // Outbox reads shared with the page
 
+// createdAt is an ISO string made on the phone, so plain string order is time order.
 const byCreated = (a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0);
 
 /** The signed-in person's outbox, oldest first. */
@@ -273,10 +326,17 @@ export async function queueSummary(userId) {
 // ---------------------------------------------------------------------------------
 // Sending
 
+// Merge fields into one outbox record in its own transaction. A record deleted in the
+// meantime (Delete on a refused post) stays deleted: update() keeps `undefined`.
 async function setFields(store, id, fields) {
   return update(store, id, (rec) => (rec ? { ...rec, ...fields } : rec));
 }
 
+// §10.7 rule 5, first: every consent this person recorded on the phone, in one POST
+// /api/field/consents. Reports and photos refer to consents only by id, so the server
+// must hold them before the report that names them arrives. Records in state 'saved' or
+// 'sending' go; 'error' ones wait for support. A non-2xx answer other than 401, 408, 429
+// and 5xx (those stop the run) parks the whole batch as 'error' with the server's code.
 async function sendConsents(userId) {
   const items = (await getAllBy(S.consents, 'userId', userId)).filter((c) => c.state === 'saved' || c.state === 'sending');
   if (!items.length) return;
@@ -313,6 +373,10 @@ async function hasUnsentConsents(userId, ids = []) {
 }
 
 /** The JSON the server expects (§11.2). The outbox keeps the phone's own bookkeeping apart. */
+// `r` is an outbox_reports record: {id, userId, projectId, createdAt, payload, state,
+// attempts, lastError, sentAt}. The payload is what the form saved (screens-forms.js
+// savePost). For a Fix (payload.revisionOf) the body's id is the entry being fixed and
+// revisionId is the new revision's own id.
 function reportBody(r) {
   const p = r.payload;
   const body = {
@@ -346,6 +410,17 @@ function reportBody(r) {
   return body;
 }
 
+// §10.7 rule 5, second: every report in the outbox, oldest first, one POST each. A Fix
+// goes to /api/field/reports/:id/revisions. Each report is marked 'sending' first, so a
+// crash mid-request leaves it to be sent again (the server is idempotent on the id).
+// Outcomes:
+//   2xx with the same id echoed  -> 'sent' (its photos may now upload), with the status
+//                                   and version the server gave it;
+//   2xx without the echo         -> back to 'saved' and the run stops (a portal page);
+//   409                          -> 'error' / conflict: same id, different content;
+//   other 4xx                    -> 'error' with the server's code ("Couldn't send");
+//   401, 408, 429, 5xx, network  -> back to 'saved' and the whole run stops.
+// A report stays in the outbox after 'sent' until its photos are confirmed too.
 async function sendReports(userId) {
   const { reports } = await outboxFor(userId);
   for (const r of reports) {
@@ -379,6 +454,8 @@ async function sendReports(userId) {
     }
     if (result === 'ok') {
       const body = await readJson(res);
+      // A revision is confirmed by its revisionId, or by the entry id for a server that only
+      // echoes that. A new report must echo its own id.
       const echoed = rev ? body?.revisionId === r.payload.revisionId || body?.id === rev : body?.id === r.id;
       if (!echoed) {
         await setFields(S.reports, r.id, { state: 'saved', attempts: (r.attempts || 0) + 1, lastError: 'no_echo' });
@@ -424,10 +501,21 @@ async function wifiOnlyHere() {
   return (await meta.get('wifiOnly')) === true && canTellWifi();
 }
 
+// §10.7 rule 5, third: one PUT /api/field/photos/:id per photo, multipart with the full
+// JPEG, its thumbnail and a JSON `meta` part. Only photos whose report the server
+// already confirmed ('sent') go, ordered by report age, then by when each was taken.
+// Waits instead of sending when:
+//   - the server said "not today" (photoHoldUntil, from a quota 429), or
+//   - "Wi-Fi only" is on, the phone can tell it is not on Wi-Fi, and the person did not
+//     say yes to mobile data: the photos become 'held_wifi' and the banner offers Send now.
+// A photo the server confirms loses its full-size blob at once (storage) and keeps its
+// thumbnail for the entry cards until finishPosts moves the post to history.
 async function sendPhotos(userId, { allowMobileData }) {
   const { reports, photos } = await outboxFor(userId);
   const order = new Map(reports.map((r, i) => [r.id, i]));
   const sentReports = new Map(reports.filter((r) => r.state === 'sent').map((r) => [r.id, r]));
+  // States a photo can be in: waiting, uploading, held_wifi, sent, error. 'uploading'
+  // is included so a photo cut off mid-upload by a crash or a closed app is sent again.
   const queue = photos
     .filter((p) => ['waiting', 'uploading', 'held_wifi'].includes(p.state) && sentReports.has(p.reportId))
     .sort((a, b) => order.get(a.reportId) - order.get(b.reportId) || (a.takenAt < b.takenAt ? -1 : a.takenAt > b.takenAt ? 1 : 0));
@@ -451,6 +539,9 @@ async function sendPhotos(userId, { allowMobileData }) {
     await setFields(S.photos, p.id, { state: 'uploading' });
     emit('outbox-changed');
 
+    // The server checks sha256 against the bytes and refuses a JPEG that still has EXIF
+    // (photo-worker.js strips it). peopleInPhoto and keepInternal default to 'unknown' and
+    // false: staff decide at review (brief §1.4).
     const form = new FormData();
     form.append('photo', p.blob, `${p.id}.jpg`);
     form.append('thumb', p.thumb, `${p.id}-thumb.jpg`);
@@ -506,6 +597,9 @@ async function sendPhotos(userId, { allowMobileData }) {
  * Contact us messages (brief §1.7), oldest first, one request each with their picture.
  * Sent even with "Wi-Fi only" on: a help message is urgent and small (design D9).
  */
+// On success the message leaves the outbox at once (there is no history for help) and
+// the page hears 'help-sent' to say "Sent". A quota 429 (too_many_messages) holds every
+// message until Retry-After (helpHoldUntil) without failing the run.
 async function sendHelp(userId) {
   const items = (await getAllBy(S.help, 'userId', userId)).filter((h) => h.state === 'saved' || h.state === 'sending').sort(byCreated);
   if (!items.length || (await holding('helpHoldUntil'))) return;
@@ -562,6 +656,9 @@ async function sendHelp(userId) {
  * The language and text size the person chose on this phone, for their account
  * (brief §1.6). A newer tap made while this was on its way stays pending.
  */
+// meta prefsPending is {userId, language, textSize, changedAt}, written by prefs.js
+// setPref. Only the current person's pending change is sent. The update() below deletes
+// it only if no newer tap replaced it while the request was on its way.
 async function sendPrefs(userId) {
   const pending = await meta.get('prefsPending');
   if (!pending || pending.userId !== userId) return;
@@ -580,6 +677,11 @@ async function sendPrefs(userId) {
 }
 
 /** A post whose report and photos are all confirmed moves to history (§10.7 rule 5.4). */
+// Runs twice in a run: after sending (so a fully sent post leaves the outbox) and after
+// the bootstrap (whose myReports may carry the post's new status). The history record is
+// keyed by the entry id (revisionOf for a Fix), so a fixed entry replaces its own line.
+// The report, its photos and the history write happen in one transaction: a crash leaves
+// either the outbox rows or the history row, never both and never neither.
 async function finishPosts(userId) {
   const { reports, photos } = await outboxFor(userId);
   for (const r of reports) {
@@ -624,6 +726,8 @@ async function finishPosts(userId) {
 // ---------------------------------------------------------------------------------
 // Pulling (§10.7 rule 5.5)
 
+// A project's cover thumbnail as a Blob, stored with the project so the Projects list
+// shows it offline. Anything but an image answer gives null.
 async function fetchThumb(url) {
   try {
     const res = await request(url, { timeoutMs: THUMB_MS });
@@ -635,6 +739,17 @@ async function fetchThumb(url) {
   }
 }
 
+// Write a GET /api/field/bootstrap answer into IndexedDB (contract in
+// src/routes/api/field.js). Replaces, in one transaction: every cached project (with its
+// check-ins, indicators, exact point and address), the entries list, and meta bootstrap
+// (settings including the satellite map's tile URL and key, metric definitions, the
+// server's "today", the account's email and phone). Also applies the account's language
+// and text size unless a change made on this phone is still pending, sets "Wi-Fi only"
+// from the admin's default the first time, prunes history older than 60 days and copies
+// each sent post's review status and comment from myReports into history.
+// The server only lists live projects (not drafts, not Recently deleted, D8) that the
+// person is assigned to, so clearing the store is how an unassigned or deleted project
+// leaves the phone.
 async function applyBootstrap(body) {
   const projects = Array.isArray(body.projects) ? body.projects : [];
   const existing = new Map((await tx(S.projects, 'readonly', (s) => s[S.projects].getAll())).map((p) => [p.id, p]));
@@ -724,6 +839,11 @@ async function applyBootstrap(body) {
   });
 }
 
+// GET /api/field/bootstrap with the previous ETag (304 means nothing changed and nothing
+// is written) and `since` = the previous answer's serverTime, which only narrows
+// myReports. A 403 means the account lost field access; anything else that is not 2xx
+// stops the run as unreachable. The ETag and lastSyncAt are only stored after
+// applyBootstrap committed, so a crash in between fetches the full answer again.
 async function pullBootstrap() {
   const m = await meta.getMany(['lastSyncAt', 'bootstrapEtag']);
   const url = m.lastSyncAt ? `/api/field/bootstrap?since=${encodeURIComponent(m.lastSyncAt)}` : '/api/field/bootstrap';
@@ -777,6 +897,9 @@ async function warmThumbs() {
 // ---------------------------------------------------------------------------------
 // Running
 
+// §10.7 rule 4: 15 s, 30 s, 1 min, 2 min, 5 min, 10 min, then every 15 min, each ±20 %.
+// Stored in meta so the page, the worker and a reopened app all respect the same wait.
+// "Sync now" resets the count (runSync).
 async function recordFailure() {
   const failures = ((await meta.get('syncFailures')) || 0) + 1;
   const base = BACKOFF_S[Math.min(failures - 1, BACKOFF_S.length - 1)] * 1000;
@@ -800,6 +923,10 @@ export async function registerBackgroundSync() {
   }
 }
 
+// One full run. Only ever called inside the Web Lock (runSync, followUp), so the page and
+// the service worker never run two at once. `trigger` is only passed on in the events.
+// Returns {status} for the caller: 'backoff' when the retry wait has not passed (and the
+// caller did not ask to ignore it), 'ok', 'failed', 'signed_out' or 'forbidden'.
 async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBackoff = false } = {}) {
   const nextRetryAt = (await meta.get('nextRetryAt')) || 0;
   if (!ignoreBackoff && nextRetryAt > Date.now()) return { status: 'backoff', nextRetryAt };
@@ -860,6 +987,8 @@ let localRun = null;
  * that sends that work, so one more run is queued for when it ends; otherwise the work
  * would wait for the 2-minute timer.
  */
+// 'post' covers both a new entry and a Contact us message (screens-forms.js,
+// screens-menu.js); 'prefs' is a language or text size change (app.js syncSoon).
 const FOLLOW_UP_TRIGGERS = new Set(['post', 'prefs', 'sync-now']);
 let queued = null;
 /** @returns {Promise<{status: string}>} the queued run's result */
@@ -889,6 +1018,8 @@ function followUp(opts) {
  *   instead of 'busy' (Send uses it to say "Sent" or "Saved").
  * @returns {Promise<{status: 'ok'|'busy'|'backoff'|'failed'|'signed_out'|'forbidden', nextRetryAt?: number}>}
  */
+// `ifAvailable: true` means a second caller does not wait for the lock: it gets 'busy'
+// at once. The page's triggers that bring new work then queue one follow-up run.
 export async function runSync(opts = {}) {
   if (opts.trigger === 'sync-now') await meta.set('syncFailures', 0);
   if (globalThis.navigator?.locks?.request) {

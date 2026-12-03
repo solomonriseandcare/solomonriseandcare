@@ -12,11 +12,19 @@
 // toast: the app's toast(text) (optional; without it the copy result is announced in a
 // live region inside the block).
 
+// Who calls it: screens-projects.js locationSection (the project screen and the #p/:id/map
+// screen); the returned destroy() runs on every route change (destroyMaps).
+// Privacy: exactLat, exactLon and address are staff-only (house rule 9). They reach the
+// phone only for the project's own field team (bootstrap), stay inside this block and
+// the device's own maps app (Directions), and leave the phone on sign-out or after 30
+// days without a sync (places.js). The public website only ever shows the rounded
+// public point.
 import { mountSatMap } from './satmap.js';
 import { directionsUrl, formatCoord, platformOf } from './tilemath.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+// A small decorative SVG (aria-hidden): the button's words carry its meaning.
 function icon(d, width = '2') {
   const svg = document.createElementNS(SVG_NS, 'svg');
   for (const [k, v] of Object.entries({
@@ -44,6 +52,9 @@ function el(tag, className, text) {
   return node;
 }
 
+// The async Clipboard API where allowed (a secure page with focus), else the old
+// select-and-execCommand way with a hidden textarea. Returns whether it worked, so the
+// person hears "Copied" or "Could not copy".
 async function copyToClipboard(text) {
   try {
     if (navigator.clipboard?.writeText) {
@@ -107,6 +118,7 @@ function addressRow(project, t, announce) {
   return row;
 }
 
+// The exact coordinates at 6 decimals (tilemath formatCoord), with a screen-reader label.
 function coordsLine(project, t) {
   const p = el('p', 'loc__coords');
   p.dataset.testid = 'map-coords';
@@ -114,6 +126,8 @@ function coordsLine(project, t) {
   return p;
 }
 
+// Where Copy reports its result: the app's toast when there is one, else a polite live
+// region inside the block.
 function announcer(section, toast) {
   const live = el('p', 'satmap-sr');
   live.setAttribute('aria-live', 'polite');
