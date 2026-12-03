@@ -708,7 +708,6 @@ export const HISTORIC_ACTIONS = Object.freeze(new Set(['crm.merge']));
  */
 export const PLANNED_ACTIONS = Object.freeze(
   new Set([
-    'share.flyer_save',
     'document.reorder',
   ]),
 );
