@@ -1,7 +1,13 @@
-// Admin → University board (§9.10): the applications list, open problems with their
-// scoring rubrics, one application's page (proposal, files, reviews and the weighted
-// score, your own review, the decision, milestones and progress reports, the linked
-// project and the public-site toggle), and the confirmation pages.
+// Admin → University board (§9.10): open problems with their scoring rubrics and, on
+// each problem's page, its applications; one application's page (proposal, files,
+// reviews and the weighted score, your own review, the decision, milestones and
+// progress reports, the linked project and the public-site toggle), and the
+// confirmation pages.
+//
+// Final polish R28 (call 14): the Applications list (/admin/board, its chips, filters
+// and side panel) is gone; its old addresses redirect (src/admin/redirects/board.js).
+// R29 (call 15): Open problems gets an Edit button, Select more (Close, Archive; Unarchive
+// in the Archived view, ?show=archived), and Archive only on the edit form.
 //
 // Who may do what is §4: admins and editors open the board and score (board.view,
 // board.score); only admins change problems, decide, and handle milestones, progress
@@ -24,18 +30,14 @@ import { can } from '../../middleware/roles.js';
 import { getSetting } from '../../services/settings.js';
 import { referenceLists } from '../../services/projects.js';
 import {
-  APPLICATION_STATUSES,
-  APPLICATION_STATUS_LABELS,
+  NEW_PROBLEM_STATUSES,
   PROBLEM_STATUSES,
   PROBLEM_STATUS_LABELS,
   RECOMMENDATIONS,
   RECOMMENDATION_LABELS,
   REPORT_DUE_DAYS,
-  STAGES,
-  STAGE_LABELS,
   addCriterion,
   addMilestone,
-  boardBadgeCount,
   boardTotals,
   waitingCounts,
   cancelMilestone,
@@ -48,13 +50,11 @@ import {
   getMilestone,
   getProblem,
   linkProject,
-  listApplications,
   listPillars,
+  listProblemApplications,
   listProblems,
   moveCriterion,
   NO_TEAM_ADDRESS,
-  parseApplicationFilters,
-  problemChoices,
   projectChoices,
   releaseFunds,
   removeCriterion,
@@ -69,7 +69,7 @@ import {
   updateProblem,
 } from '../../services/board.js';
 import { dateTimeFormat } from '../../admin/format.js';
-import { BADGE_TEXT } from '../../admin/nav.js';
+import { bulkBarLocals, bulkList, bulkRequest, finishBulk, freshCodeOk, needsFreshCode, runBulk, safeBulkBack } from '../../admin/bulk.js';
 
 const router = Router();
 const canView = requireCan('board.view');
@@ -137,194 +137,126 @@ function emailSentence(email) {
 }
 
 // ---------------------------------------------------------------------------------
-// The applications list
-
-/** The list address for a filter (and page), optionally with an application's panel open. */
-function listHref(f, page = 1, { app } = {}) {
-  const params = new URLSearchParams();
-  if (f.stage) params.set('stage', f.stage);
-  if (f.problem) params.set('problem', String(f.problem));
-  if (f.status) params.set('status', f.status);
-  if (f.waiting) params.set('waiting', '1');
-  if (f.reports) params.set('reports', '1');
-  if (page > 1) params.set('page', String(page));
-  if (app) params.set('app', String(app));
-  const qs = params.toString();
-  return `/admin/board${qs ? `?${qs}` : ''}`;
-}
-
-/**
- * Where a form in the Applications panel returns to: the list it was posted from
- * (only an /admin/board address, never another site), with the panel open again.
- */
-function returnToOf(req) {
-  const raw = typeof req.body?.returnTo === 'string' ? req.body.returnTo : '';
-  return /^\/admin\/board(\?[^#\s]*)?$/.test(raw) ? raw : null;
-}
-
-/** What the Applications panel shows for one application (brief §2.7). */
-async function panelModel(id, user, fmt) {
-  const app = await getApplication(id, { user });
-  const mine = app.mine;
-  const firstPara = app.proposalParagraphs[0]?.join(' ') ?? '';
-  return {
-    ...app,
-    submittedText: fmt.date(app.submittedAt),
-    decidedText: fmt.date(app.decidedAt),
-    proposalExcerpt: firstPara.length > 400 ? `${firstPara.slice(0, 399).trimEnd()}…` : firstPara,
-    canScoreHere: can(user, 'board.score') && app.undecided && !mine?.conflict && app.criteria.length > 0,
-    canDecideHere: can(user, 'board.manage') && app.undecided && !mine?.conflict,
-    scoreValues: Object.fromEntries(app.criteria.map((c) => [c.id, mine?.scores?.[c.id]?.score ?? ''])),
-  };
-}
-
-const STAGE_TONE = { submitted: 'badge--new', under_review: 'badge--waiting', approved: 'badge--ok', completed: 'badge--ok', declined: 'badge--off', withdrawn: 'badge--off' };
-const MY_REVIEW_TEXT = { none: 'Not started', draft: 'Draft saved', submitted: 'Submitted', conflict: 'Conflict of interest' };
-
-/** The two tabs of University board (brief §2.7), with the Applications count. */
-function boardTabs(current, count) {
-  return [
-    { key: 'applications', label: 'Applications', href: '/admin/board', count, countText: count ? BADGE_TEXT.applications(count) : null, current: current === 'applications' },
-    { key: 'problems', label: 'Open problems', href: '/admin/board/problems', current: current === 'problems' },
-  ];
-}
-
-router.get('/board', canView, async (req, res) => {
-  const filters = parseApplicationFilters(req.query);
-  // DECISIONS §62: the old admin Home's "University applications to review" card lives here
-  // now (services/board.js waitingCounts: the same rule as the waiting list,
-  // leaving example applications out while example data is hidden).
-  const [list, problems, totals, fmt, waiting, badge] = await Promise.all([
-    listApplications(filters, { user: req.user }),
-    problemChoices(),
-    boardTotals(),
-    formatter(),
-    waitingCounts(req.user),
-    boardBadgeCount(req.user),
-  ]);
-  const appId = isId(req.query.app) ? Number(req.query.app) : null;
-  let panel = null;
-  let panelMissing = false;
-  if (appId) {
-    try {
-      panel = await panelModel(appId, req.user, fmt);
-    } catch (err) {
-      if (!(err instanceof HttpError) || err.status !== 404) throw err;
-      panelMissing = true;
-    }
-  }
-  const summary = [];
-  if (filters.waiting) summary.push(can(req.user, 'board.manage') ? 'waiting for a decision' : 'waiting for your review');
-  if (filters.reports) summary.push('with a progress report waiting for review');
-  if (filters.problem) summary.push(`for “${problems.find((p) => p.id === filters.problem)?.title ?? 'a removed problem'}”`);
-  if (filters.status) summary.push(`with the status ${APPLICATION_STATUS_LABELS[filters.status]}`);
-  const stageFree = { ...filters, stage: undefined };
-  return render(res, 'index', {
-    title: 'University board',
-    tabs: boardTabs('applications', badge),
-    filters,
-    summary,
-    anyFilter: summary.length > 0,
-    moreFiltersOpen: Boolean(filters.problem || filters.status || filters.waiting || filters.reports),
-    stages: [
-      { key: '', label: 'All', href: listHref(stageFree), current: !filters.stage },
-      ...STAGES.map((key) => ({ key, label: STAGE_LABELS[key], href: listHref({ ...filters, stage: key }), current: filters.stage === key })),
-    ],
-    stageLabel: filters.stage ? STAGE_LABELS[filters.stage] : null,
-    problems,
-    statuses: APPLICATION_STATUSES.map((key) => ({ key, label: APPLICATION_STATUS_LABELS[key] })),
-    rows: list.rows.map((r) => ({
-      ...r,
-      submittedText: fmt.date(r.submittedAt),
-      tone: STAGE_TONE[r.status] ?? '',
-      myReviewText: r.undecided || r.myReview !== 'none' ? MY_REVIEW_TEXT[r.myReview] : null,
-      panelHref: `${listHref(filters, list.page, { app: r.id })}#application`,
-      selected: panel?.id === r.id,
-    })),
-    total: list.total,
-    page: list.page,
-    pageCount: list.pageCount,
-    prevHref: list.page > 1 ? listHref(filters, list.page - 1) : null,
-    nextHref: list.page < list.pageCount ? listHref(filters, list.page + 1) : null,
-    totals,
-    waiting,
-    badge,
-    panel,
-    panelMissing,
-    returnTo: listHref(filters, list.page, { app: panel?.id }),
-    recommendations: RECOMMENDATIONS.map((key) => ({ key, label: RECOMMENDATION_LABELS[key] })),
-    canManage: can(req.user, 'board.manage'),
-    canScore: can(req.user, 'board.score'),
-    canSeeCrm: can(req.user, 'crm.view'),
-  });
-});
-
-/** The Applications panel alone, for split-panel.js (no layout). */
-router.get('/board/applications/:id/panel', canView, async (req, res, next) => {
-  if (!isId(req.params.id)) return next();
-  const fmt = await formatter();
-  const panel = await panelModel(req.params.id, req.user, fmt);
-  const back = typeof req.query.returnTo === 'string' && /^\/admin\/board(\?[^#\s]*)?$/.test(req.query.returnTo) ? req.query.returnTo : `/admin/board?app=${panel.id}`;
-  res.set('Cache-Control', 'private, no-store');
-  return res.render('admin/board/_application-panel', {
-    panel,
-    returnTo: back,
-    recommendations: RECOMMENDATIONS.map((key) => ({ key, label: RECOMMENDATION_LABELS[key] })),
-    canManage: can(req.user, 'board.manage'),
-    canScore: can(req.user, 'board.score'),
-    canSeeCrm: can(req.user, 'crm.view'),
-  });
-});
-
-// ---------------------------------------------------------------------------------
 // Open problems and their rubrics
 
-/** Which status buttons a problem's row offers (brief §2.7 "draft, publish, close"). */
+const APPLICATION_TONE = { submitted: 'badge--new', under_review: 'badge--waiting', approved: 'badge--ok', completed: 'badge--ok', declined: 'badge--off', withdrawn: 'badge--off' };
+const MY_REVIEW_TEXT = { none: 'Not started', draft: 'Draft saved', submitted: 'Submitted', conflict: 'Conflict of interest' };
+
+/**
+ * Which status buttons a problem's row offers (brief §2.7 "draft, publish, close"; final
+ * polish R29, call 15): draft → Publish; open → Close; closed → Reopen or Archive;
+ * archived (in the Archived view) → Unarchive, which brings it back closed.
+ */
 const PROBLEM_MOVES = {
   draft: [{ status: 'open', label: 'Publish', confirm: 'Publish this problem? It shows on Get involved → Universities until its closing day.' }],
   open: [{ status: 'closed', label: 'Close', confirm: 'Close this problem? Teams can no longer apply to it.' }],
   closed: [
     { status: 'open', label: 'Reopen', confirm: 'Reopen this problem for applications?' },
-    { status: 'archived', label: 'Archive', confirm: 'Archive this problem? It leaves the website and moves to the end of this list.' },
+    { status: 'archived', label: 'Archive', confirm: 'Archive this problem? It leaves the website and this list, and moves to Archived, where you can unarchive it.' },
   ],
-  archived: [{ status: 'draft', label: 'Back to draft', confirm: 'Move this problem back to draft?' }],
+  archived: [{ status: 'closed', label: 'Unarchive', confirm: 'Unarchive this problem? It comes back to the list as closed, and its page shows on the website again.' }],
 };
 
+/**
+ * Select more on Open problems (D1, R29): each action, the status it sets, and why an item
+ * in any other status is skipped. Close only closes an open problem (closing a draft
+ * would put its page on the website); Archive takes drafts and closed problems (an open
+ * one is closed first, as on its row); Unarchive brings an archived problem back closed.
+ */
+const BULK_PROBLEM_MOVES = {
+  close: { status: 'closed', skip: { draft: 'still a draft', closed: 'already closed', archived: 'archived (unarchive it first)' } },
+  archive: { status: 'archived', skip: { open: 'still open (close it first)', archived: 'already archived' } },
+  unarchive: { status: 'closed', skip: { draft: 'not archived', open: 'not archived', closed: 'not archived' } },
+};
+
+/** The Open problems list's two views: ?show=archived, or everything else. */
+const archivedView = (req) => req.query?.show === 'archived';
+const problemsHref = (archived) => (archived ? '/admin/board/problems?show=archived' : '/admin/board/problems');
+
 router.get('/board/problems', canView, async (req, res) => {
-  const [problems, fmt, badge] = await Promise.all([listProblems(), formatter(), boardBadgeCount(req.user)]);
+  const archived = archivedView(req);
+  const [all, fmt, waiting, totals] = await Promise.all([listProblems(), formatter(), waitingCounts(req.user), boardTotals()]);
   const manage = can(req.user, 'board.manage');
+  const archivedCount = all.filter((p) => p.status === 'archived').length;
+  const shown = all.filter((p) => (p.status === 'archived') === archived);
   return render(res, 'problems', {
-    title: 'University board: open problems',
-    tabs: boardTabs('problems', badge),
-    problems: problems.map((p) => ({ ...p, closesText: fmt.day(p.closesOn), moves: manage ? (PROBLEM_MOVES[p.status] ?? []) : [] })),
+    title: archived ? 'University board: archived problems' : 'University board: open problems',
+    archived,
+    views: [
+      { key: 'current', label: 'Problems', count: all.length - archivedCount, href: problemsHref(false), current: !archived },
+      { key: 'archived', label: 'Archived', count: archivedCount, href: problemsHref(true), current: archived },
+    ],
+    back: problemsHref(archived),
+    problems: shown.map((p) => ({ ...p, closesText: fmt.day(p.closesOn), moves: manage ? (PROBLEM_MOVES[p.status] ?? []) : [] })),
+    waiting,
+    totals,
     canManage: manage,
+    bulk: bulkBarLocals(req, 'problems', { post: '/admin/board/problems/bulk', actions: archived ? ['unarchive'] : ['close', 'archive'] }),
   });
+});
+
+// Select more (D1): one item at a time through setProblemStatus, each audited
+// board.problem_update like a row's own button. No action here needs a fresh sign-in
+// code; freshCodeOk is asked anyway, so a later change to bulk.js applies here too.
+router.post('/board/problems/bulk', bulkRequest('problems'), async (req, res) => {
+  const { ids, action, policy } = req.bulk;
+  if (!freshCodeOk(req, res, { needed: needsFreshCode(policy, { count: ids.length }) })) return undefined;
+  const move = BULK_PROBLEM_MOVES[action];
+  const from = PROBLEM_STATUSES.filter((s) => s !== move.status && !move.skip[s]);
+  const results = await runBulk(
+    ids,
+    async (id) => {
+      try {
+        const out = await setProblemStatus(id, move.status, { req, from });
+        return out.changed ? undefined : { skipped: move.skip[move.status] ?? 'nothing to change' };
+      } catch (err) {
+        if (err instanceof HttpError && err.code === 'status_not_allowed') return { skipped: move.skip[err.details?.status] ?? 'not allowed' };
+        throw err;
+      }
+    },
+    { log: req.log },
+  );
+  return finishBulk(req, res, results);
 });
 
 router.post('/board/problems/:id/status', canManage, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
+  // Back to the view the button was pressed in (Open problems or Archived), never elsewhere.
+  const back = safeBulkBack(req.body?.back, bulkList('problems'));
   try {
     const out = await setProblemStatus(req.params.id, req.body?.status, { req });
-    flash(req, out.changed ? 'success' : 'info', out.changed ? `Problem is now ${PROBLEM_STATUS_LABELS[req.body.status].toLowerCase()}.` : 'Nothing changed.');
+    const where = req.body.status === 'archived' ? ' It is under Archived now.' : '';
+    flash(req, out.changed ? 'success' : 'info', out.changed ? `Problem is now ${PROBLEM_STATUS_LABELS[req.body.status].toLowerCase()}.${where}` : 'Nothing changed.');
   } catch (err) {
     if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
     flash(req, 'error', err.message);
   }
-  return res.redirect(303, '/admin/board/problems');
+  return res.redirect(303, back);
 });
 
+/**
+ * The problem page (or the new-problem form). An existing problem also lists its
+ * applications (R28), and its form offers Archived; a new one does not (R29).
+ */
 async function renderProblemForm(req, res, { problem = null, values, errors = {}, criterionProblem = null }, status = 200) {
-  const [pillars, fmt] = await Promise.all([listPillars(), formatter()]);
+  const [pillars, fmt, applications] = await Promise.all([listPillars(), formatter(), problem ? listProblemApplications(problem.id, { user: req.user }) : []]);
   res.status(status);
   return render(res, 'problem', {
     title: problem ? problem.title : 'Add an open problem',
     problem: problem ? { ...problem, opensText: fmt.day(problem.opensOn), closesText: fmt.day(problem.closesOn) } : null,
+    applications: applications.map((a) => ({
+      ...a,
+      submittedText: fmt.date(a.submittedAt),
+      tone: APPLICATION_TONE[a.status] ?? '',
+      myReviewText: a.undecided || a.myReview !== 'none' ? MY_REVIEW_TEXT[a.myReview] : null,
+    })),
     values,
     errors,
     criterionProblem: criterionProblem ?? { form: null, errors: {}, values: {} },
     pillars,
-    statuses: PROBLEM_STATUSES.map((key) => ({ key, label: PROBLEM_STATUS_LABELS[key] })),
+    statuses: (problem ? PROBLEM_STATUSES : NEW_PROBLEM_STATUSES).map((key) => ({ key, label: PROBLEM_STATUS_LABELS[key] })),
     canManage: can(req.user, 'board.manage'),
+    canScore: can(req.user, 'board.score'),
   });
 }
 
@@ -522,9 +454,6 @@ function applicationAction(form, action, { anchor } = {}) {
     try {
       const message = await action(req);
       if (message) flash(req, 'success', message);
-      // A form from the Applications panel goes back to the list it came from.
-      const back = returnToOf(req);
-      if (back) return res.redirect(303, `${back}#application`);
       const hash = typeof anchor === 'function' ? anchor(req) : anchor;
       return res.redirect(303, `/admin/board/applications/${req.params.id}${hash ? `#${hash}` : ''}`);
     } catch (err) {

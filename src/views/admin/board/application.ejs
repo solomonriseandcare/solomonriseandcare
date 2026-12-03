@@ -6,6 +6,8 @@
   public-site toggle. Editors score; only admins see the forms after "Your review".
   Each form posts to its own address and comes back here; a refused one redraws the
   page with its messages beside it (`problem` = {form, errors, values}).
+  Back goes to the application's problem, whose page lists its applications (final
+  polish R28: the Applications list is gone).
   Locals: app (services/board.js getApplication, with formatted texts), recommendations,
   projects, reportDueDays, canScore, canManage, canCreateProject, canSeeCrm, problem.
 %><%
@@ -21,7 +23,7 @@
 <%- include('../../partials/admin/page-header', {
   title: app.teamName,
   tabs: false,
-  back: { href: `/admin/board?app=${app.id}#application`, label: 'Applications' },
+  back: { href: `/admin/board/problems/${app.problem.id}#applications`, label: app.problem.title },
   lede: [
     `${app.universityName} · ${app.isSubmission ? 'submitted finished work for' : 'applied for'} `,
     { href: `/admin/board/problems/${app.problem.id}`, label: app.problem.title },

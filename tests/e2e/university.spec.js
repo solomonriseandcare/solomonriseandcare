@@ -269,7 +269,18 @@ test('a team applies with a PDF, is scored, approved with milestones, reports fr
     await test.step('an editor scores every criterion and the weighted score appears', async () => {
       const editor = await staffSession(browser, 'editor', { baseURL });
       sessions.push(editor);
-      await editor.page.goto(reviewPage);
+      // Final polish R28: the board opens on Open problems (the Applications list is
+      // gone), and the application is reached from its problem's own list.
+      await editor.page.goto('/admin/board');
+      await expect(editor.page).toHaveURL(/\/admin\/board\/problems$/);
+      await Promise.all([
+        editor.page.waitForURL(new RegExp(`/admin/board/problems/${problem.id}#applications$`)),
+        editor.page.locator(`tr[data-problem-id="${problem.id}"] [data-applications-link]`).click(),
+      ]);
+      const listed = editor.page.locator(`#applications tr[data-application-id="${app.id}"]`);
+      await expect(listed).toContainText(applicant.team);
+      await expect(listed.locator('[data-waiting-for-you]')).toBeVisible();
+      await Promise.all([editor.page.waitForURL(new RegExp(`${reviewPage}$`)), listed.getByRole('link', { name: applicant.team }).click()]);
       await expect(editor.page.locator('[data-weighted-score]'), 'no weighted score before a submitted review').not.toContainText('%');
       const form = editor.page.locator('form[data-review-form]');
       for (const c of scored) {

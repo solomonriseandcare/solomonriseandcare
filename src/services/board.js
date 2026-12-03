@@ -40,6 +40,7 @@ import { greetingName } from './crm.js';
 import { sendEmail } from './email.js';
 import { dayIn, startOfDayIn } from './holidays.js';
 import { createProject, slugify } from './projects.js';
+import { LIVE_PROJECT_SQL } from './project-state.js';
 import { issueToken } from './portal.js';
 import { getSetting } from './settings.js';
 
@@ -55,6 +56,13 @@ export const PROBLEM_STATUS_LABELS = Object.freeze({
   closed: 'Closed to new applications',
   archived: 'Archived',
 });
+/**
+ * The statuses a new problem may be saved with (final polish R29, call 15: "add a new
+ * problem should remove the archived option"). Archive lives on the edit form and the
+ * list's buttons; open still needs a scoring criterion, so in practice a new problem
+ * is a draft.
+ */
+export const NEW_PROBLEM_STATUSES = Object.freeze(['draft', 'open', 'closed']);
 
 export const APPLICATION_STATUSES = Object.freeze(['submitted', 'under_review', 'approved', 'declined', 'withdrawn', 'completed']);
 export const APPLICATION_STATUS_LABELS = Object.freeze({
@@ -83,8 +91,6 @@ export const REPORT_STATUS_LABELS = Object.freeze({ submitted: 'Waiting for revi
 
 /** §9.10: a milestone's report falls due 14 days before the milestone itself. */
 export const REPORT_DUE_DAYS = 14;
-/** Applications on one page of the list. */
-export const BOARD_PAGE_SIZE = 50;
 
 const UNDECIDED = Object.freeze(['submitted', 'under_review']);
 const FUNDED = Object.freeze(['approved', 'completed']);
@@ -257,6 +263,7 @@ function toProblem(row, tz) {
     updatedAt: row.updated_at,
     applicationCount: row.application_count ?? 0,
     waitingCount: row.waiting_count ?? 0,
+    reportsWaitingCount: row.reports_waiting_count ?? 0,
   };
 }
 
@@ -265,7 +272,11 @@ export function listPillars() {
   return db('pillars').orderBy(['sort_order', 'id']).select('id', 'name');
 }
 
-/** Every problem with its application counts; open ones first, then drafts, closed and archived. */
+/**
+ * Every problem with its application counts (and, for each, the progress reports waiting
+ * for an admin's review); open ones first, then drafts, closed and archived. The Open
+ * problems screen splits off the archived ones (R29's Archived view).
+ */
 export async function listProblems() {
   const tz = await staffTz();
   const rows = await db('open_problems as p')
@@ -276,13 +287,10 @@ export async function listProblems() {
       'pl.name as pillar_name',
       db.raw('(select count(*)::int from applications a where a.problem_id = p.id) as application_count'),
       db.raw("(select count(*)::int from applications a where a.problem_id = p.id and a.status in ('submitted','under_review')) as waiting_count"),
+      db.raw(`(select count(*)::int from progress_reports pr join milestones m on m.id = pr.milestone_id join applications a on a.id = m.application_id
+        where a.problem_id = p.id and pr.status = 'submitted' and m.status not in ('cancelled','funds_released')) as reports_waiting_count`),
     );
   return rows.map((r) => toProblem(r, tz));
-}
-
-/** Choices for the applications filter: every problem's title. */
-export function problemChoices() {
-  return db('open_problems').orderBy(['title', 'id']).select('id', 'title', 'is_example as isExample');
 }
 
 function criteriaFor(conn, problemId) {
@@ -372,6 +380,9 @@ function problemColumns(data, tz) {
 export async function createProblem(input, opts = {}) {
   requireManager(opts);
   const data = problemSchema.parse(input ?? {});
+  if (!NEW_PROBLEM_STATUSES.includes(data.status)) {
+    throw new HttpError(422, 'invalid_input', 'A new problem can’t be archived. Save it as a draft; you can archive it later from its page.', { field: 'status' });
+  }
   const tz = await staffTz();
   return db.transaction(async (trx) => {
     await assertPillar(trx, data.pillarId);
@@ -428,9 +439,18 @@ export async function updateProblem(id, input, opts = {}) {
 }
 
 /**
- * Publish, Close, Reopen, Archive or Back to draft from the Open problems list (admin,
- * brief §2.7 "draft, publish, close"). Same rules and audit row as updateProblem:
- * opening needs a scoring criterion and both application dates.
+ * Publish, Close, Reopen, Archive or Unarchive from the Open problems list (admin, brief
+ * §2.7 "draft, publish, close"; final polish R29), one at a time or through Select more.
+ * Same rules and audit row as updateProblem: opening needs a scoring criterion and both
+ * application dates.
+ *
+ * `opts.from` (Select more) lists the statuses the change may start from, checked under
+ * the row lock: from any other status it changes nothing and throws a 409
+ * `status_not_allowed` whose details carry the problem's status, so the caller can say
+ * why that item was skipped ("still a draft", "still open").
+ * @param {number|string} id
+ * @param {string} status
+ * @param {{req?: object, user?: object, from?: readonly string[]}} [opts]
  * @returns {Promise<{changed: boolean}>}
  */
 export async function setProblemStatus(id, status, opts = {}) {
@@ -443,6 +463,9 @@ export async function setProblemStatus(id, status, opts = {}) {
     return await db.transaction(async (trx) => {
       const before = await lockProblem(trx, pid);
       if (before.status === next) return { changed: false };
+      if (opts.from && !opts.from.includes(before.status)) {
+        throw new HttpError(409, 'status_not_allowed', 'That change can’t be made from the problem’s status.', { field: 'status', status: before.status });
+      }
       await assertCanOpen(trx, pid, next);
       if (next === 'open' && (!before.applications_open_at || !before.applications_close_at)) {
         throw new HttpError(422, 'needs_dates', 'Set the days applications open and close first: open the problem and fill them in.', { field: 'status' });
@@ -677,10 +700,11 @@ export function waitingCondition(user) {
 }
 
 /**
- * The waiting count at the top of University board → Applications (and the Dashboard's
- * card): applications waiting for this person. Example applications drop
- * out of the count once example data is hidden (§2.3, the staff-side rule in
- * docs/CONVENTIONS.md); the list still shows them, and `examplesLeftOut` says how many.
+ * The waiting line at the top of University board → Open problems (DECISIONS §62; it was
+ * on the Applications list until final polish R28): applications waiting for this
+ * person. Example applications drop out of the count once example data is hidden (§2.3,
+ * the staff-side rule in docs/CONVENTIONS.md); the problems' own lists still show them,
+ * and `examplesLeftOut` says how many.
  * Admins also get the progress reports waiting for their review.
  */
 export async function waitingCounts(user) {
@@ -706,95 +730,29 @@ export function reportsWaiting(conn = db) {
 }
 
 // ---------------------------------------------------------------------------------
-// Applications: list and detail
+// Applications: one problem's list, and the detail
 
 /**
- * The Applications tab's chips (brief §2.7): New, Scoring, Funded, Declined, Finished
- * work. Finished work is every submission (a problem with no funding), whatever its
- * status; Funded is approved or completed applications for funding.
+ * Every application to one problem (final polish R28: the problem's page lists its
+ * applications where the Applications list used to). Waiting ones first, oldest first (a
+ * queue); decided ones after, newest first. With each: the weighted score, this
+ * person's own review, whether it waits on them (waitingCondition's rule, read from
+ * the row) and whether a progress report waits for an admin's review.
+ * @param {number|string} problemId
+ * @param {{user?: object}} [opts]
+ * @returns {Promise<object[]>}
  */
-export const STAGES = Object.freeze(['new', 'scoring', 'funded', 'declined', 'finished']);
-export const STAGE_LABELS = Object.freeze({ new: 'New', scoring: 'Scoring', funded: 'Funded', declined: 'Declined', finished: 'Finished work' });
-
-const listFilterSchema = z.object({
-  problem: z.preprocess((v) => (v === '' ? undefined : v), positiveId.optional()).catch(undefined),
-  status: z.preprocess((v) => (v === '' ? undefined : v), z.enum(APPLICATION_STATUSES).optional()).catch(undefined),
-  stage: z.preprocess((v) => (v === '' ? undefined : v), z.enum(STAGES).optional()).catch(undefined),
-  waiting: z.preprocess((v) => (v === '' || v === undefined ? undefined : v), ticked.optional()).catch(undefined),
-  reports: z.preprocess((v) => (v === '' || v === undefined ? undefined : v), ticked.optional()).catch(undefined),
-  page: z.coerce.number().int().min(1).max(100000).catch(1),
-});
-
-/** The list's filters from an address; anything unknown or malformed is dropped. */
-export function parseApplicationFilters(query = {}) {
-  const f = listFilterSchema.parse(query ?? {});
-  return { problem: f.problem, status: f.status, stage: f.stage, waiting: f.waiting || undefined, reports: f.reports || undefined, page: f.page };
-}
-
-/** A chip's rule on `applications as a`. */
-function applyStage(qb, stage) {
-  if (stage === 'new') qb.where('a.status', 'submitted');
-  else if (stage === 'scoring') qb.where('a.status', 'under_review');
-  else if (stage === 'funded') qb.whereIn('a.status', FUNDED).where('a.kind', 'application');
-  else if (stage === 'declined') qb.whereIn('a.status', ['declined', 'withdrawn']);
-  else if (stage === 'finished') qb.where('a.kind', 'submission');
-}
-
-/**
- * The University board's count (sidebar badge and the Applications tab; orchestrator
- * amendment I2, "University board badge"): new (submitted) applications only. Progress
- * reports waiting are said in the waiting line above the list instead. Example rows
- * count only while example data shows.
- * @returns {Promise<number>}
- */
-export async function boardBadgeCount(user) {
-  if (!can(user, 'board.view')) return 0;
-  const { n } = await db('applications as a')
-    .where('a.status', 'submitted')
-    .first(db.raw('(count(*) filter (where srca_show_example_data() or not a.is_example))::int as n'));
-  return n;
-}
-
-/**
- * Applications filtered by problem and status (§9.10), or "waiting for you". Waiting
- * ones first, oldest first (a queue); decided ones after, newest first.
- * @returns {Promise<{rows: object[], total: number, page: number, pageCount: number}>}
- */
-export async function listApplications(filters = {}, { user } = {}) {
-  const f = parseApplicationFilters(filters);
-  const base = db('applications as a')
-    .modify((qb) => {
-      if (f.problem) qb.where('a.problem_id', f.problem);
-      if (f.status) qb.where('a.status', f.status);
-      if (f.stage) applyStage(qb, f.stage);
-      if (f.waiting) {
-        const w = waitingCondition(user);
-        qb.whereRaw(w.sql, w.bindings);
-      }
-      if (f.reports) {
-        qb.whereExists(
-          db('progress_reports as pr')
-            .join('milestones as m', 'm.id', 'pr.milestone_id')
-            .where('pr.status', 'submitted')
-            .whereNotIn('m.status', ['cancelled', 'funds_released'])
-            .whereRaw('m.application_id = a.id')
-            .select(db.raw('1')),
-        );
-      }
-    });
-  const { n: total } = await base.clone().count({ n: '*' }).first();
-  const pageCount = Math.max(1, Math.ceil(total / BOARD_PAGE_SIZE));
-  const page = Math.min(f.page, pageCount);
-  const rows = await base
-    .join('open_problems as p', 'p.id', 'a.problem_id')
+export async function listProblemApplications(problemId, { user } = {}) {
+  const pid = idOf(problemId, NO_PROBLEM);
+  const manage = can(user, 'board.manage');
+  const rows = await db('applications as a')
+    .where('a.problem_id', pid)
     .join('crm_contacts as c', 'c.id', 'a.contact_id')
     .leftJoin(weightedScores().as('w'), 'w.application_id', 'a.id')
     .leftJoin('application_reviews as mine', (j) => j.on('mine.application_id', 'a.id').andOnVal('mine.reviewer_id', user?.id ?? 0))
     .orderByRaw(
       "case when a.status in ('submitted','under_review') then 0 else 1 end, case when a.status in ('submitted','under_review') then a.submitted_at end asc, a.submitted_at desc, a.id desc",
     )
-    .limit(BOARD_PAGE_SIZE)
-    .offset((page - 1) * BOARD_PAGE_SIZE)
     .select(
       'a.id',
       'a.team_name',
@@ -806,17 +764,21 @@ export async function listApplications(filters = {}, { user } = {}) {
       'a.kind',
       'a.is_published',
       'a.is_example',
-      'p.title as problem_title',
-      'p.id as problem_id',
       'c.name as contact_name',
       'w.weighted_pct',
       'w.review_count',
       'mine.submitted_at as my_submitted_at',
       'mine.conflict_of_interest as my_conflict',
       'mine.id as my_review_id',
+      db.raw(
+        `exists (select 1 from progress_reports pr join milestones m on m.id = pr.milestone_id
+          where m.application_id = a.id and pr.status = 'submitted' and m.status not in ('cancelled','funds_released')) as report_waiting`,
+      ),
     );
-  return {
-    rows: rows.map((r) => ({
+  return rows.map((r) => {
+    const myReview = r.my_conflict ? 'conflict' : r.my_submitted_at ? 'submitted' : r.my_review_id ? 'draft' : 'none';
+    const undecided = UNDECIDED.includes(r.status);
+    return {
       id: r.id,
       teamName: r.team_name,
       universityName: r.university_name,
@@ -828,18 +790,17 @@ export async function listApplications(filters = {}, { user } = {}) {
       isSubmission: r.kind === 'submission',
       isPublished: r.is_published,
       isExample: r.is_example,
-      problemId: r.problem_id,
-      problemTitle: r.problem_title,
       contactName: r.contact_name,
       weightedPct: r.weighted_pct ?? null,
       reviewCount: r.review_count ?? 0,
-      myReview: r.my_conflict ? 'conflict' : r.my_submitted_at ? 'submitted' : r.my_review_id ? 'draft' : 'none',
-      undecided: UNDECIDED.includes(r.status),
-    })),
-    total,
-    page,
-    pageCount,
-  };
+      myReview,
+      undecided,
+      // waitingCondition's rule: an admin decides every undecided one; an editor is
+      // waited on until they submit a review or declare a conflict.
+      waitingForYou: undecided && (manage || (myReview !== 'submitted' && myReview !== 'conflict')),
+      reportWaiting: manage && Boolean(r.report_waiting),
+    };
+  });
 }
 
 const NO_APPLICATION = 'That application was not found.';
@@ -1299,9 +1260,14 @@ const decisionSchema = z
     }
   });
 
-/** A CRM timeline line on the team's record, so the conversation shows there too (§9.10). */
+/**
+ * A CRM timeline line on the team's record, so the conversation shows there too (§9.10).
+ * It names the team, the problem and the decision, which are for people who may open the
+ * board: `board_only` keeps it from anyone without board.view, such as a View only
+ * account (final polish R55; the contact timeline leaves these out for them).
+ */
 async function crmNote(trx, recordId, authorId, body) {
-  await trx('crm_notes').insert({ record_id: recordId, author_id: authorId ?? null, kind: 'system', body });
+  await trx('crm_notes').insert({ record_id: recordId, author_id: authorId ?? null, kind: 'system', body, board_only: true });
   await trx('crm_records').where({ id: recordId }).update({ last_activity_at: trx.fn.now() });
 }
 
@@ -1380,8 +1346,12 @@ export async function setPublished(applicationId, input = {}, opts = {}) {
 }
 
 /** Projects an approved team can be linked to, for the form's list. */
+/**
+ * The projects a funded team can be linked to: live ones only (D8: not a draft, not in
+ * Recently deleted).
+ */
 export function projectChoices() {
-  return db('projects').orderBy(['name', 'id']).select('id', 'name', 'status', 'is_example as isExample');
+  return db('projects as p').whereRaw(LIVE_PROJECT_SQL).orderBy(['p.name', 'p.id']).select('p.id', 'p.name', 'p.status', 'p.is_example as isExample');
 }
 
 /**
@@ -1396,7 +1366,8 @@ export async function linkProject(applicationId, input = {}, opts = {}) {
     const app = await lockApplication(trx, aid);
     if (!FUNDED.includes(app.status)) throw new HttpError(409, 'not_funded', 'Only an approved team can be linked to a project.');
     if ((app.project_id ?? null) === projectId) return { changed: false };
-    if (projectId && !(await trx('projects').where({ id: projectId }).first('id'))) {
+    // Only a live project (D8): a draft or a deleted project is not offered, nor taken.
+    if (projectId && !(await trx('projects as p').where('p.id', projectId).whereRaw(LIVE_PROJECT_SQL).first('p.id'))) {
       throw new HttpError(422, 'invalid_input', 'Choose a project from the list.', { field: 'projectId' });
     }
     await trx('applications').where({ id: aid }).update({ project_id: projectId, updated_at: trx.fn.now() });

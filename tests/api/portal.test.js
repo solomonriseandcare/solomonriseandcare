@@ -723,7 +723,11 @@ describe('CRM matching for applicants (§9.10 "creates or matches a CRM record a
     assert.equal(contact.email, sent.email);
     assert.equal(contact.is_primary, true);
     const notes = await db('crm_notes').where({ record_id: record.id, kind: 'system' });
-    assert.ok(notes.some((n) => n.body.includes(problem.title) && n.body.includes(`#${app.id}`)));
+    const line = notes.find((n) => n.body.includes(problem.title) && n.body.includes(`#${app.id}`));
+    assert.ok(line);
+    // Final polish R55: it names the team and the problem, so only people who may open the
+    // board see it (the contact timeline leaves board_only notes out for the rest).
+    assert.equal(line.board_only, true, 'the application line is flagged board_only');
   });
 
   test('a known contact (matched by email, any case) gets the application on their own record', async () => {
@@ -830,6 +834,10 @@ describe('progress reports (§9.10: text plus up to 3 files, PDF, JPEG or PNG, �
     }
     const audits = await db('audit_log').where({ action: 'progress_report.submit', entity_id: String(r.id) });
     assert.equal(audits[0].actor_label, `applicant #${app.applicationId}`);
+    // Final polish R55: the CRM line names the milestone and the application: board_only.
+    const appRow = await db('applications').where({ id: app.applicationId }).first('record_id');
+    const line = await db('crm_notes').where({ record_id: appRow.record_id, kind: 'system' }).where('body', 'like', 'A progress report arrived%').first();
+    assert.equal(line?.board_only, true, 'the progress report line is flagged board_only');
   });
 
   test('files are checked: kind by their bytes, size, count, and no EXIF in photos', async () => {
@@ -1143,6 +1151,7 @@ describe('submissions of finished work (problems with no funding)', () => {
     assert.equal((await db('application_files').where({ application_id: app.id })).length, 0);
     const note = await db('crm_notes').where({ record_id: app.record_id }).orderBy('id', 'desc').first();
     assert.match(note.body, /submitted the team .* work on the open problem/);
+    assert.equal(note.board_only, true, 'R55: the submission line is flagged board_only');
 
     const mail = sentTo(sent.email).at(-1);
     assert.match(mail.Content.Simple.Subject.Data, /^We received your project: /);
@@ -1200,7 +1209,8 @@ describe('submissions of finished work (problems with no funding)', () => {
     assert.equal(page.querySelector('[data-work-link]').getAttribute('href'), 'https://drive.example.org/our-water-log');
     assert.match(page.querySelector('#proposal-title').text, /What they made/);
     assert.doesNotMatch(page.querySelector('#team').text, /Requested/);
-    const list = parse((await request.get(`/admin/board?problem=${problem.id}`).set('Cookie', cookie).expect(200)).text);
-    assert.match(list.querySelector(`[data-application-id="${app.id}"]`).text, /Finished work/);
+    // R28: the problem's own page lists its applications (the Applications list is gone).
+    const list = parse((await request.get(`/admin/board/problems/${problem.id}`).set('Cookie', cookie).expect(200)).text);
+    assert.match(list.querySelector(`#applications [data-application-id="${app.id}"]`).text, /Finished work/);
   });
 });

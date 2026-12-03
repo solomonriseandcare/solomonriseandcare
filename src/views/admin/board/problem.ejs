@@ -5,8 +5,13 @@
   order). Admins edit both; editors read them (they score against this guide).
   New problems use the same page without the guide: a problem is saved as a draft
   first, then gets its criteria, then opens (services/board.js assertCanOpen).
-  Locals: problem|null, values, errors, criterionProblem {form, errors, values},
-  pillars, statuses, canManage.
+  Final polish R28 (call 14): an existing problem lists its applications first (team,
+  kind, status with the weighted score, sent, a link to the application's page), where
+  the removed Applications list used to show them. R29 (call 15): the new-problem form
+  offers Draft, Open and Closed; Archived is only on an existing problem's form.
+  Locals: problem|null, applications [services/board.js listProblemApplications, with
+  submittedText, tone, myReviewText], values, errors, criterionProblem {form, errors,
+  values}, pillars, statuses, canManage, canScore.
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
   const action = problem ? `/admin/board/problems/${problem.id}` : '/admin/board/problems';
@@ -25,11 +30,57 @@
         ' ',
         ...(problem.isExample ? [{ badge: 'Example', tone: 'badge--example' }, ' '] : []),
         problem.applicationCount
-          ? { href: `/admin/board?problem=${problem.id}`, label: `${problem.applicationCount} ${problem.applicationCount === 1 ? 'application' : 'applications'}` }
+          ? { href: '#applications', label: `${problem.applicationCount} ${problem.applicationCount === 1 ? 'application' : 'applications'}` }
           : 'No applications yet.',
       ]
     : 'Save it as a draft, add the scoring guide, then open it. Teams see it on Get involved → Universities only while it is open.',
 }) %>
+
+<% if (problem) { %>
+<section class="admin-section" aria-labelledby="applications-title" id="applications">
+  <h2 id="applications-title">Applications (<%= applications.length %>)</h2>
+  <% if (applications.length) { %>
+  <div class="table-wrap">
+    <table class="table table--cards board-table">
+      <caption class="visually-hidden">Applications to this problem, waiting ones first. Choose a team to open its application.</caption>
+      <thead>
+        <tr>
+          <th scope="col">Team</th>
+          <th scope="col">Kind</th>
+          <th scope="col">Status</th>
+          <th scope="col">Sent</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const a of applications) { %>
+        <tr data-application-id="<%= a.id %>">
+          <th scope="row">
+            <a href="/admin/board/applications/<%= a.id %>"><%= a.teamName %></a>
+            <% if (a.isExample) { %><span class="badge badge--example">Example</span><% } %>
+            <% if (a.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>
+            <br><span class="muted"><%= a.universityName %> · <%= a.contactName %></span>
+          </th>
+          <td data-label="Kind"><%= a.isSubmission ? 'Finished work' : 'Application for funding' %><% if (!a.isSubmission && a.requestedText) { %><span class="muted board-row-note">Asks <%= a.requestedText %></span><% } %></td>
+          <td data-label="Status">
+            <span class="badge <%= a.tone %>"><%= a.statusLabel %></span><% if (a.waitingForYou) { %> <span class="badge badge--needs" data-waiting-for-you>Waiting for you</span><% } %>
+            <span class="muted board-row-note" data-weighted><% if (a.weightedPct != null) { %>Score <%= a.weightedPct %>%<% } else { %>No reviews yet<% } %><% if (canScore && a.myReviewText) { %> · Your review: <%= a.myReviewText %><% } %></span>
+            <% if (a.reportWaiting) { %><span class="board-row-note" data-report-waiting>A progress report is waiting for your review</span><% } %>
+          </td>
+          <td data-label="Sent" class="nowrap"><%= a.submittedText %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No applications yet.',
+        emptyText: problem.status === 'open'
+          ? 'Teams apply from Get involved → Universities on the website. New applications appear here.'
+          : 'Teams can apply while the problem is open. Their applications appear here.' }) %>
+  <% } %>
+</section>
+<% } %>
 
 <% if (canManage) { %>
 <section class="admin-section panel" aria-labelledby="problem-form-title" id="details">
@@ -64,7 +115,7 @@
         <% } %>
       </ul>
       <% if (errors.status) { %><p class="field__error" id="problem-status-error"><%= errors.status %></p><% } %>
-      <% if (!problem) { %><p class="field__help">A new problem has no scoring guide yet, so save it as a draft first.</p><% } %>
+      <% if (!problem) { %><p class="field__help">A new problem has no scoring guide yet, so save it as a draft first.</p><% } else { %><p class="field__help">Archived takes the problem off the website and out of the Open problems list, into Archived. Its applications stay.</p><% } %>
     </fieldset>
     <p class="button-row"><button type="submit" class="button button--primary"><%= problem ? 'Save the problem' : 'Save as a draft' %></button>
       <a class="button" href="/admin/board/problems">Cancel</a></p>

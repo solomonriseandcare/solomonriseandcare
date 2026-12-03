@@ -1,25 +1,50 @@
 <%#
-  Admin → University board → Open problems (brief §2.7, prototype #bt-probs): every
-  problem with its area, funding, closing day, status and applications, open ones
-  first; + New problem; and for admins the next step of each problem's life as a button
-  (draft → Publish; open → Close; closed → Reopen or Archive; archived → Back to draft),
-  each asking first (data-confirm) and posting to /admin/board/problems/:id/status.
-  Locals: tabs, problems [{id, title, pillarName, statusLabel, status, closesText,
-  applicationCount, waitingCount, fundingText, isExample, moves[]}], canManage.
+  Admin → University board → Open problems (brief §2.7, prototype #bt-probs; final
+  polish R28, R29). Since the Applications list went (R28, call 14), this is where the
+  board opens: every problem with its area, funding, closing day, status and
+  applications (the count links to the problem's own list of them), open ones first;
+  + New problem; what waits on this person (DECISIONS §62, moved here from the list);
+  and the money for funded teams at the foot.
+
+  Two views (R29, call 15): the problems in use, and Archived (?show=archived), each
+  with its count. For admins each row has Edit (the problem's form, #details) and the
+  next step of the problem's life as a button, each asking first (data-confirm) and
+  posting to /admin/board/problems/:id/status: draft → Publish; open → Close; closed →
+  Reopen or Archive; archived → Unarchive (back as closed). Select more (D1): Close and
+  Archive, or Unarchive in the Archived view (partials/admin/select-bar.ejs).
+
+  Locals: archived, views [{key, label, count, href, current}], back, problems [{id,
+  title, pillarName, statusLabel, status, closesText, applicationCount, waitingCount,
+  reportsWaitingCount, fundingText, isExample, moves[]}], waiting {applications,
+  examplesLeftOut, progressReports}, totals {committedText, releasedText}, canManage,
+  bulk.
 %><%
   const tone = { open: 'badge--ok', draft: 'badge--waiting', closed: 'badge--off', archived: 'badge--off' };
   const shortStatus = { open: 'Open', draft: 'Draft', closed: 'Closed', archived: 'Archived' };
+  const n = problems.length;
 %>
-<%- include('../_header', { title: 'University board', tabs, lede: 'Problems university teams can apply to work on. An open problem shows on Get involved → Universities until its closing day.', actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [] }) %>
+<%- include('../_header', { title: 'University board', lede: 'Problems university teams can apply to work on. An open problem shows on Get involved → Universities until its closing day. Each problem’s page lists its applications.', actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [] }) %>
+
+<%# DECISIONS §62: what waits on this person, by the waiting rule (services/board.js waitingCounts). %>
+<p class="board-waiting" data-card="applications-to-review"><strong data-waiting-count><%= waiting.applications %></strong> <%= waiting.applications === 1 ? 'application' : 'applications' %> waiting for your <%= canManage ? 'decision' : 'review' %><% if (waiting.progressReports) { %> · <strong data-reports-count><%= waiting.progressReports %></strong> progress <%= waiting.progressReports === 1 ? 'report' : 'reports' %> waiting for your review<% } %>. Open a problem to see its applications.<% if (waiting.examplesLeftOut) { %>
+  <span class="field__help">The problems also list <%= waiting.examplesLeftOut %> example <%= waiting.examplesLeftOut === 1 ? 'application' : 'applications' %>, not counted here because example data is hidden.</span><% } %></p>
+
+<nav class="chips board-chips" aria-label="Show problems">
+  <% for (const v of views) { %><a class="chip" href="<%= v.href %>"<% if (v.current) { %> aria-current="true"<% } %> data-problems-view="<%= v.key %>"><%= v.label %> (<%= v.count %>)</a><% } %>
+</nav>
 
 <section class="admin-section" aria-labelledby="problems-title">
-  <h2 id="problems-title">Open problems (<%= problems.length %>)</h2>
-  <% if (problems.length) { %>
+  <div class="list-head">
+    <h2 id="problems-title" class="board-list-title"><%= archived ? 'Archived problems' : 'Open problems' %> (<%= n %>)</h2>
+    <% if (n) { %><%- include('../../partials/admin/select-bar', { bulk, part: 'toggle' }) %><% } %>
+  </div>
+  <% if (n) { %>
   <div class="table-wrap">
     <table class="table table--cards board-problems">
-      <caption class="visually-hidden">Problems for university teams, open ones first</caption>
+      <caption class="visually-hidden"><%= archived ? 'Archived problems for university teams' : 'Problems for university teams, open ones first' %></caption>
       <thead>
         <tr>
+          <%- include('../../partials/admin/select-bar', { bulk, part: 'head' }) %>
           <th scope="col">Problem</th>
           <th scope="col">Area</th>
           <th scope="col">Funding</th>
@@ -32,20 +57,23 @@
       <tbody>
         <% for (const p of problems) { %>
         <tr data-problem-id="<%= p.id %>">
+          <%- include('../../partials/admin/select-bar', { bulk, part: 'cell', id: p.id, name: p.title }) %>
           <th scope="row"><a href="/admin/board/problems/<%= p.id %>"><%= p.title %></a><% if (p.isExample) { %> <span class="badge badge--example">Example</span><% } %></th>
           <td data-label="Area"><%= p.pillarName %></td>
           <td data-label="Funding"><%= p.fundingText || 'No funding (finished work)' %></td>
           <td data-label="Applications close" class="nowrap"><%= p.closesText || 'Not set' %></td>
           <td data-label="Status"><span class="badge <%= tone[p.status] ?? '' %>" title="<%= p.statusLabel %>"><%= shortStatus[p.status] ?? p.statusLabel %></span></td>
           <td data-label="Applications">
-            <% if (p.applicationCount) { %><a href="/admin/board?problem=<%= p.id %>" aria-label="<%= p.applicationCount %> applications for <%= p.title %>"><%= p.applicationCount %></a><% if (p.waitingCount) { %> <span class="muted">(<%= p.waitingCount %> waiting)</span><% } %><% } else { %>None yet<% } %>
+            <% if (p.applicationCount) { %><a href="/admin/board/problems/<%= p.id %>#applications" data-applications-link aria-label="<%= p.applicationCount %> <%= p.applicationCount === 1 ? 'application' : 'applications' %> for <%= p.title %>"><%= p.applicationCount %></a><% if (p.waitingCount) { %> <span class="muted">(<%= p.waitingCount %> waiting)</span><% } %><% if (canManage && p.reportsWaitingCount) { %><span class="muted board-row-note"><%= p.reportsWaitingCount %> progress <%= p.reportsWaitingCount === 1 ? 'report' : 'reports' %> to review</span><% } %><% } else { %>None yet<% } %>
           </td>
           <% if (canManage) { %>
           <td data-label="Actions">
+            <a class="button button--small board-move" href="/admin/board/problems/<%= p.id %>#details" data-problem-edit aria-label="Edit: <%= p.title %>">Edit</a>
             <% for (const m of p.moves) { %>
             <form method="post" action="/admin/board/problems/<%= p.id %>/status" class="board-move" data-confirm="<%= m.confirm %>" data-confirm-title="<%= m.label %>: <%= p.title %>" data-confirm-label="<%= m.label %>">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <input type="hidden" name="status" value="<%= m.status %>">
+              <input type="hidden" name="back" value="<%= back %>">
               <button type="submit" class="button button--small" aria-label="<%= m.label %>: <%= p.title %>"><%= m.label %></button>
             </form>
             <% } %>
@@ -56,6 +84,12 @@
       </tbody>
     </table>
   </div>
+  <%- include('../../partials/admin/select-bar', { bulk }) %>
+  <% } else if (archived) { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No archived problems.',
+        emptyText: 'A problem you archive moves here, off the website and out of the main list. Unarchive brings it back as closed.',
+        emptyAction: { href: '/admin/board/problems', label: 'Back to the problems' } }) %>
   <% } else { %>
   <%- include('../../partials/admin/empty', {
         emptyTitle: 'No problems yet.',
@@ -65,3 +99,15 @@
         emptyAction: canManage ? { href: '/admin/board/problems/new', label: 'New problem', icon: 'plus' } : undefined }) %>
   <% } %>
 </section>
+
+<details class="panel board-money" data-board-totals>
+  <summary>Money for funded teams: committed <%= totals.committedText %>, released <%= totals.releasedText %></summary>
+  <dl class="details-list">
+    <dt>Committed in milestones</dt>
+    <dd data-total="committed"><%= totals.committedText %></dd>
+    <dt>Released so far</dt>
+    <dd data-total="released"><%= totals.releasedText %></dd>
+  </dl>
+  <p class="field__help">No payments happen in this system. Releasing funds here records a payment SRCA made elsewhere, with its date and reference.</p>
+</details>
+<script type="module" src="<%= asset('/js/admin/select-more.js') %>"></script>
