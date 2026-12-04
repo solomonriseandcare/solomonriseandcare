@@ -326,6 +326,10 @@ function initIndicators(form) {
     if (!check || !req) return;
     if (!check.checked) req.checked = false;
     req.disabled = !check.checked || check.disabled;
+    // Unticking drops the project's row, and with it an "internal only" choice (§158).
+    const web = row.querySelector('[data-ind-website]');
+    const warn = row.querySelector('[data-ind-web-warn]');
+    if (web && warn) warn.hidden = check.checked || web.checked || !check.defaultChecked;
   };
   // Rebuilds the goal list from the ticked indicators. The option text comes from the
   // checkbox's data-label / data-unit (set by the server, escaped there) and is placed
@@ -342,6 +346,7 @@ function initIndicators(form) {
   };
   const wireRow = (row) => {
     syncRow(row);
+    row.querySelector('[data-ind-website]')?.addEventListener('change', () => syncRow(row));
     row.querySelector('[data-ind-check]')?.addEventListener('change', () => {
       syncRow(row);
       syncGoal();

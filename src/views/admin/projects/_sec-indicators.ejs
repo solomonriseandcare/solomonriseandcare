@@ -45,6 +45,9 @@
         <label for="web-<%= i.id %>">On website<span class="visually-hidden">: <%= i.label %></span></label>
       </span>
       <% if (!i.publicOk) { %><span class="muted proj-ind__note" id="web-note-<%= i.id %>">Not approved for the public site yet</span><% } %>
+      <%# Shown by project-page.js while the row is unticked with On website off: an unticked
+          indicator is no longer listed on the project, so its past figures show again. %>
+      <span class="field__error proj-ind__note" id="web-warn-<%= i.id %>" role="status" data-ind-web-warn hidden>Unticked, its past figures show on the website again. Keep it ticked to keep it internal.</span>
     </div>
     <% } %>
   </div>
