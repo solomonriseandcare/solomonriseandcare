@@ -79,7 +79,7 @@ import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
 import { ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
-import { checkAdjustmentChange } from './adjustments.js';
+import { assertNotBelowZero, checkAdjustmentChange } from './adjustments.js';
 import { dateTimeFormat } from '../admin/format.js';
 
 // ---------------------------------------------------------------------------------
@@ -968,6 +968,15 @@ async function draftStory(trx, r, user, req) {
 }
 
 /**
+ * An entry's numbers as the below-0 rule reads them (services/adjustments.js
+ * belowZeroProblem): one { metricId, value, date } per number, dated `date`.
+ */
+async function entryValues(trx, reportId, date) {
+  const rows = await trx('field_metric_values').where({ report_id: reportId }).select('metric_definition_id', 'value');
+  return rows.map((v) => ({ metricId: Number(v.metric_definition_id), value: Number(v.value), date }));
+}
+
+/**
  * Approve (§9.7): the covered check-ins become done and the numbers start counting
  * (both through the views), photos get the reviewer's choices, a story entry with a
  * story consent becomes a draft story. Allowed from "waiting" and "sent back for
@@ -989,11 +998,17 @@ export async function approveEntry(id, input, opts = {}) {
     await assertNoOpenConflict(trx, reportId);
     await assertProjectNotDeleted(trx, r.project_id);
     // An adjustment's take-off must not take the project below 0 once approved
-    // (DECISIONS §160), counted again here under the project lock.
+    // (DECISIONS §160), counted again here under the project lock; nor may a field
+    // worker's minus number ("Removed / lost", DECISIONS §161).
     if (r.entry_type === 'adjustment') {
       const v = await trx('field_metric_values').where({ report_id: reportId }).first('metric_definition_id', 'value');
       if (v) {
         await checkAdjustmentChange(trx, { reportId, projectId: r.project_id, metricId: Number(v.metric_definition_id), value: Number(v.value), appliesTo: r.visit_date });
+      }
+    } else {
+      const values = await entryValues(trx, reportId, r.visit_date);
+      if (values.some((v) => v.value < 0)) {
+        await assertNotBelowZero(trx, { projectId: r.project_id, reportId, after: values, advice: 'Send it back, or correct its number, before approving.' });
       }
     }
 
@@ -1152,6 +1167,17 @@ export async function withdrawEntry(id, input, opts = {}) {
     // R18: withdrawing would also turn a project "kept for the record" into one the
     // purge job deletes for good.
     await assertProjectNotDeleted(trx, r.project_id);
+    // DECISIONS §161: its numbers leave the totals, which must not take the project below
+    // 0 (a removal or take-off counted against them stays). Withdrawing a removal or a
+    // take-off raises the total, so it always goes through.
+    await assertNotBelowZero(trx, {
+      projectId: r.project_id,
+      reportId,
+      before: await entryValues(trx, reportId, r.visit_date),
+      after: [],
+      field: false,
+      advice: 'Withdraw or correct the removals and take-offs that rely on it first.',
+    });
     await trx('field_reports')
       .where({ id: reportId })
       .update({ status: 'withdrawn', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: p.reason });
@@ -1320,6 +1346,11 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
       }
     }
 
+    // A story entry's minus number may not take the project below 0 either (DECISIONS §161).
+    const values = await entryValues(trx, id, r.visit_date);
+    if (values.some((v) => v.value < 0)) {
+      await assertNotBelowZero(trx, { projectId: r.project_id, reportId: id, after: values, field: false, advice: 'Send it back, or correct its number, before confirming.' });
+    }
     await trx('field_reports').where({ id }).update({ status: 'approved', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: null });
     const { photoChanges, fallback } = await applyPhotoReview(trx, r, p, { user, req: opts.req });
     const project = await trx('projects').where({ id: r.project_id }).first('id', 'name', 'is_example');
@@ -1510,6 +1541,13 @@ export async function staffEdit(id, input, opts = {}) {
     const after = { ...before, visitDate: p.visitDate, note: p.note, metrics };
     if (sameSnapshot(before, after)) return { changed: false, version: r.version };
     await checkSigns(trx, r, metrics, p.note, p.visitDate);
+    // DECISIONS §161: correcting an approved entry's numbers or date must not take the
+    // project below 0 (an adjustment's own check is in checkSigns). A waiting entry
+    // counts nowhere yet; approving it checks its minus numbers.
+    if (r.status === 'approved' && r.entry_type !== 'adjustment') {
+      const asValues = (snap) => Object.entries(snap.metrics ?? {}).map(([mid, value]) => ({ metricId: Number(mid), value: Number(value), date: snap.visitDate }));
+      await assertNotBelowZero(trx, { projectId: r.project_id, reportId, before: asValues(before), after: asValues(after) });
+    }
 
     await keepOriginal(trx, r);
     const version = r.version + 1;
@@ -1619,7 +1657,25 @@ export async function resolveConflict(id, revisionId, keep, opts = {}) {
       ? await trx('checkins as c').join('project_checkin_rules as pr', 'pr.id', 'c.rule_id').whereIn('c.id', checkinIds).where('pr.project_id', r.project_id).pluck('c.id')
       : [];
     const metricIds = Object.keys(s.metrics ?? {}).map(Number);
-    const knownMetrics = new Set(metricIds.length ? await trx('metric_definitions').whereIn('id', metricIds).pluck('id') : []);
+    const knownMetrics = new Set(metricIds.length ? await trx('metric_definitions').whereIn('id', metricIds).pluck('id').then((ids) => ids.map(Number)) : []);
+    // A minus number in the phone's version needs an indicator that still allows
+    // removals (DECISIONS §160; the trigger field_metric_values_sign_rules would refuse
+    // it with a 500 otherwise): say which, and keep the current version meanwhile.
+    const minus = Object.entries(s.metrics ?? {})
+      .filter(([mid, v]) => v != null && Number(v) < 0 && knownMetrics.has(Number(mid)))
+      .map(([mid]) => Number(mid));
+    if (minus.length) {
+      const ok = await removalMetricIds(minus, trx);
+      const bad = minus.find((mid) => !ok.has(mid));
+      if (bad) {
+        const label = (await metricCatalog()).byId.get(bad)?.label ?? 'one of its indicators';
+        throw new HttpError(
+          422,
+          'below_zero',
+          `The phone’s version has a number below 0 for ${label}, which no longer allows removals. Keep the current version, or switch on “Field workers can record removals” for ${label} first.`,
+        );
+      }
+    }
 
     await trx('field_reports').where({ id: reportId }).update({ ...snapshotColumns(s), version, status: 'pending_review' });
     await trx('field_report_checkins').where({ report_id: reportId }).del();

@@ -243,8 +243,9 @@ Rolling back past **indicator adjustments and field removals** (DECISIONS §160,
 2026-12-05 migration) is safe only while no adjustment and no minus number exists. The
 older server knows neither: its field bootstrap sends adjustments to every field worker
 assigned to the project (with the staff-only reason in the note and the signed number),
-and its number rule (`min(0)`) refuses a 2.2.3 phone's queued "Removed / lost" post or
-"Fix and resend" with a minus number (422), which the phone then parks as an error.
+and its number rule (`min(0)`) refuses a 2.2.3 phone's queued "Removed / lost" post or a
+Fix with a minus number (400 `invalid_input`), which the phone then parks as "SRCA could
+not take this entry".
 The migrated database itself needs no change. **Before rolling back**, in the new
 version's admin (if it is up):
 
@@ -258,15 +259,24 @@ version's admin (if it is up):
 
   The figures they corrected go back to the uncorrected totals until the roll-forward;
   make them again afterwards.
-- Untick **Field workers can record removals** on every indicator that has it
-  (`select id, key from metric_definitions where allows_removals`). Approved minus
-  numbers stay and still count; the old views add them like any number.
+- Write down, then untick, **Field workers can record removals** on every indicator that
+  has it (`select id, key from metric_definitions where allows_removals`), so the older
+  admin can still change how those indicators add up. Approved minus numbers stay and
+  still count; the old views add them like any number.
 - Tell field staff: a "Removed / lost" number waiting on a phone will be refused and
-  shown as an error until the new version is back. They should not delete it; after the
-  roll-forward, **Fix and resend** sends it.
+  shown as "SRCA could not take this entry" until the new version is back. They should
+  not delete it.
+
+**After rolling forward**, tick **Field workers can record removals** again on each
+indicator written down above, **before** telling field staff to resend: until it is back
+on, the new server refuses those minus numbers too (422 `below_zero`), and a correction of
+an entry that holds one is refused. Then field staff open **Your entries** in Rise
+OnTheGo and press **Send again** under each entry marked "SRCA could not take this
+entry" (a refused Fix is sent again the same way, still as a fix of its entry).
 
 If the new admin is down, roll back anyway and do the first two steps in the database
-with an admin, or accept that phones see the adjustments until the roll-forward.
+with an admin, or accept that phones see the adjustments until the roll-forward. Either
+way, re-tick the removals after rolling forward, as above.
 
 **Restoring the database from the snapshot** is the last resort, only if a migration
 damaged data: `infra/README.md` step (k), "Database restore". It restores the snapshot

@@ -424,12 +424,12 @@ describe('the final polish documents', () => {
   // never a number of projects, §156 each check-in's own indicators, §157 how a new
   // indicator counts, §158 each project's On website switch, §159 checkbox-only check-in
   // indicators and the inline new indicator, §160 indicator adjustments and field
-  // removals, Julian 2026-12-03):
+  // removals, Julian 2026-12-03; §161 the review fixes to §160):
   // one run, in order, no gap.
-  test('DECISIONS runs from §101 to §160 without a gap', () => {
+  test('DECISIONS runs from §101 to §161 without a gap', () => {
     const numbers = [...decisions.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
     const polish = numbers.filter((n) => n >= 101);
-    assert.deepEqual(polish, Array.from({ length: 60 }, (_, i) => 101 + i));
+    assert.deepEqual(polish, Array.from({ length: 61 }, (_, i) => 101 + i));
   });
 
   test('R16: the Admin guide says how bounces, complaints and unsubscribe replies are handled', () => {

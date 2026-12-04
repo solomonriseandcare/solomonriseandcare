@@ -988,6 +988,20 @@ export async function metricSources(id, { projectId, pillarId } = {}) {
       db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as submitted_by_name"),
     );
   const today = await staffToday();
+  // DECISIONS §161: each project's signed share of the entries listed. The figure floors
+  // a project below 0 at 0 (R3), so the list then adds up to less than the figure; the
+  // page shows that project's signed total and marks it "below 0". A project with only
+  // adjustments listed has no share (the figure leaves it out).
+  const shares = new Map();
+  for (const r of rows) {
+    const s = shares.get(r.project_id) ?? { projectId: r.project_id, projectName: r.project_name, total: 0, entries: 0 };
+    s.total = Math.round((s.total + Number(r.value)) * 1e4) / 1e4;
+    if (r.entry_type !== 'adjustment') s.entries += 1;
+    shares.set(r.project_id, s);
+  }
+  const belowZero = [...shares.values()]
+    .filter((s) => s.entries > 0 && s.total < 0)
+    .map((s) => ({ projectId: s.projectId, projectName: s.projectName, total: s.total, totalText: signedText(s.total) }));
   return {
     metric: rowToMetric(metric),
     project,
@@ -995,6 +1009,7 @@ export async function metricSources(id, { projectId, pillarId } = {}) {
     figure: figure
       ? { value: figure.value == null ? null : Number(figure.value), asOf: figure.as_of_date, asOfText: figure.as_of_date ? formatDay(figure.as_of_date, { today }) : null, sourceCount: figure.source_report_count, isExample: figure.is_example }
       : null,
+    belowZero,
     entries: rows.map((r) => ({
       reportId: r.report_id,
       value: Number(r.value),

@@ -224,7 +224,8 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
      ),
      agg as (
        select project_id,
-              greatest(sum(value), 0) as total,
+              -- A sum needs at least one entry: adjustments alone are no reading (§161).
+              case when bool_or(not is_adjustment) then greatest(sum(value), 0) end as total,
               (array_agg(value order by visit_date desc, received_at desc, report_id desc)
                  filter (where not is_adjustment))[1] as latest
          from vals

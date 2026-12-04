@@ -48,11 +48,12 @@ async function project(slug, goal = null, { isExample = false } = {}) {
   return p.id;
 }
 
-// An entry with one value, approved unless told otherwise.
-async function entry(projectId, metricId, value, { status = 'approved', visitDate = '2026-06-01', isExample = false } = {}) {
+// An entry with one value, approved unless told otherwise; entryType 'adjustment' makes
+// an admin's adjustment (DECISIONS §160).
+async function entry(projectId, metricId, value, { status = 'approved', visitDate = '2026-06-01', isExample = false, entryType = 'visit' } = {}) {
   const id = randomUUID();
   await db('field_reports').insert({
-    id, project_id: projectId, entry_type: 'visit', submitted_by: ctx.field, device_created_at: new Date(), visit_date: visitDate,
+    id, project_id: projectId, entry_type: entryType, submitted_by: ctx.field, device_created_at: new Date(), visit_date: visitDate,
     gps_status: 'skipped', status, reviewed_by: status === 'pending_review' ? null : ctx.reviewer, reviewed_at: status === 'pending_review' ? null : new Date(),
     review_comment: status === 'needs_changes' ? 'Please add the photo.' : null, client_app_version: 'test', is_example: isExample,
   });
@@ -66,6 +67,19 @@ before(async () => {
 });
 
 describe('goalProgressFor', () => {
+  test('adjustments alone are no reading: a summed goal needs an entry, in goalProgressFor and v_project_goal_progress (DECISIONS §161)', async () => {
+    const m = await metric(`adjonly_${randomUUID().slice(0, 6)}`);
+    const p = await project(`adj-${randomUUID().slice(0, 6)}`, { metricId: m, target: 12 });
+    await entry(p, m, 6, { entryType: 'adjustment' });
+    const view = () => db('v_project_goal_progress').where({ project_id: p }).first('goal_total', 'goal_pct');
+    assert.equal((await goalProgressFor([p])).get(p).value, 0);
+    assert.deepEqual(await view(), { goal_total: '0', goal_pct: 0 });
+    // Once an entry is approved, the adjustment counts with it.
+    await entry(p, m, 3);
+    assert.equal((await goalProgressFor([p])).get(p).value, 9);
+    assert.deepEqual(await view(), { goal_total: '9', goal_pct: 75 });
+  });
+
   test('a summed indicator: the total of approved entries only', async () => {
     const m = await metric('wash');
     const p = await project(`sum-${randomUUID().slice(0, 6)}`, { metricId: m, target: 150, date: '2026-12-15' });

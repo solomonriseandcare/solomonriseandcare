@@ -277,7 +277,12 @@ function updatesText(updates, { words, kinds, fillLine, keys, figureValue, photo
   // Oldest first: the email reads as what happened since the last one.
   for (const u of [...updates].sort((a, b) => new Date(a.approvedAt) - new Date(b.approvedAt))) {
     const lines = [say('updateLine', { date: dayText(u.visitDate ?? u.approvedAt), kind: kinds.get(u.type) ?? u.type })];
-    for (const f of u.figures) lines.push(say('figureLine', { label: f.label, value: figureValue(f) }));
+    // A field worker's removal (DECISIONS §160) is a minus number: its own line says
+    // "removed" rather than showing a bare "-2 stations" (DECISIONS §161).
+    for (const f of u.figures) {
+      if (f.value < 0) lines.push(say('removedFigureLine', { label: f.label, value: figureValue({ ...f, value: -f.value }) }));
+      else lines.push(say('figureLine', { label: f.label, value: figureValue(f) }));
+    }
     if (u.photos.length === 1) lines.push(say('photosLineOne', {}));
     else if (u.photos.length > 1) lines.push(say('photosLine', { count: u.photos.length }));
     // R12: each photo's own address under the count line (only the photos

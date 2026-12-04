@@ -786,7 +786,15 @@ async function loadUpdates(projectId, { limit = 24 } = {}) {
     type: u.type,
     dateText: fmtDate(u.visitDate),
     isExample: u.isExample,
-    figures: u.figures.map((v) => ({ metricId: v.metricId, label: v.label, isExample: v.isExample, display: formatFigure(v.value, { unit: v.unit, valueType: v.valueType }) })),
+    // A removal (a minus number, DECISIONS §160) shows how many were removed, with the
+    // "Removed" word (DECISIONS §161), never a bare "-2".
+    figures: u.figures.map((v) => ({
+      metricId: v.metricId,
+      label: v.label,
+      isExample: v.isExample,
+      removed: v.value < 0,
+      display: formatFigure(Math.abs(v.value), { unit: v.unit, valueType: v.valueType }),
+    })),
     photos: u.photos.map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt, caption: m.caption, isExample: m.isExample })),
   }));
 }

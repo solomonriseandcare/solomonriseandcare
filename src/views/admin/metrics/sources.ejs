@@ -6,10 +6,13 @@
   list is read from the same view as the figure, so the two always agree.
   Locals: metric, project ({id, name} or null), pillar ({id, name} or null), figure ({value, asOfText, sourceCount,
   isExample} or null), entries [{reportId, value, valueText, visitDateText, projectName,
-  submittedByName, isExample, isAdjustment, removed, reason}], canAdjust.
+  submittedByName, isExample, isAdjustment, removed, reason}], belowZero [{projectId,
+  projectName, total, totalText}], canAdjust.
   DECISIONS §160: adjustments are listed with the entries (so the list adds up to the
   figure) with an "Adjustment" badge, their signed amount and reason; a field worker's
   minus number shows its sign and "removed". Admins get an Adjust button.
+  DECISIONS §161: a project whose listed entries add up to below 0 counts as 0 in the
+  figure; a notice names it with its signed total and the "below 0" mark.
   Rendered by src/routes/admin/metrics.js (GET /admin/projects/numbers/:id/sources)
   with data from services/metrics.js metricSources(). The page header and back link
   come from the Projects area's _head partial. "Shown as" prints the raw stored value
@@ -34,6 +37,9 @@
     <dt>Entries used</dt><dd><%= figure.sourceCount %></dd>
     <dt>How it is added up</dt><dd><%= metric.aggregationLabel %>; <%= metric.periodLabel.toLowerCase() %></dd>
   </dl>
+  <% if (locals.belowZero?.length) { %>
+  <p class="notice notice--warning" data-below-zero><span class="badge badge--needs">below 0</span> <% if (project) { %>The entries below add up to <%= belowZero[0].totalText %> <%= metric.unit %>, so the website shows 0. Withdraw or correct a removal or take-off, or add what was missed, to bring it back up.<% } else { %>Counted as 0 in this figure: <%= belowZero.map((b) => `${b.projectName} (${b.totalText} ${metric.unit})`).join(', ') %>. The entries below add up to less than the figure by those amounts.<% } %></p>
+  <% } %>
   <% } else if (!(metric.isApproved && metric.isPublic)) { %>
   <p>The website does not show this number: it needs an admin’s approval and “Show on the website” switched on.</p>
   <% } else { %>

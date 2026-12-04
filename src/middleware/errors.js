@@ -122,6 +122,15 @@ function classify(err) {
   if (typeof err?.code === 'string' && PG_CLIENT_ERRORS.has(err.code) && err.severity) {
     return { status: 400, code: 'invalid_input', message: DEFAULT_MESSAGES[400] };
   }
+  // A CHECK the database holds (23514 check_violation) refused the value: the request
+  // was not allowed, not a fault here, so a 422. Only the trigger
+  // field_metric_values_sign_rules writes its message for people ("Numbers cannot be
+  // below 0 for this indicator."); any other CHECK's text names tables, so it is not
+  // passed on (DECISIONS §161).
+  if (err?.code === '23514' && err.severity) {
+    const ours = err.constraint === 'field_metric_values_sign_rules' && typeof err.message === 'string';
+    return { status: 422, code: 'invalid_input', message: ours ? err.message.replace(/^[\s\S]* - /, '') : DEFAULT_MESSAGES[422] };
+  }
   // Too busy to answer in time (a full connection pool, a query past the database's
   // statement_timeout): "try again shortly", not "something is broken".
   if (err?.name === 'KnexTimeoutError' || (err?.code === '57014' && err.severity)) {

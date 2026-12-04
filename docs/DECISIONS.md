@@ -8560,3 +8560,69 @@ after it; `server.js` refuses to start without it), and field app 2.2.3.
   are ordinary entries: they count, set dates and counts like any entry. Adjustments never
   reach a phone, and a phone cannot send or edit one. Correcting an entry in the admin site
   accepts a minus number under the same rules.
+
+## 161. Below 0 is refused on every admin path and shown where it happens; the Adjust preview follows the website (review of PR #23, 2026-12-03)
+
+The review of PR #23 (main 256b745, §160) found two defects, neither yet hurting live data (no
+adjustment exists on production and no indicator allows removals). Every view floors a
+project's figure at 0, but only adjustments were checked against 0: withdrawing an entry,
+correcting an approved entry down and approving a field worker's "Removed / lost" number could
+take a project below 0, where it showed 0 and quietly absorbed later real entries (an entry of
+6 left a project at −4 still showing 0, and the repair Add was refused "below 0 (it has −4)").
+And the Adjust preview added raw numbers: it skipped the per-project floor, the rule that a
+project needs an entry to count, and the newest-period window, so it could promise changes the
+website never showed ("SRCA total: 1,485 → 1,041" for what became 1,042; "Echo: 0 → 40" on a
+project with no entry, which the website ignored). No migration for these.
+
+- **One below-0 rule** (`services/adjustments.js` `belowZeroProblem`, `assertNotBelowZero`):
+  nothing done in the admin site may LOWER a project's signed total for an indicator to below
+  0, all time or within the month, quarter or year of a date the change touches. It runs, under
+  the project lock, on making, approving and correcting an adjustment (as before), approving
+  an entry with a minus number, correcting an approved entry's numbers or date (moving +10 out
+  of November can leave November at −6), and withdrawing an entry. A change that raises a total,
+  or leaves it, is never refused, even while the total is below 0: an **Add** always goes
+  through, as do a smaller or withdrawn removal. The refusal is a 422 `below_zero` naming the
+  project, the indicator and the totals ("… below 0 (4 → −6 people). Withdraw or correct the
+  removals and take-offs that rely on it first."). Waiting take-offs still count against the
+  total only for adjustments, as in §160; a withdrawal or correction is checked against the
+  approved total, and a waiting take-off is checked again when it is approved.
+- **Below 0 without an admin's choice is shown, not refused.** A phone's Fix of an approved
+  entry sends it back to review (offline, so it can't be refused), and so does "Keep the
+  phone's version". While its numbers are out, the project can be below 0. Data → Indicators
+  shows each such project's signed total ("−4 people") with a **below 0** mark, and the
+  indicator says "1 project below 0 (counted as 0)"; "Where does this number come from?" says
+  so for the project's figure or names the projects counted as 0 in a total; the review card
+  shows a minus number's project total now and after approval ("Project total: 5 → −1 people
+  after approval", marked below 0), and any number's total when it is below 0.
+- **The preview follows the website** (`websiteFigures`, the views' rules on the indicator's
+  approved values, whether or not it is on the website): each project floored at 0 before the
+  SRCA total adds it up, example rows as the website shows them, and for a period indicator the
+  project's newest period with an entry for its figure and SRCA's newest for the total. A
+  project with no approved entry for the indicator is refused (422 `no_entry` on Project):
+  the website shows no figure for it, so an adjustment would only jump in later. An
+  adjustment dated in another period than the one shown is allowed (Data → Indicators counts
+  every date) but the preview says "…, no change" and why, and the success message repeats it;
+  the form's default date (today) often falls in a month that has no entry yet. Tests check
+  each preview against `v_project_results` and `v_public_results` after the approval.
+- **Small fixes.** Data → Tables answered every refused number with a 500 (`fieldErrors` read
+  only the list form of `details.fields`); it now redraws the form with the message. "Keep the
+  phone's version" with a minus number the indicator no longer allows was a 500 from the trigger;
+  it is a 422 that names the indicator, and any CHECK refusal (23514) is now a 422 (the
+  trigger's own words are passed on, other CHECKs' text is not). Public update cards show a
+  removal as "2 stations … Removed" (new text `project.updates.removed`) and update emails as
+  "- Wash stations: 2 stations removed" (new line `removed_figure_line`), never a bare "-2".
+  `docs/RUNBOOK.md`'s rollback steps now re-tick the removals after rolling forward, name the
+  phone's **Send again** under **Your entries** and the old server's 400 `invalid_input`;
+  `infra/README.md` (k) points to them. The `crm.test.js` audit search no longer reads the
+  whole row (its request id could contain "555", about 1 run in 170).
+- **Docs corrected**: `docs/THREAT_MODEL.md` and `docs/ADMIN_GUIDE.md` said a project below 0
+  is refused everywhere; they now say which paths refuse, what is shown, and what the preview
+  reads.
+- **Goal progress needs an entry too** (its own commit, and the one change here that needs a
+  migration: `db/migrations/2026-12-06-goal-progress-needs-entry.sql`, applied before the
+  deploy). `v_project_goal_progress` and `services/progress.js` `goalProgressFor` added
+  adjustments into a summed goal even with no approved entry for its indicator ("6 of 12" on a
+  project whose figures showed nothing). A summed goal now reads 0 until the project has an
+  entry. The view keeps its columns, so either app runs with or without the file; the frozen
+  2026-12-05 files are unchanged, and `tests/api/adjustments-migration.test.js` now applies the
+  later files after its own, as the final-polish test does.
