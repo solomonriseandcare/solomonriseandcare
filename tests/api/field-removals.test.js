@@ -1,5 +1,5 @@
 // "Removed / lost" from Rise OnTheGo, and admin adjustments kept off phones (DECISIONS
-// §159). A field worker may send a minus number only for an indicator that allows
+// §160). A field worker may send a minus number only for an indicator that allows
 // removals (metric_definitions.allows_removals, added up, not a percentage); any other
 // minus number is refused with 422 below_zero, the same rule as the database trigger
 // field_metric_values_sign_rules. A Fix keeps the same rule. A phone can never send an
@@ -184,7 +184,7 @@ describe('a Fix keeps the same rules', () => {
 });
 
 describe('admin adjustments never reach a phone', () => {
-  // An adjustment as the admin lane writes it (DECISIONS §159): reason in note, one
+  // An adjustment as the admin lane writes it (DECISIONS §160): reason in note, one
   // number, no GPS, client_app_version 'admin'.
   async function adjustment(projectId, by, status) {
     const id = randomUUID();

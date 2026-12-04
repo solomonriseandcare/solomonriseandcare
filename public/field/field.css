@@ -1170,7 +1170,7 @@ textarea.t {
   font-weight: 800;
   text-align: center;
 }
-/* "Removed / lost" (DECISIONS §159): the switch under an indicator that allows removals,
+/* "Removed / lost" (DECISIONS §160): the switch under an indicator that allows removals,
    and the line that reads the number back with its minus sign while it is on. */
 .removed-row {
   justify-content: space-between;

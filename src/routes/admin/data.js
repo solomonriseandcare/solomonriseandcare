@@ -208,7 +208,7 @@ router.get('/data', canView, async (req, res) => {
       projectViews,
       downloads: downloadList(req.user, win),
       canTables: can(req.user, 'data.manage'),
-      // Indicators' Adjust buttons (DECISIONS §159): admins only, as the adjust screen.
+      // Indicators' Adjust buttons (DECISIONS §160): admins only, as the adjust screen.
       canAdjust: can(req.user, 'metrics.approve'),
       firstViewDay: data.views.firstDay ? dayText(data.views.firstDay) : null,
       dayText,

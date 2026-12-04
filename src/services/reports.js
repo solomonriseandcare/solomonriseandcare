@@ -135,7 +135,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const idList = (arr) => (arr ?? []).map(Number);
 
 /**
- * A number with its sign for the entry screens (DECISIONS §159): "−6" with a true minus
+ * A number with its sign for the entry screens (DECISIONS §160): "−6" with a true minus
  * sign, and "+6" for a positive adjustment so it reads as a change, not a count.
  * Exported for services/adjustments.js and metrics.js (the sources page).
  */
@@ -498,7 +498,7 @@ function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
         label: def?.label ?? 'A number no longer in use',
         unit: def?.unit ?? '',
         value: m.value,
-        // DECISIONS §159: a minus number always shows its sign (a true minus, U+2212),
+        // DECISIONS §160: a minus number always shows its sign (a true minus, U+2212),
         // and an adjustment's plus shows "+". A field worker's minus number is a
         // "removal" (an indicator with allows_removals): the words say so.
         valueText: signedText(m.value, r.entry_type === 'adjustment'),
@@ -989,7 +989,7 @@ export async function approveEntry(id, input, opts = {}) {
     await assertNoOpenConflict(trx, reportId);
     await assertProjectNotDeleted(trx, r.project_id);
     // An adjustment's take-off must not take the project below 0 once approved
-    // (DECISIONS §159), counted again here under the project lock.
+    // (DECISIONS §160), counted again here under the project lock.
     if (r.entry_type === 'adjustment') {
       const v = await trx('field_metric_values').where({ report_id: reportId }).first('metric_definition_id', 'value');
       if (v) {
@@ -1361,7 +1361,7 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
 
 // One number on the staff edit form: empty means "no value" (the number is removed from
 // the entry), otherwise a finite number up to a trillion either way. A minus number is
-// only kept for an adjustment or an indicator that allows removals (DECISIONS §159):
+// only kept for an adjustment or an indicator that allows removals (DECISIONS §160):
 // staffEdit checks that against the entry and the indicator (checkSigns).
 const metricInput = z.preprocess(
   (v) => (v === '' || v == null ? null : v),
@@ -1425,7 +1425,7 @@ function validateNumbers(metrics, catalog) {
 }
 
 /**
- * Which of these indicators take a field worker's minus number (DECISIONS §159): those
+ * Which of these indicators take a field worker's minus number (DECISIONS §160): those
  * switched to "Allows removals", added up and not a percentage, the trigger's rule.
  * Used by checkSigns and the correction form (routes/admin/entries.js editableNumbers).
  * @param {number[]} ids
@@ -1438,7 +1438,7 @@ export async function removalMetricIds(ids, conn = db) {
 }
 
 /**
- * DECISIONS §159 on a staff edit, under the entry's lock: a minus number only for an
+ * DECISIONS §160 on a staff edit, under the entry's lock: a minus number only for an
  * adjustment or an indicator that allows removals (added up, not a percentage), and an
  * adjustment keeps exactly one number, not 0, with its reason (10 characters or more).
  * The database trigger field_metric_values_sign_rules is the final guard; these are the

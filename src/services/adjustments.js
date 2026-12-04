@@ -1,4 +1,4 @@
-// Indicator adjustments (DECISIONS §159; spec docs/specs/admin-adjustments.md §2–8): an
+// Indicator adjustments (DECISIONS §160; spec docs/specs/admin-adjustments.md §2–8): an
 // admin's plus or minus correction to ONE indicator on ONE project, with a required
 // reason. "6 households were counted twice across the October visits: take 6 off."
 //
@@ -7,7 +7,7 @@
 // client_app_version 'admin', no check-ins, photos or consents) holding exactly one
 // signed field_metric_values row. It is created waiting for review and goes through the
 // normal review (Projects → To review, the entry page): an admin may approve their own,
-// as with every entry (R20, DECISIONS §159 D2), and nobody else may. Once approved it
+// as with every entry (R20, DECISIONS §160 D2), and nobody else may. Once approved it
 // counts toward every figure of an added-up indicator; the views' rules (R1–R3) keep it
 // out of "As of" dates, entry counts and the choice of the newest period.
 //

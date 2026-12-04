@@ -167,7 +167,7 @@ async function missingTriggers() {
     // Replaces the CHECK field_reports_no_self_approval: without it an admin's own entry
     // could not be approved (and without the trigger nobody else would be stopped).
     ['field_reports', 'field_reports_self_approval_admin_only', 'field_reports_self_approval_admin_only()', '2026-12-04-final-polish.sql'],
-    // Who may hold a number below 0 (adjustments and field removals, DECISIONS §159).
+    // Who may hold a number below 0 (adjustments and field removals, DECISIONS §160).
     ['field_metric_values', 'field_metric_values_sign_rules', 'field_metric_values_sign_rules()', '2026-12-05-adjustments-removals.sql'],
   ];
   const { rows } = await db.raw(

@@ -477,7 +477,7 @@ describe('tags and field updates', () => {
   test('every kind of entry the database allows, except stories and adjustments, has a public name in the carousel', async () => {
     // The carousel shows only kinds with a project.updates.type.<kind> block, so a kind
     // added to field_reports without one would quietly never appear on the website.
-    // Adjustments (DECISIONS §159) are never public updates: the figure simply changes.
+    // Adjustments (DECISIONS §160) are never public updates: the figure simply changes.
     const { rows } = await db.raw(
       `select pg_get_constraintdef(c.oid) as def
          from pg_constraint c

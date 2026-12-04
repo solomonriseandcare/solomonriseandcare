@@ -537,7 +537,7 @@ export async function collectFacts({ periodStart, periodEnd, includeExamples = f
         ? conn('field_reports as r')
             .whereIn('r.project_id', pids)
             .where({ 'r.status': 'approved', 'r.is_example': false })
-            // An adjustment (DECISIONS §159) is a correction, not an update.
+            // An adjustment (DECISIONS §160) is a correction, not an update.
             .whereNotIn('r.entry_type', ['story', 'adjustment'])
             .whereBetween('r.visit_date', [periodStart, periodEnd])
             .groupBy('r.project_id')

@@ -52,7 +52,7 @@ router.get('/projects/numbers/:id/sources', canView, async (req, res) => {
   const projectId = optionalId.parse(req.query.projectId);
   const pillarId = optionalId.parse(req.query.pillarId);
   const out = await metricSources(id, { projectId, pillarId });
-  // The Adjust button (DECISIONS §159): admins only, on an indicator that can take one.
+  // The Adjust button (DECISIONS §160): admins only, on an indicator that can take one.
   const canAdjust = can(req.user, 'metrics.approve') && out.metric.canAdjust;
   return render(res, 'sources', { title: `Where “${out.metric.label}” comes from`, ...out, canAdjust });
 });

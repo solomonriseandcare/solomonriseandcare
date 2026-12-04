@@ -334,7 +334,7 @@ export async function metricCatalog({ trx } = {}) {
     .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
     .orderBy('md.id')
     .select('md.id', 'md.key', 'md.unit', 'md.value_type', 'md.is_example', 'md.aggregation', 'md.allows_removals', q.raw('coalesce(pv.label, dv.label, md.key) as label'));
-  // aggregation and allowsRemovals (DECISIONS §159): the field app offers "Removed / lost"
+  // aggregation and allowsRemovals (DECISIONS §160): the field app offers "Removed / lost"
   // and services/sync.js validateMetrics accepts a minus number only where the
   // field_metric_values_sign_rules trigger would (allowsRemovals, added up, not a percentage).
   const list = rows.map((r) => ({
@@ -2241,6 +2241,14 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     // What the check-in asks for now, as its picker shows it (projectCheckins): its own
     // list plus an older plan's entry-type numbers; nothing when it has no list.
     const had = rule && (rule.metricIds ?? []).length ? requiredMetricIds(rule, catalogNow).map(Number) : [];
+    // The checkbox-only picker (ckIndMode=auto, 2026-12-03): every indicator it offers
+    // (on the project, not retired) ticked, or none to tick, is "all", so one added to
+    // What workers report later is asked for too; fewer is that list.
+    if (row.indicators.auto) {
+      const offered = [...onProject].filter((m) => !retired.has(m));
+      const ticked = new Set(row.indicators.ids.map(Number));
+      if (offered.every((m) => ticked.has(m))) row.indicators = { ...row.indicators, all: true };
+    }
     if (row.indicators.all) {
       row.indicatorIds = [];
       continue;
@@ -2253,7 +2261,7 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     const ids = row.indicators.ids.map(Number);
     const stray = ids.filter((m) => !onProject.has(m) && !had.includes(m));
     if (stray.length) throw rowError(`ckInd-${row.n}`, 'Choose indicators ticked in What workers report.');
-    if (!ids.length) throw rowError(`ckInd-${row.n}`, 'Tick at least one indicator, or choose “All in What workers report”.');
+    if (!ids.length) throw rowError(`ckInd-${row.n}`, 'Tick at least one indicator for this check-in.');
     row.indicatorIds = [...new Set([...ids, ...had.filter((m) => retired.has(m))])].sort((a, b) => a - b);
   }
 

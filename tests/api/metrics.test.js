@@ -315,3 +315,22 @@ describe('where a number comes from (§9.7 provenance)', () => {
     assert.match(perProject.text, /The figure for Metrics test school/);
   });
 });
+
+describe('+ Add a new indicator on a project page (inline Save, 2026-12-03)', () => {
+  const json = (who, body) => request.post('/admin/projects/indicators/add').set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).set('Accept', 'application/json').send(body);
+  test('creates it at once and answers its id, name and unit; the same name again gives the same one; bad input and non-admins are refused', async () => {
+    const label = `Inline trees ${randomUUID().slice(0, 6)}`;
+    const made = await json(admin, { label, unit: 'trees', counting: 'active_now' }).expect(201);
+    assert.equal(made.body.label, label);
+    assert.equal(made.body.unit, 'trees');
+    assert.equal(made.body.reused, false);
+    assert.equal(made.body.publicOk, false);
+    const row = await db('metric_definitions').where({ id: made.body.id }).first();
+    assert.equal(row.aggregation, 'latest');
+    const again = await json(admin, { label: label.toUpperCase(), unit: 'trees' }).expect(200);
+    assert.deepEqual([again.body.id, again.body.reused], [made.body.id, true]);
+    const bad = await json(admin, { label: '', unit: 'trees' }).expect(422);
+    assert.match(bad.body.error.message, /name/);
+    for (const who of [viewer, await session(['editor'])]) await json(who, { label: 'Nope', unit: 'x' }).expect(403);
+  });
+});

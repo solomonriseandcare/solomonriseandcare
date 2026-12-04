@@ -1,4 +1,4 @@
-// Admin → "Adjust an indicator" (DECISIONS §159; spec docs/specs/admin-adjustments.md
+// Admin → "Adjust an indicator" (DECISIONS §160; spec docs/specs/admin-adjustments.md
 // §4): an admin adds or takes off an amount on one indicator for one project, with a
 // reason. The adjustment waits in Projects → To review like any entry and counts once it
 // is approved (services/adjustments.js holds every rule).

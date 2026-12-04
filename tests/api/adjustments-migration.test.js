@@ -1,4 +1,4 @@
-// db/migrations/2026-12-05-adjustments-removals.sql (DECISIONS §159) on a database put
+// db/migrations/2026-12-05-adjustments-removals.sql (DECISIONS §160) on a database put
 // back into the state before it: the example build (seed-demo.sql) without
 // metric_definitions.allows_removals and its CHECK, without the trigger
 // field_metric_values_sign_rules and its function, with field_reports_entry_type_check

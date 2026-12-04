@@ -14,7 +14,7 @@
 //     back" means sent back at least once (report.needs_changes in the audit log, or
 //     waiting for changes now). The loader's baseline entries (client_app_version
 //     'srca-program-data') are not field work and are left out, and nor are admins'
-//     adjustments (entry_type 'adjustment', DECISIONS §159: corrections, not entries).
+//     adjustments (entry_type 'adjustment', DECISIONS §160: corrections, not entries).
 //   - On time: of a worker's entries that answered a To do item (a check-in), the share
 //     made on the phone on or before that check-in's last day (due date + window).
 //   - Project progress: today's goal or "ongoing" reading (v_project_goal_progress), not

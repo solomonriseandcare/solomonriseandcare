@@ -70,7 +70,7 @@ const likeText = (q) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 const round = (n, digits = 4) => (n === null ? null : Math.round(n * 10 ** digits) / 10 ** digits);
 const finite = (xs) => xs.filter((x) => x !== null && Number.isFinite(x));
-// Every figure shown is at least 0 (DECISIONS §159 R3): a minus adjustment or removal
+// Every figure shown is at least 0 (DECISIONS §160 R3): a minus adjustment or removal
 // can never make a reading negative. null stays null.
 const floor0 = (n) => (n === null || n === undefined ? n : Math.max(0, n));
 
@@ -150,7 +150,7 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
   // the day before it starts (for "In this period"). One grouped query. Bindings in
   // order: the period's last day, the project filter's values, then the period's first
   // day once for each of the eight `filter (where visit_date …)` placeholders.
-  // Adjustments (adj, DECISIONS §159): their signed amount is part of every sum (Now,
+  // Adjustments (adj, DECISIONS §160): their signed amount is part of every sum (Now,
   // In this period, before), but they are not entries: no As of date, no entry count,
   // never a latest, highest or averaged value.
   const { rows: readings } = await conn.raw(
@@ -254,7 +254,7 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
 
     // Each project's reading is floored at 0 before the readings are combined, and a
     // project with only adjustments (no entry) has no reading, as on the website
-    // (v_public_results, DECISIONS §159 R3): the total is the sum of what the projects show.
+    // (v_public_results, DECISIONS §160 R3): the total is the sum of what the projects show.
     const counted = rs.filter((r) => r.entries > 0);
     const now = combine(m, counted.map((r) => floor0(projectReading(m, r, 'now'))), counted.flatMap((r) => (r.all_values ?? []).map(Number)));
     const beforeRows = counted.filter((r) => r.before_count > 0);

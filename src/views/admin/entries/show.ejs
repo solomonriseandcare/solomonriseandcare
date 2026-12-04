@@ -20,7 +20,7 @@
   words; the map is a canvas with role="img" and a text alternative under it; the map's
   data is a JSON block (jsonForScript), never inline script, and both scripts are
   external modules. The note is printed escaped, paragraph by paragraph.
-  An adjustment (DECISIONS §159) shows one "The adjustment" panel (signed change, applies
+  An adjustment (DECISIONS §160) shows one "The adjustment" panel (signed change, applies
   to, reason, who made it) in place of What was sent, check-ins, numbers, photos,
   location and consents. A minus number always shows its sign; a field removal says so.
 %><%
@@ -113,7 +113,7 @@
 </section>
 <% } %>
 
-<%# An adjustment (DECISIONS §159): an admin's plus or minus correction to one indicator,
+<%# An adjustment (DECISIONS §160): an admin's plus or minus correction to one indicator,
     with its reason. It has no check-ins, photos, location or consents, so those panels
     are left out; it counts once it is approved, like any entry. -%>
 <% if (entry.isAdjustment) { const adj = entry.metrics[0]; %>

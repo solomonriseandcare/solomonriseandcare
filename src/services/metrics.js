@@ -115,7 +115,7 @@ export function formatFigure(value, { unit, valueType } = {}) {
 }
 
 /**
- * DECISIONS §159: may this indicator take minus numbers (a field worker's "Removed /
+ * DECISIONS §160: may this indicator take minus numbers (a field worker's "Removed /
  * lost", or an admin's adjustment)? Only when entries are added up and it is not a
  * percentage: the database rule (metric_definitions_removals_only_when_added_up and the
  * field_metric_values_sign_rules trigger) in words the forms can use.
@@ -124,7 +124,7 @@ export function formatFigure(value, { unit, valueType } = {}) {
 export const canTakeMinus = (m) => m.aggregation === 'sum' && !isPercentUnit(m.unit);
 
 /**
- * DECISIONS §159 / spec §5.5: an indicator with adjustments still in play (waiting,
+ * DECISIONS §160 / spec §5.5: an indicator with adjustments still in play (waiting,
  * sent back or approved) can't stop being added up or become a percentage, since an
  * adjustment only means something on a running total. Withdraw or reject them first.
  * The same holds for a field worker's minus number ("Removed / lost") still in play: a
@@ -219,7 +219,7 @@ const settingsSchema = z
       (v) => (v === '' || v == null ? 0 : v),
       z.coerce.number({ error: 'Use a whole number from 0 to 999.' }).int('Use a whole number from 0 to 999.').min(0, 'Use a whole number from 0 to 999.').max(999, 'Use a whole number from 0 to 999.'),
     ),
-    // DECISIONS §159 "Allows removals". Left out (undefined) keeps the saved switch.
+    // DECISIONS §160 "Allows removals". Left out (undefined) keeps the saved switch.
     allowsRemovals: bool.optional(),
   })
   // §5.2: currency defaults to SBD for revenue; the database requires one exactly when
@@ -262,7 +262,7 @@ function rowToMetric(r) {
     approvedAt: r.approved_at,
     approvedByName: r.approved_by_name ?? null,
     isExample: r.is_example,
-    // DECISIONS §159: field workers can record removals (minus numbers).
+    // DECISIONS §160: field workers can record removals (minus numbers).
     allowsRemovals: Boolean(r.allows_removals),
     // May an admin adjust it (the Adjust buttons)? Added up, not a percentage, not
     // removed and not example data.
@@ -322,7 +322,7 @@ export async function getMetric(id) {
 
 /**
  * One definition in the admin shape (rowToMetric), without its versions, or 404. Used by
- * services/adjustments.js (DECISIONS §159), which needs canAdjust, unit, valueType and
+ * services/adjustments.js (DECISIONS §160), which needs canAdjust, unit, valueType and
  * period, on its own transaction when given one.
  */
 export async function metricBasics(id, conn = db) {
@@ -437,7 +437,7 @@ export async function updateMetricSettings(id, input, opts = {}) {
       throw new HttpError(422, 'unknown_pillar', 'Choose one of the pillars.', { field: 'pillarId' });
     }
     const next = { unit: s.unit, value_type: s.valueType, currency: s.currency, aggregation: s.aggregation, period: s.period, pillar_id: s.pillarId, is_public: s.isPublic, public_order: s.publicOrder };
-    // DECISIONS §159: "Allows removals" stays on only while the indicator adds up and is
+    // DECISIONS §160: "Allows removals" stays on only while the indicator adds up and is
     // not a percentage; a change away from that turns it off in the same save.
     next.allows_removals = Boolean(s.allowsRemovals ?? row.allows_removals) && canTakeMinus(next);
     await assertNoAdjustmentsIfLeavingSum(trx, row, next);
@@ -685,7 +685,7 @@ const newIndicatorSchema = z.object({
   label: z.string({ error: 'Give the indicator a name.' }).trim().min(1, 'Give the indicator a name.').max(80, 'Use at most 80 characters.'),
   unit: z.string({ error: 'Say what it is counted in, for example “people”.' }).trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
   counting: countingStyle,
-  // DECISIONS §159: field workers can record removals. Kept only for a running total
+  // DECISIONS §160: field workers can record removals. Kept only for a running total
   // that is not a percentage.
   allowsRemovals: bool.default(false),
 });
@@ -762,7 +762,7 @@ const indicatorEditSchema = z.object({
   // Over what time. Left out (undefined) keeps the saved period, so a caller that
   // doesn't show the choice can't change it.
   period: z.enum(Object.keys(PERIOD_LABELS), { error: 'Choose over what time it counts.' }).optional(),
-  // DECISIONS §159 "Field workers can record removals". Left out (undefined) keeps the
+  // DECISIONS §160 "Field workers can record removals". Left out (undefined) keeps the
   // saved switch, so a caller that doesn't show the checkbox can't change it.
   allowsRemovals: bool.optional(),
 });
@@ -774,7 +774,7 @@ const indicatorEditSchema = z.object({
  * SRCA's own (approval rule). The seed's six indicators start with a "Needs SRCA
  * definition" counting rule, which this page is the only place to replace (FA-2). A counting change (unit, how entries add up, over what time) clears the approval, as
  * updateMetricSettings does, so the number leaves the website until switched on again.
- * "Field workers can record removals" (allowsRemovals, DECISIONS §159) keeps approval;
+ * "Field workers can record removals" (allowsRemovals, DECISIONS §160) keeps approval;
  * moving away from add up (or to a percentage) turns it off (removalsTurnedOff), and is
  * refused while the indicator has adjustments.
  * @returns {Promise<{changed: string[], approvalCleared: boolean, removalsTurnedOff: boolean}>}
@@ -810,7 +810,7 @@ export async function updateIndicator(id, input, opts = {}) {
     const next = { unit: f.unit, aggregation: f.aggregation, ...(f.period ? { period: f.period } : {}) };
     await assertNoAdjustmentsIfLeavingSum(trx, row, next);
     const settings = Object.keys(next).filter((k) => row[k] !== next[k]);
-    // DECISIONS §159: the removals switch doesn't change what past entries add up to, so
+    // DECISIONS §160: the removals switch doesn't change what past entries add up to, so
     // it keeps the approval; it stays on only while the indicator adds up and is not a
     // percentage, and a change away from that turns it off in the same save.
     const removals = Boolean(f.allowsRemovals ?? row.allows_removals) && canTakeMinus(next);
@@ -1004,7 +1004,7 @@ export async function metricSources(id, { projectId, pillarId } = {}) {
       projectName: r.project_name,
       submittedByName: r.submitted_by_name,
       isExample: r.is_example,
-      // DECISIONS §159: an adjustment shows its sign and reason; a field worker's minus
+      // DECISIONS §160: an adjustment shows its sign and reason; a field worker's minus
       // number is a removal. Both are in the list, so it still adds up to the figure.
       isAdjustment: r.entry_type === 'adjustment',
       removed: Number(r.value) < 0 && r.entry_type !== 'adjustment',

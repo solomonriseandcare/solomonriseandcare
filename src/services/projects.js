@@ -824,7 +824,7 @@ const checkinRowSchema = z.object({
   // Per-check-in indicators (2026-12-03): null when the page did not send the picker
   // (keep the saved list); all = every indicator in What workers report (no list of
   // its own); otherwise only `ids`.
-  indicators: z.object({ all: z.boolean(), ids: z.array(z.number().int().positive()).max(60) }).nullable().default(null),
+  indicators: z.object({ all: z.boolean(), auto: z.boolean().default(false), ids: z.array(z.number().int().positive()).max(60) }).nullable().default(null),
 });
 
 /**
@@ -932,8 +932,11 @@ export const projectPageSchema = z
       if (r.type === 'entry' && r.photosNeeded != null && !(Number.isInteger(r.photosNeeded) && r.photosNeeded >= 0 && r.photosNeeded <= 20)) {
         issue(`ckPhotos-${r.n}`, 'Photos needed: enter a whole number from 0 to 20.');
       }
-      if (r.type === 'entry' && r.indicators && !r.indicators.all && !r.indicators.ids.length) {
-        issue(`ckInd-${r.n}`, 'Tick at least one indicator, or choose “All in What workers report”.');
+      // An auto (checkbox-only) picker with nothing ticked is fine while the project has
+      // no indicators to tick: it is saved as "all" (services/checkins.js).
+      const noneToTick = r.indicators?.auto && v.indicatorsSent && !v.indicatorIds.length && !v.newIndicators.length;
+      if (r.type === 'entry' && r.indicators && !r.indicators.all && !r.indicators.ids.length && !noneToTick) {
+        issue(`ckInd-${r.n}`, 'Tick at least one indicator for this check-in.');
       }
       if (!CHECKIN_EVERY.includes(r.every)) issue(`ckEvery-${r.n}`, 'Choose how often.');
       if (!isoDate.safeParse(r.startOn).success) issue(`ckStart-${r.n}`, 'Choose a day, like 2026-12-05.');
@@ -1037,9 +1040,13 @@ function checkinRows(b) {
     const rawType = str(b[`ckType-${n}`]).trim();
     const legacyPhotos = rawType === 'photos';
     const photosText = str(b[`ckPhotos-${n}`]).trim();
-    // The indicator picker (ckIndSent, ckIndMode = all | pick, ckInd = metric ids).
+    // The indicator picker (ckIndSent, ckIndMode, ckInd = metric ids). ckIndMode is
+    // auto from the checkbox-only picker (2026-12-03): every offered box ticked means
+    // "all", decided in services/checkins.js where the project's list is known. A page
+    // loaded before that still posts all | pick.
     const indIds = [].concat(b[`ckInd-${n}`] ?? []).map((v) => String(v).trim()).filter((v) => /^\d{1,15}$/.test(v)).map(Number);
-    const indicators = str(b[`ckIndSent-${n}`]) === '1' ? { all: str(b[`ckIndMode-${n}`]) !== 'pick', ids: [...new Set(indIds)] } : null;
+    const indMode = str(b[`ckIndMode-${n}`]);
+    const indicators = str(b[`ckIndSent-${n}`]) === '1' ? { all: indMode !== 'pick' && indMode !== 'auto', auto: indMode === 'auto', ids: [...new Set(indIds)] } : null;
     rows.push({
       n,
       id,

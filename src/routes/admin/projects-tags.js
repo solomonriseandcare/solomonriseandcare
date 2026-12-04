@@ -43,6 +43,7 @@ import {
   setIndicatorOnWebsite,
   updateIndicator,
 } from '../../services/metrics.js';
+import { indicatorChoices } from '../../services/projects.js';
 import { firstMessage, flash, formErrors, isUserFacing, projectTabsFor } from '../../admin/review-helpers.js';
 
 const router = Router();
@@ -156,6 +157,30 @@ router.post('/projects/indicators', canEditIndicators, (req, res) =>
   ),
 );
 
+// POST (JSON) "+ Add a new indicator" on a project's What workers report (2026-12-03):
+// its Save button creates the indicator right away, and the page's script adds it to
+// the list, ticked, without reloading. The project itself is saved by the page's own
+// Save. Answers 201 {id, label, unit, publicOk, reused, restored}, or
+// {error: {code, message}} in plain words.
+router.post('/projects/indicators/add', canEditIndicators, async (req, res) => {
+  try {
+    const out = await createIndicator({ label: req.body?.label, unit: req.body?.unit, counting: req.body?.counting }, { req });
+    const row = (await indicatorChoices()).find((i) => i.id === Number(out.id));
+    return res.status(out.reused ? 200 : 201).json({
+      id: Number(out.id),
+      label: row?.label ?? String(req.body?.label ?? '').trim(),
+      unit: row?.unit ?? String(req.body?.unit ?? '').trim(),
+      publicOk: Boolean(row?.publicOk),
+      reused: out.reused,
+      restored: out.restored,
+    });
+  } catch (err) {
+    if (err?.issues) return res.status(422).json({ error: { code: 'invalid_input', message: err.issues[0]?.message ?? 'Check the name and unit.' } });
+    if (isUserFacing(err)) return res.status(err.status ?? 422).json({ error: { code: err.code ?? 'invalid_input', message: err.message } });
+    throw err;
+  }
+});
+
 /**
  * An indicator's edit page (catalog/indicator.ejs): its name, unit, what it means, how
  * double counting is avoided, how entries add up (sum, latest, max) and over what time
@@ -183,7 +208,7 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
     aggregations: Object.entries(AGGREGATION_WORDS).map(([key, label]) => ({ key, label })),
     periods: Object.entries(PERIOD_LABELS).map(([key, label]) => ({ key, label })),
     canEdit: can(req.user, 'metrics.edit'),
-    // The Adjust link (DECISIONS §159): admins only, as the adjust screen itself.
+    // The Adjust link (DECISIONS §160): admins only, as the adjust screen itself.
     canAdjust: can(req.user, 'metrics.approve'),
   });
 }
@@ -202,7 +227,7 @@ router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
     dedupeRuleText: req.body?.dedupeRuleText,
     aggregation: req.body?.aggregation,
     period: req.body?.period,
-    // DECISIONS §159: the box is on the form only for an added-up, non-percent
+    // DECISIONS §160: the box is on the form only for an added-up, non-percent
     // indicator (allowsRemovalsShown); without it the saved switch is kept.
     allowsRemovals: req.body?.allowsRemovalsShown ? Boolean(req.body?.allowsRemovals) : undefined,
     expectedUpdatedAt: req.body?.expectedUpdatedAt,

@@ -102,7 +102,7 @@ const ENTRY_TYPES = [
   ['adjustment', 'Adjustment'],
 ];
 // Check-in rules keep the four kinds they had: a "Photos only" entry is the field app's
-// and an adjustment an admin's (DECISIONS §159), never something a plan asks for
+// and an adjustment an admin's (DECISIONS §160), never something a plan asks for
 // (db/schema.sql: the rules' CHECKs list four values).
 const RULE_ENTRY_TYPES = ENTRY_TYPES.filter(([v]) => v !== 'photos' && v !== 'adjustment');
 const SCHEDULES = [

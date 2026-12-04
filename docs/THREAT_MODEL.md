@@ -382,7 +382,7 @@ Controls:
   trigger `field_reports_self_approval_admin_only` refuses it even through SQL. Every admin
   self-approval is flagged (`after.ownEntry`) and listed by its own Activity filter, so
   the second pair of eyes is replaced by a record anyone can check.
-- **Indicator adjustments and field removals** (DECISIONS §159): an adjustment can quietly
+- **Indicator adjustments and field removals** (DECISIONS §160): an adjustment can quietly
   lower (or raise) a public number with no single entry to point at. Only admins
   (`metrics.approve`, with a recent MFA code) can make one, only on Sum, non-percent
   indicators, with a reason of at least 10 characters; it waits in Review like any entry

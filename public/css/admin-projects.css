@@ -508,6 +508,14 @@
   border-radius: 10px;
   background: var(--note-bg);
 }
+.proj-newind__actions {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+.proj-ind.is-just-added {
+  background: var(--note-bg);
+}
 .proj-newind__row {
   display: grid;
   grid-template-columns: 2fr 1fr auto;
