@@ -2607,8 +2607,21 @@ export async function formModel(name, { mode, keyParam, submitted = null, errors
 export function fieldErrors(err) {
   if (err instanceof HttpError && err.status < 500 && err.status !== 404 && err.status !== 405) {
     const out = {};
-    for (const f of err.details?.fields ?? []) out[f.path || '_form'] ??= f.message;
-    if (!Object.keys(out).length || (err.details?.fields?.length > 1 && !out._form)) out._form ??= err.message;
+    const fields = err.details?.fields;
+    if (Array.isArray(fields)) {
+      for (const f of fields) out[f.path || '_form'] ??= f.message;
+      if (!Object.keys(out).length || (fields.length > 1 && !out._form)) out._form ??= err.message;
+      return out;
+    }
+    // The entry services (reports.js, adjustments.js) answer with an object keyed by
+    // their own form's names ({ 'metric-8': '…' }, visitDate). Their message goes at the
+    // top of the form, and under the matching column when this table has one.
+    const column = (key) => (/^metric-\d+$/.test(key) ? 'value' : { visitDate: 'visit_date', note: 'note', reason: 'reason' }[key]);
+    for (const [key, message] of Object.entries(fields ?? {})) {
+      const name = column(key);
+      if (name) out[name] ??= message;
+    }
+    out._form = err.message;
     return out;
   }
   if (err instanceof ZodError) {

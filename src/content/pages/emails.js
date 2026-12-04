@@ -719,6 +719,13 @@ const PROJECT_UPDATE_LINE_DECLS = [
     help: '{label} is what was counted and {value} the figure, as the project’s page shows them. Only figures shown on the website are listed.',
   },
   {
+    name: 'removedFigureLine',
+    key: 'removed_figure_line',
+    label: 'Line for each figure an update took off (removed or lost)',
+    default: '- {label}: {value} removed',
+    help: '{label} is what was counted and {value} how many were removed or lost (written without a minus sign), as the project’s page shows them.',
+  },
+  {
     name: 'photosLine',
     key: 'photos_line',
     label: 'Line counting the photos of an update',

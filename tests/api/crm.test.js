@@ -571,7 +571,9 @@ describe('Contacts', () => {
 
     const auditRow = await db('audit_log').where({ action: 'crm.record_update', entity_id: String(out.recordId) }).orderBy('id', 'desc').first();
     assert.ok(auditRow.after.changed.includes('emails'));
-    const kept = JSON.stringify(auditRow);
+    // Only what the row says changed: its request id (a UUID) and timestamps may hold
+    // "555" by chance.
+    const kept = JSON.stringify([auditRow.before, auditRow.after]);
     for (const secret of [added, original, changed, '555', 'Prefers email']) assert.ok(!kept.includes(secret), `no ${secret} in the activity history`);
   });
 

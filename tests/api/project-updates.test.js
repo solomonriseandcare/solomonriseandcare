@@ -434,4 +434,22 @@ describe('who gets one, and what it can say', () => {
     assert.match(mail, /People served: 55/);
     await stopAll();
   });
+
+  test('a field worker’s removal reads “2 … removed”, never a bare “-2” (DECISIONS §161)', async () => {
+    const f = await follower('2026-11-30T07:00:00Z');
+    const was = await db('metric_definitions').where({ id: project.metricId }).first('allows_removals', 'aggregation');
+    assert.equal(was.aggregation, 'sum');
+    await db('metric_definitions').where({ id: project.metricId }).update({ allows_removals: true });
+    try {
+      await approveEntry(db, project, at('2026-11-30T09:00:00Z'), { value: -2 });
+      await run('2026-12-01T07:00:00Z');
+      const [mail] = mailsTo(f.email);
+      assert.match(mail, /^- People served: 2( \S+)? removed$/m);
+      assert.doesNotMatch(mail, /People served: [-\u2212]2/);
+    } finally {
+      await db('field_metric_values').where({ metric_definition_id: project.metricId }).where('value', '<', 0).del();
+      await db('metric_definitions').where({ id: project.metricId }).update({ allows_removals: was.allows_removals });
+    }
+    await stopAll();
+  });
 });

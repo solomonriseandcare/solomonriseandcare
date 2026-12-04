@@ -316,6 +316,8 @@ describe('correcting an adjustment', () => {
 
   test('a field entry’s number can only go below 0 when its indicator allows removals', async () => {
     const m = await indicator();
+    // Another entry keeps the project's total above 0 after the correction (DECISIONS §161).
+    await approvedValue(m.id, 10);
     const reportId = await approvedValue(m.id, 5);
     const edit = (v) => reports.staffEdit(reportId, { expectedVersion: 1, visitDate: '2026-11-02', note: null, metrics: { [m.id]: v } }, { user: admin2.user });
     await assert.rejects(edit('-2'), { status: 422, message: 'Numbers cannot be below 0 for this indicator.' });

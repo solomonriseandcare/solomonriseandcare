@@ -16,7 +16,9 @@
   so nobody approves numbers they did not see). Send back posts its own form with the
   required reason. Both return to back.
   An adjustment (DECISIONS §160) carries an "Adjustment" badge, its signed number and its
-  reason; a field worker's minus number is marked "removed".
+  reason; a field worker's minus number is marked "removed". A minus number, or a number
+  whose project total is below 0, also shows that total now and after approval, signed,
+  with a "below 0" mark (DECISIONS §161).
   The note keeps the worker's line breaks: it is split into paragraphs and lines and
   each piece is printed escaped, never as raw HTML.
 %><%
@@ -71,7 +73,7 @@
 
   <% if (card.numbers.length) { %>
   <ul class="rev-nums" aria-label="Numbers">
-    <% for (const m of card.numbers) { %><li class="rev-num"><b><%= m.valueText ?? m.value %></b> <%= m.label %><%= m.unit && !m.label.toLowerCase().includes(String(m.unit).toLowerCase()) ? ` (${m.unit})` : '' %><% if (m.removed) { %> <span class="badge badge--needs">removed</span><% } %></li><% } %>
+    <% for (const m of card.numbers) { %><li class="rev-num"><b><%= m.valueText ?? m.value %></b> <%= m.label %><%= m.unit && !m.label.toLowerCase().includes(String(m.unit).toLowerCase()) ? ` (${m.unit})` : '' %><% if (m.removed) { %> <span class="badge badge--needs">removed</span><% } %><% if (m.total) { %><span class="field__help rev-num__total" data-project-total><%= m.total.text %><% if (m.total.belowZero) { %> <span class="badge badge--needs" data-below-zero>below 0</span><% } %></span><% } %></li><% } %>
   </ul>
   <% } %>
   <% if (card.isAdjustment && card.note) { %>

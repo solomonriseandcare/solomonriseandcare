@@ -40,6 +40,7 @@ import { STATUS_LABELS, approveEntry, baseSelect, decorateAll, mayApproveOwn, re
 import { REPORT_EXAMPLE_RULE_SQL, shortenForStory, storyConsentOptions } from './stories.js';
 import { consentChoiceLabel, staffTimeZoneSetting } from './consent.js';
 import { liveProjectSql } from './project-state.js';
+import { cardTotals } from './adjustments.js';
 
 /** D8: entries of drafts and of projects in Recently deleted leave To review. On `field_reports as fr`. */
 const LIVE_ENTRY_SQL = `exists (select 1 from projects lp where lp.id = fr.project_id and ${liveProjectSql('lp')})`;
@@ -153,9 +154,11 @@ function cardPhoto(ph, n, { names, timeZone }) {
  * in UTC. Both callers (cardsFor, cardForEntry) pass the staff zone whenever the card
  * shows consent labels at all (consent.manage).
  * @param {object} e decorated entry
- * @param {{user: object, mode: 'waiting'|'readonly'|'detail', choices?: object[], timeZone?: string}} opts
+ * `totals` (services/adjustments.js cardTotals, by indicator id) gives a number its
+ * project's signed total, now and after approval, with the "below 0" mark (DECISIONS §161).
+ * @param {{user: object, mode: 'waiting'|'readonly'|'detail', choices?: object[], timeZone?: string, totals?: Map<number, object>}} opts
  */
-function toCard(e, { user, mode, choices = [], timeZone }) {
+function toCard(e, { user, mode, choices = [], timeZone, totals }) {
   const names = can(user, 'consent.manage');
   const reviewer = can(user, 'entries.review');
   const waiting = ['pending_review', 'needs_changes'].includes(e.status);
@@ -187,7 +190,7 @@ function toCard(e, { user, mode, choices = [], timeZone }) {
     isExample: e.isExample,
     // DECISIONS §160: valueText carries the sign ("−6", "+6" on an adjustment); removed
     // marks a field worker's minus number on an indicator that allows removals.
-    numbers: e.metrics.map((m) => ({ value: m.value, valueText: m.valueText ?? String(m.value), label: m.label, unit: m.unit, removed: Boolean(m.removed) })),
+    numbers: e.metrics.map((m) => ({ value: m.value, valueText: m.valueText ?? String(m.value), label: m.label, unit: m.unit, removed: Boolean(m.removed), total: totals?.get(m.metricId) ?? null })),
     isAdjustment: Boolean(e.isAdjustment),
     photos: e.photos.map((ph, i) => cardPhoto(ph, i + 1, { names, timeZone })),
     photosOnly,
@@ -222,8 +225,9 @@ async function cardsFor(rows, { user, mode }) {
     return memo.get(key);
   };
   const timeZone = names ? await staffTimeZoneSetting() : undefined;
+  const totals = await cardTotals(decorated);
   const out = [];
-  for (const e of decorated) out.push(toCard(e, { user, mode, choices: await choicesFor(e), timeZone }));
+  for (const e of decorated) out.push(toCard(e, { user, mode, choices: await choicesFor(e), timeZone, totals: totals.get(e.id) }));
   return out;
 }
 
@@ -296,8 +300,9 @@ export async function cardForEntry(entry, { user }) {
   const include = entry.photos.flatMap((ph) => ph.consents.map((c) => c.id));
   const choices = names ? await photoConsentChoices(entry.projectId, { include }) : [];
   const timeZone = names ? await staffTimeZoneSetting() : undefined;
+  const totals = await cardTotals([entry]);
   // R18: an entry of a project in Recently deleted is read-only until it is restored.
-  return toCard(entry, { user, mode: entry.projectDeleted ? 'readonly' : 'detail', choices, timeZone });
+  return toCard(entry, { user, mode: entry.projectDeleted ? 'readonly' : 'detail', choices, timeZone, totals: totals.get(entry.id) });
 }
 
 /**

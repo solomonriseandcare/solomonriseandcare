@@ -71,6 +71,7 @@ export const blocks = [
   text('project.updates.type.people_served', 'Field updates', 'Name of an update counting the people served', 'People served', { maxLength: 40 }),
   text('project.updates.type.business_metrics', 'Field updates', 'Name of an update with a business’s numbers', 'Business numbers', { maxLength: 40 }),
   text('project.updates.type.photos', 'Field updates', 'Name of an update with photos only', 'Photos', { maxLength: 40 }),
+  text('project.updates.removed', 'Field updates', 'Word after a figure that was removed or lost (a field worker’s minus number)', 'Removed', { maxLength: 40 }),
   text('project.updates.date', 'Field updates', 'The date on each update', '{date}', { maxLength: 40, help: '{date} is the day of the visit, for example "Nov 30, 2026".' }),
   text('project.updates.previous', 'Field updates', 'Button to show earlier updates', 'Earlier updates', { maxLength: 40 }),
   text('project.updates.next', 'Field updates', 'Button to show later updates', 'Later updates', { maxLength: 40 }),

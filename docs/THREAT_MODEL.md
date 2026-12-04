@@ -390,15 +390,26 @@ Controls:
   (D2) was not built: an admin may approve their own adjustment under the self-approval
   rule above, so the record replaces the second pair of eyes: the `report.adjust` audit row,
   the self-approval flag, an **Adjustment** badge and the reason on every admin screen that
-  lists the entry. One that would take a project below 0 is refused, and every Sum figure is
-  floored at 0. The database trigger `field_metric_values_sign_rules` refuses a minus number
-  except on an adjustment or on an indicator an admin set to allow removals; a phone can
-  never send or edit an adjustment.
+  lists the entry. The website floors every Sum figure at 0, which could hide a project whose
+  removals and take-offs outweigh its entries (it would absorb later real entries while
+  still showing 0). So nothing done in the admin site may lower a project's total below 0
+  (DECISIONS §161): making, approving or correcting an adjustment, approving a field
+  worker's minus number, correcting an approved entry's number or date, and withdrawing an
+  entry are refused when they would, while a change that raises a total (an Add, a smaller
+  or withdrawn removal) always goes through, so a repair is never blocked. A total can still
+  go below 0 without an admin choosing it (a phone's Fix sends an approved entry back to
+  review, and so does keeping the phone's version), so it is not hidden either: Data →
+  Indicators, "Where does this number come from?" and the review card show the signed total
+  with a "below 0" mark. The Adjust preview reads the figures by the website's own rules, so
+  it cannot promise a change the website will not show. The database trigger
+  `field_metric_values_sign_rules` refuses a minus number except on an adjustment or on an
+  indicator an admin set to allow removals; a phone can never send or edit an adjustment.
 - Tests: `tests/api/content-api.test.js`, `tests/api/versions.test.js`,
   `tests/api/website-undo.test.js`, `tests/api/review-photos.test.js`, `tests/api/pins.test.js`, `tests/api/stories.test.js`,
   `tests/api/businesses.test.js`, `tests/api/review.test.js`,
   `tests/api/public-results.test.js`, `tests/api/adjustments-admin.test.js`,
-  `tests/api/adjustments-calc.test.js`, `tests/api/field-removals.test.js`.
+  `tests/api/adjustments-calc.test.js`, `tests/api/adjustments-below-zero.test.js`,
+  `tests/api/field-removals.test.js`.
 
 Residual risk:
 

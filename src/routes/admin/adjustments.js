@@ -73,7 +73,7 @@ async function renderForm(req, res, metricId, { values, errors = {}, status = 20
 // GET the form. ?project=N prefills the project (from a project row's Adjust button).
 router.get('/projects/indicators/:id/adjust', canAdjust, recentMfa, (req, res) => renderForm(req, res, parseId(req.params.id)));
 
-// GET the live preview as JSON: { text, error, field }. Reads only.
+// GET the live preview as JSON: { text, note, error, field }. Reads only.
 router.get('/projects/indicators/:id/adjust/preview', canAdjust, recentMfa, async (req, res) => {
   const metricId = parseId(req.params.id);
   const out = await previewAdjustment(
@@ -97,7 +97,8 @@ router.post('/projects/indicators/:id/adjust', canAdjust, recentMfa, async (req,
   };
   try {
     const out = await createAdjustment({ metricId, ...values }, { req });
-    flash(req, 'success', 'Adjustment sent for review. It counts once it is approved.');
+    // The note says when it changes no website figure now (DECISIONS §161).
+    flash(req, 'success', `Adjustment sent for review. It counts once it is approved.${out.note ? ` ${out.note}` : ''}`);
     return res.redirect(303, `/admin/entries/${out.id}`);
   } catch (err) {
     const errors = formErrors(err);

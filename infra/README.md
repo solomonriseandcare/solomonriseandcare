@@ -1706,6 +1706,12 @@ migration that cannot follow the rule says so in its header, and rolling back pa
 needs the snapshot taken before it. Undoing a migration itself means restoring
 the snapshot taken before it (below), which also loses everything written since.
 
+Rolling back past **indicator adjustments and field removals** (DECISIONS §160, the
+2026-12-05 migration) needs steps before the rollback and after the roll-forward
+(withdraw adjustments, untick and later re-tick "Field workers can record removals", tell
+field staff to use **Send again**): [`docs/RUNBOOK.md`](../docs/RUNBOOK.md), "Deploy and
+roll back", the paragraph "Rolling back past indicator adjustments and field removals".
+
 Rolling back past the admin and field app redesign release costs two more things:
 
 - **Everyone is signed out once.** The new version renamed the session cookie to

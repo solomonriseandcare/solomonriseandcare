@@ -4,8 +4,9 @@
 // or why it would be refused, and writes the sentence into the polite live region.
 //
 // Loaded as a module by src/views/admin/adjustments/new.ejs. It reads the form marked
-// data-adjust-form and its data-preview address (GET, JSON { text, error }; routes/admin/
-// adjustments.js). Reads only: the form posts normally and the server checks everything
+// data-adjust-form and its data-preview address (GET, JSON { text, note, error }; routes/admin/
+// adjustments.js; a note follows the sentence when the website figure would not change
+// now). Reads only: the form posts normally and the server checks everything
 // again. Without JavaScript the paragraph keeps its first sentence. Requests are spaced
 // (250 ms after the last change) and an older answer never overwrites a newer one.
 
@@ -28,7 +29,8 @@ if (form && out) {
       if (!res.ok || mine !== seq) return;
       const body = await res.json();
       if (mine !== seq) return;
-      out.textContent = body.error ? body.error : (body.text ?? first);
+      // The note (DECISIONS §161) says when the website figure would not change now.
+      out.textContent = body.error ? body.error : body.text ? [body.text, body.note].filter(Boolean).join(' ') : first;
       out.classList.toggle('field__error', Boolean(body.error));
     } catch {
       // Offline or signed out: keep the last sentence; the server checks on Send.

@@ -15,7 +15,10 @@
 //     and how far those projects are toward it (their own readings only). Only a
 //     project in goal mode counts (v_project_goal_progress's goal_countable).
 //   - As of: the latest approved entry behind the reading.
-//   - Each project's reading, its goal target and how far along it is.
+//   - Each project's reading, its goal target and how far along it is. A project whose
+//     signed total is below 0 (removals or take-offs larger than what was counted)
+//     reads 0, as on the website, and is listed with its signed total and a "below 0"
+//     mark; the indicator says how many projects are (DECISIONS §161).
 //
 // What counts (the same rules as every Data figure): approved entries only, the
 // loader's baseline entries ('srca-program-data', real SRCA figures) included; live
@@ -112,6 +115,8 @@ const fmt = (value, m) => {
   const f = formatFigure(value, { unit: m.unit, valueType: m.valueType });
   return f.unit ? `${f.number} ${f.unit}` : f.number;
 };
+// A project's own total, signed with a true minus when below 0 ("−4 people").
+const total = (value, m) => (value === null || value === undefined ? null : value < 0 ? `\u2212${fmt(-value, m)}` : fmt(value, m));
 const signed = (value, m) => {
   if (value === null) return null;
   if (value === 0) return 'No change';
@@ -272,8 +277,15 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
     const goalNow = combine(m, goalRows.map((r) => floor0(projectReading(m, r, 'now'))), goalRows.flatMap((r) => (r.all_values ?? []).map(Number)));
     const asOf = rs.reduce((a, r) => (r.as_of > a ? r.as_of : a), '') || null;
 
-    const perProject = new Map(rs.map((r) => [Number(r.project_id), { reading: r.entries > 0 ? floor0(projectReading(m, r, 'now')) : null, asOf: r.as_of, entries: r.entries }]));
-    for (const pid of [...gs.map((g) => Number(g.id)), ...ts]) if (!perProject.has(pid)) perProject.set(pid, { reading: null, asOf: null, entries: 0 });
+    // A project's signed total is kept beside its reading (DECISIONS §161): below 0 it
+    // counts as 0 here and on the website, and the page marks it "below 0".
+    const perProject = new Map(
+      rs.map((r) => {
+        const raw = r.entries > 0 ? projectReading(m, r, 'now') : null;
+        return [Number(r.project_id), { reading: floor0(raw), signed: raw, asOf: r.as_of, entries: r.entries }];
+      }),
+    );
+    for (const pid of [...gs.map((g) => Number(g.id)), ...ts]) if (!perProject.has(pid)) perProject.set(pid, { reading: null, signed: null, asOf: null, entries: 0 });
     const projectRows = [...perProject.entries()]
       .map(([pid, v]) => {
         const p = projectById.get(pid);
@@ -286,6 +298,9 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
           href: `/admin/projects/${pid}`,
           reading: v.reading,
           readingText: fmt(v.reading, m),
+          signed: v.signed,
+          signedText: total(v.signed, m),
+          belowZero: v.signed !== null && v.signed < 0,
           target: tgt,
           targetText: fmt(tgt, m),
           goalDate: goal?.goal_date ?? null,
@@ -322,6 +337,8 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
       asOf,
       projects: projectRows,
       projectCount: rs.length,
+      // How many projects are below 0 (each counts as 0 in Now, DECISIONS §161).
+      belowZero: projectRows.filter((p) => p.belowZero).length,
     });
   }
   return { rows, filters: f, narrowed };

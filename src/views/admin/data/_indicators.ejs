@@ -67,7 +67,7 @@
       <h3 class="ind__name"><%= r.label %><% if (r.isExample) { %> <span class="badge">Example</span><% } %><% if (r.removed) { %> <span class="badge">Removed</span><% } %></h3>
       <p class="ind__meta muted"><%= r.aggregationWords %><% if (r.percent) { %> (a percentage is averaged, never added)<% } %> · counted in <%= r.unit %><% if (r.pillarName) { %> · <%= r.pillarName %><% } %></p>
       <dl class="ind__figures">
-        <div><dt>Now</dt><dd class="ind__now"><% if (r.nowText !== null) { %><%= r.nowText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">No approved entries yet</span><% } %></dd></div>
+        <div><dt>Now</dt><dd class="ind__now"><% if (r.nowText !== null) { %><%= r.nowText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">No approved entries yet</span><% } %><% if (r.belowZero) { %> <span class="badge badge--needs" data-below-zero><%= r.belowZero === 1 ? '1 project' : `${r.belowZero} projects` %> below 0</span> <span class="muted">(counted as 0)</span><% } %></dd></div>
         <div><dt>In this period</dt><dd><% if (r.inPeriodText !== null) { %><%= r.inPeriodText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Nothing yet</span><% } %></dd></div>
         <div><dt>Target</dt><dd><% if (r.targetText) { %><%= r.targetText %><% if (r.targetPct !== null) { %> <span class="muted">(<%= r.targetPct %>% of the goal)</span><% } %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">No project has it as its goal</span><% } %></dd></div>
         <div><dt>As of</dt><dd><%= r.asOf ? dayText(r.asOf) : '–' %></dd></div>
@@ -85,7 +85,7 @@
               <% for (const p of r.projects) { %>
               <tr>
                 <th scope="row"><a href="<%= p.href %>"><%= p.name %></a><% if (p.isExample) { %> <span class="badge">Example</span><% } %></th>
-                <td class="num"><%= p.readingText ?? 'None yet' %></td>
+                <td class="num"><% if (p.belowZero) { %><%= p.signedText %> <span class="badge badge--needs" data-below-zero>below 0</span><span class="visually-hidden">, counted as 0</span><% } else { %><%= p.readingText ?? 'None yet' %><% } %></td>
                 <td class="num"><% if (p.targetText) { %><%= p.targetText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not its goal</span><% } %></td>
                 <td class="num"><% if (p.pct !== null) { %><%= p.pct %>%<% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not measured</span><% } %></td>
                 <td><%= p.asOf ? dayText(p.asOf) : '–' %></td>
@@ -101,5 +101,5 @@
     <% } %>
   </ul>
   <% } %>
-  <p class="field__help">Now: every approved entry up to <%= dayText(win.to) %>, added up, the latest of each project added up, or the highest, as the indicator says; a percentage is averaged. In this period: what the period added, or how far the number moved since the day before it started. Target: the goals of the projects working toward this indicator, and how far those projects are. Approved entries of live projects only (drafts and Recently deleted are left out). A number shown on the website for “this month” or “this year” counts only that period there.</p>
+  <p class="field__help">Now: every approved entry up to <%= dayText(win.to) %>, added up, the latest of each project added up, or the highest, as the indicator says; a percentage is averaged. In this period: what the period added, or how far the number moved since the day before it started. Target: the goals of the projects working toward this indicator, and how far those projects are. Approved entries of live projects only (drafts and Recently deleted are left out). A project marked “below 0” has removals or take-offs larger than what was counted: its total is shown with its minus sign, and it counts as 0 in Now and on the website until an entry, a correction or an Add brings it back up. A number shown on the website for “this month” or “this year” counts only that period there.</p>
 </section>

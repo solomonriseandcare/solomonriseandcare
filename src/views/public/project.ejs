@@ -187,7 +187,7 @@
 <% if (u.figures.length) { -%>
           <ul class="update-card__figures">
 <% for (const f of u.figures) { -%>
-            <li<%- cms.source('metric', f.metricId) %>><span class="update-card__number"><%= f.display.number %></span><% if (f.display.unit) { %> <span class="update-card__unit"><%= f.display.unit %></span><% } %> <span class="update-card__label"><%= f.label %></span><% if (markExamples && f.isExample && !u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></li>
+            <li<%- cms.source('metric', f.metricId) %>><span class="update-card__number"><%= f.display.number %></span><% if (f.display.unit) { %> <span class="update-card__unit"><%= f.display.unit %></span><% } %> <span class="update-card__label"><%= f.label %></span><% if (f.removed) { %> <%- cms.text('project.updates.removed', { attrs: { class: 'badge' } }) %><% } %><% if (markExamples && f.isExample && !u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></li>
 <% } -%>
           </ul>
 <% } -%>
