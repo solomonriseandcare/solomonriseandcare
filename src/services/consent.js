@@ -846,8 +846,10 @@ const USE_LABELS = {
     return new Map(rows.map((r) => [r.id, { label: `Map pin: ${r.name}`, href: `/admin/projects/${r.project_id}#website` }]));
   },
   async content_block(conn, ids) {
-    const rows = await conn('content_blocks').whereIn('id', ids).select('id', 'page', 'section', 'label');
-    return new Map(rows.map((r) => [r.id, { label: `Website, ${r.page} page: ${r.section}, ${r.label}`, href: '/admin/website' }]));
+    const rows = await conn('content_blocks').whereIn('id', ids).select('id', 'key', 'page', 'section', 'label');
+    // ?block= opens the editor on the page that edits this part (routes/admin/website.js),
+    // so "Choose a different picture there" lands where that is done (DECISIONS §163).
+    return new Map(rows.map((r) => [r.id, { label: `Website, ${r.page} page: ${r.section}, ${r.label}`, href: `/admin/website?block=${encodeURIComponent(r.key)}` }]));
   },
   async project(conn, ids) {
     const rows = await conn('projects').whereIn('id', ids).select('id', 'name');

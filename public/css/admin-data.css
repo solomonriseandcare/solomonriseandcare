@@ -8,8 +8,8 @@
 
    Used by src/views/admin/data/insights.ejs (and its _range, _indicators and _downloads
    partials), src/views/admin/spending/index.ejs and the chart partials in
-   src/views/partials/admin/charts/. The Tables editor's pages use the shared admin.css
-   only. Colours come from the admin's custom properties (--white, --line, --ink, --deep,
+   src/views/partials/admin/charts/. The Tables editor's pages use the shared admin.css,
+   plus the picture previews at the end of this file (data-thumb, DECISIONS §163). Colours come from the admin's custom properties (--white, --line, --ink, --deep,
    --muted), so high contrast and the admin's themes apply here too. */
 
 /* Cards and grids (the shell's .card adds to these where it exists) */
@@ -463,4 +463,46 @@ html.hc .bar-list rect:not(.bar-list__track) {
 }
 .spend-download {
   margin: 0.75rem 0 0;
+}
+
+/* Data → Tables: picture previews (DECISIONS §163). A photo row, or a column that points
+   at a photo, shows the picture itself; it is the link to see it full size
+   (src/views/admin/data/_thumb.ejs). object-fit keeps any shape inside a fixed box, so
+   the table's rows stay even. */
+.data-thumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  vertical-align: middle;
+  flex-wrap: wrap;
+}
+.data-thumb__link {
+  display: inline-block;
+  line-height: 0;
+  border-radius: 6px;
+}
+.data-thumb__img {
+  display: block;
+  object-fit: cover;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.data-thumb--small .data-thumb__img {
+  width: 40px;
+  height: 40px;
+}
+.data-thumb--list .data-thumb__img {
+  width: 72px;
+  height: 72px;
+}
+.data-thumb--large .data-thumb__img {
+  width: auto;
+  height: auto;
+  max-width: min(100%, 320px);
+  max-height: 320px;
+  object-fit: contain;
+}
+.data-thumb__file {
+  font-weight: 600;
 }

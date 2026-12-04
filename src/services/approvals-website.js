@@ -955,6 +955,10 @@ function problemsFor(row, f, usable) {
   }
   if (type === 'image') {
     const dflt = REGISTRY_BY_KEY.get(row.key)?.default;
+    // A picture place marked required with no illustration of its own can't be
+    // published empty (DECISIONS §163: the editor's Remove picture is offered only
+    // where no picture is allowed; this is the server's side of that rule).
+    if (row.required && !f.mediaId && !dflt?.src) out.push({ code: 'required_empty', message: 'This place needs a picture. Upload or choose one.' });
     const shown = Boolean(f.mediaId) || (Boolean(dflt?.src) && !(dflt.alt ?? '').trim());
     if (shown && !f.decorative && !(f.altText ?? '').trim()) {
       out.push({ code: 'missing_alt', message: 'Describe this image for people who can’t see it, or tick “This image is decorative”.' });

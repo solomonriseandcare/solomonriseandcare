@@ -298,6 +298,8 @@ Parts marked **From projects** (impact numbers, the map, project cards) come fro
 
 In the panel, choose **Upload a picture**, or **choose one already uploaded** (any approved website or project photo). Describe the picture for people who can't see it, or mark it as decorative if it adds nothing to the words. Only photos whose people agreed to share them can go on the website.
 
+**Remove picture** takes the picture out of your draft, so after **Publish** that place shows no picture. A place with its own illustration offers **Use the original illustration** instead, because it always shows a picture. **Undo this unpublished change** (under the picture while it has one) puts back what the website shows now, the published picture or none, without publishing anything.
+
 **What stays in view** (framing): banners and cards crop a picture to fit, so faces can be cut off. The panel shows the picture with a ring on it, for the picture on the page now and straight after you upload or choose one. Click or drag on the picture where it must stay in view (on a phone, tap it: a swipe that starts on the picture scrolls the page), or select the picture and use the arrow keys (Shift and an arrow moves further, Home puts it back in the middle). The **Across** and **Down** sliders do the same. Small previews show the picture cropped the way this place crops it: a wide banner on a computer and on a phone, a circle, a portrait. **Centre** puts the ring in the middle; **Use the usual framing** goes back to the picture's own framing or this place's usual one. The framing is part of your draft: it shows in **Preview**, goes on the website with **Publish**, and **Activity history** can undo it.
 
 ### Projects on the website
@@ -494,6 +496,7 @@ The other screens come first: they are the everyday way to work. **Tables** list
 - Contacts and their emails and phones are changed in **Inquiries → Contacts**, not here. Deleting a contact here deletes it the same way as there.
 - **Settings** that are not on the Settings screen (example data, working days, the time zone, the photo size and sign-in codes in Rise OnTheGo) can be changed only here. Leave them as they are unless the team asks.
 - Where history matters, delete only hides or withdraws a row. A row other records still use can't be deleted: the page names them.
+- **Photos and files** shows each picture: choose it to see it full size. A removed file stays listed, marked **Removed**. A picture still shown somewhere (a website page, a project, a map pin, a business page) can't be deleted: the delete page lists each place, with a link to where you choose a different picture or take it out.
 - Some tables can't be changed here and say why: the activity history, sign-in sessions, stored picture files, passwords or sign-in codes (never shown), unsubscribes, project followers, quarterly reports, AI drafts and share counts (change them on their own screens). Reply drafts in Field app help are not listed.
 
 ## Spending and traffic

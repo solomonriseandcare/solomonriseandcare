@@ -444,6 +444,12 @@ html.cms-editing .cms-empty-image--filled {
   min-height: 0;
   background: none;
 }
+/* A picture taken out of the draft (Remove picture, DECISIONS §163): the <img> has no
+   src until the page reloads, so it keeps its box (and the part its outline and click)
+   and shows a faint hatched space instead of the old picture. */
+html.cms-editing img.cms-image-removed {
+  background: repeating-linear-gradient(45deg, rgb(127 127 127 / 0.18) 0 8px, transparent 8px 16px);
+}
 html.cms-editing .cms-image-preview {
   display: block;
   max-width: 100%;
@@ -923,6 +929,20 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .editor-image__or {
   margin: 0.25rem 0 0;
+}
+/* "Undo this unpublished change" under the picture's tools (DECISIONS §163). */
+.editor-image__undo {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.editor-image__undo[hidden] {
+  display: none;
+}
+.editor-image__undo .field__help {
+  margin: 0;
 }
 .editor-recent {
   display: grid;
