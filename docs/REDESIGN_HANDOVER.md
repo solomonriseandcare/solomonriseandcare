@@ -190,6 +190,10 @@ sent on a try after that hour.
    `project_indicators.on_website` (default true, idempotent); apply it before deploying any
    main that includes it, since `missingColumns()` refuses to start without it. (The file's own header says
    "before or after the deploy": that holds only for the old app; it is frozen, so not corrected there.)
+   Later still (§164, 2026-12-04): `2026-12-07-project-indicator-website-choice.sql` adds the
+   empty table `project_indicator_website_off` (an Off website choice kept for an unticked
+   indicator); apply it after the 2026-12-06 file and before deploying any main that includes
+   it, since `missingColumns()` refuses to start without it. The app before it runs on it unchanged.
 4. Environment: `STAFF_TZ=Pacific/Guadalcanal`; once the mailbox exists `MAIL_FROM` and
    `MAIL_REPLY_TO` = `contact@solomonriseandcare.org` (optional `MAIL_FROM_NAME`); `MAP_TILES_URL`
    through Secrets Manager (never printed); `MAP_TILES_ATTRIBUTION` unset for Esri; `COST_EXPLORER`

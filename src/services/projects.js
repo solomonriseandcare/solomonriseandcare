@@ -1221,7 +1221,14 @@ export async function setProjectIndicators(trx, projectId, rows, website = null)
     if (off) offAfter.add(m);
   }
   const dropped = [...offBefore].filter((m) => !offAfter.has(m));
-  const added = [...offAfter].filter((m) => !offBefore.has(m));
+  // Only indicators that exist: one deleted while the page was open (or a made-up id)
+  // has nothing to hide.
+  let added = [...offAfter].filter((m) => !offBefore.has(m));
+  if (added.length) {
+    const exist = new Set((await trx('metric_definitions').whereIn('id', added).pluck('id')).map(Number));
+    added = added.filter((m) => exist.has(m));
+    for (const m of offAfter) if (!offBefore.has(m) && !exist.has(m)) offAfter.delete(m);
+  }
   if (dropped.length) await trx('project_indicator_website_off').where({ project_id: projectId }).whereIn('metric_definition_id', dropped).del();
   if (added.length) {
     await trx('project_indicator_website_off')

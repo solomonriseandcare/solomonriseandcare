@@ -308,5 +308,11 @@ describe('Off website is kept when the indicator is unticked (§164)', () => {
     assert.equal(res.status, 303, res.text?.slice(0, 300));
     assert.deepEqual(await onWebsite(id), { [a]: true, [b]: false });
     assert.deepEqual(await keptOff(id), []);
+    // A switch for an indicator that no longer exists (deleted while the page was open),
+    // drawn and left off: nothing to keep, and the Save goes through.
+    fresh = await db('projects').where({ id }).first();
+    res = await form(`/admin/projects/${id}`, body({ name: fresh.name, ind: [String(a), String(b)], indWebSent: '1', webRow: [String(a), String(b), '987654321'], web: [String(a)], expectedUpdatedAt: fresh.updated_at.toISOString() }));
+    assert.equal(res.status, 303, res.text?.slice(0, 300));
+    assert.deepEqual(await keptOff(id), []);
   });
 });

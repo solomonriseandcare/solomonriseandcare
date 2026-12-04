@@ -554,6 +554,11 @@ together, at a quiet hour.
       (server.js does not require it) and b9b35ea runs on it unchanged. Until it is applied,
       only a project with adjustments and no approved entry for its goal's indicator shows a
       different goal bar in the admin than on the website; no adjustment existed at deploy.
+- [ ] **Off website kept when unticked** (DECISIONS §164): apply
+      `db/migrations/2026-12-07-project-indicator-website-choice.sql` (after the 2026-12-06
+      file; snapshot first; `infra/DB_INIT.md`, "Applying a migration") **before** deploying
+      the version that has it, which refuses to start without its table. It only adds an
+      empty table, so c727501 runs on it unchanged and every public figure stays the same.
 - [ ] **contact@ mailbox.** Julian confirms `contact@solomonriseandcare.org` exists in
       Google Workspace and receives mail; only then set `MAIL_FROM` and `MAIL_REPLY_TO`
       to it and apply `db/migrations/2026-12-02-team-inbox.sql` (it sets the team inbox
