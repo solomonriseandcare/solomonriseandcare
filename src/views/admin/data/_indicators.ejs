@@ -11,6 +11,9 @@
   Adjust (DECISIONS §160): for admins (locals.canAdjust, metrics.approve), on each
   indicator that adds up, is not a percentage, removed or example data, and on each of
   its project rows (?project= prefills the form, routes/admin/adjustments.js).
+  Below 0 (DECISIONS §161, §165): a project row shows its signed total with the mark, or,
+  when only its newest month, quarter or year is below 0, its reading and that period's
+  total with the mark.
 %><%
   const f = indicators.filters;
   const adjustable = (r) => Boolean(locals.canAdjust) && r.aggregation === 'sum' && !r.percent && !r.removed && !r.isExample;
@@ -85,7 +88,7 @@
               <% for (const p of r.projects) { %>
               <tr>
                 <th scope="row"><a href="<%= p.href %>"><%= p.name %></a><% if (p.isExample) { %> <span class="badge">Example</span><% } %></th>
-                <td class="num"><% if (p.belowZero) { %><%= p.signedText %> <span class="badge badge--needs" data-below-zero>below 0</span><span class="visually-hidden">, counted as 0</span><% } else { %><%= p.readingText ?? 'None yet' %><% } %></td>
+                <td class="num"><% if (p.periodBelowZero) { %><%= p.readingText %>; <%= p.periodSignedText %> for the <%= p.periodWord %> from <%= dayText(p.periodFrom) %> <span class="badge badge--needs" data-below-zero>below 0</span><span class="visually-hidden">, counted as 0 on the website</span><% } else if (p.belowZero) { %><%= p.signedText %> <span class="badge badge--needs" data-below-zero>below 0</span><span class="visually-hidden">, counted as 0</span><% } else { %><%= p.readingText ?? 'None yet' %><% } %></td>
                 <td class="num"><% if (p.targetText) { %><%= p.targetText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not its goal</span><% } %></td>
                 <td class="num"><% if (p.pct !== null) { %><%= p.pct %>%<% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not measured</span><% } %></td>
                 <td><%= p.asOf ? dayText(p.asOf) : '–' %></td>
@@ -101,5 +104,5 @@
     <% } %>
   </ul>
   <% } %>
-  <p class="field__help">Now: every approved entry up to <%= dayText(win.to) %>, added up, the latest of each project added up, or the highest, as the indicator says; a percentage is averaged. In this period: what the period added, or how far the number moved since the day before it started. Target: the goals of the projects working toward this indicator, and how far those projects are. Approved entries of live projects only (drafts and Recently deleted are left out). A project marked “below 0” has removals or take-offs larger than what was counted: its total is shown with its minus sign, and it counts as 0 in Now and on the website until an entry, a correction or an Add brings it back up. A number shown on the website for “this month” or “this year” counts only that period there.</p>
+  <p class="field__help">Now: every approved entry up to <%= dayText(win.to) %>, added up, the latest of each project added up, or the highest, as the indicator says; a percentage is averaged. In this period: what the period added, or how far the number moved since the day before it started. Target: the goals of the projects working toward this indicator, and how far those projects are. Approved entries of live projects only (drafts and Recently deleted are left out). A project marked “below 0” has removals or take-offs larger than what was counted: its total is shown with its minus sign, and it counts as 0 in Now and on the website until an entry, a correction or an Add brings it back up. For a number counted by month, quarter or year, a project is also marked when its newest period with an entry, the one the website shows, is below 0: that period’s total is shown after the reading, and the website shows 0 for it. A number shown on the website for “this month” or “this year” counts only that period there.</p>
 </section>
