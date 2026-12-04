@@ -439,6 +439,19 @@ to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file i
 | `2026-12-06-goal-progress-needs-entry.sql` | a database with `2026-12-05-adjustments-removals.sql` (it refuses to run without it, and changes nothing) | Goal progress needs an entry (DECISIONS §161): `v_project_goal_progress` replaced with the same columns, so a goal that adds up reads 0 while the project has only adjustments for its indicator (as every other figure does), and counts the adjustments once an entry is approved. Apply it **before deploying** the version that has it (`services/progress.js` follows the same rule); the app does not refuse to start without it, and the previous app runs on it unchanged. With no adjustment in the database every row is what it was. One transaction with a 2 s `lock_timeout`. |
 | `2026-12-07-project-indicator-website-choice.sql` | a database with both 2026-12-05 files (`2026-12-05-project-indicator-website.sql` and `2026-12-05-adjustments-removals.sql`; it refuses to run without either, and changes nothing) | An Off website choice outlives unticking the indicator (DECISIONS §164): the new table `project_indicator_website_off` (project, indicator; both cascade on delete) holds the choice for an indicator the project no longer ticks, so its past figures stay off the project's public page, updates, update emails and map card, and ticking it again brings it back Off. While the indicator is ticked `project_indicators.on_website` decides, as before. Created empty, so every public figure is what it was. Apply it **before deploying** the version that has it: that app reads the table on every public project page and refuses to start without it (`missingColumns()` in `server.js`). The previous app never names the table and runs on it unchanged (tests/api/website-choice-migration.test.js). One transaction with a 2 s `lock_timeout`. |
 
+**Production record** (from `db-init --check` on 2026-12-04 11:05 UTC; dates are
+`schema_migrations.applied_at`, UTC): `2026-12-01-after-4af5c83.sql` (2026-12-01),
+`2026-12-01-individual-donor-label.sql` (2026-12-01), `2026-12-01-p9-view-grants.sql`
+(2026-12-02), `2026-12-01-website-image-framing.sql` (2026-12-03),
+`2026-12-02-admin-field-redesign.sql` (2026-12-03), `2026-12-03-users-last-seen-updated-at.sql`
+(2026-12-03), `2026-12-04-final-polish.sql` (2026-12-03), `2026-12-05-adjustments-removals.sql`
+(2026-12-04), `2026-12-05-project-indicator-website.sql` (2026-12-04),
+`2026-12-06-goal-progress-needs-entry.sql` (2026-12-04) and
+`2026-12-07-project-indicator-website-choice.sql` (2026-12-04): 11 files, 144 tables, views
+and sequences. The last two were applied in that order from the VPC environment, after the
+snapshot `srca-prod-before-overnight-20261204-0400`, each exiting 0 in about 1 s, with the
+checksums `814ac414…` and `df420394…`. `2026-12-02-team-inbox.sql` is not recorded.
+
 Each migration says in its header which commit it starts from. Apply them in name
 order, each once, with one exception: `2026-12-02-team-inbox.sql` waits until Julian has
 confirmed that the contact@solomonriseandcare.org mailbox exists, and
