@@ -35,6 +35,7 @@ import { addAccount } from './helpers/accounts.js';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp, openForm, openMenuItem, openProject, outboxCounts, readStore, currentScreen, waitForSyncIdle } from './helpers/field.js';
+import { addCheckin, removeCheckins } from './helpers/field-checkins.js';
 import { addPhoto, fillRequired, postAndSend } from './helpers/field-post.js';
 import { APP_VERSION } from '../../public/field/version.js';
 
@@ -48,7 +49,10 @@ test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, pe
 // post Entries on the same demo project (as 'fieldwipe' and 'fieldquota'), and the
 // server may link those to due check-ins as well, which are then not given back.
 let workerId = null;
+// The check-in the main test adds a month ahead (field app 2.2.4, §162), taken away again.
+const ruleIds = [];
 test.afterAll(async () => {
+  await removeCheckins(ruleIds);
   if (workerId != null) {
     await query('delete from field_report_checkins where report_id in (select id from field_reports where submitted_by = $1)', [workerId]);
   }
@@ -195,11 +199,25 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
   });
 
   // The same rules run on the phone (form-rules.js) as on the server, so a missing number
-  // is caught with no signal instead of failing hours later at sync.
-  await test.step('Entry: required numbers are checked on the phone, offline', async () => {
-    await openForm(page, projectId, 'entry');
-    await context.setOffline(true);
+  // is caught with no signal instead of failing hours later at sync. Since field app
+  // 2.2.4 (DECISIONS §162) they hold only an entry for a check-in: the project's screen
+  // lists every scheduled one, a month ahead too, and its row opens the form for it.
+  await test.step('Entry for a check-in a month ahead, from the project\'s Check-ins: required numbers checked on the phone, offline', async () => {
+    const [{ later }] = await query("select (srca_today() + 30)::text as later");
+    const monthly = await addCheckin(projectId, { name: 'Next month (test)', form: 'entry', schedule: 'once', dueDates: [later] });
+    ruleIds.push(monthly.ruleId);
+    const checkinId = monthly.checkinIds[0];
+    await openMenuItem(page, 'home');
+    await page.getByTestId('sync-now').click();
+    await waitForSyncIdle(page);
+    await openProject(page, projectId);
+    const listed = page.locator(`#screen-project [data-testid="project-next-row"][data-checkin-id="${checkinId}"]`);
+    await expect(listed, 'a check-in 30 days ahead is on the project\'s screen').toHaveAttribute('data-kind', 'later');
+    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${checkinId}"]`), 'and not on To do').toHaveCount(0);
+    await listed.click();
     const form = currentScreen(page);
+    await expect(form.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(checkinId));
+    await context.setOffline(true);
     const required = form.locator('[data-testid="indicator"][data-required="1"]');
     await form.getByTestId('notes').fill('Example entry made with no signal (test).');
     if (await required.count()) {
@@ -212,11 +230,28 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     await expect.poll(async () => (await outboxCounts(page)).reports).toBe(1);
     await expect(page.getByTestId('toast'), 'offline, Send says it waits on the phone').toHaveText('Saved. It sends when there is signal.');
     await expect(page.locator('#screen-project [data-testid="entry-card"][data-status="onPhone"]')).toHaveCount(1);
+    // The phone counts it at once: the row leaves the project's Check-ins.
+    await expect(page.locator(`#screen-project [data-testid="project-next-row"][data-checkin-id="${checkinId}"]`)).toHaveCount(0);
     await context.setOffline(false);
     await page.getByTestId('sync-now').click();
     await expect.poll(() => outboxCounts(page), { timeout: 60_000 }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
-    const [sent] = await query("select entry_type, client_app_version from field_reports where submitted_by = $1 and note = 'Example entry made with no signal (test).'", [worker.id]);
-    expect(sent).toEqual({ entry_type: expect.stringMatching(/^(visit|business_metrics)$/), client_app_version: APP_VERSION });
+    const [sent] = await query("select id, entry_type, client_app_version from field_reports where submitted_by = $1 and note = 'Example entry made with no signal (test).'", [worker.id]);
+    expect(sent).toMatchObject({ entry_type: expect.stringMatching(/^(visit|business_metrics)$/), client_app_version: APP_VERSION });
+    expect(await query('select checkin_id from field_report_checkins where report_id = $1', [sent.id])).toEqual([{ checkin_id: checkinId }]);
+  });
+
+  await test.step('an extra entry (Add entry > Entry): every box optional, a note alone is enough, and it counts for no check-in', async () => {
+    await openForm(page, projectId, 'entry');
+    const form = currentScreen(page);
+    await expect(form.getByTestId('form-extra')).toHaveText('Extra entry: every box is optional.');
+    await expect(form.getByTestId('form-checkin')).toHaveCount(0);
+    await expect(form.locator('[data-testid="indicator"][data-required="1"]')).toHaveCount(0);
+    await expect(form.locator('[data-testid="indicator"]').first()).toBeVisible();
+    await form.getByTestId('notes').fill('Extra visit to drop off supplies (test).');
+    const extra = await postAndSend(page, projectId);
+    expect(extra.payload.noAutoLink).toBe(true);
+    expect(extra.payload.checkinIds).toEqual([]);
+    expect(await query('select count(*)::int as n from field_report_checkins where report_id = $1', [extra.id])).toEqual([{ n: 0 }]);
   });
 
   await test.step('a photo-only Entry with no note and no number (R43), one photo taken and one chosen (R44)', async () => {
@@ -269,18 +304,13 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     expect(n, 'the first demo project has required numbers').toBeGreaterThan(0);
     await openForm(page, projectId, 'entry');
     const form = currentScreen(page);
-    await expect(form.locator('[data-testid="indicator"][data-required="1"]')).toHaveCount(n);
+    // An extra entry (§162): none of them is marked required there.
+    await expect(form.locator('[data-testid="indicator"][data-required="1"]')).toHaveCount(0);
     await addPhoto(page, cameraPhoto(411));
     const sent = await postAndSend(page, projectId);
     expect(sent.payload.metrics).toEqual({});
     expect(await query('select entry_type, note from field_reports where id = $1', [sent.id])).toEqual([{ entry_type: expect.stringMatching(/^(visit|business_metrics)$/), note: null }]);
     expect(await query('select count(*)::int as n from field_metric_values where report_id = $1', [sent.id])).toEqual([{ n: 0 }]);
-    // A note alone still needs them.
-    await openForm(page, projectId, 'entry');
-    await currentScreen(page).getByTestId('notes').fill('Visited (test).');
-    await currentScreen(page).getByTestId('send').click();
-    await expect(currentScreen(page).getByTestId('form-problems')).toContainText('required');
-    await currentScreen(page).getByTestId('notes').fill('');
   });
 
   await test.step('Story: who, the text and one photo; its screen is titled "Story"', async () => {

@@ -1138,7 +1138,11 @@ come in through two tiles (2.2.0, DECISIONS §126): **Take photo**, the file inp
 
 **To do, Your entries, Settings, Contact us.** `todo-list` of `todo-row` links
 (`data-kind` = `fix` | `late` | `soon`, `data-project-id`) with `todo-when`, or
-`todo-empty`. Your entries (2.2.0, DECISIONS §126): three `mine-group` sections
+`todo-empty`. Field app 2.2.4 (DECISIONS §162): a project's Check-ins list
+`project-next` (heading `project-checkins-h`) holds every open date as
+`project-next-row` (`data-kind` = `late` | `soon` | `later`, `data-checkin-id`); the Add
+entry sheet's `add-extra-hint` and a form for no check-in's `form-extra` say an extra
+entry has nothing required. Your entries (2.2.0, DECISIONS §126): three `mine-group` sections
 (`data-group` = `fix` | `waiting` | `approved`, `data-count`), each with its
 `mine-group-toggle` (`aria-expanded`; absent on an empty group, which is only its bar) and
 `mine-group-list`, and the group's count `mine-count` in its bar; the filter `mine-filter` is
