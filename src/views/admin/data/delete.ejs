@@ -7,7 +7,10 @@
   with no button either. Tables whose delete records a withdrawal or a rejection ask
   why.
   Locals: table, preview { key, href, title, how, needsReason, refusal, blockers
-  [{label, one, count, rows [{title, href}], href}] }, reason, errors.
+  [{label, one, count, rows [{title, href}], href} or {text, href}] }, reason, errors.
+  A {text, href} blocker is one place named in words: a photo or file still shown on
+  a website page, a project, a pin… (services/data.js mediaDeleteState, DECISIONS
+  §163), linked to where a different picture is chosen.
   Rendered by GET /admin/data/:table/:key/delete, and again when the POST is refused
   (routes/admin/data-tables.js; services/data.js deletePreview). Three outcomes: a
   refusal (no button), blockers (links to them, no button), or the form.
@@ -43,9 +46,16 @@
 <% } else if (blocked) { %>
 <section class="admin-section" aria-labelledby="delete-blocked-title">
   <h2 id="delete-blocked-title">It can’t be deleted yet</h2>
+  <% if (t.name === 'media') { %>
+  <p>It is still used in these places. Choose a different picture there, or take it out, then come back.</p>
+  <% } else { %>
   <p>Other records still use this <%= t.one %>. Change or remove them first, then come back.</p>
-  <ul>
+  <% } %>
+  <ul data-delete-blockers>
     <% for (const b of p.blockers) { %>
+    <% if (b.text) { %>
+    <li><% if (b.href) { %><a href="<%= b.href %>"><%= b.text %></a><% } else { %><%= b.text %><% } %></li>
+    <% continue; } %>
     <li>
       <% if (b.href) { %><a href="<%= b.href %>"><%= b.count %> <%= b.count === 1 ? b.one : b.label.toLowerCase() %></a><% } else { %><%= b.count %> <%= b.count === 1 ? b.one : b.label.toLowerCase() %><% } %>:
       <%= b.rows.map((r) => r.title).join(', ') %><%= b.count > b.rows.length ? ` and ${b.count - b.rows.length} more` : '' %>

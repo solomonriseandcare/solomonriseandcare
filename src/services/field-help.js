@@ -26,7 +26,7 @@
 //
 // Tables: field_help_messages (status, answered_*, read_*, pinned_*), field_help_replies,
 // field_help_reply_drafts; read: users, user_roles and roles (who sent it), media (the
-// picture's size), email_log (each reply's delivery status). Example messages follow
+// picture's size; a picture removed on the Data screen counts as none, DECISIONS §163), email_log (each reply's delivery status). Example messages follow
 // the "show example data" switch everywhere (EXAMPLES), so a hidden example can't be
 // opened, answered or emailed by its address.
 
@@ -109,7 +109,9 @@ export async function listHelpMessages({ page = 1, userId = null } = {}) {
       'h.user_id',
       'h.message',
       'h.phone',
-      'h.media_id',
+      // A picture removed on the Data screen (DECISIONS §163) is gone here too: the
+      // message keeps its words, the row loses its picture mark.
+      db.raw('(select m.id from media m where m.id = h.media_id and m.deleted_at is null) as media_id'),
       'h.status',
       'h.device_created_at',
       'h.received_at',
@@ -137,7 +139,8 @@ export async function getHelpMessage(id, { userId = null } = {}) {
     .join('users as u', 'u.id', 'h.user_id')
     .leftJoin('users as a', 'a.id', 'h.answered_by')
     .leftJoin('users as p', 'p.id', 'h.pinned_by')
-    .leftJoin('media as m', 'm.id', 'h.media_id')
+    // A removed picture (deleted_at, DECISIONS §163) is not joined, so the panel shows none.
+    .leftJoin('media as m', (j) => j.on('m.id', 'h.media_id').andOnNull('m.deleted_at'))
     .where('h.id', String(id).toLowerCase())
     .whereRaw(EXAMPLES)
     .first(
@@ -150,6 +153,7 @@ export async function getHelpMessage(id, { userId = null } = {}) {
       'a.email as answered_email',
       'p.display_name as pinned_name',
       'p.email as pinned_email',
+      'm.id as live_media_id',
       'm.width as media_width',
       'm.height as media_height',
       db.raw('(select array_agg(r.key) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id) as roles'),
@@ -159,6 +163,7 @@ export async function getHelpMessage(id, { userId = null } = {}) {
     );
   if (!r) return null;
   r.has_draft = r.draft_body != null;
+  r.media_id = r.live_media_id ?? null;
   const replies = await db('field_help_replies as fr')
     .leftJoin('users as a', 'a.id', 'fr.author_id')
     .leftJoin('email_log as e', 'e.id', 'fr.email_log_id')

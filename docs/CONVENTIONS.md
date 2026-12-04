@@ -901,7 +901,11 @@ publishable records and `*_versions` save a new draft through the kind's own sav
 `stories.saveStoryText`, `pins.updatePin`, `approvals-website.saveBlock`; never
 publish); other tables are written directly with their audit row. A hook may add
 `update.check` (refusals known before anything is written) and `previewDelete`
-(`{ blockers }` or `{ refusal }` for the confirmation page). A change refused part-way
+(`{ blockers }` or `{ refusal }` for the confirmation page; a blocker may be `{ text,
+href }`, one place in words, as `media` lists each place still showing a picture,
+DECISIONS §163). A column that points at `media` shows the picture beside its link
+(`cells[].preview`, `fields[].preview`; Photos and files has `rows[].preview`), served
+by `/media/:id` under its own rules. A change refused part-way
 audits what was written (`data.update`, `after.partial: true`) and says so; a create
 whose text is refused after a service made the record returns 201 with `warning`. Every
 write also audits `data.create|update|delete`. Deletes are soft where the main screen's are;

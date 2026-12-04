@@ -9,6 +9,9 @@
   Rendered by GET /admin/data/:table (routes/admin/data-tables.js; data.manage and a
   recent sign-in code). Every link and the form keep the page working without
   JavaScript. Cells use the escaping output tag, so a stored value never becomes markup.
+  Photos and files has a Picture column, and any cell pointing at a photo shows it small
+  beside its link, as does the name of a row named by its photo (a consent link); see
+  _thumb.ejs, rows[].preview and cells[].preview, DECISIONS §163.
 %><%
   const t = table;
   const addLabel = `Add ${/^[aeiou]/i.test(t.one) ? 'an' : 'a'} ${t.one}`;
@@ -63,6 +66,7 @@
       <thead>
         <tr>
           <th scope="col">Row</th>
+          <% if (t.name === 'media') { %><th scope="col">Picture</th><% } %>
           <% for (const c of list.columns) { %>
           <th scope="col"<% if (ariaSort(c)) { %> aria-sort="<%= ariaSort(c) %>"<% } %>><a href="<%= sortHref(c.name) %>"><%= c.label %><span class="visually-hidden">, sort by this</span></a></th>
           <% } %>
@@ -71,9 +75,10 @@
       <tbody>
         <% for (const r of list.rows) { %>
         <tr>
-          <th scope="row"><a href="<%= r.href %>"><%= r.title %></a></th>
+          <th scope="row"><% if (r.preview && t.name !== 'media') { %><%- include('_thumb', { preview: r.preview, name: r.title, size: 'small' }) %> <% } %><a href="<%= r.href %>"><%= r.title %></a></th>
+          <% if (t.name === 'media') { %><td><% if (r.preview) { %><%- include('_thumb', { preview: r.preview, name: r.title, size: 'list' }) %><% } %></td><% } %>
           <% for (const cell of r.cells) { %>
-          <td><% if (cell.href) { %><a href="<%= cell.href %>"><%= cell.text %></a><% } else { %><%= cell.text %><% } %></td>
+          <td><% if (cell.preview) { %><%- include('_thumb', { preview: cell.preview, name: cell.text, size: 'small' }) %> <% } %><% if (cell.href) { %><a href="<%= cell.href %>"><%= cell.text %></a><% } else { %><%= cell.text %><% } %></td>
           <% } %>
         </tr>
         <% } %>

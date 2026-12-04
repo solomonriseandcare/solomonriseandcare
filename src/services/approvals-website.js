@@ -44,6 +44,7 @@ import {
   addListItem,
   checkFormat,
   clearCache,
+  committedPicture,
   declarationFor,
   ACCENT_KEY,
   isDeclared,
@@ -375,6 +376,8 @@ function selectBlocks(conn) {
       'b.updated_at',
       'b.approval_requested_at',
       'b.approval_note',
+      // A list item's starting picture (cms.js COMMITTED_PICTURES, R57): version 1's href.
+      db.raw("(select s.href from content_versions s where s.block_id = b.id and s.version_no = 1 and b.block_type = 'image') as start_href"),
       ...['lv', 'dv'].flatMap((v) => [
         `${v}.id as ${v}_id`,
         `${v}.version_no as ${v}_no`,
@@ -405,13 +408,27 @@ async function mediaInfo(conn, rows) {
   return new Map(media.map((m) => [m.id, m]));
 }
 
+/**
+ * What an image place shows with no library photo chosen: the registry's illustration,
+ * else the committed picture a list item started with (a starting founder's portrait,
+ * cms.js R57), else nothing. The public page draws the same (cms.js img), so the editor
+ * offers "Use the original …" for both and "Remove picture" only where this is null
+ * (DECISIONS §163).
+ * @returns {{src: string, alt: string, committed: boolean}|null}
+ */
+function ownPicture(decl, startHref) {
+  if (decl?.default?.src) return { src: decl.default.src, alt: decl.default.alt ?? '', committed: false };
+  const c = committedPicture(startHref);
+  return c?.src ? { src: c.src, alt: c.alt ?? '', committed: true } : null;
+}
+
 // An image version as the editor's panel draws it: the library photo's addresses and
-// whether it may be shown publicly, or the registry illustration when none is chosen.
-// (The public render's own version is imageOf in cms.js, which also applies §9.9.)
-function imageOf(mediaId, decl, media) {
+// whether it may be shown publicly, or the place's own picture (ownPicture) when none is
+// chosen. (The public render's own version is imageOf in cms.js, which also applies §9.9.)
+function imageOf(mediaId, own, media) {
   if (!mediaId) {
-    const src = decl?.default?.src ?? null;
-    return { src, thumbSrc: src, isIllustration: Boolean(src), usable: true, libraryAlt: null, ownFocal: null };
+    const src = own?.src ?? null;
+    return { src, thumbSrc: src, isIllustration: Boolean(src), isCommitted: Boolean(own?.committed), usable: true, libraryAlt: null, ownFocal: null };
   }
   const m = media.get(mediaId);
   return {
@@ -429,7 +446,7 @@ function imageOf(mediaId, decl, media) {
 }
 
 // One version (`lv` live or `dv` draft) out of a selectBlocks() row, or null.
-function versionOf(row, v, decl, media) {
+function versionOf(row, v, own, media) {
   if (row[`${v}_no`] == null) return null;
   const out = {
     versionId: row[`${v}_id`],
@@ -444,7 +461,7 @@ function versionOf(row, v, decl, media) {
     focalX: row[`${v}_fx`] ?? null,
     focalY: row[`${v}_fy`] ?? null,
   };
-  if (row.block_type === 'image') out.image = imageOf(out.mediaId, decl, media);
+  if (row.block_type === 'image') out.image = imageOf(out.mediaId, own, media);
   return out;
 }
 
@@ -454,8 +471,9 @@ function versionOf(row, v, decl, media) {
  */
 function toBlock(row, media, items) {
   const decl = isDeclared(row.key) ? declarationFor(row.key) : null;
-  const live = versionOf(row, 'lv', decl, media);
-  const draft = versionOf(row, 'dv', decl, media);
+  const own = row.block_type === 'image' ? ownPicture(decl, row.start_href) : null;
+  const live = versionOf(row, 'lv', own, media);
+  const draft = versionOf(row, 'dv', own, media);
   const current = draft ?? live;
   const parts = itemKeyParts(row.key);
   const item = parts ? items?.get(parts.itemId) : null;
@@ -472,7 +490,9 @@ function toBlock(row, media, items) {
     required: row.required,
     isPlaceholder: row.is_placeholder,
     tokens: row.block_type === 'image' ? [] : tokensIn(defaultText(decl), current?.textValue),
-    defaultImage: row.block_type === 'image' && decl?.default?.src ? { src: decl.default.src, alt: decl.default.alt ?? '' } : null,
+    // The place's own picture (ownPicture): `committed` marks a list item's starting
+    // picture, which the editor calls "the original picture".
+    defaultImage: own,
     live,
     draft,
     current,
@@ -747,8 +767,9 @@ export async function blockVersions(key) {
   const block = await getBlock(key);
   const row = await db('content_blocks').where({ key }).first('id');
   const versions = await listVersions('content_block', row.id, { limit: 100 });
-  const decl = declarationFor(key);
   const media = await mediaInfo(db, versions.map((v) => ({ lv_media: v.mediaId })));
+  // The place's own picture, as getBlock worked it out (its version 1 may be past the 100).
+  const own = block.defaultImage;
   return {
     block,
     versions: versions.map((v) => ({
@@ -768,7 +789,7 @@ export async function blockVersions(key) {
       decorative: v.decorative,
       focalX: v.focalX ?? null,
       focalY: v.focalY ?? null,
-      image: block.type === 'image' ? imageOf(v.mediaId, decl, media) : undefined,
+      image: block.type === 'image' ? imageOf(v.mediaId, own, media) : undefined,
     })),
   };
 }
@@ -955,6 +976,10 @@ function problemsFor(row, f, usable) {
   }
   if (type === 'image') {
     const dflt = REGISTRY_BY_KEY.get(row.key)?.default;
+    // A picture place marked required with no illustration of its own can't be
+    // published empty (DECISIONS §163: the editor's Remove picture is offered only
+    // where no picture is allowed; this is the server's side of that rule).
+    if (row.required && !f.mediaId && !dflt?.src) out.push({ code: 'required_empty', message: 'This place needs a picture. Upload or choose one.' });
     const shown = Boolean(f.mediaId) || (Boolean(dflt?.src) && !(dflt.alt ?? '').trim());
     if (shown && !f.decorative && !(f.altText ?? '').trim()) {
       out.push({ code: 'missing_alt', message: 'Describe this image for people who can’t see it, or tick “This image is decorative”.' });

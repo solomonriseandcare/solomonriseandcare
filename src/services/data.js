@@ -83,7 +83,18 @@ import { createMetric, updateMetricSettings, saveMetricText } from './metrics.js
 import { staffEdit, withdrawEntry, rejectEntry } from './reports.js';
 import { createConsent, withdrawConsent, linkMedia, unlinkMedia } from './consent.js';
 import { createStory, saveStoryText } from './stories.js';
-import { updateLibraryItem, deleteLibraryItem, createDocument, updateDocument, deleteDocument, publishDocument, unpublishDocument, STORED_AS_BOARD_FILE_SQL } from './media.js';
+import {
+  updateLibraryItem,
+  deleteLibraryItem,
+  createDocument,
+  updateDocument,
+  deleteDocument,
+  publishDocument,
+  unpublishDocument,
+  STORED_AS_BOARD_FILE_SQL,
+  isBoardFile,
+  mediaUses,
+} from './media.js';
 import { addItem, removeItem, restoreItem, saveBlock } from './approvals-website.js';
 import { addNote, logCallOrMeeting, editNote, setInquirySpam, clearInquiryLookups, auditableChange, auditableRow } from './crm.js';
 import { deleteContact, deletePreview as contactDeletePreview } from './crm-contacts.js';
@@ -854,9 +865,47 @@ function applyFilters(qb, t, query) {
   return filters;
 }
 
+// ---------------------------------------------------------------------------------
+// Picture previews (DECISIONS §163, Julian: "you can't preview the photos, just see the
+// file name"). Photos and files shows each picture as a small thumbnail that opens full
+// size, and every column that points at a photo (a project's cover, a consent link, a
+// website picture…) shows it beside the link. The pictures come from GET /media/:id,
+// which keeps its own rules (§11.4): staff-only files stay behind the admin's session
+// and are never cached, board files need board.view, help pictures team.manage. Nothing
+// here widens who sees what: Data is admins only (data.manage), and an image this
+// person may not see is simply a 404 in place of the thumbnail. PDFs get a link, not
+// a picture.
+
+/** How one media row is previewed: its addresses, whether it is a picture, and Removed. */
+function mediaPreview(m) {
+  if (!m?.id) return null;
+  return {
+    src: `/media/${m.id}?size=thumb`,
+    full: `/media/${m.id}?size=full`,
+    image: typeof m.mime_type === 'string' && m.mime_type.startsWith('image/'),
+    removed: Boolean(m.deleted_at),
+  };
+}
+
+/** Previews for every photo the given columns of these rows point at, by media id. */
+async function mediaPreviews(columns, rows) {
+  const cols = columns.filter((c) => c?.type === 'ref' && c.ref === 'media');
+  const ids = [...new Set(rows.flatMap((r) => cols.map((c) => r?.[c.name])).filter((v) => typeof v === 'string' && v))];
+  if (!ids.length) return new Map();
+  const found = await db('media').whereIn('id', ids).select('id', 'mime_type', 'deleted_at');
+  return new Map(found.map((m) => [m.id, mediaPreview(m)]));
+}
+
+/** A displayed cell or field, with the preview of the photo it points at, if any. */
+function withPreview(c, v, shownValue, previews) {
+  if (c?.type !== 'ref' || c.ref !== 'media' || !v) return shownValue;
+  const preview = previews.get(String(v));
+  return preview ? { ...shownValue, preview } : shownValue;
+}
+
 /**
  * One page of rows, newest first unless a column is chosen.
- * @returns {Promise<{rows: Array<{key, href, title, cells}>, columns, total, page, pageCount, q, sort, dir, filters}>}
+ * @returns {Promise<{rows: Array<{key, href, title, cells, preview}>, columns, total, page, pageCount, q, sort, dir, filters}>}
  */
 export async function listRows(name, query = {}) {
   const t = tableFor(name, 'list');
@@ -888,6 +937,10 @@ export async function listRows(name, query = {}) {
     .offset((page - 1) * PAGE_SIZE);
   const columns = listColumns(t);
   const labels = await refLabels(t, rows, time, columns);
+  // A link table whose rows are named by a photo (media_consents, application_files…)
+  // shows that photo in the row's name cell.
+  const titleMedia = t.name === 'media' ? null : t.title.map((n) => t.columnsByName.get(n)).find((c) => c?.type === 'ref' && c.ref === 'media');
+  const previews = await mediaPreviews(titleMedia ? [...columns, titleMedia] : columns, rows);
   return {
     table: t,
     columns,
@@ -895,8 +948,9 @@ export async function listRows(name, query = {}) {
       key: keyString(t, r),
       href: rowHref(t, r),
       title: rowTitle(t, r, labels, time),
-      cells: columns.map((c) => display(c, r[c.name], labels, time, { short: true })),
+      cells: columns.map((c) => withPreview(c, r[c.name], display(c, r[c.name], labels, time, { short: true }), previews)),
       values: jsonValues(t, r),
+      preview: t.name === 'media' ? mediaPreview(r) : titleMedia && r[titleMedia.name] ? (previews.get(String(r[titleMedia.name])) ?? null) : null,
     })),
     total,
     page,
@@ -971,6 +1025,7 @@ export async function getRow(name, keyParam) {
   if (!row) throw notFound(t);
   const time = await timeContext();
   const labels = await refLabels(t, [row], time);
+  const previews = await mediaPreviews(shown(t), [row]);
   const out = {
     table: t,
     key: keyString(t, row),
@@ -978,7 +1033,8 @@ export async function getRow(name, keyParam) {
     title: rowTitle(t, row, labels, time),
     row,
     values: jsonValues(t, row),
-    fields: shown(t).map((c) => ({ name: c.name, label: c.label, help: c.help ?? null, ...display(c, row[c.name], labels, time) })),
+    fields: shown(t).map((c) => ({ name: c.name, label: c.label, help: c.help ?? null, ...withPreview(c, row[c.name], display(c, row[c.name], labels, time), previews) })),
+    preview: t.name === 'media' ? mediaPreview(row) : null,
     version: null,
     usedBy: await usedBy(t, row),
   };
@@ -986,12 +1042,14 @@ export async function getRow(name, keyParam) {
     const vt = TABLES_BY_NAME.get(t.versions);
     const v = await workingVersion(t, row);
     const vlabels = v ? await refLabels(vt, [v], time) : new Map();
+    const vcols = versionColumns(t, row);
+    const vpreviews = v ? await mediaPreviews(vcols, [v]) : new Map();
     out.version = {
       table: vt,
       row: v,
       href: v ? rowHref(vt, v) : null,
       pending: hasPendingDraft(row),
-      fields: versionColumns(t, row).map((c) => ({ name: c.name, label: c.label, ...display(c, v?.[c.name], vlabels, time) })),
+      fields: vcols.map((c) => ({ name: c.name, label: c.label, ...withPreview(c, v?.[c.name], display(c, v?.[c.name], vlabels, time), vpreviews) })),
       values: v ? jsonValues(vt, v) : null,
       listHref: `/admin/data/${vt.name}?${vt.versionOf.column}=${encodeURIComponent(keyString(t, row))}`,
     };
@@ -1141,7 +1199,9 @@ async function usedBy(t, row) {
 //   delete(ctx)                      → { soft, message }
 //   previewDelete(ctx)               optional, for the confirmation page: { blockers }
 //                                      of a delete for good, or { refusal } when this
-//                                      row is never deleted (else a hook shows none)
+//                                      row is never deleted (else a hook shows none).
+//                                      A blocker is findBlockers' shape, or { text,
+//                                      href } for one place named in words (media)
 
 // The object without its empty values, so a service applies its own defaults.
 const nullsOut = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
@@ -1353,6 +1413,35 @@ function boardDeleteHook(filesOf) {
 /** The files of a milestone's progress report (a milestone has at most one, §5.2). */
 const milestoneFiles = (trx, milestoneIds) =>
   trx('progress_report_files as pf').join('progress_reports as pr', 'pr.id', 'pf.progress_report_id').whereIn('pr.milestone_id', milestoneIds).pluck('pf.media_id');
+
+// Photos and files on the Data screen (DECISIONS §163): why one can't be deleted, said
+// on the confirmation page before anything is pressed. The delete hook gives the same
+// answers if the page was stale.
+const MEDIA_ALREADY_REMOVED = 'This file was already removed. It stays listed here, marked Removed, for the record.';
+const MEDIA_BOARD_FILE =
+  'This file belongs to a University board application or progress report and is kept with it. Deleting that application or report (University board, or Applications here) removes its files too.';
+
+/**
+ * The delete preview for one media row: { refusal } when it is already removed or a
+ * board file, else { blockers } with one entry per place that still shows it
+ * (services/media.js mediaUses: website places, project covers, map pins, business
+ * pages, Reports & documents, partner logos, board records, help messages), each a link
+ * to where the picture is changed and marked live or unpublished, so a picture held only
+ * by a Website editor draft says so. No blockers: the page offers Delete.
+ * @param {object} row the media row (fetchRow)
+ */
+async function mediaDeleteState(row) {
+  if (row.deleted_at) return { refusal: MEDIA_ALREADY_REMOVED };
+  if (await isBoardFile(db, row.id)) return { refusal: MEDIA_BOARD_FILE };
+  if (row.kind === 'help_picture') return { blockers: [] };
+  const uses = await mediaUses(db, row.id);
+  return {
+    blockers: uses.map((u) => ({
+      text: `${u.label}${u.live ? ' (on the website now)' : u.draft ? ' (an unpublished change)' : ''}`,
+      href: u.href ?? null,
+    })),
+  };
+}
 
 // The hooks, by table name. A table with no entry is written directly (genericUpdate,
 // the plain insert in createRow, the plain delete in deleteRow).
@@ -1731,6 +1820,12 @@ const HOOKS = {
 
   // Library files: only the descriptive columns change here (updateLibraryItem); the
   // file itself is replaced where it is used. Delete is the library's soft delete.
+  // DECISIONS §163 (Julian, "deleting pictures doesn't work"): the confirmation page now
+  // says before anything is pressed why a file can't go (mediaDeleteState: already
+  // removed, a University board file, or each place that still shows it, with a link),
+  // instead of offering Delete and refusing afterwards; and a field app help picture,
+  // which the library's delete never finds (it answered "Page not found"), is removed
+  // here directly, as deleting its help message already does.
   media: {
     update: {
       columns: ['alt_text', 'caption', 'credit', 'focal_x', 'focal_y', 'people_in_photo'],
@@ -1740,8 +1835,21 @@ const HOOKS = {
         await updateLibraryItem(ctx.key.id, input, { req: ctx.req, user: ctx.user });
       },
     },
+    previewDelete: (ctx) => mediaDeleteState(ctx.before),
     async delete(ctx) {
-      if (ctx.before.deleted_at) throw new HttpError(409, 'already_done', 'This file was already removed.');
+      if (ctx.before.deleted_at) throw new HttpError(409, 'already_done', MEDIA_ALREADY_REMOVED);
+      if (await isBoardFile(db, ctx.key.id)) throw new HttpError(409, 'board_file', MEDIA_BOARD_FILE);
+      if (ctx.before.kind === 'help_picture') {
+        // Not a library file (services/media.js LIBRARY_FILE), so deleteLibraryItem would
+        // answer 404. Nothing on the website can show one; the help message keeps its
+        // words and Team → Field app help simply shows no picture.
+        await db.transaction(async (trx) => {
+          const n = await trx('media').where({ id: ctx.key.id, kind: 'help_picture' }).whereNull('deleted_at').update({ deleted_at: trx.fn.now(), updated_at: trx.fn.now() });
+          if (!n) throw new HttpError(409, 'already_done', MEDIA_ALREADY_REMOVED);
+          await audit(ctx.req, { action: 'media.delete', entityType: 'media', entityId: ctx.key.id, before: { kind: ctx.before.kind, mimeType: ctx.before.mime_type } }, trx);
+        });
+        return { soft: true, message: 'Picture removed. Field app help no longer shows it; the file is kept for the record.' };
+      }
       await deleteLibraryItem(ctx.key.id, { req: ctx.req, user: ctx.user });
       return { soft: true, message: 'Removed from the library and the website. The file is kept for the record.' };
     },

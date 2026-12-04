@@ -1,0 +1,22 @@
+<%#
+  Admin → Data: one photo's preview (DECISIONS §163, Julian: "you can't preview the
+  photos, just see the file name"). A small picture that is also the link to see it
+  full size, in a new tab; a PDF gets a plain link instead (it downloads). A removed
+  file is still shown, marked Removed, because it is kept for the record.
+  Locals: preview { src, full, image, removed } (services/data.js mediaPreview), name
+  (what the link is called for screen readers, e.g. the row's title), size ('small' in
+  a table cell beside a link, 'list' in Photos and files, 'large' on the row's page).
+  The <img> comes from GET /media/:id (routes/media.js), whose own rules decide who
+  sees it: staff-only files are served only to the signed-in admin, never cached.
+  alt="" because the link's words name the picture; loading="lazy" keeps a page of
+  50 rows from fetching every picture at once.
+%><%
+  const px = size === 'large' ? 320 : size === 'list' ? 72 : 40;
+%><span class="data-thumb data-thumb--<%= size %>" data-media-preview>
+<% if (preview.image) { %>
+  <a class="data-thumb__link" href="<%= preview.full %>" target="_blank" rel="noopener"><img class="data-thumb__img" src="<%= preview.src %>" alt="" width="<%= px %>" height="<%= size === 'large' ? 240 : px %>" loading="lazy" decoding="async"><span class="visually-hidden">See <%= name %> full size (opens in a new tab)</span></a>
+<% } else { %>
+  <a class="data-thumb__file" href="<%= preview.full %>">PDF<span class="visually-hidden">: download <%= name %></span></a>
+<% } %>
+<% if (preview.removed) { %><span class="badge badge--off data-thumb__removed">Removed</span><% } %>
+</span>

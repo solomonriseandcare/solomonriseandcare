@@ -9,7 +9,9 @@
   canDelete, deleteReason.
   Rendered by GET /admin/data/:table/:key (routes/admin/data-tables.js, services/data.js
   getRow). Long text with line breaks is shown in <pre> so its lines stay as typed;
-  every value is escaped.
+  every value is escaped. A photo or file (Photos and files) is shown first, large, with
+  a link to see it full size; a field pointing at a photo shows it beside its link
+  (_thumb.ejs, DECISIONS §163).
 %><%
   const t = table;
   const base = `/admin/data/${t.name}/${encodeURIComponent(row.key)}`;
@@ -34,13 +36,22 @@
 <% if (!canEdit) { %><p class="field__help">Changing: <%= editReason %></p><% } %>
 <% if (!canDelete) { %><p class="field__help">Deleting: <%= deleteReason %></p><% } %>
 
+<%# The picture itself, for a row of Photos and files (row.preview). -%>
+<% if (row.preview) { %>
+<section class="admin-section" aria-labelledby="data-preview-title">
+  <h2 id="data-preview-title"><%= row.preview.image ? 'Picture' : 'File' %></h2>
+  <%- include('_thumb', { preview: row.preview, name: row.title, size: 'large' }) %>
+  <% if (row.preview.image) { %><p><a href="<%= row.preview.full %>" target="_blank" rel="noopener">See it full size<span class="visually-hidden"> (opens in a new tab)</span></a></p><% } %>
+</section>
+<% } %>
+
 <%# Every readable column, in the order tables.js lists them. -%>
 <section class="admin-section" aria-labelledby="data-row-title">
   <h2 id="data-row-title">Details</h2>
   <dl class="details-list">
     <% for (const f of row.fields) { %>
     <dt><%= f.label %></dt>
-    <dd><% if (f.empty) { %><span class="field__help">Empty</span><% } else if (f.href) { %><a href="<%= f.href %>"><%= f.text %></a><% } else if (f.pre) { %><pre><%= f.text %></pre><% } else { %><%= f.text %><% } %></dd>
+    <dd><% if (f.preview) { %><%- include('_thumb', { preview: f.preview, name: f.text, size: 'small' }) %> <% } %><% if (f.empty) { %><span class="field__help">Empty</span><% } else if (f.href) { %><a href="<%= f.href %>"><%= f.text %></a><% } else if (f.pre) { %><pre><%= f.text %></pre><% } else { %><%= f.text %><% } %></dd>
     <% } %>
   </dl>
 </section>
@@ -56,7 +67,7 @@
   <dl class="details-list">
     <% for (const f of row.version.fields) { %>
     <dt><%= f.label %></dt>
-    <dd><% if (f.empty) { %><span class="field__help">Empty</span><% } else if (f.href) { %><a href="<%= f.href %>"><%= f.text %></a><% } else if (f.pre) { %><pre><%= f.text %></pre><% } else { %><%= f.text %><% } %></dd>
+    <dd><% if (f.preview) { %><%- include('_thumb', { preview: f.preview, name: f.text, size: 'small' }) %> <% } %><% if (f.empty) { %><span class="field__help">Empty</span><% } else if (f.href) { %><a href="<%= f.href %>"><%= f.text %></a><% } else if (f.pre) { %><pre><%= f.text %></pre><% } else { %><%= f.text %><% } %></dd>
     <% } %>
   </dl>
   <p><a href="<%= row.version.href %>">Open this version</a> · <a href="<%= row.version.listHref %>">Every saved version</a></p>

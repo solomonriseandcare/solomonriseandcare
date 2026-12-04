@@ -445,7 +445,16 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
         if (v.type === 'image') {
           if (el.classList.contains('cms-empty-image')) {
             previewInEmptySlot(el, v, kids);
+          } else if (el.tagName === 'IMG' && !v.imageSrc) {
+            // The picture was taken out (editor.js Remove picture, DECISIONS §163): the
+            // <img> stays, so the part keeps its place, outline and click, but shows
+            // nothing until the page reloads with no picture (cms-image-removed below).
+            el.removeAttribute('srcset');
+            el.removeAttribute('src');
+            el.alt = '';
+            el.classList.add('cms-image-removed');
           } else if (el.tagName === 'IMG' && v.imageSrc) {
+            el.classList.remove('cms-image-removed');
             // srcset would keep showing the old picture at some widths.
             el.removeAttribute('srcset');
             if (el.getAttribute('src') !== v.imageSrc && !el.src.endsWith(v.imageSrc)) el.src = v.imageSrc;

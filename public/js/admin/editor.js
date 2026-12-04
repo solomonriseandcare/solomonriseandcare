@@ -10,7 +10,8 @@
 //                  "Everything on this page", a whole section
 //   BlockEditor    the controls for one text or picture: text with a counter,
 //                  formatted text (Bold, Italic, List, Link), a picture (Upload a
-//                  picture, choose one already uploaded, its description, its framing)
+//                  picture, choose one already uploaded, its description, its framing,
+//                  Remove picture and Undo this unpublished change, DECISIONS §163)
 //   ListEditor     a list (partners, board members…): add, remove, Move up / Move down
 //                  or drag, and each item's fields
 //   publishFlow    the summary before publishing ("3 changes on About")
@@ -786,6 +787,7 @@ class BlockEditor {
     if (b.isPlaceholder) notes.push(h('p', { class: 'field__help', text: 'Until SRCA writes its own words here, visitors see a neutral sentence such as “Details will be published here soon.”' }));
     fill(this.metaEl, badges.length ? h('p', { class: 'editor-badges' }, badges) : '', ...notes);
     if (this.discardBtn) this.discardBtn.hidden = !b.hasDraft;
+    if (this.imageUndoEl) this.imageUndoEl.hidden = !b.hasDraft;
   }
 
   // Per-field Publish is gone (DECISIONS "Website editor"): Publish is in the toolbar
@@ -1241,7 +1243,8 @@ class BlockEditor {
   // the chosen photo may no longer be shown publicly (no consent: media `usable`
   // false, from v_media_public_usable), "Change the picture" (Upload, the six newest
   // usable pictures, See all pictures, and "Use the original illustration" for a block
-  // with a registry default), the description for screen readers and "This picture is
+  // with a registry default, else "Remove picture"; then "Undo this unpublished change"
+  // while there is one, DECISIONS §163), the description for screen readers and "This picture is
   // decorative". The description is what §8.7 checks at Publish: a picture with
   // neither a description nor the decorative tick is a problem that blocks publishing,
   // and the "need" line says so here first. Saved fields: mediaId, altText,
@@ -1258,7 +1261,10 @@ class BlockEditor {
     // (a logo) keeps a plain thumbnail.
     const shapes = shapesForKey(this.block.key);
     const framing = img.src && shapes ? this.framingControls(img, shapes) : null;
-    const caption = img.isIllustration ? 'The original illustration' : img.src ? 'The picture on the page now' : 'Nothing is shown here yet';
+    // A list item's starting portrait (a founder's) is "the original picture"; a fixed
+    // place's registry drawing is "the original illustration" (DECISIONS §163).
+    const original = this.block.defaultImage?.committed ? 'the original picture' : 'the original illustration';
+    const caption = img.isIllustration ? (img.isCommitted ? 'The original picture' : 'The original illustration') : img.src ? 'The picture on the page now' : 'Nothing is shown here yet';
     const figure = framing
       ? h('p', { class: 'field__help editor-image__now', text: caption })
       : h(
@@ -1319,6 +1325,12 @@ class BlockEditor {
       if (!(await this.flush())) return;
       showNewPicture('Picture changed');
     };
+    // Where "no picture" is not a choice, the panel says how to take one out instead.
+    const removeNote = v.mediaId && this.block.defaultImage
+      ? h('p', { class: 'field__help', text: `This place always shows a picture. To take yours out, use ${original}.` })
+      : v.mediaId && this.block.required
+        ? h('p', { class: 'field__help', text: 'This place needs a picture, so it can’t be left empty. Upload or choose another to replace this one.' })
+        : null;
     let tools = null;
     if (!this.readOnly) {
       // Upload a picture: the file is shrunk, stripped of camera data (GPS included)
@@ -1389,20 +1401,40 @@ class BlockEditor {
             text: 'See all pictures',
             onclick: async () => choose(await openMediaPicker({ title: `Choose a picture: ${this.block.label}`, selectedId: v.mediaId ?? null })),
           }),
-          // Back to the registry's own illustration: mediaId null (the page then draws
-          // the default from code) with its description and the usual framing.
+          // Back to the place's own picture: mediaId null (the page then draws the
+          // registry's illustration, or a list item's starting picture, cms.js R57) with
+          // its description and the usual framing.
           this.block.defaultImage && v.mediaId
             ? h('button', {
                 type: 'button',
                 class: 'button button--link',
-                text: 'Use the original illustration',
+                text: `Use ${original}`,
                 onclick: async () => {
                   this.pending = { ...(this.pending ?? {}), mediaId: null, altText: this.block.defaultImage.alt || null, focalX: null, focalY: null };
-                  if (await this.flush()) showNewPicture('Back to the original illustration');
+                  if (await this.flush()) showNewPicture(`Back to ${original}`);
+                },
+              })
+            : null,
+          // Remove picture (DECISIONS §163, Julian: "you can't take out a picture once
+          // you put one in"): mediaId null in the draft, with its description and
+          // framing, so Publish shows no picture here. Only where "no picture" is a
+          // real choice: a place with its own illustration goes back to it (the button
+          // above), and a place that needs a picture says so instead (removeNote).
+          v.mediaId && !this.block.defaultImage && !this.block.required
+            ? h('button', {
+                type: 'button',
+                class: 'button button--link',
+                'data-image-remove': '',
+                text: 'Remove picture',
+                onclick: async () => {
+                  this.pending = { ...(this.pending ?? {}), mediaId: null, altText: null, decorative: false, focalX: null, focalY: null };
+                  if (await this.flush()) showNewPicture('Picture removed');
                 },
               })
             : null,
         ),
+        removeNote,
+        this.imageUndoRow(),
       );
     }
     return h(
@@ -1419,6 +1451,25 @@ class BlockEditor {
       need,
       h('div', { class: 'check' }, deco, h('label', { for: deco.id, text: 'This picture is decorative' }), h('span', { class: 'field__help', text: 'Screen readers skip it. Tick this only when the picture adds nothing to the words around it.' })),
     );
+  }
+
+  /**
+   * "Undo this unpublished change" beside the picture (DECISIONS §163, Julian: "that
+   * picture is stuck there until I publish the change"): the same discard as "Undo my
+   * changes" under More (this.discard: a confirmation, then POST …/blocks/:key/discard),
+   * shown where the picture is changed, so a picture put in by mistake can go back to
+   * what the website shows now (another picture, or none) without publishing anything.
+   * Visible only while this part has an unpublished change; refreshMeta keeps it in step
+   * after a framing or description save.
+   */
+  imageUndoRow() {
+    this.imageUndoEl = h(
+      'div',
+      { class: 'editor-image__undo', hidden: !this.block.hasDraft },
+      h('button', { type: 'button', class: 'button button--small', 'data-image-undo': '', text: 'Undo this unpublished change', onclick: () => this.discard() }),
+      h('p', { class: 'field__help', text: 'Puts back what the website shows now: the published picture, or no picture if it has none.' }),
+    );
+    return this.imageUndoEl;
   }
 
   /**
