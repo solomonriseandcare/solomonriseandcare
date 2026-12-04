@@ -772,6 +772,22 @@ describe('field app 2.2.4: To do\'s week, the whole schedule and extra entries (
     assert.deepEqual(entryProblems({ visitDate: TODAY, today: TODAY, indicators: boxes, values: {}, note: '' }).problems.map((p) => p.key), ['form.empty'], 'still something');
   });
 
+  test('a Fix is an extra entry when its entry covers no check-in, as the download says (release check of 7fc9dc3)', () => {
+    // The download says: none, or one (the server may have linked it by itself).
+    assert.equal(todo.isExtraFix({ id: 'a', checkinIds: [] }, []), true);
+    assert.equal(todo.isExtraFix({ id: 'a', checkinIds: [12] }, [{ id: 'a', payload: { noAutoLink: true, checkinIds: [] } }]), false);
+    // A 2.2.4 Add entry post sent without noAutoLink: the download decides, not the payload.
+    assert.equal(todo.isExtraFix({ id: 'b', checkinIds: [] }, [{ id: 'b', payload: { checkinIds: [] } }]), true);
+    // An older server says nothing: the phone's own × decides, as before.
+    assert.equal(todo.isExtraFix({ id: 'c', checkinIds: null }, [{ id: 'c', payload: { noAutoLink: true, checkinIds: [] } }]), true);
+    assert.equal(todo.isExtraFix({ id: 'c', checkinIds: null }, [{ id: 'c', payload: { checkinIds: [] } }]), false);
+    assert.equal(todo.isExtraFix({ id: 'd' }, []), false);
+    // entries.js keeps what the download says for the Fix to read.
+    const merged = mergeEntries({ server: [{ id: 'e', projectId: 1, entryType: 'visit', visitDate: TODAY, status: 'needs_changes', mine: true, checkinIds: ['7'] }, { id: 'f', projectId: 1, entryType: 'visit', visitDate: TODAY, status: 'approved', mine: false }], user: { id: 1 } });
+    assert.deepEqual(merged.find((e) => e.id === 'e').checkinIds, [7]);
+    assert.equal(merged.find((e) => e.id === 'f').checkinIds, null);
+  });
+
   test('a post without a link (2.2.3, or a 2.2.4 extra entry) covers only a check-in whose required numbers it gives', () => {
     const queued = (metrics) => ({ projectId: 5, createdAt: 'a', state: 'saved', payload: { form: 'entry', entryType: 'visit', visitDate: TODAY, checkinIds: [], metrics } });
     assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [queued({ 2: 4 })] }).size, 0, 'the required number 1 is missing');

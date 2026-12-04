@@ -1547,6 +1547,12 @@ export async function getBootstrap(user, query = {}) {
             .orderByRaw('coalesce(taken_at, created_at), id')
             .select('id', 'report_id', 'review_status')
         : [];
+      // The check-ins each of the worker's own entries covers (DECISIONS §162 follow-up):
+      // a Fix of an entry that covers none is an extra entry with nothing required, as the
+      // server judges it (createRevision), so the phone must know, also for an entry the
+      // server linked by itself or one no longer in the phone's history.
+      const ownIds = entryRows.rows.filter((r) => r.submitted_by === user.id).map((r) => r.id);
+      const links = ownIds.length ? await trx('field_report_checkins').whereIn('report_id', ownIds).orderBy(['report_id', 'checkin_id']).select('report_id', 'checkin_id') : [];
       const progress = await progressFor(projects.rows.map((p) => p.id), { trx });
       const myReports = await trx('field_reports')
         .where({ submitted_by: user.id })
@@ -1557,7 +1563,7 @@ export async function getBootstrap(user, query = {}) {
         .select('id', 'status', 'review_comment', 'version');
       return {
         catalog, showExamples, today, profile, prefs, retired, projects: projects.rows, progress, checkins: checkins.rows,
-        indicators: indicators.rows, gallery: gallery.rows, entryRows: entryRows.rows, values, photos, myReports,
+        indicators: indicators.rows, gallery: gallery.rows, entryRows: entryRows.rows, values, photos, links, myReports,
       };
     },
     { isolationLevel: 'repeatable read', readOnly: true },
@@ -1652,6 +1658,11 @@ export async function getBootstrap(user, query = {}) {
       approvedByReport.get(ph.report_id).push(ph.id);
     }
   }
+  const linksByReport = new Map();
+  for (const l of data.links) {
+    if (!linksByReport.has(l.report_id)) linksByReport.set(l.report_id, []);
+    linksByReport.get(l.report_id).push(Number(l.checkin_id));
+  }
   const entries = kept.map((r) => {
     const mine = r.submitted_by === user.id;
     // Numbers are listed in the project's indicator order; others go last by id.
@@ -1681,6 +1692,9 @@ export async function getBootstrap(user, query = {}) {
       photoIds: photosByReport.get(r.id) ?? [],
       // Own entries: the photos staff already approved, which a Fix keeps (FP-4).
       ...(mine ? { approvedPhotoIds: approvedByReport.get(r.id) ?? [] } : {}),
+      // Own entries: the check-ins it covers (field app 2.2.4 follow-up, §162). Empty: an
+      // extra entry, whose Fix has nothing required.
+      ...(mine ? { checkinIds: linksByReport.get(r.id) ?? [] } : {}),
     };
   });
 
