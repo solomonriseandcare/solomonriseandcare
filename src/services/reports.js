@@ -1346,6 +1346,11 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
       }
     }
 
+    // A story entry's minus number may not take the project below 0 either (DECISIONS §161).
+    const values = await entryValues(trx, id, r.visit_date);
+    if (values.some((v) => v.value < 0)) {
+      await assertNotBelowZero(trx, { projectId: r.project_id, reportId: id, after: values, field: false, advice: 'Send it back, or correct its number, before confirming.' });
+    }
     await trx('field_reports').where({ id }).update({ status: 'approved', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: null });
     const { photoChanges, fallback } = await applyPhotoReview(trx, r, p, { user, req: opts.req });
     const project = await trx('projects').where({ id: r.project_id }).first('id', 'name', 'is_example');
