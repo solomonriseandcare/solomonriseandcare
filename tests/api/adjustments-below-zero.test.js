@@ -150,7 +150,7 @@ describe('MAJOR 1: no admin path takes a project below 0', () => {
     await assert.rejects(withdraw(base), {
       status: 422,
       code: 'below_zero',
-      message: `That would take ${p.name}’s ${m.label} below 0 (4 → −6 people). Withdraw or correct the removals and take-offs that rely on it first.`,
+      message: `That would take ${m.label} for ${p.name} below 0 (4 → −6 people). Withdraw or correct the removals and take-offs that rely on it first.`,
     });
     assert.equal(await statusOf(base), 'approved');
 
@@ -193,7 +193,7 @@ describe('MAJOR 1: no admin path takes a project below 0', () => {
     await assert.rejects(reports.approveEntry(big, { expectedVersion: 1 }, { user: admin.user }), {
       status: 422,
       code: 'below_zero',
-      message: `That would take ${p.name}’s ${m.label} below 0 (5 → −1 people). Send it back, or correct its number, before approving.`,
+      message: `That would take ${m.label} for ${p.name} below 0 (5 → −1 people). Send it back, or correct its number, before approving.`,
     });
     assert.equal(await statusOf(big), 'pending_review');
 

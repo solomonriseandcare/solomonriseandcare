@@ -7,6 +7,9 @@
 //     project's total, and a change to such an entry can't take a shown figure below 0;
 //   - a refused correction to an approved adjustment quotes the total as it stands
 //     ("it has 1"), not the total without the adjustment ("it has −4");
+//   - wording: "<indicator> for <project>" (no possessive), the preview says when a
+//     figure is not on the website, "Keep the phone's version" says when it leaves a
+//     project below 0, and a refusal caused by a new date shows under the date;
 //   - only the CHECK rules a person can meet (§160/§161's sign rules) are 422s at warn
 //     level; any other CHECK violation (23514) is our own bug: a 500 logged at error.
 //
@@ -27,6 +30,7 @@ const metrics = await import('../../src/services/metrics.js');
 const adjustments = await import('../../src/services/adjustments.js');
 const reports = await import('../../src/services/reports.js');
 const { errorHandler, EXPECTED_CHECKS } = await import('../../src/middleware/errors.js');
+const { currentSnapshot } = await import('../../src/services/sync.js');
 
 let admin;
 let admin2;
@@ -251,5 +255,133 @@ describe('CHECK violations (23514)', () => {
       .send({ value: '-1' });
     assert.equal(res.status, 422);
     assert.match(res.text, /Numbers cannot be below 0 for this indicator\./);
+  });
+});
+
+describe('wording', () => {
+  test('the below-0 refusal names the indicator for the project, never a possessive', async () => {
+    const m = await indicator({ allowsRemovals: true });
+    const p = await makeProject();
+    await db('projects').where({ id: p.id }).update({ name: `Wash stations at family homes ${tick()}` });
+    const name = (await db('projects').where({ id: p.id }).first('name')).name;
+    await entry(p.id, m.id, 5);
+    const removal = await entry(p.id, m.id, -6, { status: 'pending_review' });
+    await assert.rejects(reports.approveEntry(removal, { expectedVersion: 1 }, { user: admin2.user }), (err) => {
+      assert.equal(err.message, `That would take ${m.label} for ${name} below 0 (5 → −1 people). Send it back, or correct its number, before approving.`);
+      assert.doesNotMatch(err.message, /’s/);
+      return true;
+    });
+  });
+
+  test('the preview says when the figure is not on the website, or not on the project’s page', async () => {
+    const m = await indicator();
+    const p = await makeProject();
+    await entry(p.id, m.id, 9);
+    const q = (extra = {}) => new URLSearchParams({ projectId: String(p.id), direction: 'add', amount: '1', appliesTo: '2026-11-15', ...extra });
+    let pv = (await page(admin, `/admin/projects/indicators/${m.id}/adjust/preview?${q()}`).expect(200)).body;
+    assert.equal(pv.note, null);
+
+    await db('project_indicators').insert({ project_id: p.id, metric_definition_id: m.id, sort_order: 1, on_website: false });
+    pv = (await page(admin, `/admin/projects/indicators/${m.id}/adjust/preview?${q()}`).expect(200)).body;
+    assert.equal(pv.note, `${p.name}’s page does not show ${m.label} (On website is off for it on the project page); SRCA’s total still counts it.`);
+
+    await db('metric_definitions').where({ id: m.id }).update({ is_public: false });
+    pv = (await page(admin, `/admin/projects/indicators/${m.id}/adjust/preview?${q()}`).expect(200)).body;
+    assert.equal(pv.note, `${m.label} is not on the website, so these figures show only in the admin site until it is.`);
+    assert.equal(pv.error, null);
+  });
+
+  test('“Keep the phone’s version” says when it leaves the project below 0', async () => {
+    const m = await indicator({ allowsRemovals: true });
+    const p = await makeProject();
+    const base = await entry(p.id, m.id, 6);
+    await entry(p.id, m.id, -4);
+    const conflict = async (value) => {
+      const version = (await db('field_reports').where({ id: base }).first('version')).version;
+      const snapshot = { ...(await currentSnapshot(db, base)), metrics: { [m.id]: value } };
+      const [rev] = await db('field_report_revisions')
+        .insert({ report_id: base, version: version + 1, source: 'device', base_version: version, snapshot, is_conflict: true, created_by: fieldUser.id })
+        .returning('id');
+      return rev.id;
+    };
+    const rev = await conflict(2);
+    const res = await request
+      .post(`/admin/entries/${base}/conflicts/${rev}`)
+      .set('Cookie', admin.cookie)
+      .set('X-CSRF-Token', admin.csrf)
+      .type('form')
+      .send({ keep: 'phone' })
+      .expect(303);
+    const shown = await page(admin, res.headers.location).expect(200);
+    const flash = /class="toast__text">([^<]*)</.exec(shown.text)?.[1] ?? '';
+    assert.match(flash, /^The phone’s version is now the entry\./);
+    assert.ok(
+      flash.endsWith(`While it waits for review, ${m.label} for ${p.name} is below 0 (−4 people) and counts as 0, on the website too, until it is approved again or the removals are corrected.`),
+      flash,
+    );
+  });
+
+  test('“Keep the phone’s version” names the total it leaves below 0, and adds nothing when the total stays at 0 or more', async () => {
+    const m = await indicator({ allowsRemovals: true });
+    const p = await makeProject();
+    const base = await entry(p.id, m.id, 6);
+    await entry(p.id, m.id, -2);
+    const snapshot = { ...(await currentSnapshot(db, base)), metrics: { [m.id]: 5 } };
+    const [rev] = await db('field_report_revisions')
+      .insert({ report_id: base, version: 2, source: 'device', base_version: 1, snapshot, is_conflict: true, created_by: fieldUser.id })
+      .returning('id');
+    // Without the 6 (now waiting) the project is at −2.
+    const out = await reports.resolveConflict(base, rev.id, 'phone', { user: admin.user });
+    assert.equal(out.kept, 'phone');
+    assert.match(out.belowZero, /is below 0 \(−2 people\)/);
+
+    const q = await makeProject();
+    const fine = await entry(q.id, m.id, 6);
+    await entry(q.id, m.id, 3);
+    const snap2 = { ...(await currentSnapshot(db, fine)), metrics: { [m.id]: 5 } };
+    const [rev2] = await db('field_report_revisions')
+      .insert({ report_id: fine, version: 2, source: 'device', base_version: 1, snapshot: snap2, is_conflict: true, created_by: fieldUser.id })
+      .returning('id');
+    assert.equal((await reports.resolveConflict(fine, rev2.id, 'phone', { user: admin.user })).belowZero, null);
+  });
+
+  test('a refusal caused only by moving the date shows under the date, one caused by the number under the number', async () => {
+    const m = await indicator({ allowsRemovals: true, period: 'month' });
+    const p = await makeProject();
+    const base = await entry(p.id, m.id, 10, { date: '2026-11-02' });
+    await entry(p.id, m.id, -6, { date: '2026-11-10' });
+    const edit = (value, visitDate) => reports.staffEdit(base, { expectedVersion: 1, visitDate, note: null, metrics: { [m.id]: value } }, { user: admin.user });
+    await assert.rejects(edit('10', '2026-10-20'), (err) => {
+      assert.equal(err.code, 'below_zero');
+      assert.deepEqual(Object.keys(err.details.fields), ['visitDate']);
+      return true;
+    });
+    await assert.rejects(edit('4', '2026-11-02'), (err) => {
+      assert.deepEqual(Object.keys(err.details.fields), [`metric-${m.id}`]);
+      return true;
+    });
+    // Through the form: the message is under the date box.
+    const res = await request
+      .post(`/admin/entries/${base}/edit`)
+      .set('Cookie', admin.cookie)
+      .set('X-CSRF-Token', admin.csrf)
+      .type('form')
+      .send({ expectedVersion: '1', visitDate: '2026-10-20', note: '', [`metric-${m.id}`]: '10' })
+      .expect(422);
+    assert.match(res.text, /id="edit-visit-date-error">That would take/);
+
+    // An adjustment whose "Applies to" date alone moves: the same.
+    const a = await indicator({ allowsRemovals: true, period: 'month' });
+    const q = await makeProject();
+    await entry(q.id, a.id, 3, { date: '2026-11-02' });
+    const add = await adjustments.createAdjustment({ metricId: a.id, projectId: q.id, direction: 'add', amount: '5', appliesTo: '2026-11-15', reason }, { user: admin.user });
+    await reports.approveEntry(add.id, {}, { user: admin2.user });
+    await entry(q.id, a.id, -7, { date: '2026-11-20' });
+    const version = (await db('field_reports').where({ id: add.id }).first('version')).version;
+    await assert.rejects(reports.staffEdit(add.id, { expectedVersion: version, visitDate: '2026-10-15', note: reason, metrics: { [a.id]: '5' } }, { user: admin.user }), (err) => {
+      assert.equal(err.code, 'below_zero');
+      assert.deepEqual(Object.keys(err.details.fields), ['visitDate']);
+      return true;
+    });
   });
 });
