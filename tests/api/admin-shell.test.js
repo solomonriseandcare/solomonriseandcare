@@ -153,6 +153,14 @@ describe('who can open the admin', () => {
     assert.match(editor.text, /<a class="admin-bar__brand" href="\/admin\/website">/);
   });
 
+  test('the admin is called RiseHQ: page title, sidebar and phone bar (Julian, 2026-12-04)', async () => {
+    const admin = await people.admin.get('/admin').expect(200);
+    assert.match(admin.text, /<title>Dashboard · RiseHQ<\/title>/);
+    assert.match(admin.text, /<span class="side-brand__name">RiseHQ<\/span>/);
+    assert.match(admin.text, /<span>RiseHQ<\/span><\/a>/);
+    assert.doesNotMatch(admin.text, /SRCA admin|SRCA <span class="side-brand__sub">Admin/);
+  });
+
   test('a Website editor gets 403 everywhere but the Website, their Settings and the guide, and the page says who can open it', async () => {
     for (const path of ['/admin/inquiries', '/admin/projects', '/admin/board/problems', '/admin/team', '/admin/activity', '/admin/data', '/admin/settings/organization']) {
       const res = await people.editor.get(path);
