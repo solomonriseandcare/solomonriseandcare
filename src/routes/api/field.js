@@ -41,7 +41,8 @@
 //                  by {name, initials}, note, aboutName? (mine only),
 //                  reviewComment? (mine and needs_changes only),
 //                  numbers [{metricId, label, unit, valueType, value}], photoIds [uuid],
-//                  approvedPhotoIds [uuid] (mine only)}],
+//                  approvedPhotoIds [uuid] (mine only),
+//                  checkinIds [id] (mine only; the check-ins it covers, 2.2.4, §162)}],
 //        olderOwnEntries}
 //   with a strong ETag; If-None-Match with the same tag → 304 and no body.
 //   The answer is a SUPERSET of what shells before 2.0.0 read: every old key keeps its

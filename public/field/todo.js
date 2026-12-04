@@ -213,6 +213,24 @@ export function linkedAsksNumbers(project, checkinIds = []) {
   return checkinsOf(project).some((c) => ids.has(String(c.id)) && (c.metricIds ?? []).length > 0);
 }
 
+/**
+ * A Fix of an extra entry, one that covers no check-in, where nothing is required, as
+ * the server judges a Fix (services/sync.js createRevision: the check-ins it ticks and
+ * the ones the entry covers). The entry's own `checkinIds` from the download decide
+ * when the server sent them (the links it made itself included); else the post this
+ * phone sent, when it said so itself (the ×, noAutoLink, and no link). Before this, only
+ * the second was read, so a 2.2.4 Add entry post (no noAutoLink since the review of PR
+ * #30) was fixed with the project's required marks it never had, and a Fix without
+ * them was refused on the phone and never sent (a11y-staff.desktop "two versions").
+ * @param {{id: string, checkinIds?: number[]|null}} entry the merged entry (entries.js)
+ * @param {Array<{id: string, payload?: object}>} history the phone's sent posts
+ */
+export function isExtraFix(entry, history = []) {
+  if (Array.isArray(entry?.checkinIds)) return entry.checkinIds.length === 0;
+  const sent = history.find((x) => String(x.id) === String(entry?.id));
+  return sent?.payload?.noAutoLink === true && !(sent.payload.checkinIds ?? []).length;
+}
+
 /** An extra entry: a new post's form for no check-in (postLinks), where nothing is required (§162). */
 export function isExtraPost(project, draft, form) {
   if (draft?.oldTicks && draft.checkinIds?.length) return false;

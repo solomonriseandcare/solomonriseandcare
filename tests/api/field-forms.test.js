@@ -1035,6 +1035,39 @@ describe('field app 2.2.4: extra entries and the whole schedule (§162)', () => 
     assert.deepEqual(await linksOf(older.id), [p.checkins[0]], 'a 2.2.3 Fix links as before');
   });
 
+  // Release check of main 7fc9dc3 (a11y-staff.desktop "two versions"): a 2.2.4 Add entry
+  // post with a note alone was fixed on the phone with the project's required marks it
+  // never had, so the Fix was refused on the phone and never sent. The phone now reads
+  // which check-ins its own entry covers from the download (entries[].checkinIds).
+  test('own entries say which check-ins they cover, so a Fix of an extra entry needs nothing; it crosses a staff edit as a conflict', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-6] });
+    const f = field(worker.cookie);
+    const extra = post(p.id, { note: 'The phone\'s first note.', appVersion: '2.2.4' });
+    await f.post('/api/field/reports', extra).expect(201);
+    const linked = post(p.id, { metrics: { [attendance]: 4 }, appVersion: '2.2.4' });
+    await f.post('/api/field/reports', linked).expect(201);
+    const other = await signedInCookie(['field']);
+    await db('project_assignments').insert({ project_id: p.id, user_id: other.id });
+    const reviewer = await signedInCookie(['admin']);
+    await db('field_reports').whereIn('id', [extra.id, linked.id]).update({ status: 'approved', reviewed_by: reviewer.id, reviewed_at: new Date() });
+
+    const entries = (await f.get('/api/field/bootstrap').expect(200)).body.entries;
+    assert.deepEqual(entries.find((e) => e.id === extra.id).checkinIds, [], 'an extra entry covers none');
+    assert.deepEqual(entries.find((e) => e.id === linked.id).checkinIds, [p.checkins[0]], 'the server linked this one itself');
+    const seen = (await field(other.cookie).get('/api/field/bootstrap').expect(200)).body.entries.find((e) => e.id === linked.id);
+    assert.ok(seen && !('checkinIds' in seen), 'another worker\'s entry does not say');
+
+    // Sent back, then changed by staff (version 2) before the phone's Fix from version 1
+    // arrives: the Fix, with nothing required on it, is kept as the second version.
+    await db('field_reports').where({ id: extra.id }).update({ status: 'needs_changes', review_comment: 'Please add the attendance.', version: 2 });
+    const res = await f
+      .post(`/api/field/reports/${extra.id}/revisions`, { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'The phone\'s fixed note.', metrics: {}, checkinIds: [], photoIds: [], appVersion: '2.2.4' })
+      .expect(201);
+    assert.equal(res.body.conflict, true);
+    assert.equal((await db('field_report_revisions').where({ report_id: extra.id, is_conflict: true }).count('* as n'))[0].n, 1);
+    assert.deepEqual(await linksOf(extra.id), []);
+  });
+
   test('the bootstrap sends the check-ins after the window in laterCheckins, and a post may fulfil one', async () => {
     const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance' }], due: [-1, 6, 13, 20, 45] });
     const f = field(worker.cookie);

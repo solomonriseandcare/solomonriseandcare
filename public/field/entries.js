@@ -87,6 +87,9 @@ export function mergeEntries({ server = [], reports = [], photos = [], history =
       reviewComment: e.status === 'needs_changes' ? (e.reviewComment ?? null) : null,
       numbers: (e.numbers ?? []).map((n) => ({ metricId: n.metricId, value: n.value, label: n.label ?? labelOf(n.metricId).label, unit: n.unit ?? labelOf(n.metricId).unit })),
       photoIds: e.photoIds ?? [],
+      // Own entries from a 2.2.4 server: the check-ins it covers (null when the server
+      // does not say), which tells a Fix whether it is an extra entry (todo.js isExtraFix).
+      checkinIds: Array.isArray(e.checkinIds) ? e.checkinIds.map(Number) : null,
       localPhotos: [],
       version: e.version ?? 1,
       receivedAt: e.receivedAt ?? null,

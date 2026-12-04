@@ -37,7 +37,7 @@ import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, requiredMark, 
 import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import { unitSuffix } from './entries.js';
-import { checkinHref, whatOf, linkedCheckin, linkedCheckins, linkFromRoute, photosAsked, postLinks, unlinkedHref, isExtraPost, linkedAsksNumbers } from './todo.js';
+import { checkinHref, whatOf, linkedCheckin, linkedCheckins, linkFromRoute, photosAsked, postLinks, unlinkedHref, isExtraPost, isExtraFix, linkedAsksNumbers } from './todo.js';
 import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords, numberParts } from './screens-projects.js';
 import {
   MAX_PHOTOS,
@@ -649,11 +649,12 @@ export async function renderForm(el, route) {
   // asked for; for a draft the 1.0 app left, those of each check-in it ticked. Those
   // (`forCheckin`) go again with the check-in's × (withoutCheckinNumbers).
   // An extra entry (field app 2.2.4, DECISIONS §162): a new post for no check-in, or a
-  // Fix of one this phone sent for none. Nothing on it is required (every box optional;
-  // it still needs a number, a note or a photo); the server agrees (services/sync.js
-  // assertIndicatorsMet). A Fix of any other entry keeps the project's required marks:
-  // the phone does not know which check-ins it covers, and the server holds it to theirs.
-  const extra = entry ? extraFix(entry) : isExtraPost(project, draft, form);
+  // Fix of an entry that covers no check-in (todo.js isExtraFix: the entry's checkinIds
+  // from the download, else this phone's own post). Nothing on it is required (every box
+  // optional; it still needs a number, a note or a photo); the server agrees
+  // (services/sync.js assertIndicatorsMet). A Fix of an entry for a check-in keeps the
+  // project's required marks, and the server holds it to that check-in's numbers.
+  const extra = entry ? isExtraFix(entry, state.history) : isExtraPost(project, draft, form);
   const indicators = indicatorsFor(project).map((i) => (extra ? { ...i, required: false } : i));
   const checkin = entry ? null : linkedCheckin(project, draft, form);
   const photosNeeded = photosNeededFor(checkin, form);
@@ -777,12 +778,6 @@ export async function renderForm(el, route) {
   }
   fill(el, parts);
   if (!entry) locate();
-}
-
-/** A Fix of a post this phone sent for no check-in (no link, noAutoLink): an extra entry (§162). */
-function extraFix(entry) {
-  const sent = state.history.find((x) => String(x.id) === String(entry.id));
-  return sent?.payload?.noAutoLink === true && !(sent.payload.checkinIds ?? []).length;
 }
 
 /**
