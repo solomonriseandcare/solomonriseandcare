@@ -355,7 +355,7 @@ router.post('/entries/:id/conflicts/:revisionId', canReview, async (req, res) =>
       req,
       'success',
       out.kept === 'phone'
-        ? 'The phone’s version is now the entry. It is waiting for review again because its content changed. The other version stays in the history.'
+        ? `The phone’s version is now the entry. It is waiting for review again because its content changed. The other version stays in the history.${out.belowZero ? ` ${out.belowZero}` : ''}`
         : 'Kept the current version. The phone’s version stays in the history, marked as not used.',
     );
   } catch (err) {

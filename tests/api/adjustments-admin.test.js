@@ -358,7 +358,8 @@ describe('review fixes: the below-0 rule holds for waiting take-offs, approval a
     const { id } = await adjustments.createAdjustment({ metricId: m.id, ...good({ amount: '1' }) }, { user: admin.user });
     await reports.approveEntry(id, { expectedVersion: 1 }, { user: admin.user });
     const edit = (metricsIn, visitDate = '2026-11-15') => reports.staffEdit(id, { expectedVersion: 1, visitDate, note: good().reason, metrics: metricsIn }, { user: admin2.user });
-    await assert.rejects(edit({ [m.id]: '-600' }), { status: 422, code: 'below_zero', message: /below 0 \(it has 6\)/ });
+    // "It has" is the total as it stands, this −1 included (DECISIONS §165).
+    await assert.rejects(edit({ [m.id]: '-600' }), { status: 422, code: 'below_zero', message: /below 0 \(it has 5\)/ });
     await assert.rejects(edit({ [other.id]: '-600' }), { status: 422, message: /stays on its indicator/ });
     // Its own old value is left out: taking off all 6 is allowed.
     assert.equal((await edit({ [m.id]: '-6' })).changed, true);

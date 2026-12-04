@@ -26,6 +26,8 @@
 // review (or sent back) already counts against the total when an adjustment is made,
 // approved or corrected, so two waiting take-offs can't each pass on the same total. The
 // check runs under a lock on the project row (FOR NO KEY UPDATE, one project at a time).
+// It counts the rows the website counts for the project's figure (the views' example
+// rule, COUNTS_FOR_PROJECT; DECISIONS §165), and so do the review card's totals.
 // A total can still go below 0 without anyone here choosing it (a phone's Fix moves an
 // approved entry back to waiting, so does "Keep the phone's version"), so Data →
 // Indicators, "Where does this number come from?" and the review card show the signed
@@ -199,6 +201,30 @@ const thePeriod = (metric, from) => (from ? ` for the ${PERIOD_WORDS[metric.peri
 // ---------------------------------------------------------------------------------
 // The below-0 rule
 
+// Which rows count toward a project's own figure, by the example rule of the views
+// (v_public_metric_entries; DECISIONS §165): every row while example data is shown;
+// otherwise a real entry on a real project, or any entry of an example project while
+// "Show example projects on the website" is on. On `field_reports as fr` and
+// `projects as p` (a constant, never input). Example entries the website hides no longer
+// hold up a real project's total in the below-0 check.
+const COUNTS_FOR_PROJECT =
+  '(srca_show_example_data() or (not fr.is_example and not p.is_example) or (p.is_example and srca_show_example_projects()))';
+
+/**
+ * Does the entry `reportId` count toward its project's figure under that rule? A new
+ * entry (no id yet) is judged by its project alone, as it takes the project's flag.
+ */
+async function changeCounts(conn, projectId, reportId) {
+  const { rows } = await conn.raw(
+    `select ${COUNTS_FOR_PROJECT} as counts
+       from projects p
+       left join field_reports fr on fr.id = ?::uuid and fr.project_id = p.id
+      where p.id = ?`,
+    [reportId, projectId],
+  );
+  return rows[0]?.counts !== false;
+}
+
 /**
  * What one project holds for some indicators, as stored: every approved number and,
  * with `reserve`, every take-off still waiting for review or sent back. The entry
@@ -208,7 +234,9 @@ const thePeriod = (metric, from) => (from ? ` for the ${PERIOD_WORDS[metric.peri
 async function storedValues(conn, { projectId, metricIds, reportId = null, reserve = false }) {
   const rows = await conn('field_metric_values as v')
     .join('field_reports as fr', 'fr.id', 'v.report_id')
+    .join('projects as p', 'p.id', 'fr.project_id')
     .where('fr.project_id', projectId)
+    .whereRaw(COUNTS_FOR_PROJECT)
     .whereIn('v.metric_definition_id', metricIds)
     .modify((q) => {
       if (reportId) q.whereNot('fr.id', reportId);
@@ -243,6 +271,9 @@ export async function belowZeroProblem(conn, { projectId, reportId = null, befor
   const metricIds = [...new Set([...before, ...after].map((x) => Number(x.metricId)))].sort((a, b) => a - b);
   if (!metricIds.length) return null;
   if (lock) await conn('projects').where({ id: projectId }).forNoKeyUpdate().first('id');
+  // A change to an entry the website hides (an example entry while example data is off)
+  // moves no figure anyone sees, so it can't take one below 0.
+  if (!(await changeCounts(conn, projectId, reportId))) return null;
   const stored = await storedValues(conn, { projectId, metricIds, reportId, reserve });
   for (const metricId of metricIds) {
     const mine = (list) => list.filter((x) => Number(x.metricId) === metricId).map((x) => ({ value: Number(x.value), date: x.date }));
@@ -266,14 +297,29 @@ export async function belowZeroProblem(conn, { projectId, reportId = null, befor
 }
 
 /**
- * The words of a below-0 refusal outside the Adjust form: "That would take Clinic
- * Outreach’s People reached below 0 (6 → −4 people for the month from …)."
+ * The words of a below-0 refusal outside the Adjust form: "That would take People
+ * reached for Clinic Outreach below 0 (6 → −4 people for the month from …)."
  * @param {{metric: object, from: string|null, now: number, would: number}} problem
  * @param {string} projectName
  */
 export function belowZeroMessage(problem, projectName) {
   const { metric, from, now, would } = problem;
-  return `That would take ${projectName}’s ${metric.label} below 0 (${figureText(now, metric)} → ${figureText(would, metric, { unit: true })}${thePeriod(metric, from)}).`;
+  // "<indicator> for <project>", never a possessive: "Wash stations at family homes’s"
+  // read badly (review of c727501, DECISIONS §165).
+  return `That would take ${metric.label} for ${projectName} below 0 (${figureText(now, metric)} → ${figureText(would, metric, { unit: true })}${thePeriod(metric, from)}).`;
+}
+
+/**
+ * The words for a total left below 0 without an admin's choice ("Keep the phone's
+ * version" sends an approved entry back to waiting, DECISIONS §161): which figure and by
+ * how much, and that it counts as 0 meanwhile (§165).
+ * @param {import('knex').Knex} conn
+ * @param {number|string} projectId
+ * @param {{metric: object, from: string|null, would: number}} problem from belowZeroProblem
+ */
+export async function belowZeroNotice(conn, projectId, problem) {
+  const { metric, from, would } = problem;
+  return `While it waits for review, ${metric.label} for ${await projectName(conn, projectId)} is below 0 (${figureText(would, metric, { unit: true })}${thePeriod(metric, from)}) and counts as 0, on the website too, until it is approved again or the removals are corrected.`;
 }
 
 /** A project's name as staff know it (a business by its business name, §10.2). */
@@ -289,23 +335,27 @@ async function projectName(conn, projectId) {
 /**
  * The below-0 rule as a refusal (422 'below_zero'), or nothing: the check every path
  * in services/reports.js runs (approve, correct, withdraw). `field` names the box the
- * message belongs under (metric-<id> on the correction form); `advice` follows the
+ * message belongs under (metric-<id> on the correction form, or a function of the
+ * problem that names another box; false for none); `advice` follows the
  * message ("Send it back, or correct its number, before approving.").
  * @param {import('knex').Knex.Transaction} trx
- * @param {Parameters<typeof belowZeroProblem>[1] & {advice?: string, field?: boolean}} p
+ * @param {Parameters<typeof belowZeroProblem>[1] & {advice?: string, field?: boolean|((problem: object) => string)}} p
  */
 export async function assertNotBelowZero(trx, { advice = '', field = true, ...p }) {
   const problem = await belowZeroProblem(trx, p);
   if (!problem) return;
   const message = `${belowZeroMessage(problem, await projectName(trx, p.projectId))}${advice ? ` ${advice}` : ''}`;
-  const name = `metric-${problem.metric.id}`;
+  const name = typeof field === 'function' ? field(problem) : `metric-${problem.metric.id}`;
   throw new HttpError(422, 'below_zero', message, field ? { field: name, fields: { [name]: message } } : { metricId: problem.metric.id });
 }
 
 /** The Adjust form's below-0 refusal (spec §4.2 wording), or nothing. */
 function adjustRefusal(problem, project) {
   if (!problem) return null;
-  return fieldError('amount', `That would take ${project.name} below 0 (it has ${figureText(problem.has, problem.metric)}${thisPeriod(problem.metric, problem.from)}).`, 'below_zero');
+  // "It has" is the total as it stands, this adjustment included when it already counts
+  // (`now`), not the total without it (`has`): a correction of an approved +5 on a
+  // project at 1 said "it has −4" (review of c727501; DECISIONS §165).
+  return fieldError('amount', `That would take ${project.name} below 0 (it has ${figureText(problem.now, problem.metric)}${thisPeriod(problem.metric, problem.from)}).`, 'below_zero');
 }
 
 // ---------------------------------------------------------------------------------
@@ -368,7 +418,7 @@ async function websiteFigures(conn, metric, projectId) {
  * figure and SRCA's total before and after, and a note when it changes no figure now
  * (dated in another period than the one the website shows) or the project is below 0.
  */
-function websiteChange(fig, { metric, project, value, appliesTo, showExamples }) {
+function websiteChange(fig, { metric, project, value, appliesTo, showExamples, offProjectPage = false }) {
   const start = periodStart(metric.period, appliesTo);
   const countsForProject = fig.hasEntry && (!fig.periodic || start === fig.projectWindow);
   const projectAfter = countsForProject ? round4(fig.projectRaw + value) : fig.projectRaw;
@@ -388,6 +438,13 @@ function websiteChange(fig, { metric, project, value, appliesTo, showExamples })
     );
   }
   if (fig.projectRaw < 0) notes.push(`${project.name} is below 0 (${figureText(fig.projectRaw, metric, { unit: true })}${thePeriod(metric, fig.projectWindow)}); the website shows 0.`);
+  // The preview reads the figures the website would show whether or not it shows them
+  // (DECISIONS §161); it says so when it doesn't (review of c727501, §165).
+  if (!(metric.isPublic && metric.isApproved)) {
+    notes.push(`${metric.label} is not on the website, so these figures show only in the admin site until it is.`);
+  } else if (offProjectPage) {
+    notes.push(`${project.name}’s page does not show ${metric.label} (On website is off for it on the project page); SRCA’s total still counts it.`);
+  }
   return { countsForProject, projectBefore: fig.projectRaw, projectAfter, srcaBefore: fig.srca, srcaAfter, note: notes.join(' ') || null };
 }
 
@@ -420,11 +477,12 @@ async function check(conn, p, { lock = false } = {}) {
     websiteFigures(conn, metric, project.id),
     conn.raw('select srca_show_example_data() as on').then((r) => Boolean(r.rows[0].on)),
   ]);
+  const onPage = await conn('project_indicators').where({ project_id: project.id, metric_definition_id: metric.id }).first('on_website');
   // A project needs an entry to count at all (R3): an adjustment alone would never show.
   if (!fig.hasEntry) {
     throw fieldError('projectId', `${project.name} has no approved entry for ${metric.label} yet, so an adjustment would not count. Adjust it once an entry is approved.`, 'no_entry');
   }
-  const change = websiteChange(fig, { metric, project, value, appliesTo: p.appliesTo, showExamples });
+  const change = websiteChange(fig, { metric, project, value, appliesTo: p.appliesTo, showExamples, offProjectPage: onPage?.on_website === false });
   const problem = await belowZeroProblem(conn, { projectId: project.id, after: [{ metricId: metric.id, value, date: p.appliesTo }], reserve: true, lock: false });
   return { metric, project, value, fig, change, problem };
 }
@@ -516,7 +574,7 @@ export async function createAdjustment(input, opts = {}) {
  * @param {{reportId: string, projectId: number|string, metricId: number, value: number, appliesTo: string, editing?: boolean}} p
  */
 export async function checkAdjustmentChange(trx, { reportId, projectId, metricId, value, appliesTo, editing = false }) {
-  const field = `metric-${metricId}`;
+  let field = `metric-${metricId}`;
   const relabel = (err) => {
     if (err instanceof HttpError && err.status === 422) {
       throw new HttpError(422, err.code, err.message, { field, fields: { [field]: err.message } });
@@ -531,6 +589,8 @@ export async function checkAdjustmentChange(trx, { reportId, projectId, metricId
     .first('v.metric_definition_id', 'v.value', 'fr.status', trx.raw('fr.visit_date::text as date'));
   const before = current?.status === 'approved' ? [{ metricId: Number(current.metric_definition_id), value: Number(current.value), date: current.date }] : [];
   const problem = await belowZeroProblem(trx, { projectId, reportId, before, after: [{ metricId, value, date: appliesTo }], reserve: true });
+  // Only the date moved: the refusal belongs under the date, not the number (§165).
+  if (problem && current && Number(current.value) === Number(value) && current.date !== appliesTo) field = 'visitDate';
   if (problem) relabel(adjustRefusal(problem, { name: await projectName(trx, projectId) }));
 }
 
@@ -564,7 +624,9 @@ export async function cardTotals(entries, conn = db) {
   if (!defs.size) return out;
   const rows = await conn('field_metric_values as v')
     .join('field_reports as fr', 'fr.id', 'v.report_id')
+    .join('projects as p', 'p.id', 'fr.project_id')
     .whereIn('fr.project_id', projectIds)
+    .whereRaw(COUNTS_FOR_PROJECT)
     .whereIn('v.metric_definition_id', [...defs.keys()])
     .where('fr.status', 'approved')
     .select('fr.project_id', 'v.metric_definition_id as metric_id', 'v.value', conn.raw('fr.visit_date::text as date'));

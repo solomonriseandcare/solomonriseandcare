@@ -18,7 +18,9 @@
 //   - Each project's reading, its goal target and how far along it is. A project whose
 //     signed total is below 0 (removals or take-offs larger than what was counted)
 //     reads 0, as on the website, and is listed with its signed total and a "below 0"
-//     mark; the indicator says how many projects are (DECISIONS §161).
+//     mark; the indicator says how many projects are (DECISIONS §161). For a monthly,
+//     quarterly or yearly indicator that adds up, a project is also marked when its total
+//     in its newest period with an entry (what the website shows) is below 0 (§165).
 //
 // What counts (the same rules as every Data figure): approved entries only, the
 // loader's baseline entries ('srca-program-data', real SRCA figures) included; live
@@ -76,6 +78,8 @@ const finite = (xs) => xs.filter((x) => x !== null && Number.isFinite(x));
 // Every figure shown is at least 0 (DECISIONS §160 R3): a minus adjustment or removal
 // can never make a reading negative. null stays null.
 const floor0 = (n) => (n === null || n === undefined ? n : Math.max(0, n));
+// metric_definitions.period in words ("for the month from …").
+const PERIOD_WORDS = Object.freeze({ month: 'month', quarter: 'quarter', year: 'year' });
 
 /**
  * Combine per-project readings by the indicator's rule.
@@ -158,16 +162,29 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
   // Adjustments (adj, DECISIONS §160): their signed amount is part of every sum (Now,
   // In this period, before), but they are not entries: no As of date, no entry count,
   // never a latest, highest or averaged value.
+  // A monthly, quarterly or yearly indicator also gets each project's signed total in its
+  // newest period with an entry (newest: pstart is that period's first day, as the views'
+  // date_trunc gives it): the website shows that period alone, so a project can be below 0
+  // there while its all-time total is not (DECISIONS §161, §165).
   const { rows: readings } = await conn.raw(
     `with vals as (
        select v.metric_definition_id as metric_id, fr.project_id, v.value, fr.visit_date, fr.received_at,
-              (fr.entry_type = 'adjustment') as adj
+              (fr.entry_type = 'adjustment') as adj,
+              case when md.period <> 'all_time' then date_trunc(md.period, fr.visit_date::timestamp)::date end as pstart
          from field_metric_values v
          join field_reports fr on fr.id = v.report_id and fr.status = 'approved'
          join projects p on p.id = fr.project_id
+         join metric_definitions md on md.id = v.metric_definition_id
         where ${SHOW('fr')} and fr.visit_date <= ?::date and ${pf.sql}
+     ),
+     newest as (
+       select metric_id, project_id, max(pstart) filter (where not adj) as pstart
+         from vals where pstart is not null
+        group by metric_id, project_id
      )
-     select metric_id, project_id,
+     select vals.metric_id, vals.project_id,
+            sum(value) filter (where vals.pstart = newest.pstart) as sum_newest,
+            min(newest.pstart)::text as newest_start,
             sum(value) as sum_now,
             avg(value) filter (where not adj) as avg_now,
             max(value) filter (where not adj) as max_now,
@@ -184,7 +201,8 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
             array_agg(value) filter (where not adj) as all_values,
             array_agg(value) filter (where visit_date < ?::date and not adj) as before_values
        from vals
-      group by metric_id, project_id`,
+       left join newest on newest.metric_id = vals.metric_id and newest.project_id = vals.project_id
+      group by vals.metric_id, vals.project_id`,
     [win.to, ...pf.bindings, win.from, win.from, win.from, win.from, win.from, win.from, win.from, win.from],
   );
 
@@ -221,6 +239,7 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
       'md.unit',
       'md.value_type',
       'md.aggregation',
+      'md.period',
       'md.is_public',
       'md.approved_at',
       'md.retired_at',
@@ -278,14 +297,19 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
     const asOf = rs.reduce((a, r) => (r.as_of > a ? r.as_of : a), '') || null;
 
     // A project's signed total is kept beside its reading (DECISIONS §161): below 0 it
-    // counts as 0 here and on the website, and the page marks it "below 0".
+    // counts as 0 here and on the website, and the page marks it "below 0". For an
+    // indicator that adds up over a month, quarter or year, the total in the project's
+    // newest period with an entry is checked too (the figure the website shows; DECISIONS
+    // §165): it can be below 0 while the all-time total is not.
+    const periodic = adds && d.period !== 'all_time';
     const perProject = new Map(
       rs.map((r) => {
         const raw = r.entries > 0 ? projectReading(m, r, 'now') : null;
-        return [Number(r.project_id), { reading: floor0(raw), signed: raw, asOf: r.as_of, entries: r.entries }];
+        const newest = periodic && r.entries > 0 && r.newest_start ? round(num(r.sum_newest) ?? 0) : null;
+        return [Number(r.project_id), { reading: floor0(raw), signed: raw, newest, newestFrom: newest === null ? null : r.newest_start, asOf: r.as_of, entries: r.entries }];
       }),
     );
-    for (const pid of [...gs.map((g) => Number(g.id)), ...ts]) if (!perProject.has(pid)) perProject.set(pid, { reading: null, signed: null, asOf: null, entries: 0 });
+    for (const pid of [...gs.map((g) => Number(g.id)), ...ts]) if (!perProject.has(pid)) perProject.set(pid, { reading: null, signed: null, newest: null, newestFrom: null, asOf: null, entries: 0 });
     const projectRows = [...perProject.entries()]
       .map(([pid, v]) => {
         const p = projectById.get(pid);
@@ -300,7 +324,12 @@ export async function indicatorReadings(win, filters = {}, { conn = db } = {}) {
           readingText: fmt(v.reading, m),
           signed: v.signed,
           signedText: total(v.signed, m),
-          belowZero: v.signed !== null && v.signed < 0,
+          belowZero: (v.signed !== null && v.signed < 0) || (v.newest !== null && v.newest < 0),
+          // Below 0 only in its newest period: that period's signed total and first day.
+          periodBelowZero: !(v.signed < 0) && v.newest !== null && v.newest < 0,
+          periodSignedText: total(v.newest, m),
+          periodFrom: v.newestFrom,
+          periodWord: PERIOD_WORDS[d.period] ?? null,
           target: tgt,
           targetText: fmt(tgt, m),
           goalDate: goal?.goal_date ?? null,
