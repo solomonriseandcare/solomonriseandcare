@@ -226,11 +226,18 @@ describe('field app 2.2.0: a photos update (photos and no number) on a project w
     const captioned = post(p.id, { appVersion: '2.2.0', note: 'The new roof.', photoIds: [randomUUID()] });
     await f.post('/api/field/reports', captioned).expect(201);
     assert.deepEqual(await linksOf(captioned.id), [], 'the Photos check-in is taken; the numbers one is never covered without its numbers');
-    // A note alone, or one number of the two, is still held to the required numbers.
-    const noteOnly = await f.post('/api/field/reports', post(p.id, { appVersion: '2.2.0', note: 'Visited.' })).expect(422);
-    assert.equal(noteOnly.body.error.code, 'indicators_missing');
-    const oneNumber = await f.post('/api/field/reports', post(p.id, { appVersion: '2.2.0', metrics: { [attendance]: 5 }, photoIds: [randomUUID()] })).expect(422);
-    assert.deepEqual(oneNumber.body.error.details.metrics.map((m) => m.metricId), [served]);
+    // A note alone, or one number of the two: kept since §162 (an entry for no check-in
+    // is an extra entry, held to no required number), but it covers no check-in, as each
+    // one here asks for both numbers.
+    const noteOnly = post(p.id, { appVersion: '2.2.0', note: 'Visited.' });
+    await f.post('/api/field/reports', noteOnly).expect(201);
+    assert.deepEqual(await linksOf(noteOnly.id), []);
+    const oneNumber = post(p.id, { appVersion: '2.2.0', metrics: { [attendance]: 5 }, photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', oneNumber).expect(201);
+    assert.deepEqual(await linksOf(oneNumber.id), []);
+    // Linked to the numbers check-in, one number of the two is refused.
+    const forNumbers = await f.post('/api/field/reports', post(p.id, { appVersion: '2.2.0', checkinIds: [p.numbersCheckin], metrics: { [attendance]: 5 } })).expect(422);
+    assert.deepEqual(forNumbers.body.error.details.metrics.map((m) => m.metricId), [served]);
   });
 
   test('linked to a check-in that asks for numbers, a photo-only Entry still needs the required numbers', async () => {
@@ -307,43 +314,46 @@ describe('Story form', () => {
   });
 });
 
-// Required indicators are checked on the server too, not only on the phone. A phone
-// that was offline when an admin made an indicator required is forgiven (it sends
-// planAsOf, the time of the plan it showed), so a worker never loses an entry made in
-// good faith.
+// Required indicators are checked on the server too, not only on the phone, for a post
+// that covers a check-in. A phone that was offline when an admin made an indicator
+// required is forgiven (it sends planAsOf, the time of the plan it showed), so a worker
+// never loses an entry made in good faith. An extra entry, for no check-in, is held to
+// none of them (DECISIONS §162): see the field app 2.2.4 tests below.
 describe('Entry form: required indicators (brief §1.4)', () => {
   test('a required indicator without a value is refused, naming it; filled in, the entry is kept', async () => {
-    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }, { key: 'people_served' }] });
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }, { key: 'people_served' }], due: [-2] });
     const f = field(worker.cookie);
-    const res = await f.post('/api/field/reports', post(p.id, { metrics: { [served]: 4 }, note: 'Visited.' })).expect(422);
+    const forIt = { checkinIds: [p.checkins[0]] };
+    const res = await f.post('/api/field/reports', post(p.id, { ...forIt, metrics: { [served]: 4 }, note: 'Visited.' })).expect(422);
     assert.equal(res.body.error.code, 'indicators_missing');
     assert.deepEqual(res.body.error.details.metrics, [{ metricId: attendance, label: 'Attendance' }]);
     // An empty box (null) counts as missing.
-    await f.post('/api/field/reports', post(p.id, { metrics: { [attendance]: null }, note: 'Visited.' })).expect(422);
-    const ok = post(p.id, { metrics: { [attendance]: 18 } });
+    await f.post('/api/field/reports', post(p.id, { ...forIt, metrics: { [attendance]: null }, note: 'Visited.' })).expect(422);
+    const ok = post(p.id, { ...forIt, metrics: { [attendance]: 18 } });
     await f.post('/api/field/reports', ok).expect(201);
     const values = await db('field_metric_values').where({ report_id: ok.id }).select('metric_definition_id', 'value');
     assert.deepEqual(values.map((v) => [Number(v.metric_definition_id), Number(v.value)]), [[attendance, 18]]);
+    assert.deepEqual(await linksOf(ok.id), [p.checkins[0]]);
   });
 
   test('an indicator made required after the plan the phone showed is forgiven; a retired one never counts', async () => {
-    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }] });
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-3, -2, -1] });
     const f = field(worker.cookie);
     const shown = new Date(Date.now() - 60_000).toISOString();
     // The admin made it required a moment ago (after `shown`).
     await db('project_indicators').where({ project_id: p.id }).update({ updated_at: new Date() });
-    await f.post('/api/field/reports', post(p.id, { note: 'Saved offline.', planAsOf: shown })).expect(201);
+    await f.post('/api/field/reports', post(p.id, { checkinIds: [p.checkins[0]], note: 'Saved offline.', planAsOf: shown })).expect(201);
     // Without planAsOf, deviceCreatedAt decides.
-    await f.post('/api/field/reports', post(p.id, { note: 'Saved offline.', deviceCreatedAt: shown })).expect(201);
+    await f.post('/api/field/reports', post(p.id, { checkinIds: [p.checkins[1]], note: 'Saved offline.', deviceCreatedAt: shown })).expect(201);
     // A plan shown after the change gets no leniency.
-    await f.post('/api/field/reports', post(p.id, { note: 'Saved now.' })).expect(422);
+    await f.post('/api/field/reports', post(p.id, { checkinIds: [p.checkins[2]], note: 'Saved now.' })).expect(422);
 
-    const q = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }] });
+    const q = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-1] });
     const [retired] = await db('metric_definitions')
       .insert({ key: `retired_forms_${seq}`, unit: 'things', value_type: 'integer', aggregation: 'sum', period: 'all_time', retired_at: new Date() })
       .returning('id');
     await db('project_indicators').insert({ project_id: q.id, metric_definition_id: retired.id, required: true, sort_order: 1 });
-    await f.post('/api/field/reports', post(q.id, { metrics: { [attendance]: 2 } })).expect(201);
+    await f.post('/api/field/reports', post(q.id, { checkinIds: [q.checkins[0]], metrics: { [attendance]: 2 } })).expect(201);
   });
 
   test('an Entry needs something: a number, a note or a photo', async () => {
@@ -884,11 +894,14 @@ describe('per-check-in indicators', () => {
     // Its own indicator is still required for it.
     const empty = await f.post('/api/field/reports', post(p.id, { checkinIds: [p.narrowCheckin], note: 'Visited.' })).expect(422);
     assert.deepEqual(empty.body.error.details.metrics.map((m) => m.metricId), [attendance]);
-    // The project's other check-in (no list) and a post with no check-in need both.
+    // The project's other check-in (no list) needs both.
     const all = await f.post('/api/field/reports', post(p.id, { checkinIds: [p.checkins[0]], metrics: { [attendance]: 12 } })).expect(422);
     assert.deepEqual(all.body.error.details.metrics.map((m) => m.metricId), [served]);
-    const none = await f.post('/api/field/reports', post(p.id, { metrics: { [attendance]: 12 } })).expect(422);
-    assert.equal(none.body.error.code, 'indicators_missing');
+    // §162: a post for no check-in is an extra entry and needs neither; since it lacks
+    // people served, the server links it to no check-in (the narrow one is covered).
+    const none = post(p.id, { metrics: { [attendance]: 12 } });
+    await f.post('/api/field/reports', none).expect(201);
+    assert.deepEqual(await linksOf(none.id), []);
   });
 
   test('review M1: a post made before an admin changed the check-in\'s list is kept, not refused for good', async () => {
@@ -917,5 +930,88 @@ describe('per-check-in indicators', () => {
     const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: null, checkinIds: [], metrics: { [attendance]: 14 }, photoIds: [], appVersion: '2.2.2' };
     const res = await f.post(`/api/field/reports/${original.id}/revisions`, fix);
     assert.ok([200, 201].includes(res.status), `Fix kept (got ${res.status}: ${JSON.stringify(res.body)})`);
+  });
+});
+
+// Field app 2.2.4 (DECISIONS §162, Julian 2026-12-04): "a field app worker should also be
+// able to see all the scheduled check ins coming up when they click into a project and
+// send entries to fulfill them but that shouldnt take away their ability to send an extra
+// entry, but extra entries shouldnt have anything required, everything is optional."
+//   - an Entry for no check-in (an extra entry) is held to no required indicator, but
+//     still needs a number, a note or a photo (empty_post);
+//   - a Fix of an entry that covers no check-in is the same; one that covers a check-in
+//     is still held to its numbers;
+//   - an unlinked post a 2.2.3 phone queued (no noAutoLink) is still linked to the
+//     earliest due check-in, but only to one whose required numbers it gives;
+//   - the bootstrap sends every open check-in after the 14-day window in laterCheckins,
+//     and a post may fulfil one of them.
+describe('field app 2.2.4: extra entries and the whole schedule (§162)', () => {
+  test('an extra entry needs nothing required, only something: a number, a note or a photo', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }, { key: 'people_served', required: true }], due: [-2] });
+    const f = field(worker.cookie);
+    const extra = post(p.id, { note: 'Dropped off books (extra).', noAutoLink: true, appVersion: '2.2.4' });
+    await f.post('/api/field/reports', extra).expect(201);
+    assert.deepEqual(await linksOf(extra.id), [], 'an extra entry covers no check-in');
+    // One number of two, also fine.
+    await f.post('/api/field/reports', post(p.id, { metrics: { [served]: 3 }, noAutoLink: true, appVersion: '2.2.4' })).expect(201);
+    // Nothing at all is still refused.
+    const empty = await f.post('/api/field/reports', post(p.id, { noAutoLink: true, appVersion: '2.2.4' })).expect(422);
+    assert.equal(empty.body.error.code, 'empty_post');
+    // For the check-in, its numbers are still required.
+    const forIt = await f.post('/api/field/reports', post(p.id, { checkinIds: [p.checkins[0]], note: 'Monthly visit.', appVersion: '2.2.4' })).expect(422);
+    assert.equal(forIt.body.error.code, 'indicators_missing');
+    assert.deepEqual(forIt.body.error.details.metrics.map((m) => m.metricId).sort((a, b) => a - b), [attendance, served].sort((a, b) => a - b));
+  });
+
+  test('a 2.2.3 phone\'s unlinked post is linked only to a check-in whose required numbers it gives', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-3] });
+    const f = field(worker.cookie);
+    // A note only: kept (it is an extra entry), and the monthly check-in stays open.
+    const noteOnly = post(p.id, { note: 'Visited.', appVersion: '2.2.3' });
+    await f.post('/api/field/reports', noteOnly).expect(201);
+    assert.deepEqual(await linksOf(noteOnly.id), []);
+    // With the number, as a 2.2.3 phone always sends it: linked, as before.
+    const full = post(p.id, { metrics: { [attendance]: 9 }, appVersion: '2.2.3' });
+    await f.post('/api/field/reports', full).expect(201);
+    assert.deepEqual(await linksOf(full.id), [p.checkins[0]]);
+  });
+
+  test('a Fix of an extra entry needs nothing required; a Fix of an entry for a check-in still does', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-4] });
+    const f = field(worker.cookie);
+    const reviewer = await signedInCookie(['admin']);
+    const sendBack = (id) => db('field_reports').where({ id }).update({ status: 'needs_changes', review_comment: 'More detail.', reviewed_by: reviewer.id, reviewed_at: new Date() });
+    const fix = (overrides) => ({ revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'More detail.', metrics: {}, checkinIds: [], photoIds: [], appVersion: '2.2.4', noAutoLink: true, ...overrides });
+
+    const extra = post(p.id, { note: 'Extra.', noAutoLink: true, appVersion: '2.2.4' });
+    await f.post('/api/field/reports', extra).expect(201);
+    await sendBack(extra.id);
+    const applied = await f.post(`/api/field/reports/${extra.id}/revisions`, fix()).expect(201);
+    assert.equal(applied.body.applied, true);
+    assert.deepEqual(await linksOf(extra.id), []);
+
+    const linked = post(p.id, { checkinIds: [p.checkins[0]], metrics: { [attendance]: 5 }, appVersion: '2.2.4' });
+    await f.post('/api/field/reports', linked).expect(201);
+    await sendBack(linked.id);
+    const refused = await f.post(`/api/field/reports/${linked.id}/revisions`, fix({ noAutoLink: undefined })).expect(422);
+    assert.equal(refused.body.error.code, 'indicators_missing');
+  });
+
+  test('the bootstrap sends the check-ins after the window in laterCheckins, and a post may fulfil one', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance' }], due: [-1, 6, 13, 20, 45] });
+    const f = field(worker.cookie);
+    const boot = async () => (await f.get('/api/field/bootstrap').expect(200)).body.projects.find((x) => x.id === p.id);
+    let mine = await boot();
+    assert.deepEqual(mine.checkins.map((c) => c.id), p.checkins.slice(0, 3), 'the 14-day window, as older shells read it');
+    assert.deepEqual(mine.laterCheckins.map((c) => c.id), p.checkins.slice(3), 'every later one, in date order');
+    assert.deepEqual(Object.keys(mine.laterCheckins[0]).sort(), Object.keys(mine.checkins[0]).sort(), 'the same shape');
+    assert.ok(mine.laterCheckins.every((c) => c.state === 'upcoming'));
+    assert.equal(mine.nextDue.id, p.checkins[0]);
+    // Fulfil the one 45 days ahead, early: linked, and it leaves the lists.
+    const early = post(p.id, { checkinIds: [p.checkins[4]], metrics: { [attendance]: 7 }, appVersion: '2.2.4' });
+    await f.post('/api/field/reports', early).expect(201);
+    assert.deepEqual(await linksOf(early.id), [p.checkins[4]]);
+    mine = await boot();
+    assert.deepEqual(mine.laterCheckins.map((c) => c.id), [p.checkins[3]]);
   });
 });

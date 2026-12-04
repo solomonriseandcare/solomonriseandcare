@@ -32,6 +32,7 @@
 //                   checkins [{id, ruleId, name, ruleName, form: entry|photos|story,
 //                              dueDate, dueBy, state, entryType, photosRequired,
 //                              reportRequired, metricIds, schedule, every}],
+//                   laterCheckins [the same shape] (2.2.4),
 //                   exactLat, exactLon, address,            (numbers/string or null)
 //                   indicators [{metricId, label, unit, valueType, required, allowsRemovals}],
 //                   photoIds [uuid], olderEntries}],
@@ -75,6 +76,11 @@
 //     the staff clock, due = today, upcoming = later.
 //   - projects: only live ones (D8: not a draft, not deleted); posting to a draft or
 //     deleted project is 403 not_assigned.
+//   - laterCheckins (added for field app 2.2.4, DECISIONS §162): the open check-ins
+//     after the window, every one written so far (the generator works about 60 days
+//     ahead), in due-date order. The project screen lists them with `checkins` and the
+//     worker may send an entry for any of them. A key of its own, so `checkins` keeps
+//     its meaning for older shells.
 //   - nextDue: the project's earliest open check-in, even beyond the window.
 //   - since: pass the previous answer's serverTime. myReports then holds only posts
 //     changed since (with a 10-minute overlap); without it, the last 60 days.
@@ -108,7 +114,11 @@
 //   aboutName (optional, stories only, ≤ 60): "Who is it about?", staff only.
 //   photoIds: up to 60. A new Entry with no checkinIds is linked to the project's
 //   earliest uncovered due or overdue check-in at or before its visit date, so To do
-//   clears. 422 form_mismatch | photos_needed | story_text_needed |
+//   clears, but only to one whose required indicators it gives (2.2.4, §162). Field
+//   app 2.2.4 sends noAutoLink with every post that is for no check-in (an "extra
+//   entry"). An Entry that ticks no check-in (and a Fix of an entry that covers none) is
+//   held to no required indicator; it still needs a number, a note or a photo
+//   (empty_post). 422 form_mismatch | photos_needed | story_text_needed |
 //   indicators_missing (details.metrics[{metricId, label}]) | indicator_not_on_project
 //   (details.metricIds: a number that is not one of the project's indicators, a ticked
 //   check-in's or, on a Fix, the entry's own); an indicator made required, or taken off
