@@ -15,6 +15,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
+import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import { metricSources } from '../../services/metrics.js';
 
@@ -51,7 +52,9 @@ router.get('/projects/numbers/:id/sources', canView, async (req, res) => {
   const projectId = optionalId.parse(req.query.projectId);
   const pillarId = optionalId.parse(req.query.pillarId);
   const out = await metricSources(id, { projectId, pillarId });
-  return render(res, 'sources', { title: `Where “${out.metric.label}” comes from`, ...out });
+  // The Adjust button (DECISIONS §160): admins only, on an indicator that can take one.
+  const canAdjust = can(req.user, 'metrics.approve') && out.metric.canAdjust;
+  return render(res, 'sources', { title: `Where “${out.metric.label}” comes from`, ...out, canAdjust });
 });
 
 export default router;

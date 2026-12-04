@@ -30,10 +30,10 @@
 
 import { Router } from 'express';
 import { ZodError, z } from 'zod';
-import { requireCan } from '../../middleware/auth.js';
+import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { STATUS_LABELS, getEntry, mayApproveOwn, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
+import { STATUS_LABELS, getEntry, mayApproveOwn, rejectEntry, removalMetricIds, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
 import { defaultMetricIds, metricCatalog, staffToday } from '../../services/checkins.js';
 import { cardForEntry } from '../../services/review.js';
 import { fallbackSentences } from '../../admin/review-helpers.js';
@@ -234,10 +234,20 @@ async function editableNumbers(entry, posted) {
   const catalog = await metricCatalog();
   const ids = new Set([...entry.metrics.map((m) => m.metricId), ...defaultMetricIds(entry.entryType, catalog), ...entry.checkins.flatMap((c) => c.metricIds)]);
   const current = new Map(entry.metrics.map((m) => [m.metricId, m.value]));
+  // DECISIONS §160: a box takes a minus number on an adjustment, or for an indicator
+  // that allows removals (staffEdit checks again).
+  const removals = await removalMetricIds([...ids]);
   return [...ids]
     .map((id) => catalog.byId.get(id))
     .filter(Boolean)
-    .map((m) => ({ id: m.id, label: m.label, unit: m.unit, valueType: m.valueType, value: posted ? (posted[`metric-${m.id}`] ?? '') : (current.get(m.id) ?? '') }));
+    .map((m) => ({
+      id: m.id,
+      label: m.label,
+      unit: m.unit,
+      valueType: m.valueType,
+      allowsMinus: entry.isAdjustment || removals.has(m.id),
+      value: posted ? (posted[`metric-${m.id}`] ?? '') : (current.get(m.id) ?? ''),
+    }));
 }
 
 /**
@@ -269,10 +279,24 @@ function editAllowed(req, entry) {
   return null;
 }
 
+// Correcting an adjustment changes a number like the Adjust screen does, so it needs a
+// recent sign-in code too (requireRecentMfa, as routes/admin/adjustments.js). True when
+// the request may go on; otherwise the guard has already answered (the /mfa redirect).
+const recentMfa = requireRecentMfa();
+function adjustmentMfaOk(req, res, entry) {
+  if (!entry.isAdjustment) return true;
+  let ok = false;
+  recentMfa(req, res, () => {
+    ok = true;
+  });
+  return ok;
+}
+
 // GET /entries/:id/edit (entries.review): the correction form, or back with the reason.
 router.get('/entries/:id/edit', canReview, async (req, res) => {
   const entry = await openEntry(req, res);
   if (!entry) return undefined;
+  if (!adjustmentMfaOk(req, res, entry)) return undefined;
   const refusal = editAllowed(req, entry);
   if (refusal) {
     flash(req, 'info', refusal);
@@ -286,6 +310,7 @@ router.get('/entries/:id/edit', canReview, async (req, res) => {
 router.post('/entries/:id/edit', canReview, async (req, res) => {
   const entry = await openEntry(req, res);
   if (!entry) return undefined;
+  if (!adjustmentMfaOk(req, res, entry)) return undefined;
   // The number boxes are named metric-<definition id>; empty strings mean "remove".
   const metrics = {};
   for (const [k, v] of Object.entries(req.body ?? {})) {

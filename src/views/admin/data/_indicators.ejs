@@ -8,8 +8,12 @@
   indicatorFilters { chips, clearHref }, win, periodQuery, dayText.
   Included by insights.ejs; built by GET /admin/data. A dash shown for "no value" is
   aria-hidden, with words for screen readers beside it.
+  Adjust (DECISIONS §160): for admins (locals.canAdjust, metrics.approve), on each
+  indicator that adds up, is not a percentage, removed or example data, and on each of
+  its project rows (?project= prefills the form, routes/admin/adjustments.js).
 %><%
   const f = indicators.filters;
+  const adjustable = (r) => Boolean(locals.canAdjust) && r.aggregation === 'sum' && !r.percent && !r.removed && !r.isExample;
   const sel = (a, b) => (String(a ?? '') === String(b ?? '') ? ' selected' : '');
   const filtered = Boolean(f.project || f.pillar || f.q || f.removed);
 %>
@@ -69,13 +73,14 @@
         <div><dt>As of</dt><dd><%= r.asOf ? dayText(r.asOf) : '–' %></dd></div>
         <div><dt>On the website</dt><dd><%= r.onWebsite ? 'Yes' : 'No' %><% if (r.sourcesHref) { %> · <a href="<%= r.sourcesHref %>">Where does this number come from?</a><% } %></dd></div>
       </dl>
+      <% if (adjustable(r)) { %><p class="ind__actions"><a class="button button--secondary button--small" href="/admin/projects/indicators/<%= r.id %>/adjust" data-adjust>Adjust<span class="visually-hidden"> <%= r.label %></span></a></p><% } %>
       <% if (r.projects.length) { %>
       <details class="data-more ind__projects">
         <summary><%= r.projects.length === 1 ? '1 project' : `${r.projects.length} projects` %><span class="visually-hidden"> for <%= r.label %></span></summary>
         <div class="table-wrap">
           <table class="table data-table">
             <caption class="visually-hidden"><%= r.label %> by project, as of <%= dayText(win.to) %></caption>
-            <thead><tr><th scope="col">Project</th><th scope="col" class="num">Reading</th><th scope="col" class="num">Goal target</th><th scope="col" class="num">Of the goal</th><th scope="col">Latest entry</th></tr></thead>
+            <thead><tr><th scope="col">Project</th><th scope="col" class="num">Reading</th><th scope="col" class="num">Goal target</th><th scope="col" class="num">Of the goal</th><th scope="col">Latest entry</th><% if (adjustable(r)) { %><th scope="col"><span class="visually-hidden">Adjust</span></th><% } %></tr></thead>
             <tbody>
               <% for (const p of r.projects) { %>
               <tr>
@@ -84,6 +89,7 @@
                 <td class="num"><% if (p.targetText) { %><%= p.targetText %><% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not its goal</span><% } %></td>
                 <td class="num"><% if (p.pct !== null) { %><%= p.pct %>%<% } else { %><span aria-hidden="true">–</span><span class="visually-hidden">Not measured</span><% } %></td>
                 <td><%= p.asOf ? dayText(p.asOf) : '–' %></td>
+                <% if (adjustable(r)) { %><td><a href="/admin/projects/indicators/<%= r.id %>/adjust?project=<%= p.id %>">Adjust<span class="visually-hidden"> <%= r.label %> for <%= p.name %></span></a></td><% } %>
               </tr>
               <% } %>
             </tbody>

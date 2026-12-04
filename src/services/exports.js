@@ -74,7 +74,13 @@ const amountOf = (v) => {
 };
 
 // Plain words for the coded values the files show.
-const ENTRY_LABELS = Object.freeze({ ...ENTRY_TYPE_LABELS, photos: ENTRY_TYPE_LABELS.photos ?? 'Photos only' });
+// An admin's adjustment (DECISIONS §160) is in the entries file as Kind "Adjustment",
+// its signed amount kept as a number (-6 stays -6) and its reason in Notes.
+const ENTRY_LABELS = Object.freeze({
+  ...ENTRY_TYPE_LABELS,
+  photos: ENTRY_TYPE_LABELS.photos ?? 'Photos only',
+  adjustment: ENTRY_TYPE_LABELS.adjustment ?? 'Adjustment',
+});
 const PROJECT_STATUS = Object.freeze({ planned: 'Planned', active: 'Active', completed: 'Completed', paused: 'Paused' });
 const yesNo = (b) => (b ? 'Yes' : 'No');
 
@@ -388,19 +394,21 @@ const SPECS = Object.freeze({
           conn.raw('p.end_date::text as end_date'),
           conn.raw(`(select string_agg(t.name, '; ' order by t.name) from project_tag_links l join project_tags t on t.id = l.tag_id where l.project_id = p.id) as tags`),
           conn.raw(`(select string_agg(coalesce(nullif(u.display_name, ''), u.email::text), '; ' order by u.display_name) from project_assignments a join users u on u.id = a.user_id where a.project_id = p.id) as team`),
-          conn.raw(`(select count(*)::int from field_reports fr where fr.project_id = p.id and fr.status = 'approved') as approved_entries`),
+          // Adjustments (DECISIONS §160) are not entries: not counted, never the last update.
+          conn.raw(`(select count(*)::int from field_reports fr where fr.project_id = p.id and fr.status = 'approved' and fr.entry_type <> 'adjustment') as approved_entries`),
           conn.raw(`(select count(*)::int from field_reports fr where fr.project_id = p.id and fr.status = 'pending_review') as waiting`),
-          conn.raw(`(select max(fr.visit_date)::text from field_reports fr where fr.project_id = p.id and fr.status = 'approved') as last_update`),
+          conn.raw(`(select max(fr.visit_date)::text from field_reports fr where fr.project_id = p.id and fr.status = 'approved' and fr.entry_type <> 'adjustment') as last_update`),
           // Each indicator's approved result, by its own rule: sum, max, or the latest value.
           // A summed percentage is averaged (one decimal), never added, by the same unit test
           // as v_public_results and Data → Indicators (indicator-readings.js), so the file
-          // never shows 170% where the screens show 85%.
+          // never shows 170% where the screens show 85%. An adjustment's signed amount is
+          // part of a sum (floored at 0, as every figure is); latest and max skip it.
           conn.raw(`(select jsonb_object_agg(x.metric_id::text, x.total) from (
               select v.metric_definition_id as metric_id,
                      case md.aggregation
-                       when 'sum' then case when lower(btrim(md.unit)) in ('percent', '%') then trim_scale(round(avg(v.value), 1)) else sum(v.value) end
-                       when 'max' then max(v.value)
-                       else (array_agg(v.value order by fr.visit_date desc, fr.received_at desc))[1]
+                       when 'sum' then case when lower(btrim(md.unit)) in ('percent', '%') then trim_scale(round(avg(v.value), 1)) else greatest(sum(v.value), 0) end
+                       when 'max' then max(v.value) filter (where fr.entry_type <> 'adjustment')
+                       else (array_agg(v.value order by fr.visit_date desc, fr.received_at desc) filter (where fr.entry_type <> 'adjustment'))[1]
                      end as total
                 from field_metric_values v
                 join field_reports fr on fr.id = v.report_id and fr.status = 'approved'

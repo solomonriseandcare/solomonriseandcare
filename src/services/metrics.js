@@ -66,6 +66,7 @@ import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { auditRequest, discardDraft, getDraft, getLive, listVersions, publish, restore, saveDraft } from './versions.js';
 import { formatDay, staffToday } from './checkins.js';
+import { signedText } from './reports.js';
 
 export const VALUE_TYPE_LABELS = Object.freeze({
   integer: 'Whole number (for example 12 people)',
@@ -111,6 +112,40 @@ export function formatFigure(value, { unit, valueType } = {}) {
   const digits = Number.isInteger(n) ? 0 : valueType === 'currency' ? 2 : 1;
   const number = NUMBER_FMT[digits].format(n);
   return isPercentUnit(unit) ? { number: `${number}%`, unit: null } : { number, unit: unit ?? null };
+}
+
+/**
+ * DECISIONS §160: may this indicator take minus numbers (a field worker's "Removed /
+ * lost", or an admin's adjustment)? Only when entries are added up and it is not a
+ * percentage: the database rule (metric_definitions_removals_only_when_added_up and the
+ * field_metric_values_sign_rules trigger) in words the forms can use.
+ * @param {{aggregation: string, unit: string}} m
+ */
+export const canTakeMinus = (m) => m.aggregation === 'sum' && !isPercentUnit(m.unit);
+
+/**
+ * DECISIONS §160 / spec §5.5: an indicator with adjustments still in play (waiting,
+ * sent back or approved) can't stop being added up or become a percentage, since an
+ * adjustment only means something on a running total. Withdraw or reject them first.
+ * The same holds for a field worker's minus number ("Removed / lost") still in play: a
+ * latest or highest reading below 0 would mean nothing.
+ */
+async function assertNoAdjustmentsIfLeavingSum(trx, row, next) {
+  if (!canTakeMinus(row) || canTakeMinus({ aggregation: next.aggregation ?? row.aggregation, unit: next.unit ?? row.unit })) return;
+  const inPlay = () =>
+    trx('field_metric_values as v')
+      .join('field_reports as fr', 'fr.id', 'v.report_id')
+      .where('v.metric_definition_id', row.id)
+      .whereIn('fr.status', ['pending_review', 'needs_changes', 'approved']);
+  const field = next.aggregation !== row.aggregation ? 'aggregation' : 'unit';
+  if (await inPlay().where('fr.entry_type', 'adjustment').first('fr.id')) {
+    throw new HttpError(422, 'has_adjustments', 'This indicator has adjustments, so it must stay added up and not a percentage. Withdraw or reject them first.', { field });
+  }
+  if (await inPlay().where('v.value', '<', 0).first('fr.id')) {
+    throw new HttpError(422, 'has_removals', 'This indicator has entries with numbers removed (below 0), so it must stay added up and not a percentage. Correct, withdraw or reject them first.', {
+      field,
+    });
+  }
 }
 
 /** The settings whose change alters the public figure, so they clear approval. */
@@ -184,6 +219,8 @@ const settingsSchema = z
       (v) => (v === '' || v == null ? 0 : v),
       z.coerce.number({ error: 'Use a whole number from 0 to 999.' }).int('Use a whole number from 0 to 999.').min(0, 'Use a whole number from 0 to 999.').max(999, 'Use a whole number from 0 to 999.'),
     ),
+    // DECISIONS §160 "Allows removals". Left out (undefined) keeps the saved switch.
+    allowsRemovals: bool.optional(),
   })
   // §5.2: currency defaults to SBD for revenue; the database requires one exactly when
   // the number is money, so the default is applied here rather than refused.
@@ -225,6 +262,11 @@ function rowToMetric(r) {
     approvedAt: r.approved_at,
     approvedByName: r.approved_by_name ?? null,
     isExample: r.is_example,
+    // DECISIONS §160: field workers can record removals (minus numbers).
+    allowsRemovals: Boolean(r.allows_removals),
+    // May an admin adjust it (the Adjust buttons)? Added up, not a percentage, not
+    // removed and not example data.
+    canAdjust: canTakeMinus(r) && !r.retired_at && !r.is_example,
     hasLiveText: r.published_version_id != null,
     hasUnpublishedText: r.draft_version_id != null && r.draft_version_id !== r.published_version_id,
     needsDefinition: notPublicReady({ definition_text: r.live_definition_text, dedupe_rule_text: r.live_dedupe_rule_text }) != null,
@@ -276,6 +318,17 @@ export async function getMetric(id) {
   if (!row) throw new HttpError(404, 'not_found', 'That number was not found.');
   const [live, draft, versions] = await Promise.all([getLive('metric_definition', metricId), getDraft('metric_definition', metricId), listVersions('metric_definition', metricId)]);
   return { ...rowToMetric(row), live, draft, versions };
+}
+
+/**
+ * One definition in the admin shape (rowToMetric), without its versions, or 404. Used by
+ * services/adjustments.js (DECISIONS §160), which needs canAdjust, unit, valueType and
+ * period, on its own transaction when given one.
+ */
+export async function metricBasics(id, conn = db) {
+  const row = await baseQuery(conn).where('md.id', parseId(id)).first();
+  if (!row) throw new HttpError(404, 'not_found', 'That indicator was not found.');
+  return rowToMetric(row);
 }
 
 /** Pillars for the form's "Which pillar is it about?" choice. */
@@ -348,6 +401,7 @@ export async function createMetric(input, opts = {}) {
         pillar_id: settings.pillarId,
         is_public: false,
         public_order: settings.publicOrder,
+        allows_removals: Boolean(settings.allowsRemovals) && canTakeMinus(settings),
       })
       .returning('*');
     await saveDraft('metric_definition', row.id, text, { trx, user, changeNote: 'First version' });
@@ -383,11 +437,16 @@ export async function updateMetricSettings(id, input, opts = {}) {
       throw new HttpError(422, 'unknown_pillar', 'Choose one of the pillars.', { field: 'pillarId' });
     }
     const next = { unit: s.unit, value_type: s.valueType, currency: s.currency, aggregation: s.aggregation, period: s.period, pillar_id: s.pillarId, is_public: s.isPublic, public_order: s.publicOrder };
+    // DECISIONS §160: "Allows removals" stays on only while the indicator adds up and is
+    // not a percentage; a change away from that turns it off in the same save.
+    next.allows_removals = Boolean(s.allowsRemovals ?? row.allows_removals) && canTakeMinus(next);
+    await assertNoAdjustmentsIfLeavingSum(trx, row, next);
     // Only the columns that really change are written and audited; a save with no change
     // writes nothing (and keeps the approval).
     const changed = Object.keys(next).filter((k) => (row[k] ?? null) !== (next[k] ?? null));
-    if (!changed.length) return { changed: [], approvalCleared: false };
+    if (!changed.length) return { changed: [], approvalCleared: false, removalsTurnedOff: false };
     const approvalCleared = row.approved_at != null && changed.some((k) => COUNTING_FIELDS.includes(k));
+    const removalsTurnedOff = row.allows_removals && !next.allows_removals && s.allowsRemovals !== false;
     const patch = { ...next, ...(approvalCleared ? { approved_by: null, approved_at: null } : {}) };
     await trx('metric_definitions').where({ id: metricId }).update(patch);
     const pick = (src) => Object.fromEntries([...changed, ...(approvalCleared ? ['approved_at'] : [])].map((k) => [k, src[k] ?? null]));
@@ -396,7 +455,7 @@ export async function updateMetricSettings(id, input, opts = {}) {
       { action: 'metric.update', entityType: 'metric_definition', entityId: metricId, before: pick(row), after: pick(patch) },
       trx,
     );
-    return { changed, approvalCleared };
+    return { changed, approvalCleared, removalsTurnedOff };
   });
 }
 
@@ -626,6 +685,9 @@ const newIndicatorSchema = z.object({
   label: z.string({ error: 'Give the indicator a name.' }).trim().min(1, 'Give the indicator a name.').max(80, 'Use at most 80 characters.'),
   unit: z.string({ error: 'Say what it is counted in, for example “people”.' }).trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
   counting: countingStyle,
+  // DECISIONS §160: field workers can record removals. Kept only for a running total
+  // that is not a percentage.
+  allowsRemovals: bool.default(false),
 });
 
 /**
@@ -642,8 +704,9 @@ const newIndicatorSchema = z.object({
  */
 export async function createIndicator(input, opts = {}) {
   const user = actorOf(opts);
-  const { label, unit, counting } = newIndicatorSchema.parse(input ?? {});
+  const { label, unit, counting, allowsRemovals: removalsAsked } = newIndicatorSchema.parse(input ?? {});
   const { aggregation, period } = COUNTING_STYLES[counting];
+  const allowsRemovals = removalsAsked && canTakeMinus({ aggregation, unit });
   // `run` works on the caller's transaction when given one (a project save that creates
   // an indicator on the way), so the new indicator and the project change commit or
   // roll back together.
@@ -659,29 +722,29 @@ export async function createIndicator(input, opts = {}) {
       .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
       .whereRaw('lower(coalesce(dv.label, lv.label, md.key)) = lower(?) or lower(lv.label) = lower(?)', [label, label])
       .orderBy('md.id')
-      .first('md.id', 'md.key', 'md.retired_at');
+      .first('md.id', 'md.key', 'md.retired_at', 'md.allows_removals');
     if (same) {
       if (same.retired_at) {
         await trx('metric_definitions').where({ id: same.id }).update({ retired_at: null });
         await audit(auditRequest(opts.req, user), { action: 'metric.unretire', entityType: 'metric_definition', entityId: same.id, after: { label } }, trx);
       }
-      return { id: same.id, key: same.key, reused: true, restored: Boolean(same.retired_at) };
+      return { id: same.id, key: same.key, reused: true, restored: Boolean(same.retired_at), allowsRemovals: Boolean(same.allows_removals) };
     }
     // "percent", "%" and anything about hours may be fractional; everything else is a
     // whole count. An admin can change it later in Data.
     const decimal = /^\s*(percent|%)\s*$/i.test(unit) || /hour/i.test(unit);
     const key = await keyFor(trx, label);
     const [row] = await trx('metric_definitions')
-      .insert({ key, unit, value_type: decimal ? 'decimal' : 'integer', currency: null, aggregation, period, pillar_id: null, is_public: false, public_order: 0 })
+      .insert({ key, unit, value_type: decimal ? 'decimal' : 'integer', currency: null, aggregation, period, pillar_id: null, is_public: false, public_order: 0, allows_removals: allowsRemovals })
       .returning('*');
     await saveDraft('metric_definition', row.id, { label, definitionText: '', dedupeRuleText: null }, { trx, user, changeNote: 'First version' });
     await publish('metric_definition', row.id, { trx, user });
     await audit(
       auditRequest(opts.req, user),
-      { action: 'metric.create', entityType: 'metric_definition', entityId: row.id, after: { key, label, unit, valueType: row.value_type, aggregation, period } },
+      { action: 'metric.create', entityType: 'metric_definition', entityId: row.id, after: { key, label, unit, valueType: row.value_type, aggregation, period, allowsRemovals } },
       trx,
     );
-    return { id: row.id, key, reused: false, restored: false };
+    return { id: row.id, key, reused: false, restored: false, allowsRemovals };
   };
   return opts.trx ? run(opts.trx) : db.transaction(run);
 }
@@ -699,6 +762,9 @@ const indicatorEditSchema = z.object({
   // Over what time. Left out (undefined) keeps the saved period, so a caller that
   // doesn't show the choice can't change it.
   period: z.enum(Object.keys(PERIOD_LABELS), { error: 'Choose over what time it counts.' }).optional(),
+  // DECISIONS §160 "Field workers can record removals". Left out (undefined) keeps the
+  // saved switch, so a caller that doesn't show the checkbox can't change it.
+  allowsRemovals: bool.optional(),
 });
 
 /**
@@ -708,7 +774,10 @@ const indicatorEditSchema = z.object({
  * SRCA's own (approval rule). The seed's six indicators start with a "Needs SRCA
  * definition" counting rule, which this page is the only place to replace (FA-2). A counting change (unit, how entries add up, over what time) clears the approval, as
  * updateMetricSettings does, so the number leaves the website until switched on again.
- * @returns {Promise<{changed: string[], approvalCleared: boolean}>}
+ * "Field workers can record removals" (allowsRemovals, DECISIONS §160) keeps approval;
+ * moving away from add up (or to a percentage) turns it off (removalsTurnedOff), and is
+ * refused while the indicator has adjustments.
+ * @returns {Promise<{changed: string[], approvalCleared: boolean, removalsTurnedOff: boolean}>}
  */
 export async function updateIndicator(id, input, opts = {}) {
   const metricId = parseId(id);
@@ -739,22 +808,30 @@ export async function updateIndicator(id, input, opts = {}) {
       changed.push('text');
     }
     const next = { unit: f.unit, aggregation: f.aggregation, ...(f.period ? { period: f.period } : {}) };
+    await assertNoAdjustmentsIfLeavingSum(trx, row, next);
     const settings = Object.keys(next).filter((k) => row[k] !== next[k]);
+    // DECISIONS §160: the removals switch doesn't change what past entries add up to, so
+    // it keeps the approval; it stays on only while the indicator adds up and is not a
+    // percentage, and a change away from that turns it off in the same save.
+    const removals = Boolean(f.allowsRemovals ?? row.allows_removals) && canTakeMinus(next);
+    const removalsChanged = removals !== row.allows_removals;
+    const removalsTurnedOff = row.allows_removals && !removals && f.allowsRemovals !== false;
     let approvalCleared = false;
-    if (settings.length) {
-      approvalCleared = row.approved_at != null;
+    if (settings.length || removalsChanged) {
+      approvalCleared = settings.length > 0 && row.approved_at != null;
+      const allSettings = [...settings, ...(removalsChanged ? ['allows_removals'] : [])];
       await trx('metric_definitions')
         .where({ id: metricId })
-        .update({ ...next, ...(approvalCleared ? { approved_by: null, approved_at: null } : {}) });
-      const pick = (src) => Object.fromEntries([...settings, ...(approvalCleared ? ['approved_at'] : [])].map((k) => [k, src[k] ?? null]));
+        .update({ ...next, allows_removals: removals, ...(approvalCleared ? { approved_by: null, approved_at: null } : {}) });
+      const pick = (src) => Object.fromEntries([...allSettings, ...(approvalCleared ? ['approved_at'] : [])].map((k) => [k, src[k] ?? null]));
       await audit(
         auditRequest(opts.req, user),
-        { action: 'metric.update', entityType: 'metric_definition', entityId: metricId, before: pick(row), after: pick({ ...next, approved_at: null }) },
+        { action: 'metric.update', entityType: 'metric_definition', entityId: metricId, before: pick(row), after: pick({ ...next, allows_removals: removals, approved_at: null }) },
         trx,
       );
-      changed.push(...settings);
+      changed.push(...allSettings);
     }
-    return { changed, approvalCleared };
+    return { changed, approvalCleared, removalsTurnedOff };
   });
 }
 
@@ -899,7 +976,17 @@ export async function metricSources(id, { projectId, pillarId } = {}) {
       if (pid) qb.where('e.project_id', pid);
     })
     .orderBy([{ column: 'e.visit_date', order: 'desc' }, { column: 'e.received_at', order: 'desc' }])
-    .select('e.report_id', 'e.value', 'e.visit_date', 'e.is_example', 'p.id as project_id', 'p.name as project_name', db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as submitted_by_name"));
+    .select(
+      'e.report_id',
+      'e.value',
+      'e.visit_date',
+      'e.is_example',
+      'fr.entry_type',
+      'fr.note',
+      'p.id as project_id',
+      'p.name as project_name',
+      db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as submitted_by_name"),
+    );
   const today = await staffToday();
   return {
     metric: rowToMetric(metric),
@@ -917,6 +1004,12 @@ export async function metricSources(id, { projectId, pillarId } = {}) {
       projectName: r.project_name,
       submittedByName: r.submitted_by_name,
       isExample: r.is_example,
+      // DECISIONS §160: an adjustment shows its sign and reason; a field worker's minus
+      // number is a removal. Both are in the list, so it still adds up to the figure.
+      isAdjustment: r.entry_type === 'adjustment',
+      removed: Number(r.value) < 0 && r.entry_type !== 'adjustment',
+      valueText: signedText(r.value, r.entry_type === 'adjustment'),
+      reason: r.entry_type === 'adjustment' ? r.note : null,
     })),
   };
 }

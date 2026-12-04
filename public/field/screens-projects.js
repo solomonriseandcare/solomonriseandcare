@@ -72,11 +72,19 @@ function whoMark(e, cls) {
   return h('span', { class: cls, 'aria-hidden': 'true' }, initials || icon('person'));
 }
 
-/** "12 People served", "31% Progress…", "5 Water used (litres)" (F13). */
-function numberParts(n) {
+/**
+ * "12 People served", "31% Progress…", "5 Water used (litres)" (F13). A minus number is
+ * "Removed / lost" (DECISIONS §160): "−2 Wash stations (removed)", with a real minus
+ * sign. Also used by the Entry form's line under a number marked removed
+ * (screens-forms.js indicatorField).
+ */
+export function numberParts(n) {
   const suffix = unitSuffix(n.label, n.unit);
-  const value = `${formatNumber(n.value)}${suffix === '%' ? '%' : ''}`;
-  return { value, label: suffix === '%' ? n.label : `${n.label}${suffix}` };
+  const value = Number(n.value);
+  const removed = value < 0;
+  const shown = `${removed ? '\u2212' : ''}${formatNumber(Math.abs(value))}${suffix === '%' ? '%' : ''}`;
+  const label = suffix === '%' ? n.label : `${n.label}${suffix}`;
+  return { value: shown, label: removed ? `${label} (${t('entry.removed')})` : label, removed };
 }
 
 // The coloured status circle on a card: an icon for the eye and the status in words for

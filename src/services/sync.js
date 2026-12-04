@@ -148,9 +148,11 @@ const gpsSchema = z
   });
 
 // {definitionId: value}. A null value is a number box left empty, the same as leaving
-// it out (requirements then report it missing).
+// it out (requirements then report it missing). A minus number is "Removed / lost"
+// (DECISIONS §160): the shape allows it here, and validateMetrics accepts it only for an
+// indicator that allows removals.
 const metricsSchema = z
-  .record(z.string().regex(/^[1-9]\d{0,14}$/, 'Number ids are whole numbers.'), z.number().finite().min(0).max(1e12).nullable())
+  .record(z.string().regex(/^[1-9]\d{0,14}$/, 'Number ids are whole numbers.'), z.number().finite().min(-1e12).max(1e12).nullable())
   .refine((m) => Object.keys(m).length <= 30, 'Too many numbers in one post.')
   .default({});
 
@@ -281,8 +283,11 @@ export async function assertAssigned(conn, user, projectId) {
 
 /**
  * Check the numbers against their definitions. 422 `unknown_number` for an id that
- * isn't a metric, `invalid_number` for a fraction where whole numbers are counted or a
- * percentage over 100.
+ * isn't a metric, `below_zero` for a minus number on an indicator that does not allow
+ * removals ("Removed / lost", DECISIONS §160; the same rule as the database trigger
+ * field_metric_values_sign_rules: allows_removals, added up, not a percentage),
+ * `invalid_number` for a fraction where whole numbers are counted or a percentage over
+ * 100.
  * @param {Record<string, number|null>} metrics
  * @param {Awaited<ReturnType<typeof metricCatalog>>} catalog
  */
@@ -293,6 +298,11 @@ function validateMetrics(metrics, catalog) {
   // "unknown" here; whether the project may take it is assertNumbersOnProject's job.
   const unknown = entries.map(([k]) => Number(k)).filter((id) => !catalog.byId.has(id));
   if (unknown.length) throw new HttpError(422, 'unknown_number', 'One of the numbers is not one SRCA counts.', { metricIds: unknown });
+  const belowZero = entries.map(([k, v]) => [catalog.byId.get(Number(k)), v]).filter(([def, v]) => v < 0 && !def.allowsRemovals);
+  if (belowZero.length) {
+    const [def] = belowZero[0];
+    throw new HttpError(422, 'below_zero', `${def.label} cannot be below 0.`, { metrics: belowZero.map(([d]) => ({ metricId: d.id, label: d.label })) });
+  }
   const invalid = [];
   for (const [k, value] of entries) {
     const def = catalog.byId.get(Number(k));
@@ -1010,9 +1020,14 @@ export async function createRevision(user, reportId, input) {
   const prior = await db('field_report_revisions').where({ revision_client_id: p.revisionId }).first('report_id', 'created_by', 'is_conflict');
   if (prior) return revisionRepeat(db, prior, user, reportId, p.revisionId);
 
-  const report = await db('field_reports').where({ id: reportId }).first('project_id', 'submitted_by');
+  const report = await db('field_reports').where({ id: reportId }).first('project_id', 'submitted_by', 'entry_type');
   if (!report) throw new HttpError(404, 'report_not_found', 'That post has not reached SRCA.');
   if (report.submitted_by !== user.id) throw new HttpError(403, 'not_your_report', 'You can only change your own posts.');
+  // An admin's adjustment (DECISIONS §160) is never sent to a phone and is changed only
+  // on the admin site.
+  if (report.entry_type === 'adjustment') {
+    throw new HttpError(422, 'adjustment_not_editable', 'Adjustments are changed on the admin site, not in Rise OnTheGo.');
+  }
   if (p.projectId != null && p.projectId !== report.project_id) {
     throw new HttpError(422, 'report_mismatch', 'A post cannot move to another project.');
   }
@@ -1414,6 +1429,8 @@ export async function getBootstrap(user, query = {}) {
          order by project_id, n`,
         [projectIdsLiteral, showExamples, GALLERY_PER_PROJECT],
       );
+      // Admin adjustments (entry_type 'adjustment', DECISIONS §160) never reach a phone:
+      // every list below leaves them out, also an admin's own.
       // Entries (brief §1.3, §1.5): the worker's own waiting and sent-back ones, all of
       // them; their other own entries and each project's approved ones, newest first,
       // one more than the cap so the phone can say older ones were left out.
@@ -1426,12 +1443,14 @@ export async function getBootstrap(user, query = {}) {
         `with assigned as (select unnest(cast(:projectIds as bigint[])) as project_id),
          mine_open as (
            select id from field_reports
-            where submitted_by = :user and status in ('pending_review', 'needs_changes')),
+            where submitted_by = :user and status in ('pending_review', 'needs_changes')
+              and entry_type <> 'adjustment'),
          mine_done as (
            select id, n from (
              select id, row_number() over (order by visit_date desc, received_at desc, id) as n
                from field_reports
-              where submitted_by = :user and status not in ('pending_review', 'needs_changes')) d
+              where submitted_by = :user and status not in ('pending_review', 'needs_changes')
+                and entry_type <> 'adjustment') d
             where n <= :capPlus),
          approved as (
            select id, project_id, n from (
@@ -1440,6 +1459,7 @@ export async function getBootstrap(user, query = {}) {
                                        order by r.visit_date desc, r.reviewed_at desc nulls last, r.id) as n
                from field_reports r
               where r.status = 'approved' and r.project_id in (select project_id from assigned)
+                and r.entry_type <> 'adjustment'
                 and (:showExamples or not r.is_example)) a
             where n <= :capPlus)
          select r.id, r.project_id, r.entry_type, r.visit_date, r.status, r.version, r.received_at,
@@ -1471,6 +1491,7 @@ export async function getBootstrap(user, query = {}) {
       const progress = await progressFor(projects.rows.map((p) => p.id), { trx });
       const myReports = await trx('field_reports')
         .where({ submitted_by: user.id })
+        .whereNot('entry_type', 'adjustment')
         .where('updated_at', '>=', reportsFrom)
         .orderBy([{ column: 'updated_at', order: 'desc' }, { column: 'id' }])
         .limit(MAX_REPORTS)
@@ -1532,7 +1553,7 @@ export async function getBootstrap(user, query = {}) {
     const m = metricOf(i.metric_definition_id);
     if (!m) continue;
     if (!indicatorsByProject.has(i.project_id)) indicatorsByProject.set(i.project_id, []);
-    indicatorsByProject.get(i.project_id).push({ metricId: m.id, label: m.label, unit: m.unit, valueType: m.valueType, required: i.required });
+    indicatorsByProject.get(i.project_id).push({ metricId: m.id, label: m.label, unit: m.unit, valueType: m.valueType, required: i.required, allowsRemovals: m.allowsRemovals });
   }
   const galleryByProject = new Map();
   for (const g of data.gallery) {
@@ -1645,7 +1666,8 @@ export async function getBootstrap(user, query = {}) {
     settings: { ...FIELD_FIXED, mapTiles: mapTilesForClient() },
     metricDefinitions: data.catalog.list
       .filter((m) => data.showExamples || !m.isExample)
-      .map((m) => ({ id: m.id, key: m.key, label: m.label, unit: m.unit, valueType: m.valueType, retired: data.retired.has(m.id) })),
+      // allowsRemovals (DECISIONS §160): the Entry form offers "Removed / lost" for it.
+      .map((m) => ({ id: m.id, key: m.key, label: m.label, unit: m.unit, valueType: m.valueType, retired: data.retired.has(m.id), allowsRemovals: m.allowsRemovals })),
     entryTypeDefaults: {
       people_served: defaultMetricIds('people_served', data.catalog),
       business_metrics: defaultMetricIds('business_metrics', data.catalog),

@@ -147,6 +147,7 @@ async function missingColumns() {
     ['public_documents', 'document_date'],
     ['public_documents', 'period_year'],
     ['public_documents', 'sort_order'],
+    ['metric_definitions', 'allows_removals'], // 2026-12-05-adjustments-removals.sql
   ];
   const rows = await db('information_schema.columns').where('table_schema', 'public').select('table_name', 'column_name');
   const have = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
@@ -166,6 +167,8 @@ async function missingTriggers() {
     // Replaces the CHECK field_reports_no_self_approval: without it an admin's own entry
     // could not be approved (and without the trigger nobody else would be stopped).
     ['field_reports', 'field_reports_self_approval_admin_only', 'field_reports_self_approval_admin_only()', '2026-12-04-final-polish.sql'],
+    // Who may hold a number below 0 (adjustments and field removals, DECISIONS §160).
+    ['field_metric_values', 'field_metric_values_sign_rules', 'field_metric_values_sign_rules()', '2026-12-05-adjustments-removals.sql'],
   ];
   const { rows } = await db.raw(
     `select c.relname as table_name, t.tgname as trigger_name, pg_get_triggerdef(t.oid) as def

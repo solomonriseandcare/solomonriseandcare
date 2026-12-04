@@ -140,7 +140,7 @@ describe('shape (§11.2)', () => {
     assert.deepEqual(body.settings, { photoMaxPx: 1600, photoQuality: 0.7, wifiOnlyDefault: false, upcomingDays: 14, mapTiles: null });
 
     const attendance = body.metricDefinitions.find((m) => m.key === 'attendance');
-    assert.deepEqual(attendance, { id: await metricId('attendance'), key: 'attendance', label: 'Attendance', unit: 'people', valueType: 'integer', retired: false });
+    assert.deepEqual(attendance, { id: await metricId('attendance'), key: 'attendance', label: 'Attendance', unit: 'people', valueType: 'integer', retired: false, allowsRemovals: false });
     assert.deepEqual(body.entryTypeDefaults, {
       people_served: [await metricId('people_served')],
       business_metrics: await Promise.all(['employees', 'hours_worked', 'monthly_revenue', 'self_sustaining_progress'].map(metricId)),
@@ -473,8 +473,8 @@ describe('redesign additions (bootstrap superset)', () => {
     assert.equal(p.publicLat, -9.43);
     assert.equal(p.publicLon, 159.96);
     assert.deepEqual(p.indicators, [
-      { metricId: await metricId('attendance'), label: 'Attendance', unit: 'people', valueType: 'integer', required: true },
-      { metricId: await metricId('people_served'), label: p.indicators[1].label, unit: p.indicators[1].unit, valueType: p.indicators[1].valueType, required: false },
+      { metricId: await metricId('attendance'), label: 'Attendance', unit: 'people', valueType: 'integer', required: true, allowsRemovals: false },
+      { metricId: await metricId('people_served'), label: p.indicators[1].label, unit: p.indicators[1].unit, valueType: p.indicators[1].valueType, required: false, allowsRemovals: false },
     ]);
     assert.equal(body.metricDefinitions.find((m) => m.id === ids.retiredMetric)?.retired, true);
     assert.deepEqual(body.projects.find((x) => x.id === other.id).indicators, []);

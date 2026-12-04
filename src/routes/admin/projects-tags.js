@@ -201,12 +201,15 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
       dedupeRuleText: indicator.dedupeRuleText ?? '',
       aggregation: indicator.aggregation,
       period: indicator.period,
+      allowsRemovals: indicator.allowsRemovals,
       expectedUpdatedAt: indicator.updatedAt?.toISOString?.() ?? '',
     },
     errors,
     aggregations: Object.entries(AGGREGATION_WORDS).map(([key, label]) => ({ key, label })),
     periods: Object.entries(PERIOD_LABELS).map(([key, label]) => ({ key, label })),
     canEdit: can(req.user, 'metrics.edit'),
+    // The Adjust link (DECISIONS §160): admins only, as the adjust screen itself.
+    canAdjust: can(req.user, 'metrics.approve'),
   });
 }
 
@@ -224,6 +227,9 @@ router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
     dedupeRuleText: req.body?.dedupeRuleText,
     aggregation: req.body?.aggregation,
     period: req.body?.period,
+    // DECISIONS §160: the box is on the form only for an added-up, non-percent
+    // indicator (allowsRemovalsShown); without it the saved switch is kept.
+    allowsRemovals: req.body?.allowsRemovalsShown ? Boolean(req.body?.allowsRemovals) : undefined,
     expectedUpdatedAt: req.body?.expectedUpdatedAt,
   };
   try {
@@ -231,7 +237,12 @@ router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
     flash(
       req,
       'success',
-      !out.changed.length ? 'No changes to save.' : out.approvalCleared ? 'Saved. How it is counted changed, so it is off the website until you switch it on again.' : 'Saved.',
+      [
+        !out.changed.length ? 'No changes to save.' : out.approvalCleared ? 'Saved. How it is counted changed, so it is off the website until you switch it on again.' : 'Saved.',
+        out.removalsTurnedOff ? 'Field workers can no longer record removals, because entries no longer add up.' : null,
+      ]
+        .filter(Boolean)
+        .join(' '),
     );
     return res.redirect(303, INDICATORS_HREF);
   } catch (err) {

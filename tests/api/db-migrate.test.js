@@ -15,8 +15,9 @@
 // checked against a copy of that build (infra/DB_INIT.md, "How this was tested"); phase
 // 9's grants-only migration is also applied here to the grants that build had.
 
-// (At the time of writing the newest day is 2026-12-04, with one file,
-// 2026-12-04-final-polish.sql; the 2026-12-02 example above explains the rule.)
+// (At the time of writing the newest day is 2026-12-05, with one file,
+// 2026-12-05-adjustments-removals.sql; the 2026-12-02 example above explains the rule.
+// tests/api/adjustments-migration.test.js runs it on the state before it.)
 //
 // Why this matters tonight: production is changed only by running these migration files
 // with scripts/db-init.mjs --migrate, while tests and new laptops build from

@@ -474,9 +474,10 @@ describe('tags and field updates', () => {
     }
   });
 
-  test('every kind of entry the database allows, except stories, has a public name in the carousel', async () => {
+  test('every kind of entry the database allows, except stories and adjustments, has a public name in the carousel', async () => {
     // The carousel shows only kinds with a project.updates.type.<kind> block, so a kind
     // added to field_reports without one would quietly never appear on the website.
+    // Adjustments (DECISIONS §160) are never public updates: the figure simply changes.
     const { rows } = await db.raw(
       `select pg_get_constraintdef(c.oid) as def
          from pg_constraint c
@@ -485,8 +486,9 @@ describe('tags and field updates', () => {
     );
     const kinds = rows.flatMap((r) => [...r.def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]));
     assert.ok(kinds.includes('visit') && kinds.includes('photos'), `the entry kinds are read (${kinds.join(', ')})`);
-    for (const kind of kinds.filter((k) => k !== 'story')) assert.ok(REGISTRY_BY_KEY.has(`project.updates.type.${kind}`), `${kind} has a public name`);
+    for (const kind of kinds.filter((k) => k !== 'story' && k !== 'adjustment')) assert.ok(REGISTRY_BY_KEY.has(`project.updates.type.${kind}`), `${kind} has a public name`);
     assert.ok(!REGISTRY_BY_KEY.has('project.updates.type.story'), 'stories have their own consent and pages');
+    assert.ok(!REGISTRY_BY_KEY.has('project.updates.type.adjustment'), 'adjustments are never public updates');
   });
 
   test('a photos-only entry is an update only with a photo the website may use; story entries never are', async () => {

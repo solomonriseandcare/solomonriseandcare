@@ -99,10 +99,12 @@ const ENTRY_TYPES = [
   ['business_metrics', 'Business numbers'],
   ['story', 'Story'],
   ['photos', 'Photos only'],
+  ['adjustment', 'Adjustment'],
 ];
-// Check-in rules keep the four kinds they had: a "Photos only" entry is the field app's,
-// never something a plan asks for (db/schema.sql: the rules' CHECKs list four values).
-const RULE_ENTRY_TYPES = ENTRY_TYPES.filter(([v]) => v !== 'photos');
+// Check-in rules keep the four kinds they had: a "Photos only" entry is the field app's
+// and an adjustment an admin's (DECISIONS §160), never something a plan asks for
+// (db/schema.sql: the rules' CHECKs list four values).
+const RULE_ENTRY_TYPES = ENTRY_TYPES.filter(([v]) => v !== 'photos' && v !== 'adjustment');
 const SCHEDULES = [
   ['once', 'Once'],
   ['weekly', 'Every week'],
@@ -828,6 +830,7 @@ T.push({
     text('currency', 'Currency', 3, { help: 'Three capital letters, e.g. SBD. Only for money.' }),
     choice('aggregation', 'How entries add up', [['sum', 'Add them up'], ['latest', 'Latest one'], ['max', 'Highest one']], { required: true }),
     choice('period', 'Over what time', [['month', 'Each month'], ['quarter', 'Each quarter'], ['year', 'Each year'], ['all_time', 'All time']], { required: true }),
+    bool('allows_removals', 'Allows removals', { help: 'Field workers can record removals (minus numbers). Only when entries are added up and the unit is not a percent.' }),
     ref('pillar_id', 'Pillar', 'pillars'),
     bool('is_public', 'Shown on the website', { help: 'Only approved numbers appear.' }),
     int('public_order', 'Position on Our impact', 0, 999, { help: 'Lower numbers come first wherever public figures are listed.' }),

@@ -57,8 +57,8 @@ test.afterAll(closeDb);
 // Move it to the deployed commit after each deploy that ships a field app: the update
 // test only proves a shell differs from this one, so once 2.2.1 is live a later field
 // change that kept 2.2.1 would still pass against 2.2.0.
-// Production runs adae1f7 (field app 2.2.1) since 2026-12-03.
-const DEPLOYED_REF = process.env.FIELD_DEPLOYED_REF || 'adae1f7';
+// Production runs a3e1cad (field app 2.2.2) since 2026-12-03.
+const DEPLOYED_REF = process.env.FIELD_DEPLOYED_REF || 'a3e1cad';
 // Read from git in beforeAll, not as the file loads: a commit git can't read (a shallow
 // clone, a mistyped FIELD_DEPLOYED_REF) fails this file's tests, not the whole run's
 // loading. Both are set before either test starts.
@@ -334,7 +334,7 @@ test('the current shell back to 2.2.0: Update ready, the pending sign-out ends t
       expect(await query("select count(*)::int as n from media where report_id = $1 and kind = 'field_photo'", [queuedId])).toEqual([{ n: 1 }]);
 
       // 2.2.0 has no Contact us draft: its form opens empty and the draft stays as it was.
-      // 2.2.1 (production since adae1f7) keeps one: its form opens with the message.
+      // 2.2.1 and later (production runs a3e1cad, 2.2.2) keep one: its form opens with the message.
       expect((await readStore(page, 'drafts')).filter((d) => d.form === 'help')).toEqual([helpDraft]);
       await openMenuItem(page, 'contact');
       await expect(page.getByTestId('contact-message')).toHaveValue(DEPLOYED === '2.2.0' ? '' : helpDraft.message);

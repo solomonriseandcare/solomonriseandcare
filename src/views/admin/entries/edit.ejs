@@ -5,7 +5,8 @@
   shown side by side, so neither change is lost.
   Locals: entry, maxDate (the latest visit date the picker offers: today on the staff
   clock, or the entry's own date if later), numbers [{id, label, unit, valueType,
-  value}], values {visitDate, note, expectedVersion}, errors.
+  allowsMinus, value}], values {visitDate, note, expectedVersion}, errors. An adjustment
+  (DECISIONS §160) shows "Applies to" and "Reason"; allowsMinus boxes take a minus number.
   Rendered by GET and POST /admin/entries/:id/edit (routes/admin/entries.js renderEdit;
   entries.review). Number boxes are named metric-<definition id>, the names the route
   reads back; an emptied box removes that number. Each box's step and inputmode follow
@@ -25,24 +26,24 @@
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <input type="hidden" name="expectedVersion" value="<%= values.expectedVersion %>">
   <div class="field">
-    <label class="field__label" for="edit-visit-date">Visit date</label>
+    <label class="field__label" for="edit-visit-date"><%= entry.isAdjustment ? 'Applies to' : 'Visit date' %></label>
     <input class="control" id="edit-visit-date" name="visitDate" type="date" required max="<%= maxDate %>" value="<%= values.visitDate %>"<% if (errors.visitDate) { %> aria-invalid="true" aria-describedby="edit-visit-date-error"<% } %>>
     <% if (errors.visitDate) { %><p class="field__error" id="edit-visit-date-error"><%= errors.visitDate %></p><% } %>
   </div>
   <div class="field">
-    <label class="field__label" for="edit-note"><%= entry.entryType === 'story' ? 'Story' : 'Note' %></label>
-    <span class="field__help" id="edit-note-help">Up to 2000 characters.</span>
+    <label class="field__label" for="edit-note"><%= entry.entryType === 'story' ? 'Story' : entry.isAdjustment ? 'Reason' : 'Note' %></label>
+    <span class="field__help" id="edit-note-help"><%= entry.isAdjustment ? 'Required: 10 to 2000 characters.' : 'Up to 2000 characters.' %></span>
     <textarea class="control" id="edit-note" name="note" maxlength="2000" aria-describedby="edit-note-help<%= errors.note ? ' edit-note-error' : '' %>"<% if (errors.note) { %> aria-invalid="true"<% } %>><%= values.note %></textarea>
     <% if (errors.note) { %><p class="field__error" id="edit-note-error"><%= errors.note %></p><% } %>
   </div>
   <% if (numbers.length) { %>
   <fieldset class="fieldset">
     <legend class="fieldset__legend">Numbers</legend>
-    <p class="field__help">Leave a box empty to remove that number from the entry.</p>
+    <p class="field__help"><%= entry.isAdjustment ? 'An adjustment holds one number, not 0: a minus number takes off, a plus number adds. To cancel it, withdraw or reject it instead.' : 'Leave a box empty to remove that number from the entry.' %></p>
     <% for (const n of numbers) { const name = `metric-${n.id}`; %>
     <div class="field">
       <label class="field__label" for="edit-<%= name %>"><%= n.label %><%= n.unit ? ` (${n.unit})` : '' %></label>
-      <input class="control" id="edit-<%= name %>" name="<%= name %>" type="number" min="0" step="<%= n.valueType === 'integer' ? '1' : 'any' %>" inputmode="<%= n.valueType === 'integer' ? 'numeric' : 'decimal' %>" value="<%= n.value %>"<% if (errors[name]) { %> aria-invalid="true" aria-describedby="edit-<%= name %>-error"<% } %>>
+      <input class="control" id="edit-<%= name %>" name="<%= name %>" type="number"<% if (!n.allowsMinus) { %> min="0"<% } %> step="<%= n.valueType === 'integer' ? '1' : 'any' %>" inputmode="<%= n.valueType === 'integer' ? 'numeric' : 'decimal' %>" value="<%= n.value %>"<% if (errors[name]) { %> aria-invalid="true" aria-describedby="edit-<%= name %>-error"<% } %>>
       <% if (errors[name]) { %><p class="field__error" id="edit-<%= name %>-error"><%= errors[name] %></p><% } %>
     </div>
     <% } %>

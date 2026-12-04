@@ -20,6 +20,9 @@
   words; the map is a canvas with role="img" and a text alternative under it; the map's
   data is a JSON block (jsonForScript), never inline script, and both scripts are
   external modules. The note is printed escaped, paragraph by paragraph.
+  An adjustment (DECISIONS §160) shows one "The adjustment" panel (signed change, applies
+  to, reason, who made it) in place of What was sent, check-ins, numbers, photos,
+  location and consents. A minus number always shows its sign; a field removal says so.
 %><%
   const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
   const contested = entry.checkins.filter((c) => c.others.length);
@@ -28,9 +31,10 @@
 <%- include('../projects/_head', { head: {
   title: `${entry.entryTypeLabel}: ${entry.projectName}`,
   back: { href: '/admin/projects/review', label: 'To review' },
-  lede: `Sent by ${entry.submittedByName}, received ${entry.receivedText}.`,
+  lede: entry.isAdjustment ? `Made by ${entry.submittedByName}, ${entry.receivedText}.` : `Sent by ${entry.submittedByName}, received ${entry.receivedText}.`,
   badges: [
     { text: entry.statusLabel, kind: { pending_review: 'waiting', needs_changes: 'needs', approved: 'ok', rejected: 'off', withdrawn: 'off' }[entry.status] ?? '' },
+    entry.isAdjustment ? { text: 'Adjustment', kind: 'needs' } : null,
     entry.isExample ? { text: 'Example', kind: 'example' } : null,
     entry.hasOpenConflict ? { text: 'Two versions to choose from', kind: 'needs' } : null,
     entry.photosToReview ? { text: 'New photos to review', kind: 'needs' } : null,
@@ -109,6 +113,24 @@
 </section>
 <% } %>
 
+<%# An adjustment (DECISIONS §160): an admin's plus or minus correction to one indicator,
+    with its reason. It has no check-ins, photos, location or consents, so those panels
+    are left out; it counts once it is approved, like any entry. -%>
+<% if (entry.isAdjustment) { const adj = entry.metrics[0]; %>
+<section class="admin-section panel" aria-labelledby="entry-adjust-title" data-adjustment>
+  <h2 id="entry-adjust-title">The adjustment</h2>
+  <dl class="details-list">
+    <dt>Project</dt><dd><a href="/admin/projects/<%= entry.projectId %>"><%= entry.projectName %></a></dd>
+    <% if (adj) { %><dt>Indicator</dt><dd><a href="/admin/projects/indicators/<%= adj.metricId %>"><%= adj.label %></a></dd>
+    <dt>Change</dt><dd><strong><%= adj.valueText %><%= adj.unit ? ' ' + adj.unit : '' %></strong> <%= adj.value < 0 ? '(taken off)' : '(added)' %></dd><% } %>
+    <dt>Applies to</dt><dd><%= entry.visitDateText %></dd>
+    <dt>Made by</dt><dd><%= entry.submittedByName %>, <%= entry.receivedText %></dd>
+    <dt>Version</dt><dd><%= entry.version %><% if (entry.revisions.length) { %> (see the history below)<% } %></dd>
+  </dl>
+  <h3>Reason</h3>
+  <% for (const lines of paragraphs(entry.note)) { %><p><% lines.forEach((line, i) => { %><%= line %><% if (i < lines.length - 1) { %><br><% } %><% }) %></p><% } %>
+</section>
+<% } else { %>
 <%# What was sent: project, type, sender, dates, app version and the note. -%>
 <section class="admin-section panel" aria-labelledby="entry-sent-title">
   <h2 id="entry-sent-title">What was sent</h2>
@@ -167,7 +189,7 @@
       <thead><tr><th scope="col">Number</th><th scope="col">Value</th></tr></thead>
       <tbody>
         <% for (const m of entry.metrics) { %>
-        <tr><th scope="row"><%= m.label %></th><td><%= m.value %><%= m.unit ? ' ' + m.unit : '' %></td></tr>
+        <tr><th scope="row"><%= m.label %></th><td><%= m.valueText %><%= m.unit ? ' ' + m.unit : '' %><% if (m.removed) { %> <span class="badge badge--needs">Removed</span><span class="visually-hidden"> (removed or lost)</span><% } %></td></tr>
         <% } %>
       </tbody>
     </table>
@@ -238,6 +260,7 @@
   <p>No consent was recorded with this entry.</p>
   <% } %>
 </section>
+<% } %>
 
 <%# A story made from this entry, if any, with a link to edit it in Stories. -%>
 <% if (entry.story) { %>

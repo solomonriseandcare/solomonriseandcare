@@ -23,7 +23,7 @@
 //              prefs {language: en|pis, textSize: small|normal|large, updatedAt|null}},
 //        settings {photoMaxPx, photoQuality, wifiOnlyDefault, upcomingDays,
 //                  mapTiles {url, attribution} | null},
-//        metricDefinitions [{id, key, label, unit, valueType, retired}],
+//        metricDefinitions [{id, key, label, unit, valueType, retired, allowsRemovals}],
 //        entryTypeDefaults {people_served: [ids], business_metrics: [ids]},
 //        projects [{id, name, kind: project|business, area, focus, focusName, pillar,
 //                   pillarName, publicLat, publicLon, coverThumbUrl, isExample,
@@ -33,7 +33,7 @@
 //                              dueDate, dueBy, state, entryType, photosRequired,
 //                              reportRequired, metricIds, schedule, every}],
 //                   exactLat, exactLon, address,            (numbers/string or null)
-//                   indicators [{metricId, label, unit, valueType, required}],
+//                   indicators [{metricId, label, unit, valueType, required, allowsRemovals}],
 //                   photoIds [uuid], olderEntries}],
 //        myReports [{id, status, reviewComment, version}],
 //        entries [{id, projectId, entryType, visitDate, status, version, receivedAt, mine,
@@ -98,7 +98,7 @@
 //   received from this user) · 409 id_conflict (id used by someone else) ·
 //   403 not_assigned · 422 checkin_not_in_project | checkin_requirements_unmet
 //   (details.checkins[{checkinId, name, missing[{kind: photos|report|number, …}]}]) |
-//   empty_post | unknown_number | invalid_number | consent_not_found
+//   empty_post | unknown_number | below_zero | invalid_number | consent_not_found
 //
 //   New in 2.0.0 (both /reports and /revisions):
 //   form (optional): entry | photos | story. Without it the post takes the path above
@@ -132,7 +132,7 @@
 //                   a form: left out, the stored location stays)}
 //   201 {id, revisionId, applied, conflict, version, status} · 200 the same plus
 //   duplicate: true · 404 report_not_found · 403 not_your_report | not_assigned ·
-//   409 id_conflict · 422 as for posts, or report_mismatch.
+//   409 id_conflict · 422 as for posts, or report_mismatch | adjustment_not_editable.
 //   applied: baseVersion was current, the post now has `version` and waits for review.
 //   conflict: someone changed the post first; both versions are kept for an editor.
 //   A rejected or withdrawn post is never reopened: the answer is conflict (applied

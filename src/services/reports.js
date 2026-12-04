@@ -79,6 +79,7 @@ import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
 import { ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
+import { checkAdjustmentChange } from './adjustments.js';
 import { dateTimeFormat } from '../admin/format.js';
 
 // ---------------------------------------------------------------------------------
@@ -132,6 +133,17 @@ const num = (v) => (v == null ? null : Number(v));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // An int array column as numbers (null → []).
 const idList = (arr) => (arr ?? []).map(Number);
+
+/**
+ * A number with its sign for the entry screens (DECISIONS §160): "−6" with a true minus
+ * sign, and "+6" for a positive adjustment so it reads as a change, not a count.
+ * Exported for services/adjustments.js and metrics.js (the sources page).
+ */
+export function signedText(value, plus = false) {
+  const n = Number(value);
+  if (n < 0) return `\u2212${String(-n)}`;
+  return plus && n > 0 ? `+${String(n)}` : String(n);
+}
 
 // Metric labels are titles ("Attendance"); inside "✓ attendance" they read lower-case
 // unless they start with an abbreviation ("SBD sales"). Same rule as checkins.js.
@@ -478,9 +490,20 @@ function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
     hasOpenConflict: r.has_open_conflict,
     // Same rule as PHOTOS_TO_REVIEW_SQL, from the photos already loaded.
     photosToReview: r.status === 'approved' && photos.some((p) => p.reviewStatus === 'pending'),
+    isAdjustment: r.entry_type === 'adjustment',
     metrics: metrics.map((m) => {
       const def = catalog.byId.get(m.metricId);
-      return { metricId: m.metricId, label: def?.label ?? 'A number no longer in use', unit: def?.unit ?? '', value: m.value };
+      return {
+        metricId: m.metricId,
+        label: def?.label ?? 'A number no longer in use',
+        unit: def?.unit ?? '',
+        value: m.value,
+        // DECISIONS §160: a minus number always shows its sign (a true minus, U+2212),
+        // and an adjustment's plus shows "+". A field worker's minus number is a
+        // "removal" (an indicator with allows_removals): the words say so.
+        valueText: signedText(m.value, r.entry_type === 'adjustment'),
+        removed: m.value < 0 && r.entry_type !== 'adjustment',
+      };
     }),
     photos,
     checkins: checkins.map(({ row: c, others }) => {
@@ -965,6 +988,14 @@ export async function approveEntry(id, input, opts = {}) {
     assertVersion(r, p.expectedVersion);
     await assertNoOpenConflict(trx, reportId);
     await assertProjectNotDeleted(trx, r.project_id);
+    // An adjustment's take-off must not take the project below 0 once approved
+    // (DECISIONS §160), counted again here under the project lock.
+    if (r.entry_type === 'adjustment') {
+      const v = await trx('field_metric_values').where({ report_id: reportId }).first('metric_definition_id', 'value');
+      if (v) {
+        await checkAdjustmentChange(trx, { reportId, projectId: r.project_id, metricId: Number(v.metric_definition_id), value: Number(v.value), appliesTo: r.visit_date });
+      }
+    }
 
     // The same check-in covered by more than one entry (§9.7): the reviewer chooses
     // which entry completes it. Unless told otherwise, an approved entry that already
@@ -1329,10 +1360,12 @@ export async function confirmFieldStory(reportId, input, opts = {}) {
 // Staff edits and conflicts (§9.7 "When two people edit the same record before syncing")
 
 // One number on the staff edit form: empty means "no value" (the number is removed from
-// the entry), otherwise a finite number from 0 up to a trillion.
+// the entry), otherwise a finite number up to a trillion either way. A minus number is
+// only kept for an adjustment or an indicator that allows removals (DECISIONS §160):
+// staffEdit checks that against the entry and the indicator (checkSigns).
 const metricInput = z.preprocess(
   (v) => (v === '' || v == null ? null : v),
-  z.coerce.number({ error: 'Enter a number.' }).finite('Enter a number.').min(0, 'Numbers cannot be below 0.').max(1e12, 'That number is too large.').nullable(),
+  z.coerce.number({ error: 'Enter a number.' }).finite('Enter a number.').min(-1e12, 'That number is too large.').max(1e12, 'That number is too large.').nullable(),
 );
 
 const VISIT_DATE_RANGE = 'Enter the day of the visit: a date from 2000 up to today.';
@@ -1392,6 +1425,57 @@ function validateNumbers(metrics, catalog) {
 }
 
 /**
+ * Which of these indicators take a field worker's minus number (DECISIONS §160): those
+ * switched to "Allows removals", added up and not a percentage, the trigger's rule.
+ * Used by checkSigns and the correction form (routes/admin/entries.js editableNumbers).
+ * @param {number[]} ids
+ * @returns {Promise<Set<number>>}
+ */
+export async function removalMetricIds(ids, conn = db) {
+  if (!ids.length) return new Set();
+  const rows = await conn('metric_definitions').whereIn('id', ids).where({ allows_removals: true, aggregation: 'sum' }).whereRaw("lower(btrim(unit)) not in ('percent', '%')").select('id');
+  return new Set(rows.map((m) => Number(m.id)));
+}
+
+/**
+ * DECISIONS §160 on a staff edit, under the entry's lock: a minus number only for an
+ * adjustment or an indicator that allows removals (added up, not a percentage), and an
+ * adjustment keeps exactly one number, not 0, with its reason (10 characters or more).
+ * The database trigger field_metric_values_sign_rules is the final guard; these are the
+ * same rules as field errors in plain words.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {object} r the locked field_reports row
+ * @param {Record<string, number>} metrics the edit's numbers (no empty ones)
+ * @param {string|null} note the edit's note
+ * @param {string} visitDate the edit's date (an adjustment's "Applies to")
+ */
+async function checkSigns(trx, r, metrics, note, visitDate) {
+  const entries = Object.entries(metrics);
+  const fail = (field, message) => {
+    throw new HttpError(422, 'invalid_number', message, { field, fields: { [field]: message } });
+  };
+  if (r.entry_type === 'adjustment') {
+    if (entries.length !== 1) fail(entries[1] ? `metric-${entries[1][0]}` : 'note', 'An adjustment holds exactly one number.');
+    if (entries[0][1] === 0) fail(`metric-${entries[0][0]}`, 'An adjustment cannot be 0. Withdraw it instead.');
+    if (!note || note.trim().length < 10) fail('note', 'Write the reason for the adjustment (at least 10 characters).');
+    // The same rules as making one (services/adjustments.js): the same indicator, still
+    // adjustable, and the project not taken below 0 by the new number or date.
+    const [metricId, value] = [Number(entries[0][0]), entries[0][1]];
+    const stored = await trx('field_metric_values').where({ report_id: r.id }).first('metric_definition_id');
+    if (stored && Number(stored.metric_definition_id) !== metricId) {
+      fail(`metric-${metricId}`, 'An adjustment stays on its indicator. Withdraw it and make a new one instead.');
+    }
+    await checkAdjustmentChange(trx, { reportId: r.id, projectId: r.project_id, metricId, value, appliesTo: visitDate, editing: true });
+    return;
+  }
+  const minus = entries.filter(([, v]) => v < 0).map(([id]) => Number(id));
+  if (!minus.length) return;
+  const ok = await removalMetricIds(minus, trx);
+  const bad = minus.find((id) => !ok.has(id));
+  if (bad) fail(`metric-${bad}`, 'Numbers cannot be below 0 for this indicator.');
+}
+
+/**
  * A staff edit (§9.7): the visit date, the note and the numbers. It is a revision like
  * the phone's "Fix and resend": the new content is kept as a staff revision and the
  * version goes up, so a phone still holding the earlier version sends its fix as a
@@ -1425,6 +1509,7 @@ export async function staffEdit(id, input, opts = {}) {
     const metrics = Object.fromEntries(Object.entries(p.metrics).filter(([, v]) => v != null).sort(([a], [b]) => Number(a) - Number(b)));
     const after = { ...before, visitDate: p.visitDate, note: p.note, metrics };
     if (sameSnapshot(before, after)) return { changed: false, version: r.version };
+    await checkSigns(trx, r, metrics, p.note, p.visitDate);
 
     await keepOriginal(trx, r);
     const version = r.version + 1;

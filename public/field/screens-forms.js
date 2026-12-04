@@ -38,7 +38,7 @@ import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import { unitSuffix } from './entries.js';
 import { checkinHref, whatOf, linkedCheckin, linkedCheckins, linkFromRoute, photosAsked, postLinks, unlinkedHref } from './todo.js';
-import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords } from './screens-projects.js';
+import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords, numberParts } from './screens-projects.js';
 import {
   MAX_PHOTOS,
   NOTE_MAX,
@@ -56,6 +56,10 @@ import {
   withoutCheckinNumbers,
   narrowToCheckins,
   planShown,
+  isRemovedText,
+  unsignedText,
+  signedText,
+  parseValue,
 } from './form-rules.js';
 
 // Free space for this site: under 50 MB the banner warns that the phone is nearly full;
@@ -328,8 +332,31 @@ function dateField(d) {
 // One number with − and + buttons around a text box (inputmode numeric or decimal, so
 // the phone shows a number keypad but a comma or a stray letter can still be typed and
 // is then explained by the form, not silently dropped).
+// An indicator that allows removals (DECISIONS §160) also gets a "Removed / lost"
+// switch, off by default. While it is on, the draft holds the box's text with a leading
+// "-" (form-rules.js signedText), so the post sends a minus number, a Fix of a minus
+// number opens with the switch on, and a line under the box reads it back:
+// "−2 Wash stations (removed)". The box itself always shows the number without a sign.
 function indicatorField(d, ind) {
   const id = `n-${ind.metricId}`;
+  const key = String(ind.metricId);
+  const removable = ind.allowsRemovals === true;
+  let removed = removable && isRemovedText(d.metrics[key]);
+  let toggle = null;
+  let readBack = null;
+  const showRemoved = () => {
+    if (!readBack) return;
+    const v = parseValue(d.metrics[key], ind);
+    const text = removed && typeof v === 'number' && !Number.isNaN(v) && v !== 0 ? numberParts({ value: v, label: ind.label, unit: ind.unit }) : null;
+    readBack.hidden = !text;
+    readBack.textContent = text ? `${text.value} ${text.label}` : '';
+    wrap.dataset.removed = removed ? '1' : '0';
+  };
+  const store = () => {
+    d.metrics[key] = removable ? signedText(input.value, removed) : input.value;
+    showRemoved();
+    saveDraft();
+  };
   const input = h('input', {
     id,
     type: 'text',
@@ -337,13 +364,18 @@ function indicatorField(d, ind) {
     inputmode: ind.valueType === 'integer' ? 'numeric' : 'decimal',
     autocomplete: 'off',
     placeholder: '0',
-    value: d.metrics[String(ind.metricId)] ?? '',
+    value: removable ? unsignedText(d.metrics[key]) : (d.metrics[key] ?? ''),
     'aria-required': ind.required ? 'true' : null,
     data: { testid: 'indicator-input', metricId: ind.metricId },
     on: {
       input: (e) => {
-        d.metrics[String(ind.metricId)] = e.currentTarget.value;
-        saveDraft();
+        // A minus typed into the box means the same as the switch.
+        if (removable && isRemovedText(e.currentTarget.value)) {
+          e.currentTarget.value = unsignedText(e.currentTarget.value);
+          removed = true;
+          toggle.checked = true;
+        }
+        store();
       },
     },
   });
@@ -357,18 +389,41 @@ function indicatorField(d, ind) {
       on: {
         click: () => {
           input.value = stepValue(input.value, dir);
-          d.metrics[String(ind.metricId)] = input.value;
-          saveDraft();
+          store();
         },
       },
     });
-  return h(
+  if (removable) {
+    const switchId = `${id}-removed`;
+    toggle = h('input', {
+      type: 'checkbox',
+      role: 'switch',
+      id: switchId,
+      class: 'switch',
+      checked: removed,
+      'aria-label': t('form.removedLabel', { label: ind.label }),
+      'aria-describedby': `${id}-removed-line`,
+      data: { testid: 'indicator-removed', metricId: ind.metricId },
+      on: {
+        change: (e) => {
+          removed = e.currentTarget.checked;
+          store();
+        },
+      },
+    });
+    readBack = h('p', { class: 'removed-line', id: `${id}-removed-line`, 'aria-live': 'polite', hidden: true, data: { testid: 'indicator-removed-line' } });
+  }
+  const wrap = h(
     'div',
-    { class: 'indicator', data: { testid: 'indicator', metricId: ind.metricId, required: ind.required ? '1' : '0' } },
+    { class: 'indicator', data: { testid: 'indicator', metricId: ind.metricId, required: ind.required ? '1' : '0', removed: removed ? '1' : '0' } },
     label(id, ind.label, [unitLabel(ind), ind.required ? requiredMark() : null]),
     h('div', { class: 'stepper' }, stepBtn(-1), input, stepBtn(1)),
+    removable ? h('label', { class: 'row row--switch removed-row', for: `${id}-removed` }, h('span', { text: t('form.removed') }), toggle) : null,
+    readBack,
     h('p', { class: 'field__error', id: `${id}-err`, hidden: true }),
   );
+  showRemoved();
+  return wrap;
 }
 
 /** The unit after an indicator's label on the form: " (litres)", " (%)" or nothing (F13). */
@@ -596,7 +651,7 @@ export async function renderForm(el, route) {
     for (const id of c.metricIds ?? []) {
       if (indicators.some((i) => String(i.metricId) === String(id))) continue;
       const def = metricDef(id);
-      if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false, forCheckin: true });
+      if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false, forCheckin: true, allowsRemovals: def.allowsRemovals === true });
     }
   }
   // A Fix replaces every number of the entry (the server rewrites them all), so a number
@@ -605,7 +660,7 @@ export async function renderForm(el, route) {
   for (const n of entry?.numbers ?? []) {
     if (indicators.some((i) => String(i.metricId) === String(n.metricId))) continue;
     const def = metricDef(n.metricId);
-    indicators.push({ metricId: n.metricId, label: n.label || def?.label || def?.key || '', unit: n.unit ?? def?.unit ?? null, valueType: def?.valueType ?? n.valueType ?? 'number', required: false });
+    indicators.push({ metricId: n.metricId, label: n.label || def?.label || def?.key || '', unit: n.unit ?? def?.unit ?? null, valueType: def?.valueType ?? n.valueType ?? 'number', required: false, allowsRemovals: def?.allowsRemovals === true });
   }
   // A check-in that picked its own indicators shows only those (form-rules.js
   // narrowToCheckins); the others are drawn hidden, and the × shows them again.
