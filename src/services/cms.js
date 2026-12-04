@@ -432,8 +432,12 @@ const COMMITTED_PICTURES = new Map(
   ),
 );
 
-/** The committed picture an image version names, or null. */
-function committedPicture(href) {
+/**
+ * The committed picture an image version names, or null. Also read by the editor's
+ * service (approvals-website.js), so a list item that started with one is offered "Use
+ * the original picture" rather than "Remove picture" (DECISIONS §163).
+ */
+export function committedPicture(href) {
   return (typeof href === 'string' && COMMITTED_PICTURES.get(href)) || null;
 }
 

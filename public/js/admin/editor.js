@@ -1261,7 +1261,10 @@ class BlockEditor {
     // (a logo) keeps a plain thumbnail.
     const shapes = shapesForKey(this.block.key);
     const framing = img.src && shapes ? this.framingControls(img, shapes) : null;
-    const caption = img.isIllustration ? 'The original illustration' : img.src ? 'The picture on the page now' : 'Nothing is shown here yet';
+    // A list item's starting portrait (a founder's) is "the original picture"; a fixed
+    // place's registry drawing is "the original illustration" (DECISIONS §163).
+    const original = this.block.defaultImage?.committed ? 'the original picture' : 'the original illustration';
+    const caption = img.isIllustration ? (img.isCommitted ? 'The original picture' : 'The original illustration') : img.src ? 'The picture on the page now' : 'Nothing is shown here yet';
     const figure = framing
       ? h('p', { class: 'field__help editor-image__now', text: caption })
       : h(
@@ -1324,7 +1327,7 @@ class BlockEditor {
     };
     // Where "no picture" is not a choice, the panel says how to take one out instead.
     const removeNote = v.mediaId && this.block.defaultImage
-      ? h('p', { class: 'field__help', text: 'This place always shows a picture. To take yours out, use the original illustration.' })
+      ? h('p', { class: 'field__help', text: `This place always shows a picture. To take yours out, use ${original}.` })
       : v.mediaId && this.block.required
         ? h('p', { class: 'field__help', text: 'This place needs a picture, so it can’t be left empty. Upload or choose another to replace this one.' })
         : null;
@@ -1398,16 +1401,17 @@ class BlockEditor {
             text: 'See all pictures',
             onclick: async () => choose(await openMediaPicker({ title: `Choose a picture: ${this.block.label}`, selectedId: v.mediaId ?? null })),
           }),
-          // Back to the registry's own illustration: mediaId null (the page then draws
-          // the default from code) with its description and the usual framing.
+          // Back to the place's own picture: mediaId null (the page then draws the
+          // registry's illustration, or a list item's starting picture, cms.js R57) with
+          // its description and the usual framing.
           this.block.defaultImage && v.mediaId
             ? h('button', {
                 type: 'button',
                 class: 'button button--link',
-                text: 'Use the original illustration',
+                text: `Use ${original}`,
                 onclick: async () => {
                   this.pending = { ...(this.pending ?? {}), mediaId: null, altText: this.block.defaultImage.alt || null, focalX: null, focalY: null };
-                  if (await this.flush()) showNewPicture('Back to the original illustration');
+                  if (await this.flush()) showNewPicture(`Back to ${original}`);
                 },
               })
             : null,

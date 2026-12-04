@@ -208,3 +208,54 @@ test('the new picture parts pass axe and the 24 px target rule', async ({ browse
     await admin.close();
   }
 });
+
+// A founder with no photo (a new one added without a picture, or one whose picture was
+// removed): the card's words take the whole card, not the photo's narrow column.
+test('a founder card with no photo uses the whole card for its words', async ({ browser, baseURL }) => {
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const { page } = admin;
+  const LIST = 'about.founders.items';
+  let itemId = null;
+  try {
+    await page.goto('/admin/website?page=about');
+    const added = await api(page, 'POST', `/api/admin/content-lists/${LIST}/items`, { values: { name: 'Test Founder', role: 'Co-founder', bio: '<p>A founder with no photo yet.</p>' } });
+    expect(added.status()).toBe(201);
+    itemId = (await added.json()).item.id;
+    expect((await api(page, 'POST', '/api/admin/content/publish', { lists: [LIST] })).status()).toBe(200);
+
+    const visitor = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+    try {
+      const v = await visitor.newPage();
+      await v.goto('/about');
+      const card = v.locator('li.founder', { hasText: 'Test Founder' });
+      await expect(card).toBeVisible();
+      await expect(card.locator('.founder__photo')).toHaveCount(0);
+      const [cardBox, bodyBox, otherBody] = await Promise.all([
+        card.boundingBox(),
+        card.locator('.founder__body').boundingBox(),
+        v.locator('li.founder').first().locator('.founder__body').boundingBox(),
+      ]);
+      // The words start at the card's padding (20 px) and run nearly its full width,
+      // wider than beside a photo.
+      expect(bodyBox.x - cardBox.x).toBeLessThan(30);
+      expect(bodyBox.width).toBeGreaterThan(cardBox.width - 60);
+      expect(bodyBox.width).toBeGreaterThan(otherBody.width);
+      await card.screenshot({ path: test.info().outputPath('founder-no-photo.png') });
+    } finally {
+      await visitor.close();
+    }
+  } finally {
+    // Leave About as it was for the specs after this one.
+    if (itemId) {
+      await api(page, 'DELETE', `/api/admin/content-lists/${LIST}/items/${itemId}`);
+      await api(page, 'POST', '/api/admin/content/publish', { lists: [LIST] });
+    }
+    await admin.close();
+  }
+});
+
+/** A content API call as the signed-in admin, with the page's CSRF token. */
+async function api(page, method, url, data) {
+  const csrf = await page.locator('meta[name="csrf-token"]').getAttribute('content');
+  return page.request.fetch(url, { method, headers: { 'X-CSRF-Token': csrf }, data });
+}

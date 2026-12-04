@@ -2857,6 +2857,13 @@ a.impact-pager__page:hover {
   background: var(--media-bg);
 }
 
+/* A founder with no photo (its picture removed in the editor, DECISIONS §163): cms.img
+   draws nothing, so the words would fall into the photo's narrow column; they take the
+   whole card instead. (People cards are a flex row, which needs no such rule.) */
+.founder__body:first-child {
+  grid-column: 1 / -1;
+}
+
 .founder__name {
   margin: 0;
   font-size: 20px;

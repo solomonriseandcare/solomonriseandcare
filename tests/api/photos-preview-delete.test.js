@@ -13,7 +13,9 @@
 //   3. The Website editor's picture places: a picture can be taken out of the draft
 //      (mediaId null, so Publish shows none) and an unpublished picture change can be
 //      thrown away (discard), back to what is live; a place marked required can't be
-//      published empty.
+//      published empty; a founder card that started with a committed portrait has that
+//      portrait as its own picture ("Use the original picture", no Remove), so the editor
+//      and the page agree. Removing a help picture takes it off Team → Field app help.
 //
 // Set-up: this file's own database (schema and reference seed, no demo data), the CMS
 // registry synced, an admin session from signedInCookie (with a fresh sign-in code, as
@@ -123,13 +125,25 @@ describe('deleting a photo on the Data screen (§163, item 2)', () => {
       .returning('id');
     await db('media_blobs').insert({ media_id: m.id, data: randomBytes(20) });
     const field = (await signedInCookie(['field'])).id;
-    await db('field_help_messages').insert({ id: randomUUID(), user_id: field, message: 'The app will not open', media_id: m.id, device_created_at: new Date(), client_app_version: 'test' });
+    const helpId = randomUUID();
+    await db('field_help_messages').insert({ id: helpId, user_id: field, message: 'The app will not open', media_id: m.id, device_created_at: new Date(), client_app_version: 'test' });
+    const help = await import('../../src/services/field-help.js');
+    const listed = async () => (await help.listHelpMessages({ page: 1 })).rows.find((r) => r.id === helpId);
+    assert.equal((await help.getHelpMessage(helpId)).picture?.id, m.id, 'Field app help shows it before');
+    assert.equal((await listed()).hasPicture, true);
     await get(admin, `/admin/data/media/${m.id}/delete`).expect(200);
     const res = await form(admin, `/admin/data/media/${m.id}/delete`, { reason: 'Sent by mistake' });
     assert.equal(res.status, 303, decode(res.text).slice(0, 300));
     assert.ok(await deletedAt(m.id));
     assert.ok(await db('audit_log').where({ action: 'media.delete', entity_id: m.id }).first(), 'audited as a media delete');
     assert.ok(await db('field_help_messages').where({ media_id: m.id }).first(), 'the help message itself is kept');
+    // Team → Field app help treats it as gone, as the success message says.
+    const after = await help.getHelpMessage(helpId);
+    assert.equal(after.picture, null, 'the panel shows no picture');
+    assert.equal(after.message, 'The app will not open');
+    assert.equal((await listed()).hasPicture, false, 'the list row loses its picture mark');
+    const panel = await get(admin, `/admin/team/help/${helpId}/panel`).expect(200);
+    assert.doesNotMatch(panel.text, new RegExp(`/media/${m.id}`));
   });
 
   test('a University board file says it is kept with its record, with no Delete button; a POST is refused', async () => {
@@ -217,6 +231,38 @@ describe('the Website editor: take a picture out, or undo the unpublished change
     await send(admin, 'put', block(HERO), { mediaId: wrong, altText: 'Put in by mistake' }).expect(200);
     const out = await send(admin, 'put', block(HERO), { mediaId: null, altText: null }).expect(200);
     assert.equal(out.body.block.hasDraft, false, 'the same as the website again');
+  });
+
+  test('a place with no picture of its own offers Remove (defaultImage null); a founder who started with a portrait offers “Use the original picture”', async () => {
+    assert.equal((await get(admin, block(HERO)).expect(200)).body.block.defaultImage, null, 'Home’s top picture: Remove picture is offered');
+    // A starting founder card (cms.js R57): its version 1 names a committed portrait,
+    // which the public page shows whenever no library photo is chosen.
+    const { list } = (await get(admin, '/api/admin/content-lists/about.founders.items').expect(200)).body;
+    const photo = list.items[0].fields.photo;
+    assert.equal(photo.defaultImage.committed, true);
+    assert.match(photo.defaultImage.src, /^\/img\/about\//);
+    assert.ok(photo.defaultImage.alt, 'with its description');
+    assert.equal(photo.live.image.src, photo.defaultImage.src, 'the editor shows the portrait the page shows');
+    assert.equal(photo.live.image.isCommitted, true);
+
+    // Choose a library photo, publish; then go back to the original: the page and the
+    // editor agree on the portrait again.
+    const id = await insertMedia({ alt_text: 'A founder' });
+    await send(admin, 'put', block(photo.key), { mediaId: id, altText: 'A founder' }).expect(200);
+    await send(admin, 'post', '/api/admin/content/publish', { keys: [photo.key] }).expect(200);
+    cms.clearCache();
+    assert.match((await request.get('/about').expect(200)).text, new RegExp(`/media/${id}`));
+    const back = await send(admin, 'put', block(photo.key), { mediaId: null, altText: photo.defaultImage.alt, focalX: null, focalY: null }).expect(200);
+    assert.equal(back.body.block.current.image.src, photo.defaultImage.src);
+    await send(admin, 'post', '/api/admin/content/publish', { keys: [photo.key] }).expect(200);
+    cms.clearCache();
+    const about = (await request.get('/about').expect(200)).text;
+    assert.doesNotMatch(about, new RegExp(`/media/${id}`));
+    const tag = about.match(/<img[^>]*>/g).find((t) => t.includes(`data-cms-key="${photo.key}"`));
+    assert.ok(tag?.includes(`src="${photo.defaultImage.src}`), `the portrait is back on the page: ${tag}`);
+    // Earlier versions draw the empty versions as the portrait too.
+    const versions = (await get(admin, `${block(photo.key)}/versions`).expect(200)).body.versions;
+    assert.ok(versions.filter((v) => !v.mediaId).every((v) => v.image.src === photo.defaultImage.src));
   });
 
   test('a picture place marked required can’t be published empty', async () => {
