@@ -406,6 +406,7 @@ Empty means unset.
 | `MAP_TILES_URL`, `MAP_TILES_ATTRIBUTION` | Satellite tiles for the staff and field maps (a secret, it holds a key), and their credit | none (the island map) |
 | `TWA_PACKAGE_NAME`, `TWA_SHA256_FINGERPRINTS` | The Android app's identity for `/.well-known/assetlinks.json` | `org.solomonriseandcare.field`, empty |
 | `ADMIN_EMAIL` | Default email for `npm run create-admin` | empty |
+| `MFA_EXEMPT_EMAILS` | Staff emails that sign in with a password alone, no sign-in code (DECISIONS §166, the judges' demo login). Delete it when grading ends | empty: every staff account needs a code |
 
 Test-only: `E2E_PORT`, `E2E_DB_NAME` (must start `srca_e2e`) and `E2E_KEEP_DB=1` choose
 where a browser test run lives; `BASE_URL` points `npm run smoke` at a server.

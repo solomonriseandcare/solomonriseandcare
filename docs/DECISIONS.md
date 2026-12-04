@@ -8942,3 +8942,27 @@ no indicator allows removals), so all are fixed in one branch, `overnight/guards
 
 - **Also on 2026-12-04 (Julian):** the admin is called **RiseHQ**, the system's name, in page titles, the sidebar, the phone bar and the sign-in line ("Sign in to RiseHQ or Rise OnTheGo."); "Ask an SRCA admin" still means a person (PR #29).
 - **Release review (2026-12-04):** the Adjust preview's "not on the project's page" note now uses the same rule as every public reader (`shownOnProjectSql`), so it also covers an indicator unticked while Off website.
+
+## 166. A demo login for the judges without a sign-in code: MFA_EXEMPT_EMAILS (Julian, 2026-12-04)
+
+- **Asked:** Julian wants one admin login with a dummy email and a password, and no sign-in
+  code, to give the graders and judges at the presentations. Every admin, Website editor
+  and View-only account needs a code (§4, §15), and no setting changes that, so this
+  needed code.
+- **Chosen:** a full **Admin** account (Julian's choice; View only was offered) whose email
+  is listed in the environment variable `MFA_EXEMPT_EMAILS` (comma-separated, matched
+  without regard to case). `services/users.js` `isMfaExempt` decides: a listed account
+  that has never set up a code app signs in with its password, accepts its invite without
+  the code set-up, and passes `requireRecentMfa` (the 15-minute re-check on role changes,
+  exports, adjustments and bulk actions). The Team list shows it as needing no code.
+- **Why the environment, not a setting:** only someone with AWS access can add an account
+  to the list, an admin in RiseHQ can't, and deleting the variable ends the exemption at
+  the restart. The default is empty, so nothing changes until it is set.
+- **Limits:** an account that has set up a code app keeps being asked (like
+  `require_mfa_for_field`, §44). The account is created as usual (`create-admin` link or
+  Team invite), and the person opening the link chooses the password; nothing in the code
+  holds one. Sign-ins and everything the account does are audited as for any admin.
+- **Risk accepted:** the password alone opens a full admin on production with SRCA's real
+  data (donors, applicants, exact GPS), so it is shared only with the judges and the
+  variable is deleted (or the account disabled on the Team screen) once grading ends.
+- Tests: `tests/api/mfa-exempt.test.js`.

@@ -210,6 +210,15 @@ const schema = z.object({
     .transform((v) => v.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean))
     .refine((list) => list.every((f) => FINGERPRINT.test(f)), 'each fingerprint must look like AB:CD:… (32 pairs)'),
   ADMIN_EMAIL: z.email().optional(),
+  // DECISIONS §166: staff accounts that sign in with a password alone (the judges' demo
+  // login). Comma-separated emails; empty (the default) means every staff account needs
+  // a sign-in code. Lives in the environment, not the database, so only someone with
+  // AWS access can add an account, and deleting the variable ends it at the restart.
+  MFA_EXEMPT_EMAILS: z
+    .string()
+    .default('')
+    .transform((v) => v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))
+    .refine((list) => list.every((m) => z.email().safeParse(m).success), 'must be a comma-separated list of email addresses'),
 
   DB_ADMIN_URL: z.string().optional(),
 });
@@ -302,6 +311,7 @@ const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')
  * @property {string} staffTz          IANA time zone
  * @property {{packageName:string, sha256Fingerprints:string[]}} twa
  * @property {string|undefined} adminEmail
+ * @property {readonly string[]} mfaExemptEmails  lower-case; DECISIONS §166
  */
 
 /** @type {Readonly<Config>} */
@@ -353,6 +363,7 @@ const config = Object.freeze({
   staffTz: e.STAFF_TZ,
   twa: Object.freeze({ packageName: e.TWA_PACKAGE_NAME, sha256Fingerprints: Object.freeze(e.TWA_SHA256_FINGERPRINTS) }),
   adminEmail: e.ADMIN_EMAIL,
+  mfaExemptEmails: Object.freeze(e.MFA_EXEMPT_EMAILS),
 });
 
 export default config;
