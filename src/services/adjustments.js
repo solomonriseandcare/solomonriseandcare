@@ -58,6 +58,7 @@ import { auditRequest } from './versions.js';
 import { staffToday, formatDay } from './checkins.js';
 import { formatFigure, metricBasics } from './metrics.js';
 import { liveProjectSql } from './project-state.js';
+import { shownOnProjectSql } from './public-safe.js';
 
 /** Take off / Add: the sign of the amount. */
 export const DIRECTIONS = Object.freeze({ take_off: 'Take off', add: 'Add' });
@@ -477,12 +478,17 @@ async function check(conn, p, { lock = false } = {}) {
     websiteFigures(conn, metric, project.id),
     conn.raw('select srca_show_example_data() as on').then((r) => Boolean(r.rows[0].on)),
   ]);
-  const onPage = await conn('project_indicators').where({ project_id: project.id, metric_definition_id: metric.id }).first('on_website');
+  // Whether the project's own page shows this indicator: the one rule every public reader
+  // uses (public-safe.js shownOnProjectSql), so an indicator unticked while Off website
+  // (project_indicator_website_off, DECISIONS §164) is noted as off the page too.
+  const onPage = await conn
+    .raw(`select ${shownOnProjectSql('?::bigint', '?::bigint')} as shown`, [project.id, metric.id, project.id, metric.id])
+    .then((r) => Boolean(r.rows[0].shown));
   // A project needs an entry to count at all (R3): an adjustment alone would never show.
   if (!fig.hasEntry) {
     throw fieldError('projectId', `${project.name} has no approved entry for ${metric.label} yet, so an adjustment would not count. Adjust it once an entry is approved.`, 'no_entry');
   }
-  const change = websiteChange(fig, { metric, project, value, appliesTo: p.appliesTo, showExamples, offProjectPage: onPage?.on_website === false });
+  const change = websiteChange(fig, { metric, project, value, appliesTo: p.appliesTo, showExamples, offProjectPage: !onPage });
   const problem = await belowZeroProblem(conn, { projectId: project.id, after: [{ metricId: metric.id, value, date: p.appliesTo }], reserve: true, lock: false });
   return { metric, project, value, fig, change, problem };
 }

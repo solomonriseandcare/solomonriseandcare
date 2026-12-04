@@ -8931,3 +8931,4 @@ no indicator allows removals), so all are fixed in one branch, `overnight/guards
   deploy.
 
 - **Also on 2026-12-04 (Julian):** the admin is called **RiseHQ**, the system's name, in page titles, the sidebar, the phone bar and the sign-in line ("Sign in to RiseHQ or Rise OnTheGo."); "Ask an SRCA admin" still means a person (PR #29).
+- **Release review (2026-12-04):** the Adjust preview's "not on the project's page" note now uses the same rule as every public reader (`shownOnProjectSql`), so it also covers an indicator unticked while Off website.

@@ -291,6 +291,21 @@ describe('wording', () => {
     assert.equal(pv.error, null);
   });
 
+  test('the preview notes a project page that keeps an unticked indicator Off (DECISIONS §164)', async () => {
+    const m = await indicator();
+    const p = await makeProject();
+    await entry(p.id, m.id, 9);
+    const q = new URLSearchParams({ projectId: String(p.id), direction: 'add', amount: '1', appliesTo: '2026-11-15' });
+    // Unticked (no project_indicators row) but remembered Off: the public page hides it.
+    await db('project_indicator_website_off').insert({ project_id: p.id, metric_definition_id: m.id });
+    const pv = (await page(admin, `/admin/projects/indicators/${m.id}/adjust/preview?${q}`).expect(200)).body;
+    assert.equal(pv.note, `${p.name}’s page does not show ${m.label} (On website is off for it on the project page); SRCA’s total still counts it.`);
+    // Ticked again with On website on: the ticked row decides, so no note.
+    await db('project_indicators').insert({ project_id: p.id, metric_definition_id: m.id, sort_order: 1, on_website: true });
+    const shown = (await page(admin, `/admin/projects/indicators/${m.id}/adjust/preview?${q}`).expect(200)).body;
+    assert.equal(shown.note, null);
+  });
+
   test('“Keep the phone’s version” says when it leaves the project below 0', async () => {
     const m = await indicator({ allowsRemovals: true });
     const p = await makeProject();
