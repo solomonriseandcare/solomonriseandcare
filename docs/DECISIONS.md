@@ -8626,3 +8626,308 @@ project with no entry, which the website ignored). No migration for these.
   entry. The view keeps its columns, so either app runs with or without the file; the frozen
   2026-12-05 files are unchanged, and `tests/api/adjustments-migration.test.js` now applies the
   later files after its own, as the final-polish test does.
+
+## 162. To do shows the late and the coming week; a project lists every check-in; extra entries need nothing (Julian, 2026-12-04)
+
+Julian asked on 2026-12-04: "the field app to do list doesnt seem to work it should show
+stuff that is overdue and also stuff coming up in the next week. a field app worker should
+also be able to see all the scheduled check ins coming up when they click into a project and
+send entries to fulfill them but that shouldnt take away their ability to send an extra
+entry, but extra entries shouldnt have anything required, everything is optional." Code only:
+no migration and no schema change. Field app 2.2.4 (from 2.2.3, production since c727501).
+
+- **Why To do looked broken.** Its rows came from `todo.js projectRows`, which kept ONE row
+  per check-in: the oldest late date, else the next date in the window. A check-in that was
+  behind (any missed monthly update) therefore hid its coming date, so a worker saw only old
+  late rows and never "coming up" ones; and the bootstrap sends nothing more than 14 days
+  ahead, while real projects loaded "future only" (scripts/load-srca-projects.mjs) and
+  template plans start 30 to 90 days out, so on those projects To do was simply empty and the
+  project screen's "Next:" showed nothing either. Reproduced on `npm run seed:demo`: the
+  Bakery project's "Monthly business numbers" due in 11 days never showed, because its
+  15 Sept date was late. The phone and server agreed with each other; the rule was the bug.
+  (Not changed: To do lists only the projects whose field team the person is on, also for an
+  admin, §98; an admin on no field team still sees an empty To do.)
+- **To do (field app 2.2.4, `todo.js`).** Entries to fix, then per check-in its oldest late
+  date, then per check-in its next date due within **7 days** (today included), even when an
+  earlier date is late, so a check-in can have two rows. `UPCOMING_DAYS` 14 → 7. Empty: "Nothing
+  late or due in the next 7 days."
+- **A project's Check-ins.** The project screen's "Next:" became a **Check-ins** section above
+  Entries listing each check-in's oldest late date ("and 3 more late" when more are late, as
+  To do, so a weekly check-in missed for months is one row), then every date to come (kinds
+  `late`, `soon` within 7 days, `later`), each opening its form linked to that check-in, so
+  the entry fulfils it (also early). The server adds **`laterCheckins`** per project to the
+  bootstrap: every open check-in after the 14-day window, as far as the generator has written
+  (about 60 days), in the same shape. `checkins` keeps its meaning (the window's ones) for
+  older shells, which never read the new key.
+- **Extra entries.** **Entry** and **Story** on the Add entry sheet, a form after its
+  check-in's ×, and a form whose check-in left the list are **extra entries**: no number box
+  is required (the form says "Extra entry: every box is optional. If it gives everything a
+  due check-in asks for, it counts for that check-in."; the sheet says so under the choices).
+  **The lead's call on the review of PR #30 (2026-12-04):** an extra entry that was not ×'d
+  is sent without `noAutoLink`, so it still fulfils the earliest late or due check-in of its
+  form when it happens to give everything that check-in requires (the server's
+  `firstMetCheckin` decides; `localCoverage` mirrors it); after the ×, and on a Fix of an
+  entry this phone sent with the ×, it says `noAutoLink` and never counts.
+  An extra entry still needs a number, a note or a photo (the server's existing
+  `empty_post`): a post with nothing at all says nothing to review. A Story still needs its
+  text. A Fix of an entry this phone sent as extra is extra too; any other Fix keeps the
+  project's required marks (the phone does not know which check-ins it covers) and the server
+  holds it to its check-ins' numbers. The server never links a Fix from 2.2.4 on
+  (`appVersion` ≥ 2.2.4, `fromVersion`) whose entry has no link, also when the phone no
+  longer has the post in its history: an extra entry stays extra through its Fix; an older
+  shell's Fix is linked as before. Before 2.2.4 a post for no check-in was held to every
+  required indicator and then linked by the server to the earliest due check-in.
+- **Review fixes (PR #30).** The Send check for a photos update linked to a check-in that
+  asks for numbers looked only in `checkins`, so one from `laterCheckins` passed on the phone
+  and was refused for good by the server; it now uses every check-in (`todo.js
+  linkedAsksNumbers`). An open project screen redraws after a sync that changes
+  `laterCheckins` or what the phone covers (`app.js screenKey`).
+- **Server (`services/sync.js`).** `assertIndicatorsMet` returns at once for a post that covers
+  no check-in (new post: none ticked; Fix: none ticked and none stored), so no
+  `indicators_missing` 422 for an extra entry. Because of that, `autoLinkCheckin` (still run
+  for a post without `noAutoLink`, i.e. what 2.2.3 phones send) now links only a check-in
+  whose required numbers the post gives (`firstMetCheckin`: the project's required indicators
+  within the check-in's own list, or all of them; a photos update keeps its old rule), so a
+  check-in never clears without what it asks for. `todo.js localCoverage` mirrors it.
+- **Phones on 2.2.3.** Their queued and new posts are accepted as before: an unlinked one
+  passed the phone's own required check, so it gives every required number and is linked as
+  before; the server only accepts more than it did. They ignore `laterCheckins` and keep their
+  14-day To do.
+- **Tests.** `tests/api/field-client.test.js` (To do's week, the schedule, extra links,
+  localCoverage), `tests/api/field-forms.test.js` ("field app 2.2.4" block, and the required
+  tests now go through a check-in), `tests/api/field-bootstrap.test.js` (the new key);
+  `tests/e2e/field-app.spec.js` (an entry for a check-in a month ahead from the project's
+  Check-ins, an extra entry), `tests/e2e/field-update-2-2.spec.js` (DEPLOYED_REF c727501).
+
+## 163. Photos: previews on the Data screen, deleting that says why, and taking a picture out of the Website editor (Julian, 2026-12-04)
+
+Julian reported three things on 2026-12-04: "When viewing photos in the data tab, you can't
+preview the photos just see the file name and that is hard to manage", "also deleting
+pictures doesn't work", and, in the Website editor, "you can't take out a picture once you put
+one in ... that picture is stuck there until I publish the change." Branch
+`overnight/photos` (from main a379aab). No migration, no new setting, no new permission.
+
+**What was wrong with deleting.** Reproduced against main on the demo data (every photo
+and file deleted through Data → Tables → Photos and files, as a no-JavaScript form and in
+Chrome). The library's own delete (`services/media.js` `deleteLibraryItem`) works for a
+file nothing uses; what failed was everything around it:
+
+- A picture still shown somewhere (a website picture place, live or only in a draft, a
+  project cover, a map pin, a business page) got a confirmation page with a **Delete**
+  button, and only after pressing it was refused ("can't be deleted while it is used ...
+  Choose a different picture there first"). For a Website editor place there was no way to
+  take the picture out short of choosing another one (the third report), and the message's
+  only link target was the Website screen's front page, so the picture could not be deleted
+  at all.
+- A field app help picture or a University board file is listed in Photos and files with a
+  Delete button, but neither is a library file, so the POST answered **404 "Page not found"**.
+- A removed file looked exactly like a live one in the list and still offered Delete, which
+  then said "already removed".
+
+**Decisions.**
+
+- **The confirmation page says why before anything is pressed** (`services/data.js`
+  `mediaDeleteState`, the media hook's `previewDelete`). Each place that still shows the
+  picture is listed (`mediaUses`, the same list `deleteLibraryItem` refuses on), marked
+  "(on the website now)" or "(an unpublished change)", and linked to where a different
+  picture is chosen; a Website editor place links to `/admin/website?block=<key>`, which
+  opens the editor on that page (`consent.js` `USE_LABELS.content_block`). There is then no
+  Delete button. The rule itself is unchanged: a picture in use is never deleted from under
+  a page (the refusal is still 409 `media_in_use` if the page was stale).
+- **A help picture is deleted here directly** (soft, `deleted_at`, audited `media.delete`),
+  as deleting its help message already did; the message keeps its words. Team → Field app
+  help then shows no picture: its list and panel treat a removed picture as none
+  (`services/field-help.js`).
+- **A University board file is not deleted here**: the page says it belongs to an
+  application or progress report and that deleting that record removes its files (409
+  `board_file` for a POST). Board files stay board.view-only (§4).
+- **An already removed file says so** and offers no Delete; the list marks it **Removed**.
+
+**Previews (item 1).** Photos and files has a **Picture** column: a 72 px thumbnail that is
+the link to the picture full size in a new tab (alt="" with the link's words naming the
+picture); a photo's own page shows it up to 320 px with **See it full size**; any column
+that points at a photo (a consent link, a project version's cover, a pin's photo, an
+application file) shows a 40 px thumbnail beside its link; a PDF gets a link, never an
+`<img>`. The pictures come from `GET /media/:id?size=thumb|full`, so its rules decide who
+sees what (staff-only files `private, no-store`, board files board.view, help pictures
+team.manage, a 404 otherwise); Data is admins only, so nothing is widened. The admin CSP
+already allows same-origin images. `loading="lazy"` keeps a page of 50 rows from fetching
+every picture at once.
+
+**Website editor (item 3).**
+
+- **Remove picture** (a link-styled button beside **See all pictures**) saves the place's
+  draft with no picture (mediaId, description, decorative and framing cleared), so Publish
+  shows none and the place's own "No image yet" returns in the editor. Offered only where no
+  picture is allowed: a place with its own illustration keeps **Use the original
+  illustration** and says "This place always shows a picture"; a place marked `required`
+  says it needs a picture, and Publish refuses it empty (`required_empty`, "This place needs
+  a picture"). No image place is required today; the rule is there for one that will be.
+  Removing a picture that was only in the draft is simply no change.
+- **A founder who came with the site** (a list item whose version 1 names a committed
+  portrait, cms.js R57) has that portrait as its own picture, exactly as the public page
+  draws it with no library photo chosen: the editor shows it ("The original picture"),
+  offers **Use the original picture** and no **Remove picture** (`approvals-website.js`
+  `ownPicture`, `cms.js` `committedPicture` now exported). Before, the editor showed
+  "Nothing is shown here yet" for such a founder while the page showed the portrait, and
+  a Remove would have published the portrait again. A founder added in the admin has no
+  portrait of its own, so Remove is offered; a founder card with no photo gives its words
+  the whole card (`site.css` `.founder__body:first-child`), where they used to fall into
+  the photo's 160 px column.
+- **Undo this unpublished change**, under the picture while the place has an unpublished
+  change, is the existing **Undo my changes** (POST `/api/admin/content/blocks/:key/discard`,
+  with the same confirmation), shown where the picture is changed instead of only under
+  **More**, which Julian had not found. It puts back what the website shows now: the
+  published picture, or none.
+- The page in the middle follows at once: a removed picture's `<img>` loses its `src` and is
+  drawn as an empty hatched space (`editor-overlay.js`, class `cms-image-removed`), keeping
+  its outline and click until the page reloads.
+
+**Tests.** `tests/api/photos-preview-delete.test.js` (12) and
+`tests/e2e/photos-admin.desktop.spec.js` (3: the whole flow in Chrome; axe plus the 24 px
+target rule on the new parts; a founder card with no photo).
+
+## 164. An "Off website" choice outlives unticking; four check-in picker fixes (Julian, 2026-12-04)
+
+Julian approved on 2026-12-03 storing a project's On website choice for an indicator it no
+longer ticks (§158's review follow-ups: unticking deleted the `project_indicators` row, and
+with it the choice, so the indicator's past figures came back on the website; the page only
+warned). One migration, `db/migrations/2026-12-07-project-indicator-website-choice.sql`,
+applied **before** the deploy (`server.js` `missingColumns()` refuses to start without it).
+The same change fixes four pre-existing minors in the check-in indicator picker (§156,
+§159), found in the reviews of PR #22 and #25.
+
+- **Schema.** A new table `project_indicator_website_off (project_id, metric_definition_id,
+  created_at)`, primary key on the pair, both cascading on delete. A row means "this project
+  does not tick this indicator and keeps it off its public page". A table, not a column:
+  every reader of `project_indicators` (the field plan, required numbers, check-in lists,
+  the previous app) treats a row there as "ticked", so keeping unticked rows would have
+  changed all of them, and a rollback would have asked field staff for the indicator again.
+  A column on `projects` (an id array) would have had no foreign keys. Created empty, so
+  every public figure is what it was until an admin unticks an indicator that is Off.
+- **Which one decides.** While an indicator is ticked, `project_indicators.on_website`
+  decides, as before. Without a `project_indicators` row, a row in the new table hides it;
+  with neither, it is shown (as every indicator was before §158). When both exist (only the
+  previous app can leave that, it never names the new table) the `project_indicators` row
+  decides. One SQL helper does this for every public place that follows the switch
+  (`services/public-safe.js` `shownOnProjectSql`: the project page's Results, its field
+  updates' figures, update emails, the map card and the business page's two figures).
+  Org-wide totals are unchanged (§158).
+- **Project page.** Every row of What workers report has its On website switch, ticked or
+  not, and now a hidden `webRow=<id>` saying the page drew it. On Save
+  (`services/projects.js` `setProjectIndicators`): a ticked indicator's choice is its row
+  (its remembered choice is removed); an unticked one whose switch the page drew is Off when
+  the switch was not sent, so switching an unticked indicator off (or on) is saved too; one
+  the page did not draw keeps what it had (Off if this Save unticks a row that was Off). A
+  page without the switches that ticks a remembered indicator again brings it back Off. The
+  page loads an unticked indicator's switch from the new table, and the "Unticked, its past
+  figures show on the website again" warning is gone. Changes are in the project.update
+  audit row (`offWebsiteUnticked`, before and after). The switch lists follow the catalog,
+  not the 60 ticked indicators, so `web` and `webRow` take up to 500 ids. An id that is no
+  longer an indicator (deleted while the page was open) is never stored.
+- **Docs.** `infra/DB_INIT.md`'s migration table, `docs/RUNBOOK.md` (a pending item: apply
+  the file before the deploy) and `docs/REDESIGN_HANDOVER.md` §5 step 3 name the file.
+- **Data → Tables** lists the new table (create and delete; nothing to update). Deleting a
+  `project_indicators` row there does not remember its choice (it writes the table
+  directly, as before); the project page is the place to untick. Editing the new table
+  there does not move the project's `updated_at`, so a project page already open can undo
+  it when saved (its delete note says so).
+- **A reused name (review of PR #33).** A name typed in + Add a new indicator that gives
+  back an existing indicator (the no-JavaScript path) follows that indicator's switch on
+  the page, or the project's saved choice when the page drew none, so an indicator kept Off
+  comes back ticked and still Off. Only a genuinely new indicator starts on.
+- **Picker fixes (services/checkins.js `saveProjectCheckins` step 1b, project-page.js
+  `syncCheckinIndicators`, `_ck-row.ejs`):**
+  - (a) A retired indicator on a check-in's own list has no box, so the page posted the list
+    back without it and, with every offered box ticked, the check-in became "all" on an
+    untouched Save. Retired ids are now left out of the comparison: the list is "as saved"
+    and left exactly as it was (no new version). The retired id stays stored, as §156 says,
+    and is never asked for.
+  - (b) With JavaScript on, a box the check-in's own list has but What workers report does
+    not (an older plan's people-served or business numbers, or an indicator removed from
+    the project another way) was hidden and so not sent: an untouched Save changed the
+    check-in (dropped the number, or turned it into "all"). The server marks such a box
+    `data-ck-ind-kept` and the script keeps it shown, as the page without JavaScript does.
+  - (c) The "every box ticked" rule (§159), two edges: a box hidden and shown again
+    (unticked, then ticked again in What workers report) came back ticked because the rest
+    of the row was, turning a list that left it out into "all"; it now comes back as it was
+    (`data-ck-ind-seen`). And "all" dropped a ticked kept box (b), which the page showed
+    ticked; a row with such a box ticked is saved as its list. Unchanged: a row with no
+    offered box (a project with no indicators yet) is "all", and while every box on a row is
+    ticked a newly ticked indicator is ticked there too.
+  - (d) Inline "+ Add a new indicator" on a project with no indicators: not reproduced. It
+    works on a saved project (the existing e2e), on the new-project page and without
+    JavaScript; tests now cover the last two.
+- **Proof.** `tests/api/website-choice-migration.test.js` (shape, refusal without either
+  2026-12-05 file, result equals a fresh `db/schema.sql`, second run changes nothing, public
+  rows identical with no indicator switched off and with a ticked one off, the precedence
+  rule, grants). The production app (c727501) booted on a demo database before and after
+  the migration served the same 28 public pages and APIs byte for byte (nonces aside), as
+  did this version after it; c727501's own 243 project, public, check-in and indicator API
+  tests pass with the table present.
+
+## 165. The project page's big form parser waits for sign-in; the last below-0 minors (review of c727501 and b9b35ea, 2026-12-04)
+
+The review of c727501 (PR #27, DECISIONS §161) left seven minors and nits, and the review of
+b9b35ea one watch item (W1). None changes what production shows today (no adjustments exist and
+no indicator allows removals), so all are fixed in one branch, `overnight/guards`. No migration.
+
+- **W1: the 3000-field parser runs only for someone who may save projects.** §158 gave POST
+  `/admin/projects` and `/admin/projects/:id` a 3000-field / 256 kB form parser, but it ran in
+  step 8 of `src/app.js`, before sessions, so a signed-out client could make the server parse a
+  250 kB form (about 15 ms of CPU) on every request. The body of those two paths is now left
+  unread in step 8 and parsed right after `loadUser` and the visitor `backstop` rate limit:
+  an account with `projects.edit` (the route's own guard) gets the big parser; anyone else,
+  signed out or a View only account, gets the 300-field / 64 kB parser every other form has,
+  so a large body is a cheap 413 and a small one meets CSRF and the sign-in redirect as before.
+  It runs before `csrf` because the page sends its token in the form (`_csrf`); a forged
+  cross-site Save from a signed-in editor's browser is parsed and then refused there. The NUL
+  and invisible-character strip runs again on the late body. CONVENTIONS §3 notes the order.
+  Tests: `tests/api/project-save-parser.test.js`.
+- **Data → Indicators marks the newest period too.** For a monthly, quarterly or yearly
+  indicator that adds up, a project is marked "below 0" when its signed total in its newest
+  period with an entry (the figure the website shows, as of the page's last day) is below 0,
+  even while its all-time total is not. Its row shows the reading, then that period's total
+  ("8 people; −2 people for the month from Nov 1, 2026", marked below 0), and the indicator's
+  count includes it. One grouped query still (`newest` CTE in `indicator-readings.js`).
+- **The below-0 check counts what the website counts.** `belowZeroProblem` and the review
+  card's project total (`cardTotals`) now read rows by the views' example rule for a
+  project's figure (`v_public_metric_entries`): every row while example data is shown;
+  otherwise a real entry on a real project, or any entry of an example project while "Show
+  example projects on the website" is on (`COUNTS_FOR_PROJECT`). Example entries the website
+  hides no longer hold up a real project's total, and a change to such an entry (withdrawing
+  a hidden example entry) moves no shown figure, so it is never refused.
+- **"It has" is the total as it stands.** A refused correction of an approved adjustment
+  quoted the total without that adjustment ("it has −4" on a project at 1). The Adjust form's
+  refusal now quotes `now` (the adjustment included once it counts); making a new adjustment
+  is unchanged (the two are equal there). `adjustments-admin.test.js` expected the old figure
+  and now expects 5.
+- **Only the expected CHECK rules are 422s.** §161 answered every 23514 with 422 at warn
+  level, which would hide our own bugs from the 5xx alarms. `middleware/errors.js`
+  `EXPECTED_CHECKS` names the two a person can meet in ordinary use: the trigger
+  `field_metric_values_sign_rules` (its message is passed on, as before) and
+  `metric_definitions_removals_only_when_added_up` (two admins saving one indicator at once).
+  Any other CHECK violation, including `field_reports_self_approval_admin_only` (the services
+  check that rule first), is a 500 logged at error, as before §161. Data → Tables and the
+  University board still answer their own CHECK refusals with their forms.
+- **Wording.**
+  - The refusal outside the Adjust form reads "That would take <indicator> for <project>
+    below 0 (…)", never a possessive ("Wash stations at family homes’s" read badly).
+  - The Adjust preview says when the figures are not public: "<indicator> is not on the
+    website, so these figures show only in the admin site until it is.", or, for a public
+    indicator whose project page has On website off (§158), that the project's page does not
+    show it while SRCA's total still counts it. The success message repeats the note.
+  - "Keep the phone's version" on an approved entry adds, when taking its numbers out
+    leaves the project below 0, "While it waits for review, <indicator> for <project> is
+    below 0 (−4 people) and counts as 0, on the website too, until it is approved again or
+    the removals are corrected." Still allowed (§161).
+  - A below-0 refusal caused only by moving an entry's date (or an adjustment's "Applies
+    to"), its number unchanged, shows under the date box instead of the number box.
+  - `docs/ADMIN_GUIDE.md` says the newest-period mark, the Keep-the-phone note and the
+    preview's not-on-website note.
+- **Left as it was:** DB_INIT's missing production block for the 2026-12-05 and 2026-12-06
+  migrations (another builder's infra docs); the pre-existing admin goal bar on example
+  projects with only example projects shown; the window between the 12-06 migration and the
+  deploy.
+
+- **Also on 2026-12-04 (Julian):** the admin is called **RiseHQ**, the system's name, in page titles, the sidebar, the phone bar and the sign-in line ("Sign in to RiseHQ or Rise OnTheGo."); "Ask an SRCA admin" still means a person (PR #29).
