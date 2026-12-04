@@ -441,12 +441,13 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     // A link to a check-in of another type is ignored, as before; a Photos check-in is
     // an Entry one in 2.2.0.
     assert.equal(todo.linkedCheckin(project, { checkinIds: [93] }, 'entry'), null);
-    // §162: a post for no check-in is an extra entry, never linked by the server either.
-    assert.deepEqual(todo.postLinks(project, { checkinIds: [93] }, 'entry'), { checkinIds: [], noAutoLink: true });
+    // §162: a post for no check-in is an extra entry; without the × the server may still
+    // link it to a due check-in whose every requirement it meets.
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [93] }, 'entry'), { checkinIds: [], noAutoLink: false });
     assert.equal(todo.linkedCheckin(project, { checkinIds: [92] }, 'entry').id, 92);
     // The × (draft.noAutoLink): no check-in, and it says so.
     assert.deepEqual(todo.postLinks(project, { checkinIds: [], noAutoLink: true }, 'entry'), { checkinIds: [], noAutoLink: true });
-    assert.deepEqual(todo.postLinks(project, { checkinIds: [] }, 'story'), { checkinIds: [], noAutoLink: true });
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [] }, 'story'), { checkinIds: [], noAutoLink: false });
   });
 
   test('a post sent after the × covers no check-in on the phone; one linked still covers its own', () => {
@@ -545,7 +546,7 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     // A draft without ticks links as any new one.
     const plain = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [] }, TODAY, project.checkins);
     assert.equal(plain.oldTicks, undefined);
-    assert.deepEqual(todo.postLinks(project, plain, 'entry'), { checkinIds: [], noAutoLink: true }, 'an extra entry (§162)');
+    assert.deepEqual(todo.postLinks(project, plain, 'entry'), { checkinIds: [], noAutoLink: false }, 'an extra entry (§162), which may still meet a due check-in');
   });
 
   test('the × is kept by the form\'s address while the draft holds nothing (a reload, Back, the camera)', () => {
@@ -727,15 +728,19 @@ describe('field app 2.2.4: To do\'s week, the whole schedule and extra entries (
     assert.ok(needsYou(todoItems({ projects: [project], today: TODAY }), TODAY));
   });
 
-  test('a project\'s schedule lists every open date, the later ones too, each linked to its form', () => {
+  test('a project\'s schedule: each check-in\'s oldest late date with how many more are late, then every date to come', () => {
     const rows = todo.projectSchedule(project, { today: TODAY });
-    assert.deepEqual(rows.map((r) => [r.kind, r.checkinId]), [
-      ['late', 51], ['late', 52], ['soon', 53], ['soon', 54], ['later', 55], ['later', 56], ['later', 57],
+    assert.deepEqual(rows.map((r) => [r.kind, r.checkinId, r.moreLate ?? null]), [
+      ['late', 51, 1], ['soon', 53, null], ['soon', 54, null], ['later', 55, null], ['later', 56, null], ['later', 57, null],
     ]);
     assert.equal(checkinHref(rows.at(-1)), '#p/5/entry/c/57');
-    assert.deepEqual(todo.projectSchedule(project, { today: TODAY, covered: new Set(['52', '56']) }).map((r) => r.checkinId), [51, 53, 54, 55, 57]);
+    assert.equal(t('project.moreLate', { count: 1 }), 'and 1 more late');
+    assert.deepEqual(todo.projectSchedule(project, { today: TODAY, covered: new Set(['51', '56']) }).map((r) => [r.checkinId, r.moreLate ?? null]), [[52, 0], [53, null], [54, null], [55, null], [57, null]]);
+    // A weekly check-in missed for 13 weeks is one row.
+    const missed = { id: 8, checkins: Array.from({ length: 13 }, (_, i) => weekly(800 + i, new Date(Date.UTC(2026, 8, 1 + 7 * i)).toISOString().slice(0, 10), 'overdue')) };
+    assert.deepEqual(todo.projectSchedule(missed, { today: TODAY }).map((r) => [r.kind, r.moreLate]), [['late', 12]]);
     // An older server sends no laterCheckins: the window's ones only.
-    assert.deepEqual(todo.projectSchedule({ ...project, laterCheckins: undefined }, { today: TODAY }).map((r) => r.checkinId), [51, 52, 53, 54, 55]);
+    assert.deepEqual(todo.projectSchedule({ ...project, laterCheckins: undefined }, { today: TODAY }).map((r) => r.checkinId), [51, 53, 54, 55]);
     assert.deepEqual(todo.checkinsOf({ checkins: [weekly(1, TODAY)], laterCheckins: [weekly(1, TODAY), weekly(2, TODAY)] }).map((c) => c.id), [1, 2], 'once each');
   });
 
@@ -746,14 +751,28 @@ describe('field app 2.2.4: To do\'s week, the whole schedule and extra entries (
     assert.deepEqual(todo.postLinks(project, later, 'entry'), { checkinIds: [57], noAutoLink: false });
     const extra = todo.linkFromRoute({ checkinIds: [] }, project, 'entry', { checkinId: null });
     assert.equal(todo.isExtraPost(project, extra, 'entry'), true);
-    assert.deepEqual(todo.postLinks(project, extra, 'entry'), { checkinIds: [], noAutoLink: true });
+    // The lead's call on PR #30: it may still count for a due check-in it fully meets.
+    assert.deepEqual(todo.postLinks(project, extra, 'entry'), { checkinIds: [], noAutoLink: false });
+    // After the × it never does.
+    const unlinked = todo.linkFromRoute({ checkinIds: [] }, project, 'entry', { checkinId: null, unlinked: true });
+    assert.equal(todo.isExtraPost(project, unlinked, 'entry'), true);
+    assert.deepEqual(todo.postLinks(project, unlinked, 'entry'), { checkinIds: [], noAutoLink: true });
+    // A photos update linked to a later check-in that asks for numbers is held to them
+    // (the server's photosUpdateWaives), found among laterCheckins too.
+    const asks = { ...project, laterCheckins: [{ ...weekly(59, '2027-01-05'), metricIds: [1] }] };
+    assert.equal(todo.linkedAsksNumbers(asks, [59]), true);
+    assert.equal(todo.linkedAsksNumbers(asks, [56]), false);
+    assert.equal(todo.linkedAsksNumbers(project, []), false);
+    const photoOnly = (numbersAsked) => entryProblems({ visitDate: TODAY, today: TODAY, indicators: project.indicators.map((i) => ({ ...i, label: `#${i.metricId}` })), values: {}, note: '', photoCount: 1, numbersAsked }).problems.map((p) => p.key);
+    assert.deepEqual(photoOnly(todo.linkedAsksNumbers(asks, [59])), ['form.needsValue']);
+    assert.deepEqual(photoOnly(todo.linkedAsksNumbers(asks, [56])), []);
     // On an extra entry nothing is required: the form clears the required flags.
     const boxes = project.indicators.map((i) => ({ ...i, label: `#${i.metricId}`, required: false }));
     assert.deepEqual(entryProblems({ visitDate: TODAY, today: TODAY, indicators: boxes, values: {}, note: 'Dropped off books.' }).problems, []);
     assert.deepEqual(entryProblems({ visitDate: TODAY, today: TODAY, indicators: boxes, values: {}, note: '' }).problems.map((p) => p.key), ['form.empty'], 'still something');
   });
 
-  test('a post a 2.2.3 phone queued without a link covers only a check-in whose required numbers it gives', () => {
+  test('a post without a link (2.2.3, or a 2.2.4 extra entry) covers only a check-in whose required numbers it gives', () => {
     const queued = (metrics) => ({ projectId: 5, createdAt: 'a', state: 'saved', payload: { form: 'entry', entryType: 'visit', visitDate: TODAY, checkinIds: [], metrics } });
     assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [queued({ 2: 4 })] }).size, 0, 'the required number 1 is missing');
     assert.deepEqual([...localCoverage({ projects: [project], today: TODAY, reports: [queued({ 1: 4 })] })], ['51']);

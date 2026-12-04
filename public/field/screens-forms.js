@@ -37,7 +37,7 @@ import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, requiredMark, 
 import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import { unitSuffix } from './entries.js';
-import { checkinHref, whatOf, linkedCheckin, linkedCheckins, linkFromRoute, photosAsked, postLinks, unlinkedHref, isExtraPost } from './todo.js';
+import { checkinHref, whatOf, linkedCheckin, linkedCheckins, linkFromRoute, photosAsked, postLinks, unlinkedHref, isExtraPost, linkedAsksNumbers } from './todo.js';
 import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords, numberParts } from './screens-projects.js';
 import {
   MAX_PHOTOS,
@@ -785,7 +785,10 @@ function extraFix(entry) {
   return sent?.payload?.noAutoLink === true && !(sent.payload.checkinIds ?? []).length;
 }
 
-/** The quiet line on a form for no check-in: "Extra entry: every box is optional." (§162). */
+/**
+ * The quiet line on a form for no check-in (§162): every box is optional, and it says
+ * the entry still counts for a due check-in when it gives all that one asks for.
+ */
 const extraLine = () => h('p', { class: 'form__extra', data: { testid: 'form-extra' }, text: t('form.extra') });
 
 /**
@@ -983,7 +986,8 @@ async function savePost() {
   const existing = kept.length;
   // The check-in this post is for, while the phone still lists it as open: one that
   // left the list (another entry covered it) is dropped, and the post goes as an extra
-  // entry, linked to none (postLinks: noAutoLink, §162).
+  // entry: the server links it to a due one only if it gives all that one asks for
+  // (postLinks, §162).
   const checkin = entry ? null : linkedCheckin(p, d, form);
   const photosNeeded = photosNeededFor(checkin, form);
   const photoCount = d.photos.length + existing;
@@ -999,7 +1003,9 @@ async function savePost() {
   // A photos update is spared the required numbers unless a check-in it goes linked to
   // asks for numbers (form-rules.js entryProblems). A Fix sends no link; the server
   // checks the ones the entry keeps.
-  const numbersAsked = links.checkinIds.some((id) => (p.checkins ?? []).some((c) => String(c.id) === String(id) && (c.metricIds ?? []).length > 0));
+  // Every check-in the phone has, the later ones included (a form opened from the
+  // project's Check-ins may be for one past the 14 days, §162).
+  const numbersAsked = linkedAsksNumbers(p, links.checkinIds);
   if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount, photosNeeded, numbersAsked }));
   else problems = storyProblems({ visitDate: d.visitDate, today, text: d.note, photoCount, photosNeeded });
   showProblems(problems);

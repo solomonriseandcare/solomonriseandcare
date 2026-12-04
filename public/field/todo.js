@@ -27,9 +27,10 @@
 // or, with no link and no × (noAutoLink), the earliest open one of the same form at or
 // before its visit date whose photos and required numbers it gives. The server applies
 // the same rule (services/sync.js autoLinkCheckin); localCoverage mirrors it so To do
-// clears on the phone at once, offline included, before the server has the post. Field
-// app 2.2.4 sends every post that is for no check-in as an extra entry (noAutoLink,
-// postLinks), so only posts an older version queued are linked that way.
+// clears on the phone at once, offline included, before the server has the post. In
+// field app 2.2.4 such a post is an extra entry (nothing required on it), which still
+// counts for a due check-in when it happens to give everything that check-in asks for
+// (DECISIONS §162, the lead's review of PR #30).
 import { MAX_PHOTOS, legacyForm, formOfEntryType } from './form-rules.js';
 
 /** Days ahead an upcoming update shows in To do (brief §1.5; 14 before 2.2.4, §162). */
@@ -174,12 +175,14 @@ export function linkedCheckin(project, draft, form) {
 /**
  * What a new post says about its check-ins: {checkinIds, noAutoLink}.
  *   - linked (linkedCheckin): that one check-in;
- *   - for no check-in (the Add entry sheet's Entry or Story, the form's ×, or a link to
- *     a check-in the phone no longer lists): none, and noAutoLink, so neither the server
- *     nor localCoverage links it to another. It is an extra entry (field app 2.2.4,
- *     DECISIONS §162): nothing on it is required, so it must never quietly count for a
- *     check-in. Before 2.2.4 only the × said noAutoLink (2.1.1) and a post for no
- *     check-in took the earliest due one;
+ *   - after the form's × (`draft.noAutoLink`): none, and noAutoLink, so neither the
+ *     server nor localCoverage links it to another (field app 2.1.1: the × says "Not
+ *     for Monthly update", and the earliest due one is usually that very check-in);
+ *   - otherwise (the Add entry sheet's Entry or Story, or a link to a check-in the phone
+ *     no longer lists): none, and no noAutoLink. It is an extra entry (field app 2.2.4,
+ *     DECISIONS §162): nothing on it is required, and the server links it to the
+ *     earliest due check-in of its form only when it gives everything that one asks for
+ *     (firstMetCheckin; localCoverage does the same);
  *   - a draft the 1.0 app left that ticked check-ins (`draft.oldTicks`): every one of
  *     linkedCheckins the post meets, as a linked form asks (its type, and the photos it
  *     needs: `photoCount`), and noAutoLink, so it never counts for one the worker did
@@ -196,7 +199,18 @@ export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
   }
   const c = linkedCheckin(project, draft, form);
   if (c) return { checkinIds: [c.id], noAutoLink: false };
-  return { checkinIds: [], noAutoLink: true };
+  return { checkinIds: [], noAutoLink: draft?.noAutoLink === true };
+}
+
+/**
+ * Whether a check-in a post goes linked to asks for numbers (its metricIds), looked up
+ * in every check-in the phone has, the later ones included (checkinsOf). A photos update
+ * linked to such a check-in is held to the required numbers (form-rules.js entryProblems
+ * numbersAsked), as the server holds it (services/sync.js photosUpdateWaives).
+ */
+export function linkedAsksNumbers(project, checkinIds = []) {
+  const ids = new Set(checkinIds.map(String));
+  return checkinsOf(project).some((c) => ids.has(String(c.id)) && (c.metricIds ?? []).length > 0);
 }
 
 /** An extra entry: a new post's form for no check-in (postLinks), where nothing is required (§162). */
@@ -337,17 +351,27 @@ export function projectRows(project, { today, covered = new Set(), upcomingDays 
 
 /**
  * A project's whole schedule as its screen lists it (§162, Julian 2026-12-04: "see all
- * the scheduled check ins coming up when they click into a project"): every open
- * check-in date the phone has, late ones, those due within the window and later ones,
- * less what this phone already covers. Each opens its form linked to it.
- * @returns {Array<{kind:'late'|'soon'|'later', projectId, checkinId, date:string, form:string, what:object, photosRequired:number}>}
+ * the scheduled check ins coming up when they click into a project"): each check-in's
+ * oldest late date, with `moreLate` counting its other late dates (as To do, so a weekly
+ * check-in missed for months is one row, not thirteen), then every date to come, those
+ * due within the window and later ones, less what this phone already covers. Each opens
+ * its form linked to it.
+ * @returns {Array<{kind:'late'|'soon'|'later', projectId, checkinId, date:string, form:string, what:object, photosRequired:number, moreLate?:number}>}
  */
 export function projectSchedule(project, { today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
   const until = addDays(today, upcomingDays);
-  return checkinsOf(project)
-    .filter((c) => c.dueDate && !covered.has(String(c.id)))
-    .map((c) => rowOf(project, c, today, until))
-    .sort(byKindThenDate);
+  const late = new Map();
+  const rows = [];
+  for (const c of checkinsOf(project).filter((x) => x.dueDate && !covered.has(String(x.id))).sort(byDue)) {
+    if (!isLate(c, today)) {
+      rows.push(rowOf(project, c, today, until));
+      continue;
+    }
+    const key = sameCheckin(c);
+    if (late.has(key)) late.get(key).moreLate += 1;
+    else late.set(key, { ...rowOf(project, c, today, until), moreLate: 0 });
+  }
+  return [...late.values(), ...rows].sort(byKindThenDate);
 }
 
 /**

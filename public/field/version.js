@@ -18,6 +18,6 @@
 // Production since c727501.
 // 2.2.4 (2026-12-04): To do lists late check-ins and those due in the next 7 days, a
 // project's screen lists every open check-in, and a post for no check-in is an extra
-// entry with nothing required (DECISIONS §162; todo.js, screens-projects.js,
-// screens-forms.js).
+// entry with nothing required, which still counts for a due check-in it fully meets
+// (DECISIONS §162; todo.js, screens-projects.js, screens-forms.js).
 export const APP_VERSION = '2.2.4';

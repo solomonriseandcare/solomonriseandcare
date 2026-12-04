@@ -1402,6 +1402,13 @@ textarea.t {
   min-width: 0;
   font-weight: 700;
 }
+/* "and 3 more late" under a check-in's oldest late date (field app 2.2.4, §162). */
+.next__more {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--muted);
+}
 
 /* The Add entry sheet's "Due now" rows, above the three choices. */
 .sheet__h {

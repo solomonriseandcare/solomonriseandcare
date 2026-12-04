@@ -941,8 +941,9 @@ describe('per-check-in indicators', () => {
 //     still needs a number, a note or a photo (empty_post);
 //   - a Fix of an entry that covers no check-in is the same; one that covers a check-in
 //     is still held to its numbers;
-//   - an unlinked post a 2.2.3 phone queued (no noAutoLink) is still linked to the
-//     earliest due check-in, but only to one whose required numbers it gives;
+//   - an unlinked post without noAutoLink (2.2.3's, and a 2.2.4 extra entry not ×'d) is
+//     still linked to the earliest due check-in, but only to one whose required numbers
+//     it gives; a 2.2.4 Fix of an entry with no link is never linked;
 //   - the bootstrap sends every open check-in after the 14-day window in laterCheckins,
 //     and a post may fulfil one of them.
 describe('field app 2.2.4: extra entries and the whole schedule (§162)', () => {
@@ -995,6 +996,43 @@ describe('field app 2.2.4: extra entries and the whole schedule (§162)', () => 
     await sendBack(linked.id);
     const refused = await f.post(`/api/field/reports/${linked.id}/revisions`, fix({ noAutoLink: undefined })).expect(422);
     assert.equal(refused.body.error.code, 'indicators_missing');
+  });
+
+  test('a 2.2.4 extra entry without the × still counts for a due check-in when it gives all it asks for (the lead\'s call on PR #30)', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-6, -3] });
+    const f = field(worker.cookie);
+    // A note only: kept, counts for neither.
+    const noteOnly = post(p.id, { note: 'Visited.', appVersion: '2.2.4' });
+    await f.post('/api/field/reports', noteOnly).expect(201);
+    assert.deepEqual(await linksOf(noteOnly.id), []);
+    // With the required number: the earliest due one.
+    const full = post(p.id, { metrics: { [attendance]: 9 }, appVersion: '2.2.4' });
+    await f.post('/api/field/reports', full).expect(201);
+    assert.deepEqual(await linksOf(full.id), [p.checkins[0]]);
+    // After the × (noAutoLink) never, even with everything.
+    const crossed = post(p.id, { metrics: { [attendance]: 9 }, noAutoLink: true, appVersion: '2.2.4' });
+    await f.post('/api/field/reports', crossed).expect(201);
+    assert.deepEqual(await linksOf(crossed.id), []);
+  });
+
+  test('a 2.2.4 Fix of an entry with no link is never linked by the server; an older shell\'s Fix still is', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-6, -3] });
+    const f = field(worker.cookie);
+    const reviewer = await signedInCookie(['admin']);
+    const sendBack = (id) => db('field_reports').where({ id }).update({ status: 'needs_changes', review_comment: 'Add the count.', reviewed_by: reviewer.id, reviewed_at: new Date() });
+    const fix = (appVersion) => ({ revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'Counted.', metrics: { [attendance]: 7 }, checkinIds: [], photoIds: [], appVersion });
+    // Sent as extra entries with a note only (no link), then fixed with the number and no
+    // noAutoLink (the phone no longer had the post in its history).
+    const newer = post(p.id, { note: 'Visited.', appVersion: '2.2.4' });
+    await f.post('/api/field/reports', newer).expect(201);
+    await sendBack(newer.id);
+    await f.post(`/api/field/reports/${newer.id}/revisions`, fix('2.2.4')).expect(201);
+    assert.deepEqual(await linksOf(newer.id), [], 'an extra entry stays extra');
+    const older = post(p.id, { note: 'Visited.', appVersion: '2.2.4' });
+    await f.post('/api/field/reports', older).expect(201);
+    await sendBack(older.id);
+    await f.post(`/api/field/reports/${older.id}/revisions`, fix('2.2.3')).expect(201);
+    assert.deepEqual(await linksOf(older.id), [p.checkins[0]], 'a 2.2.3 Fix links as before');
   });
 
   test('the bootstrap sends the check-ins after the window in laterCheckins, and a post may fulfil one', async () => {

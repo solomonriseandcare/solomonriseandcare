@@ -251,16 +251,17 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     expect(await query('select checkin_id from field_report_checkins where report_id = $1', [sent.id])).toEqual([{ checkin_id: checkinId }]);
   });
 
-  await test.step('an extra entry (Add entry > Entry): every box optional, a note alone is enough, and it counts for no check-in', async () => {
+  await test.step('an extra entry (Add entry > Entry): every box optional, and a note alone, without a check-in\'s numbers, counts for no check-in', async () => {
     await openForm(page, projectId, 'entry');
     const form = currentScreen(page);
-    await expect(form.getByTestId('form-extra')).toHaveText('Extra entry: every box is optional.');
+    await expect(form.getByTestId('form-extra')).toHaveText('Extra entry: every box is optional. If it gives everything a due check-in asks for, it counts for that check-in.');
     await expect(form.getByTestId('form-checkin')).toHaveCount(0);
     await expect(form.locator('[data-testid="indicator"][data-required="1"]')).toHaveCount(0);
     await expect(form.locator('[data-testid="indicator"]').first()).toBeVisible();
     await form.getByTestId('notes').fill('Extra visit to drop off supplies (test).');
     const extra = await postAndSend(page, projectId);
-    expect(extra.payload.noAutoLink).toBe(true);
+    // Not ×'d: the server may link it, but only to a check-in it fully meets (§162).
+    expect(extra.payload.noAutoLink).toBeUndefined();
     expect(extra.payload.checkinIds).toEqual([]);
     expect(await query('select count(*)::int as n from field_report_checkins where report_id = $1', [extra.id])).toEqual([{ n: 0 }]);
   });

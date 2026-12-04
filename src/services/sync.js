@@ -797,6 +797,20 @@ async function firstMetCheckin(conn, projectId, candidates, given, catalog, phot
   return null;
 }
 
+/**
+ * Whether a post's appVersion ("2.2.4", "2.3.0-beta") is at least `min` ([2, 2, 4]).
+ * Anything that does not start with numbers (an older shell's "test") is not.
+ */
+export function fromVersion(appVersion, min) {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(appVersion ?? ''));
+  if (!m) return false;
+  for (let i = 0; i < 3; i += 1) {
+    const v = Number(m[i + 1]);
+    if (v !== min[i]) return v > min[i];
+  }
+  return true;
+}
+
 /** The GPS columns of a fix (or of its absence). */
 function gpsColumns(gps) {
   const captured = gps.status === 'captured';
@@ -1186,8 +1200,11 @@ export async function createRevision(user, reportId, input) {
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
     // A Fix that leaves the entry with no check-in link may take the earliest due one,
-    // as a new post does (the visit date or photos may have changed).
-    if (p.form && onTeam && !p.noAutoLink && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
+    // as a new post does (the visit date or photos may have changed). Not a Fix from field
+    // app 2.2.4 on (§162): an entry it sent with no link is an extra entry, and its Fix
+    // (which carries no check-in ids) must not turn it into a check-in's entry, also when
+    // the phone no longer has the post in its history to say noAutoLink.
+    if (p.form && onTeam && !p.noAutoLink && !fromVersion(p.appVersion, [2, 2, 4]) && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
       await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p), givenMetricIds(p), catalog);
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);

@@ -338,7 +338,7 @@ function nextCheckins(p) {
             'a',
             { class: 'next__row', href: checkinHref(r), data: { testid: 'project-next-row', checkinId: r.checkinId, form: r.form, kind: r.kind } },
             icon(FORM_ICON[r.form], 'next__icon'),
-            h('span', { class: 'next__what' }, kindWords(r.form), whatWords(r.what)),
+            h('span', { class: 'next__what' }, kindWords(r.form), whatWords(r.what), r.moreLate ? h('span', { class: 'next__more', data: { testid: 'project-next-more' }, text: t('project.moreLate', { count: r.moreLate }) }) : null),
             h('span', { class: ['when', 'when--small', `when--${r.kind}`], text: whenWords(r, day) }),
           ),
         ),
