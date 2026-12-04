@@ -8707,6 +8707,7 @@ no migration and no schema change. Field app 2.2.4 (from 2.2.3, production since
   (`entries[].checkinIds`, mine only, the server's own links included), `entries.js` keeps
   it and `todo.js isExtraFix` reads it (an older server's answer falls back to the phone's
   own ×). Phone and server judge a Fix the same way again: by the check-ins the entry covers.
+- **Approved photos on a Fix (2026-12-04, PR #37).** `public/field/entries.js mergeEntries` dropped the `approvedPhotoIds` the bootstrap sends, so a Fix showed a photo staff had approved with a × (it stayed on the entry anyway: the server's `dropPhotosLeftOut` never removes an approved photo) and a Story could end up with two photos. The list is now kept, so a Fix shows approved photos without their × and counts them toward the limit.
 
 ## 163. Photos: previews on the Data screen, deleting that says why, and taking a picture out of the Website editor (Julian, 2026-12-04)
 
