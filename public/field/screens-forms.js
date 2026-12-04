@@ -699,7 +699,8 @@ export async function renderForm(el, route) {
   }
   parts.push(h('p', { class: 'form__for', data: { testid: 'form-for' }, text: t('form.for', { project: project.name }) }));
   if (checkin) parts.push(checkinLine(checkin, draft, project, form, photosNeeded));
-  else if (!entry) parts.push(extraLine());
+  // A Story has no number boxes and needs its text, so the line is the Entry form's.
+  else if (!entry && form === 'entry') parts.push(extraLine());
   parts.push(h('div', { id: 'form-problems', class: 'problems', role: 'alert', tabindex: '-1', data: { testid: 'form-problems' } }));
   parts.push(dateField(draft));
   if (form === 'entry') {
@@ -803,7 +804,8 @@ function becomeExtra(line) {
     mark?.nextElementSibling?.classList.contains('sr-only') && mark.nextElementSibling.remove();
     mark?.remove();
   }
-  line.replaceWith(extraLine());
+  if (open?.form === 'entry') line.replaceWith(extraLine());
+  else line.remove();
 }
 
 /** What the linked check-in asks for in photos ({count, name}), or null (a Story holds one). */
