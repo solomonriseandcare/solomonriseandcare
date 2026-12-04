@@ -788,6 +788,16 @@ describe('field app 2.2.4: To do\'s week, the whole schedule and extra entries (
     assert.equal(merged.find((e) => e.id === 'f').checkinIds, null);
   });
 
+  test('own entries keep the photos staff approved, which a Fix shows locked (FP-4)', () => {
+    const server = [{ id: 'g', projectId: 1, entryType: 'story', visitDate: TODAY, status: 'needs_changes', mine: true, photoIds: ['p1', 'p2'], approvedPhotoIds: ['p1'] }];
+    assert.deepEqual(mergeEntries({ server, user: { id: 1 } })[0].approvedPhotoIds, ['p1']);
+    // A Fix sent since (history, a higher version) keeps what the download said.
+    const history = [{ id: 'g', projectId: 1, version: 2, serverStatus: 'pending_review', payload: { form: 'story', entryType: 'story', visitDate: TODAY, photoIds: ['p1'] } }];
+    assert.deepEqual(mergeEntries({ server, history, user: { id: 1 } })[0].approvedPhotoIds, ['p1']);
+    // Another worker's entry, or an older server: none.
+    assert.deepEqual(mergeEntries({ server: [{ ...server[0], mine: false, approvedPhotoIds: undefined }], user: { id: 1 } })[0].approvedPhotoIds, []);
+  });
+
   test('a post without a link (2.2.3, or a 2.2.4 extra entry) covers only a check-in whose required numbers it gives', () => {
     const queued = (metrics) => ({ projectId: 5, createdAt: 'a', state: 'saved', payload: { form: 'entry', entryType: 'visit', visitDate: TODAY, checkinIds: [], metrics } });
     assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [queued({ 2: 4 })] }).size, 0, 'the required number 1 is missing');
