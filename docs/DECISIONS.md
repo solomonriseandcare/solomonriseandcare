@@ -8618,3 +8618,11 @@ project with no entry, which the website ignored). No migration for these.
 - **Docs corrected**: `docs/THREAT_MODEL.md` and `docs/ADMIN_GUIDE.md` said a project below 0
   is refused everywhere; they now say which paths refuse, what is shown, and what the preview
   reads.
+- **Goal progress needs an entry too** (its own commit, and the one change here that needs a
+  migration: `db/migrations/2026-12-06-goal-progress-needs-entry.sql`, applied before the
+  deploy). `v_project_goal_progress` and `services/progress.js` `goalProgressFor` added
+  adjustments into a summed goal even with no approved entry for its indicator ("6 of 12" on a
+  project whose figures showed nothing). A summed goal now reads 0 until the project has an
+  entry. The view keeps its columns, so either app runs with or without the file; the frozen
+  2026-12-05 files are unchanged, and `tests/api/adjustments-migration.test.js` now applies the
+  later files after its own, as the final-polish test does.

@@ -3662,8 +3662,9 @@ reading as (
   left join lateral (
     select
       -- Adjustments (DECISIONS §160) add their signed value to a sum, floored at 0;
-      -- they are never the newest reading.
-      case when g.goal_aggregation = 'sum' then greatest(sum(a.value), 0)
+      -- they are never the newest reading. A sum needs at least one entry: adjustments
+      -- alone are no reading, as for the project's figures (DECISIONS §161).
+      case when g.goal_aggregation = 'sum' then (case when bool_or(not a.is_adjustment) then greatest(sum(a.value), 0) end)
            else (array_agg(a.value order by a.visit_date desc, a.received_at desc, a.report_id desc)
                    filter (where not a.is_adjustment))[1]
       end as total,
