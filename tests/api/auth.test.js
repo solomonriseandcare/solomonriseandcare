@@ -183,7 +183,7 @@ describe('sign-in', () => {
     assert.match(page.text, /<title>Staff sign-in · [^<]+<\/title>/);
     assert.match(page.text, /<link rel="stylesheet" href="\/brand\.css\?v=[0-9a-f]+">/);
     // Field staff sign in here too: the page names their app (DECISIONS §151).
-    assert.match(page.text, /Sign in to the SRCA admin or Rise OnTheGo\./);
+    assert.match(page.text, /Sign in to RiseHQ or Rise OnTheGo\./);
   });
 
   test('signing in again while signed in just redirects', async () => {

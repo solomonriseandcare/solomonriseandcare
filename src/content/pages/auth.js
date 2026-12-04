@@ -38,7 +38,7 @@ const RECOVERY = 'Using a recovery code';
 export const blocks = [
   // Sign-in
   text('auth.login.title', SIGN_IN, 'Heading (also the browser tab title)', 'Staff sign-in', 60),
-  text('auth.login.intro', SIGN_IN, 'Sentence under the heading', 'Sign in to the SRCA admin or Rise OnTheGo.', 200),
+  text('auth.login.intro', SIGN_IN, 'Sentence under the heading', 'Sign in to RiseHQ or Rise OnTheGo.', 200),
   text('auth.login.email_label', SIGN_IN, 'Label for the email box', 'Email', 40),
   text('auth.login.password_label', SIGN_IN, 'Label for the password box', 'Password', 40),
   text('auth.login.submit', SIGN_IN, 'Sign-in button', 'Sign in', 30),

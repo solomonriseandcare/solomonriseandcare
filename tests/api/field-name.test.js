@@ -63,7 +63,7 @@ describe('the field app is called Rise OnTheGo (DECISIONS §151)', () => {
 
   test('the staff sign-in page and the footer link for field staff name it', () => {
     const block = (list, key) => list.find((b) => b.key === key);
-    assert.equal(block(authBlocks, 'auth.login.intro').default, 'Sign in to the SRCA admin or Rise OnTheGo.');
+    assert.equal(block(authBlocks, 'auth.login.intro').default, 'Sign in to RiseHQ or Rise OnTheGo.');
     assert.match(block(authBlocks, 'auth.login.no_field_notice').default, /can't use Rise OnTheGo/);
     assert.equal(block(globalBlocks, 'global.nav.field_app').default, NAME);
   });

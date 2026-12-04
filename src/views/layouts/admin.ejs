@@ -43,7 +43,7 @@
 %><%
   const shell = locals.adminShell ?? null;
   const d = locals.adminDisplay ?? { textSize: 'normal', highContrast: false, reduceMotion: false };
-  const pageTitle = locals.title ? `${locals.title} · SRCA admin` : 'SRCA admin';
+  const pageTitle = locals.title ? `${locals.title} · RiseHQ` : 'RiseHQ';
   const htmlClass = [d.highContrast && 'hc', d.reduceMotion && 'reduce-motion'].filter(Boolean).join(' ');
   const anchor = locals.guideAnchor ?? shell?.area?.guide ?? null;
   const fallbackHelp = anchor && !String(body).includes('data-page-header') ? `/admin/guide#${anchor}` : null;
