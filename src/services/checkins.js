@@ -2241,11 +2241,21 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     // What the check-in asks for now, as its picker shows it (projectCheckins): its own
     // list plus an older plan's entry-type numbers; nothing when it has no list.
     const had = rule && (rule.metricIds ?? []).length ? requiredMetricIds(rule, catalogNow).map(Number) : [];
-    // The checkbox-only picker (ckIndMode=auto, 2026-12-03): every indicator it offers
-    // (on the project, not retired) ticked, or none to tick, is "all", so one added to
-    // What workers report later is asked for too; fewer is that list.
+    // The checkbox-only picker (ckIndMode=auto, 2026-12-03). A check-in with its own list,
+    // saved with the same boxes ticked, is left exactly as saved, even when that list
+    // covers every indicator (review of 78b854f, finding 1). Otherwise every indicator the
+    // picker offered ticked, or none to tick, is "all", so one added to What workers report
+    // later is asked for too; fewer is that list. What it offered is what the page posted
+    // in ckIndOffer (the boxes it showed), so an indicator created by this same Save, which
+    // had no box yet, does not turn an "all" check-in into a list of the others (finding
+    // 2); a page without it falls back to the project's indicators.
     if (row.indicators.auto) {
-      const offered = [...onProject].filter((m) => !retired.has(m));
+      if (rule && checkinFormOf(rule) === 'entry' && had.length && sameIds(had, row.indicators.ids)) {
+        row.indicatorIds = null;
+        continue;
+      }
+      const posted = row.indicators.offered;
+      const offered = (posted ?? [...onProject]).map(Number).filter((m) => onProject.has(m) && !retired.has(m));
       const ticked = new Set(row.indicators.ids.map(Number));
       if (offered.every((m) => ticked.has(m))) row.indicators = { ...row.indicators, all: true };
     }

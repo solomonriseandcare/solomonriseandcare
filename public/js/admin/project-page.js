@@ -923,5 +923,8 @@ function syncCheckinIndicators(form) {
     }
     const none = list.querySelector('[data-ck-ind-none]');
     if (none) none.hidden = shown > 0;
+    // What this check-in offered, for the server's "every box ticked = all" (ckIndOffer).
+    const offer = list.closest('[data-ck-inds-field]')?.querySelector('[data-ck-ind-offer]');
+    if (offer) offer.value = opts.filter((o) => !o.hidden).map((o) => o.dataset.metricId).join(',');
   }
 }

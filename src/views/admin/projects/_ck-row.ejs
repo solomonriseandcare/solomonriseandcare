@@ -111,6 +111,7 @@
       <legend class="field__label">Indicators for this check-in</legend>
       <input type="hidden" name="ckIndSent-<%= n %>" value="1">
       <input type="hidden" name="ckIndMode-<%= n %>" value="auto">
+      <input type="hidden" name="ckIndOffer-<%= n %>" value="<%= (inds ?? []).map((i) => String(i.id)).filter((id) => !onProj.size || onProj.has(id) || chosen.has(id)).join(',') %>" data-ck-ind-offer>
       <div class="proj-ck__ind-list" id="ckInd-<%= n %>" data-ck-ind-list>
         <% for (const i of inds ?? []) { const id = String(i.id); %>
         <label class="proj-ck__ind" data-ck-ind-opt data-metric-id="<%= id %>"<%= onProj.size && !onProj.has(id) && !chosen.has(id) ? ' hidden' : '' %>><input type="checkbox" id="ckInd-<%= n %>-<%= id %>" name="ckInd-<%= n %>" value="<%= id %>"<%= !pick || chosen.has(id) ? ' checked' : '' %>> <%= i.label %> <span class="muted">(<%= i.unit %>)</span></label>
