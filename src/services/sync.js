@@ -504,8 +504,16 @@ function checkinIndicatorScope(ticked, catalog) {
  * after the plan the phone showed (planAsOf, else deviceCreatedAt) is forgiven, so an
  * offline phone is never stuck with a permanent 422. Retired indicators never count.
  * 422 `indicators_missing` { metrics: [{ metricId, label }] }.
+ *
+ * Only for a post that covers a check-in (DECISIONS §162, Julian 2026-12-04: "extra
+ * entries shouldn't have anything required, everything is optional"). An extra entry,
+ * one that ticks no check-in (and on a Fix, whose entry covers none), is held to
+ * nothing here; assertFormFits still asks it for a number, a note or a photo
+ * (`empty_post`). An older phone's unlinked post is still linked to a due check-in
+ * afterwards, but only to one whose required numbers it gives (autoLinkCheckin).
  */
 async function assertIndicatorsMet(conn, projectId, p, catalog, ticked = null) {
+  if (!ticked?.ids?.length) return;
   // A ticked check-in whose rule changed after the plan the phone showed (planAsOf, else
   // deviceCreatedAt): its list of indicators may have changed too, so the phone asked
   // for another set. Like assertRequirementsMet, the post is kept rather than left on
@@ -711,7 +719,7 @@ async function dropPhotosLeftOut(trx, reportId, user, p) {
  * @param {boolean} [photosOnly] a photos update (isPhotosUpdate)
  * @returns {Promise<number|null>} the check-in linked
  */
-async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoCount, photosOnly = false) {
+async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoCount, photosOnly = false, given = new Set(), catalog = null) {
   // A Photos post (older phones) is matched as an Entry; only a Story looks for Story
   // check-ins.
   const want = form === 'story' ? 'story' : 'entry';
@@ -726,9 +734,10 @@ async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoC
   // declares; for a photos update, of a numberless type with no numbers of its own; and
   // not yet covered by a waiting, sent-back or approved entry (rejected and withdrawn
   // ones free their check-ins). The earliest due wins.
-  const row = (
+  const candidates = (
     await trx.raw(
-      `select c.id
+      `select c.id, r.entry_type,
+              array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as own_metric_ids
          from checkins c
          join project_checkin_rules r on r.id = c.rule_id
          join projects p on p.id = r.project_id
@@ -746,14 +755,60 @@ async function autoLinkCheckin(trx, reportId, projectId, visitDate, form, photoC
                            where frc.checkin_id = c.id
                              and fr.status in ('pending_review', 'needs_changes', 'approved'))
         order by c.due_date, c.id
-        limit 1`,
+        limit 60`,
       [projectId, visitDate, want, photoCount, photosOnly, ...NUMBERLESS_TYPES],
     )
-  ).rows[0];
+  ).rows;
+  const row = await firstMetCheckin(trx, projectId, candidates, given, catalog, photosOnly);
   if (!row) return null;
   // ignore(): harmless if this post already has the link (a revision re-running it).
   await trx('field_report_checkins').insert({ report_id: reportId, checkin_id: row.id }).onConflict().ignore();
   return row.id;
+}
+
+/**
+ * DECISIONS §162: the first of autoLinkCheckin's candidates (earliest first) whose
+ * required numbers the post gives: the project's required indicators (not retired)
+ * within the check-in's own list, or all of them for a check-in without one, as
+ * assertIndicatorsMet holds a linked post. Since an extra entry is held to no number,
+ * an unlinked post must never quietly clear a check-in without what it asks for. A
+ * Story asks for no number, and a photos update takes the first (its candidates ask for
+ * none). The phone's To do does the same (todo.js localCoverage).
+ * @param {Array<{id: number, entry_type: string, own_metric_ids: number[]}>} candidates
+ * @param {Set<number>} given the metric ids the post gives
+ */
+async function firstMetCheckin(conn, projectId, candidates, given, catalog, photosOnly = false) {
+  if (!candidates.length) return null;
+  // A photos update's candidates ask for no number (autoLinkCheckin's query), and a
+  // linked photos update is spared the required ones (photosUpdateWaives).
+  if (photosOnly) return candidates[0];
+  const required = (
+    await conn('project_indicators as pi')
+      .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
+      .where({ 'pi.project_id': projectId, 'pi.required': true })
+      .whereNull('md.retired_at')
+      .pluck('pi.metric_definition_id')
+  ).map(Number);
+  for (const c of candidates) {
+    if (c.entry_type === 'story') return c;
+    const scope = checkinIndicatorScope({ ids: [c.id], byId: new Map([[c.id, c]]) }, catalog);
+    if (required.every((id) => (scope && !scope.has(id)) || given.has(id))) return c;
+  }
+  return null;
+}
+
+/**
+ * Whether a post's appVersion ("2.2.4", "2.3.0-beta") is at least `min` ([2, 2, 4]).
+ * Anything that does not start with numbers (an older shell's "test") is not.
+ */
+export function fromVersion(appVersion, min) {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(appVersion ?? ''));
+  if (!m) return false;
+  for (let i = 0; i < 3; i += 1) {
+    const v = Number(m[i + 1]);
+    if (v !== min[i]) return v > min[i];
+  }
+  return true;
 }
 
 /** The GPS columns of a fix (or of its absence). */
@@ -957,7 +1012,7 @@ export async function createReport(user, input) {
     }
     await writeLinks(trx, p.id, p);
     // New-app posts only: older shells always ticked their check-ins themselves.
-    if (p.form && !p.checkinIds.length && onTeam && !p.noAutoLink) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p));
+    if (p.form && !p.checkinIds.length && onTeam && !p.noAutoLink) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p), givenMetricIds(p), catalog);
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
   });
@@ -1145,9 +1200,12 @@ export async function createRevision(user, reportId, input) {
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
     // A Fix that leaves the entry with no check-in link may take the earliest due one,
-    // as a new post does (the visit date or photos may have changed).
-    if (p.form && onTeam && !p.noAutoLink && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
-      await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p));
+    // as a new post does (the visit date or photos may have changed). Not a Fix from field
+    // app 2.2.4 on (§162): an entry it sent with no link is an extra entry, and its Fix
+    // (which carries no check-in ids) must not turn it into a check-in's entry, also when
+    // the phone no longer has the post in its history to say noAutoLink.
+    if (p.form && onTeam && !p.noAutoLink && !fromVersion(p.appVersion, [2, 2, 4]) && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
+      await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form, new Set(p.photoIds).size, isPhotosUpdate(p), givenMetricIds(p), catalog);
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);
     await dropPhotosLeftOut(trx, reportId, user, p);
@@ -1296,7 +1354,8 @@ const DUE_WORDS = Object.freeze({ late: 'overdue', due: 'due', upcoming: 'upcomi
  * Everything the phone caches (§10.6 `projects`, §11.2), for the projects the user may
  * see: their field team's, or every project for an admin (seesAllProjects; example ones
  * only while example data is shown). Check-ins and To do are the team's only. Check-ins are those overdue, due, or upcoming within FIELD_FIXED's
- * window, overdue first, then by due date (§10.2). Read in one REPEATABLE READ snapshot
+ * window, overdue first, then by due date (§10.2); laterCheckins (field app 2.2.4,
+ * DECISIONS §162) are the open ones after the window, every one written so far. Read in one REPEATABLE READ snapshot
  * so progress, states, entries and statuses agree with each other.
  *
  * The answer is a SUPERSET of the one shells before the redesign read (DECISIONS-
@@ -1507,6 +1566,11 @@ export async function getBootstrap(user, query = {}) {
   // From here on, plain JavaScript over the snapshot: no more database reads.
   const nextDue = new Map();
   const checkinsByProject = new Map();
+  // Field app 2.2.4 (DECISIONS §162): the check-ins past the window, every one the
+  // generator has written (about 60 days ahead), so a project's screen can show its whole
+  // schedule and a worker can send an entry for any of them. A key of its own, so
+  // `checkins` keeps the meaning every older shell reads (the window's ones only).
+  const laterByProject = new Map();
   // R22: late, due or upcoming by dueState against the snapshot's staff day, sent in the
   // words shells read ('overdue' for late).
   const stateOf = (c) => DUE_WORDS[dueState(c.due_date, data.today)];
@@ -1515,10 +1579,10 @@ export async function getBootstrap(user, query = {}) {
     c.state = stateOf(c);
     // Rows come ordered by due date, so the first one seen per project is its Next.
     if (!nextDue.has(c.project_id)) nextDue.set(c.project_id, { id: c.id, name: c.rule_name, dueDate: c.due_date, state: c.state, form });
-    // Beyond the 14-day window: counted for Next only, not sent as a check-in.
-    if (c.state === 'upcoming' && !c.in_window) continue;
-    if (!checkinsByProject.has(c.project_id)) checkinsByProject.set(c.project_id, []);
-    checkinsByProject.get(c.project_id).push({
+    // Beyond the 14-day window: Next, and laterCheckins (2.2.4), never `checkins`.
+    const list = c.state === 'upcoming' && !c.in_window ? laterByProject : checkinsByProject;
+    if (!list.has(c.project_id)) list.set(c.project_id, []);
+    list.get(c.project_id).push({
       id: c.id,
       // The check-in (rule) it is an occurrence of, its name and the form it opens
       // (Entry, Photos or Story; services/checkins.js checkinFormOf). entryType stays
@@ -1638,6 +1702,8 @@ export async function getBootstrap(user, query = {}) {
       progress: progressOf(data.progress.get(p.id)),
       nextDue: nextDue.get(p.id) ?? null,
       checkins: checkinsByProject.get(p.id) ?? [],
+      // Already in due-date order (the query's), all upcoming.
+      laterCheckins: laterByProject.get(p.id) ?? [],
       // Brief §1.3: the exact spot and address go to the project's field team.
       exactLat: num(p.exact_lat),
       exactLon: num(p.exact_lon),

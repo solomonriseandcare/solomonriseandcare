@@ -14,7 +14,7 @@ import { h, fill, $, toast, openSheet, blobUrl, formatDay, formatNumber } from '
 import { icon, focusIcon, STATUS_ICON, STATUS_CLASS } from './icons.js';
 import { state, hooks, projectById, entryById, today, settings } from './state.js';
 import { projectEntries, flaggedProjects, unitSuffix } from './entries.js';
-import { projectTag, projectRows as openCheckins, checkinHref } from './todo.js';
+import { projectTag, projectRows as openCheckins, projectSchedule, checkinHref } from './todo.js';
 import { locationBlock, mapScreen } from './location.js';
 
 // ---------------------------------------------------------------------------------
@@ -34,6 +34,9 @@ export function whenWords(row, day = today()) {
 
 /** A project's open check-ins (To do's rows for it), less what this phone already covers. */
 export const checkinRows = (p) => (p ? openCheckins(p, { today: today(), covered: state.covered }) : []);
+
+/** Every open check-in date of a project (its screen's Check-ins list, §162), less what this phone covers. */
+export const scheduleRows = (p) => (p ? projectSchedule(p, { today: today(), covered: state.covered }) : []);
 
 /** The type of a check-in, for screen readers ("Photos: "), before its name. */
 export const kindWords = (form) => h('span', { class: 'sr-only', text: `${t(`add.${form}`)}: ` });
@@ -308,17 +311,22 @@ function notFound(el, key) {
 }
 
 /**
- * The project's next check-ins, small, under its Entries heading: "Next: Monthly update
- * · Due 5 Dec". Each opens its form, linked to it (the same rows as To do).
+ * The project's check-ins, under their own heading above Entries (field app 2.2.4,
+ * DECISIONS §162, Julian 2026-12-04: "a field app worker should also be able to see all
+ * the scheduled check ins coming up when they click into a project and send entries to
+ * fulfill them"): every open date the phone has, late ones first, then by date, up to
+ * the generator's 60 days ahead ("Monthly update · Due 5 Jan"). Each opens its form,
+ * linked to it, so the entry fulfils that check-in. Before 2.2.4 this was a small
+ * "Next:" list of To do's rows only. The testids stay (project-next, project-next-row).
  */
 function nextCheckins(p) {
-  const rows = checkinRows(p);
+  const rows = scheduleRows(p);
   if (!rows.length) return null;
   const day = today();
   return h(
     'div',
     { class: 'next', data: { testid: 'project-next' } },
-    h('p', { class: 'next__label', id: 'next-label', text: t('project.next') }),
+    h('p', { class: 'next__label', id: 'next-label', text: t('project.checkinsHint') }),
     h(
       'ul',
       { class: 'nextlist', role: 'list', 'aria-labelledby': 'next-label' },
@@ -330,7 +338,7 @@ function nextCheckins(p) {
             'a',
             { class: 'next__row', href: checkinHref(r), data: { testid: 'project-next-row', checkinId: r.checkinId, form: r.form, kind: r.kind } },
             icon(FORM_ICON[r.form], 'next__icon'),
-            h('span', { class: 'next__what' }, kindWords(r.form), whatWords(r.what)),
+            h('span', { class: 'next__what' }, kindWords(r.form), whatWords(r.what), r.moreLate ? h('span', { class: 'next__more', data: { testid: 'project-next-more' }, text: t('project.moreLate', { count: r.moreLate }) }) : null),
             h('span', { class: ['when', 'when--small', `when--${r.kind}`], text: whenWords(r, day) }),
           ),
         ),
@@ -339,8 +347,14 @@ function nextCheckins(p) {
   );
 }
 
-// A project screen, top to bottom: photos, Location (location.js), Entries with the
-// next check-ins, then the floating Add entry button that opens the sheet.
+/** The Check-ins heading and list, or nothing when the project has no open check-in. */
+function checkinsSection(p) {
+  const list = nextCheckins(p);
+  return list ? [h('h2', { class: 'section-h', data: { testid: 'project-checkins-h' } }, icon('todo'), h('span', { text: t('project.checkins') })), list] : [];
+}
+
+// A project screen, top to bottom: photos, Location (location.js), Check-ins (every
+// open date, §162), Entries, then the floating Add entry button that opens the sheet.
 export function renderProject(el, id) {
   const p = projectById(id);
   if (!p) return notFound(el, 'project.notFound');
@@ -350,8 +364,8 @@ export function renderProject(el, id) {
     gallery(p),
     h('h2', { class: 'section-h' }, icon('pin'), h('span', { text: t('project.location') })),
     locationSection(p),
+    ...checkinsSection(p),
     h('h2', { class: 'section-h' }, icon('list'), h('span', { text: t('project.entries') })),
-    nextCheckins(p),
     list.length ? h('ul', { class: 'entries', role: 'list', data: { testid: 'project-entries' } }, list.map((e) => entryCard(e))) : h('p', { class: 'empty', data: { testid: 'no-entries' }, text: t('project.noEntries') }),
     h('button', { type: 'button', class: 'fab', data: { testid: 'add-entry' }, 'aria-haspopup': 'dialog', on: { click: () => hooks.openAddSheet(p.id) } }, icon('plus'), h('span', { text: t('project.addEntry') })),
   );

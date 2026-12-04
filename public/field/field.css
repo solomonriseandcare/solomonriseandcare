@@ -1004,6 +1004,10 @@ input[type='date']:focus-within {
 }
 /* The check-in a form answers ("Monthly update · Due 5 Dec"), with a small × that
    posts it without the link. Quiet: the form's fields are what matter. */
+.form__extra {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
 .form__checkin {
   display: flex;
   align-items: center;
@@ -1333,6 +1337,12 @@ textarea.t {
   background: var(--bad);
   color: #ffffff;
 }
+/* A check-in after To do's 7 days, on a project's Check-ins list (field app 2.2.4, §162). */
+.when--later {
+  background: var(--card);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
 /* A check-in's type (Entry, Photos, Story) before its name in To do. */
 .todo__what:not(.todo__what--clamp) {
   display: flex;
@@ -1391,6 +1401,13 @@ textarea.t {
   flex: 1 1 8rem;
   min-width: 0;
   font-weight: 700;
+}
+/* "and 3 more late" under a check-in's oldest late date (field app 2.2.4, §162). */
+.next__more {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 /* The Add entry sheet's "Due now" rows, above the three choices. */
@@ -2010,6 +2027,7 @@ html.hc .iconbtn {
 }
 html.hc .pill--due,
 html.hc .when--soon,
+html.hc .when--later,
 html.hc .status-line--wait,
 html.hc .status-line--phone {
   background: #ffffff;

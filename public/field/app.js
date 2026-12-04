@@ -186,7 +186,9 @@ function screenKey() {
   return JSON.stringify([
     state.route.hash,
     prefs().language,
-    state.projects.map((p) => [p.id, p.name, p.area, p.coverThumbUrl, Boolean(p.coverThumb), p.checkins, p.photoIds, p.exactLat, p.exactLon, p.address]),
+    // laterCheckins and the covered set: a project's Check-ins list (field app 2.2.4, §162).
+    state.projects.map((p) => [p.id, p.name, p.area, p.coverThumbUrl, Boolean(p.coverThumb), p.checkins, p.laterCheckins, p.photoIds, p.exactLat, p.exactLon, p.address]),
+    [...state.covered].sort(),
     state.entries.map((e) => [e.id, e.status, e.version, e.photoIds?.length, e.localPhotos?.length, e.reviewComment]),
     state.todo,
     state.placesWiped,
