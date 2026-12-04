@@ -12,7 +12,7 @@
 //   → static files (brotli for css/js) → body parsers (req.body at least {})
 //   → strip NUL and invisible chars
 //   → /api/health and /.well-known (no session) → session (Postgres) → loadUser
-//   → backstop rate limit → CSRF → CMS helpers → routes (auth, media, APIs, /admin
+//   → backstop rate limit → the project page Save's body (signed-in editors only) → CSRF → CMS helpers → routes (auth, media, APIs, /admin
 //   behind a role guard, public site) → 404 → error handler.
 // Anything answered early (static files, the health probe) never touches the database.
 //
@@ -41,7 +41,7 @@ import logger, { scrubUrl, errSerializer } from './logger.js';
 import { pgPoolAdapter } from './db.js';
 import { httpsRedirect } from './middleware/https.js';
 import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS, SESSION_COOKIE, LEGACY_SESSION_COOKIE, LEGACY_COOKIE_UNTIL } from './middleware/auth.js';
-import { ADMIN_SITE_ROLES } from './middleware/roles.js';
+import { ADMIN_SITE_ROLES, can } from './middleware/roles.js';
 import { csrf } from './middleware/csrf.js';
 import { cmsLocals } from './middleware/cmsLocals.js';
 import { imgSrcTail } from './middleware/csp.js';
@@ -49,7 +49,7 @@ import { countPageViews } from './middleware/pageViews.js';
 import { adminDisplayLocals } from './services/preferences.js';
 import { notFound, errorHandler, refuseOtherMethods } from './middleware/errors.js';
 import { extraHeaders } from './middleware/headers.js';
-import { stripNul } from './middleware/input.js';
+import { stripNul, stripNulFrom } from './middleware/input.js';
 import { backstop } from './middleware/rateLimits.js';
 
 import { healthRouter, deepHealthRouter } from './routes/health.js';
@@ -519,12 +519,15 @@ export async function createApp() {
   //    uploads go through multer on their own routes with their own limits (§15).
   //    extended:false: repeated fields still become arrays, but no nested-object syntax.
   //    The admin project page is the one large form (every indicator, tag, team member and
-  //    check-in row with its own ticks), so its Save gets more room; parsing happens before
-  //    sign-in is checked, which is why the bigger limit is kept to that one path.
+  //    check-in row with its own ticks), so its Save gets more room (DECISIONS §158). That
+  //    body is NOT read here: it waits until step 10 knows who is asking (projectPageBody
+  //    below), so a signed-out client can never make the server parse 256 kB / 3000
+  //    fields (W1, review of b9b35ea; DECISIONS §165).
   const smallForm = express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 });
   const projectPageForm = express.urlencoded({ extended: false, limit: '256kb', parameterLimit: 3000 });
   const PROJECT_PAGE_POST = /^\/admin\/projects(?:\/\d+)?\/?$/;
-  app.use((req, res, next) => (req.method === 'POST' && PROJECT_PAGE_POST.test(req.path) ? projectPageForm : smallForm)(req, res, next));
+  const isProjectPageSave = (req) => req.method === 'POST' && PROJECT_PAGE_POST.test(req.path);
+  app.use((req, res, next) => (isProjectPageSave(req) ? next() : smallForm(req, res, next)));
   app.use(express.json({ limit: '256kb' }));
   // Express 5 leaves req.body undefined when no parser matched (no body, text/plain, or
   // multipart on a route without multer), and a handler reading req.body.name would
@@ -632,6 +635,22 @@ export async function createApp() {
   // (middleware/rateLimits.js backstop, harden note SB-4); after loadUser, which tells
   // signed-in people (not counted) from visitors.
   app.use(backstop);
+  // The project page Save's body, held back in step 8: the big parser only for a signed-in
+  // account that may save projects (the route's own projects.edit guard), after the
+  // visitor rate limit; anyone else gets the small parser every other form has, so a large
+  // body is a cheap 413 and a small one meets CSRF and the sign-in redirect as before.
+  // Before CSRF, which reads the form's _csrf field (a forged cross-site Save from a
+  // signed-in browser is parsed, then refused there). The NUL strip of step 8 runs again
+  // on what this parsed.
+  app.use(function projectPageBody(req, res, next) {
+    if (!isProjectPageSave(req)) return next();
+    const parser = can(req.user, 'projects.edit') ? projectPageForm : smallForm;
+    parser(req, res, (err) => {
+      if (err) return next(err);
+      stripNulFrom(req.body);
+      next();
+    });
+  });
   app.use(csrf);
   app.use(cmsLocals);
 
