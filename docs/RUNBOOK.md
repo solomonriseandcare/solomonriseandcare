@@ -73,6 +73,7 @@ public uses (`https://solomonriseandcare.org` since the launch on 2026-12-03; al
 | 2026-12-04 00:30 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0023` (main 256b745, adjustments and field removals, field app 2.2.3; migrations 2026-12-05-adjustments-removals.sql and 2026-12-05-project-indicator-website.sql applied first, snapshot `srca-prod-before-adjustments-20261203-2335`) | 11/11 on both | not checked | not checked | not recorded | Build session for Julian (AWS connector + console) |
 | 2026-12-04 01:59 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0109` (main b9b35ea, check-in indicator picker fixes PR #25 and On website follow-ups PR #26; code only; field app 2.2.3) | 11/11 on both | not checked | not checked | not recorded | Build session for Julian (AWS connector) |
 | 2026-12-04 03:20 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0232` (main c727501, below-0 guards and Adjust preview, PR #27, DECISIONS §161; code only, `2026-12-06-goal-progress-needs-entry.sql` not yet applied; field app 2.2.3; rollback label `v1.0.0-20261204-0109`) | 11/11 on both | not checked | not checked | not recorded | Takeover session for Julian (CloudShell) |
+| 2026-12-04 11:10 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0753` (main 8c0704b, the overnight release: PRs #29 to #37, DECISIONS §162 to §165, field app 2.2.4; migrations `2026-12-06-goal-progress-needs-entry.sql` and `2026-12-07-project-indicator-website-choice.sql` applied first at 11:05 UTC, snapshot `srca-prod-before-overnight-20261204-0400`; public results and map pins unchanged; rollback label `v1.0.0-20261204-0232`) | 11/11 on both | `true` | not checked | not recorded | Takeover session for Julian (CloudShell) |
 
 Production's field app is **2.2.3** (main 256b745, indicator adjustments and field removals,
 DECISIONS §160, deployed 2026-12-04 00:30 UTC). The next release that changes the field app first
@@ -549,16 +550,24 @@ together, at a quiet hour.
       2026-12-04 03:20 UTC, `v1.0.0-20261204-0232`, main c727501). No admin action can take a
       project's total below 0, and the Adjust preview follows the website's rules. The
       field app stays 2.2.3. Rollback label `v1.0.0-20261204-0109` (b9b35ea).
-- [ ] **Apply `db/migrations/2026-12-06-goal-progress-needs-entry.sql`** in a quiet window
-      (snapshot first; `infra/DB_INIT.md`, "Applying a migration"). c727501 runs without it
-      (server.js does not require it) and b9b35ea runs on it unchanged. Until it is applied,
-      only a project with adjustments and no approved entry for its goal's indicator shows a
-      different goal bar in the admin than on the website; no adjustment existed at deploy.
-- [ ] **Off website kept when unticked** (DECISIONS §164): apply
-      `db/migrations/2026-12-07-project-indicator-website-choice.sql` (after the 2026-12-06
-      file; snapshot first; `infra/DB_INIT.md`, "Applying a migration") **before** deploying
-      the version that has it, which refuses to start without its table. It only adds an
-      empty table, so c727501 runs on it unchanged and every public figure stays the same.
+- [x] **Apply `db/migrations/2026-12-06-goal-progress-needs-entry.sql`** (DECISIONS §161;
+      done 2026-12-04 11:05 UTC, after snapshot `srca-prod-before-overnight-20261204-0400`;
+      `infra/DB_INIT.md`, "Production record"). The goal bars in the admin and on the
+      website now follow the same rule.
+- [x] **Off website kept when unticked** (DECISIONS §164): `db/migrations/2026-12-07-project-indicator-website-choice.sql`
+      applied 2026-12-04 11:05 UTC, right after the 2026-12-06 file, then the version that
+      needs it deployed (11:10 UTC, `v1.0.0-20261204-0753`). The table started empty, and the
+      public results and map pins read the same before and after.
+- [x] **The overnight release** (main 8c0704b, PRs #29 to #37, DECISIONS §162 to §165;
+      deployed 2026-12-04 11:10 UTC, `v1.0.0-20261204-0753`): the RiseHQ name, field app
+      2.2.4 (To do's week, a project's check-ins, optional extra entries), photo previews and
+      deletes, Remove picture in the website editor, the stored Off website choice, and the
+      guards. Phones move from 2.2.3 to 2.2.4 on their next open. Rollback label
+      `v1.0.0-20261204-0232` (keep both migrations; before rolling back, read the run sheet's
+      note on `project_indicator_website_off`, which the older version does not read).
+      `DEPLOYED_REF` in `tests/e2e/field-update-2-2.spec.js` stays `c727501` (2.2.3) until
+      the next field app change, which moves it to `8c0704b` (2.2.4): with both at 2.2.4 the
+      update test has nothing to update to.
 - [ ] **contact@ mailbox.** Julian confirms `contact@solomonriseandcare.org` exists in
       Google Workspace and receives mail; only then set `MAIL_FROM` and `MAIL_REPLY_TO`
       to it and apply `db/migrations/2026-12-02-team-inbox.sql` (it sets the team inbox

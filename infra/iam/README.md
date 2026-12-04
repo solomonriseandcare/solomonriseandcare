@@ -7,8 +7,10 @@ same name. The role has three parts:
 | Part | File or policy | What it allows |
 |---|---|---|
 | Trust policy | `ec2-trust-policy.json` | EC2 may assume the role. Nothing else can. |
-| Inline policy | `srca-eb-ec2-role-policy.json` | Read the two app secrets; send email from the domain; read the month's AWS costs for the admin's Spending & traffic page; deny the managed policy's Marketplace and Bedrock actions. |
+| Inline policy | `srca-eb-ec2-role-policy.json`, stored on the role as the inline policy **`srca-app-secrets-and-email`** | Read the two app secrets; send email from the domain; read the month's AWS costs for the admin's Spending & traffic page; deny the managed policy's Marketplace and Bedrock actions. |
 | Managed policy | `arn:aws:iam::aws:policy/AWSElasticBeanstalkWebTier` | What every Beanstalk web instance needs: log upload to the `elasticbeanstalk-*` S3 bucket, CloudWatch Logs under `/aws/elasticbeanstalk*`, enhanced health reports. Its Marketplace and Bedrock actions are denied by the inline policy (see the note at the end). |
+
+**Name on the role (2026-12-04):** production's inline policy is named `srca-app-secrets-and-email` (the name it was created with); this file is its document. The commands below use that name. Since 2026-12-04 the live document equals this file: the `DenyUnusedManagedPolicyExtras` statement was added on production with Julian's go (backup of the previous three-statement document taken first).
 
 [`../README.md`](../README.md) step (d) creates the role, adds the inline policy,
 attaches the managed policy, creates the instance profile, and checks the result with
@@ -104,12 +106,12 @@ environment change are needed):
    cd ~/srca
    NOCE='del(.Statement[] | select(.Sid == "ReadMonthlyCostsForTheAdmin"))'
    umask 077; live="$(mktemp)"; file="$(mktemp)"; trap 'rm -f "$live" "$file"' EXIT
-   aws iam get-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy \
+   aws iam get-role-policy --role-name "$EC2_ROLE" --policy-name srca-app-secrets-and-email \
      --query PolicyDocument --output json | jq -S "$NOCE" > "$live"
    jq -S "$NOCE" infra/iam/srca-eb-ec2-role-policy.json > "$file"
    diff "$live" "$file" && echo "Same apart from ReadMonthlyCostsForTheAdmin: safe to put." \
      || { echo "The live policy differs from the file in other ways (diff above). Nothing was changed. Stop and look."; false; }
-   aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy \
+   aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-app-secrets-and-email \
      --policy-document file://infra/iam/srca-eb-ec2-role-policy.json
    # Expect "allowed":
    aws iam simulate-principal-policy \

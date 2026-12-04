@@ -393,7 +393,7 @@ if ! aws iam get-role --role-name "$EC2_ROLE" >/dev/null 2>&1; then
 fi
 aws iam attach-role-policy --role-name "$EC2_ROLE" \
   --policy-arn arn:aws:iam::aws:policy/AWSElasticBeanstalkWebTier
-aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy \
+aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-app-secrets-and-email \
   --policy-document file://infra/iam/srca-eb-ec2-role-policy.json
 if ! aws iam get-instance-profile --instance-profile-name "$EC2_ROLE" >/dev/null 2>&1; then
   aws iam create-instance-profile --instance-profile-name "$EC2_ROLE" \
@@ -2562,7 +2562,7 @@ done
 echo "--- IAM instance role and profile (the shared Beanstalk service role is kept)"
 aws iam remove-role-from-instance-profile --instance-profile-name "$EC2_ROLE" --role-name "$EC2_ROLE"
 aws iam delete-instance-profile --instance-profile-name "$EC2_ROLE"
-aws iam delete-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy
+aws iam delete-role-policy --role-name "$EC2_ROLE" --policy-name srca-app-secrets-and-email
 for p in $(aws iam list-attached-role-policies --role-name "$EC2_ROLE" \
              --query 'AttachedPolicies[].PolicyArn' --output text 2>/dev/null); do
   aws iam detach-role-policy --role-name "$EC2_ROLE" --policy-arn "$p"

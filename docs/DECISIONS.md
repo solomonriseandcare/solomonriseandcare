@@ -8698,6 +8698,16 @@ no migration and no schema change. Field app 2.2.4 (from 2.2.3, production since
   tests now go through a check-in), `tests/api/field-bootstrap.test.js` (the new key);
   `tests/e2e/field-app.spec.js` (an entry for a check-in a month ahead from the project's
   Check-ins, an extra entry), `tests/e2e/field-update-2-2.spec.js` (DEPLOYED_REF c727501).
+- **Release check of main 7fc9dc3 (a11y-staff.desktop "two versions").** After the lead's
+  call, a 2.2.4 Add entry post goes without `noAutoLink`, but the phone still decided "a Fix
+  of an extra entry" from its own payload's `noAutoLink`. A Fix of an entry sent with a note
+  alone therefore showed the project's required marks it never had, was refused on the
+  phone, and never reached the server, where it would have been kept as a conflict version
+  (§9.7). The bootstrap now sends each of the worker's own entries the check-ins it covers
+  (`entries[].checkinIds`, mine only, the server's own links included), `entries.js` keeps
+  it and `todo.js isExtraFix` reads it (an older server's answer falls back to the phone's
+  own ×). Phone and server judge a Fix the same way again: by the check-ins the entry covers.
+- **Approved photos on a Fix (2026-12-04, PR #37).** `public/field/entries.js mergeEntries` dropped the `approvedPhotoIds` the bootstrap sends, so a Fix showed a photo staff had approved with a × (it stayed on the entry anyway: the server's `dropPhotosLeftOut` never removes an approved photo) and a Story could end up with two photos. The list is now kept, so a Fix shows approved photos without their × and counts them toward the limit.
 
 ## 163. Photos: previews on the Data screen, deleting that says why, and taking a picture out of the Website editor (Julian, 2026-12-04)
 
