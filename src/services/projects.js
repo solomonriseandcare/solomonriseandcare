@@ -824,7 +824,7 @@ const checkinRowSchema = z.object({
   // Per-check-in indicators (2026-12-03): null when the page did not send the picker
   // (keep the saved list); all = every indicator in What workers report (no list of
   // its own); otherwise only `ids`.
-  indicators: z.object({ all: z.boolean(), auto: z.boolean().default(false), ids: z.array(z.number().int().positive()).max(60) }).nullable().default(null),
+  indicators: z.object({ all: z.boolean(), auto: z.boolean().default(false), offered: z.array(z.number().int().positive()).max(200).nullable().default(null), ids: z.array(z.number().int().positive()).max(60) }).nullable().default(null),
 });
 
 /**
@@ -1046,7 +1046,13 @@ function checkinRows(b) {
     // loaded before that still posts all | pick.
     const indIds = [].concat(b[`ckInd-${n}`] ?? []).map((v) => String(v).trim()).filter((v) => /^\d{1,15}$/.test(v)).map(Number);
     const indMode = str(b[`ckIndMode-${n}`]);
-    const indicators = str(b[`ckIndSent-${n}`]) === '1' ? { all: indMode !== 'pick' && indMode !== 'auto', auto: indMode === 'auto', ids: [...new Set(indIds)] } : null;
+    // ckIndOffer: the ids of the boxes the picker showed, comma-separated (auto only).
+    const offerText = b[`ckIndOffer-${n}`];
+    const offered =
+      indMode === 'auto' && typeof offerText === 'string'
+        ? [...new Set(offerText.split(',').map((v) => v.trim()).filter((v) => /^\d{1,15}$/.test(v)).map(Number))].slice(0, 200)
+        : null;
+    const indicators = str(b[`ckIndSent-${n}`]) === '1' ? { all: indMode !== 'pick' && indMode !== 'auto', auto: indMode === 'auto', offered, ids: [...new Set(indIds)] } : null;
     rows.push({
       n,
       id,

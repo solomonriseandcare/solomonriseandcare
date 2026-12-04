@@ -76,6 +76,7 @@ function ckFields(rows) {
       out[`ckIndSent-${n}`] = '1';
       out[`ckIndMode-${n}`] = r.indMode ?? (r.inds === 'all' ? 'all' : 'pick');
       if (Array.isArray(r.inds)) out[`ckInd-${n}`] = r.inds.map(String);
+      if (r.offer) out[`ckIndOffer-${n}`] = r.offer.map(String).join(',');
     }
   });
   return out;
@@ -671,5 +672,37 @@ describe('indicators for each check-in', () => {
     const bare = await addViaPage(people.admin, [{ name: 'No numbers yet', type: 'entry', every: 'month', startOn: start, inds: [], indMode: 'auto' }], { indicatorsSent: '1' });
     const [c] = await activeRules(bare);
     assert.deepEqual(await ownList(c.id), []);
+  });
+
+  test('review of 78b854f: an untouched own list covering every indicator stays a list; a new indicator typed and saved with the page leaves an "all" check-in all', async () => {
+    const [att, served] = [await metric('attendance'), await metric('people_served')];
+    const start = daysFrom(today, -70);
+    const inds = { indicatorsSent: '1', ind: [String(att), String(served)] };
+    const id = await addViaPage(
+      people.admin,
+      [
+        { name: 'Own list', type: 'entry', every: 'month', startOn: start, inds: [att, served] },
+        { name: 'Everything', type: 'entry', every: 'month', startOn: start, inds: 'all' },
+      ],
+      inds,
+    );
+    const [a] = await activeRules(id);
+    assert.deepEqual((await ownList(a.id)).sort(), [att, served].sort());
+    // Finding 1: the page shows the list (every box ticked) and is saved untouched.
+    const untouched = (await savedRows(id)).map((r) => ({ ...r, inds: [att, served], indMode: 'auto', offer: [att, served] }));
+    assert.equal((await saveViaPage(people.admin, id, untouched, inds)).status, 303);
+    const [a1] = await activeRules(id);
+    assert.equal(Number(a1.id), Number(a.id), 'an untouched Save leaves the own list exactly as saved');
+    assert.deepEqual((await ownList(a1.id)).sort(), [att, served].sort());
+    const label = `Typed with the page ${Date.now()}`;
+    const rows = (await savedRows(id)).map((r) => ({ ...r, inds: [att, served], indMode: 'auto', offer: [att, served] }));
+    // Finding 2: a new indicator typed in + Add a new indicator, created by this Save; the
+    // check-ins had no box for it.
+    const res = await saveViaPage(people.admin, id, rows, { ...inds, 'newIndLabel-1': label, 'newIndUnit-1': 'things' });
+    assert.equal(res.status, 303, res.text?.match(/<div class="notice notice--error[\s\S]*?<\/div>/)?.[0]);
+    const [a2, b2] = await activeRules(id);
+    assert.equal(Number(a2.id), Number(a.id), 'the own-list check-in is left exactly as saved');
+    assert.deepEqual((await ownList(a2.id)).sort(), [att, served].sort());
+    assert.deepEqual(await ownList(b2.id), [], 'the "all" check-in stays all, so it asks for the new indicator too');
   });
 });

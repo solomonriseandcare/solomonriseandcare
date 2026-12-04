@@ -8484,6 +8484,12 @@ right in What workers report, updating the list without reloading the page.
   and closes the box. Enter in its fields saves the indicator, not the project. Without
   JavaScript the old path stays: the fields go with the page's Save. "Add another" is
   hidden with JavaScript (one at a time).
+- **Review of 78b854f (two fixes):** a check-in with its own list, saved with the same
+  boxes ticked, is left exactly as saved even when the list covers every indicator (it no
+  longer turns into "all"). "Every box ticked" is judged against the boxes the page showed
+  (`ckIndOffer-<n>`, kept current by project-page.js), so an indicator typed in + Add a
+  new indicator and created by the page's Save no longer turns an "all" check-in into a
+  list of the others. A page without `ckIndOffer` falls back to the project's indicators.
 
 ## 160. Indicator adjustments and field removals (Julian, 2026-12-03)
 
