@@ -71,6 +71,8 @@ public uses (`https://solomonriseandcare.org` since the launch on 2026-12-03; al
 | 2026-12-03 19:09 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-1903` (main adae1f7, field app 2.2.1) | 11/11 on both | `true` | `"https"` | not recorded | Build session with Julian |
 | 2026-12-03 22:27 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-2222` (main 0c4983a, How it counts on new indicators, DECISIONS §157; code only) | 11/11 on both | not checked | not checked | not recorded | Build session for Julian (AWS connector) |
 | 2026-12-04 00:30 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0023` (main 256b745, adjustments and field removals, field app 2.2.3; migrations 2026-12-05-adjustments-removals.sql and 2026-12-05-project-indicator-website.sql applied first, snapshot `srca-prod-before-adjustments-20261203-2335`) | 11/11 on both | not checked | not checked | not recorded | Build session for Julian (AWS connector + console) |
+| 2026-12-04 01:59 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0109` (main b9b35ea, check-in indicator picker fixes PR #25 and On website follow-ups PR #26; code only; field app 2.2.3) | 11/11 on both | not checked | not checked | not recorded | Build session for Julian (AWS connector) |
+| 2026-12-04 03:20 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0232` (main c727501, below-0 guards and Adjust preview, PR #27, DECISIONS §161; code only, `2026-12-06-goal-progress-needs-entry.sql` not yet applied; field app 2.2.3; rollback label `v1.0.0-20261204-0109`) | 11/11 on both | not checked | not checked | not recorded | Takeover session for Julian (CloudShell) |
 
 Production's field app is **2.2.3** (main 256b745, indicator adjustments and field removals,
 DECISIONS §160, deployed 2026-12-04 00:30 UTC). The next release that changes the field app first
@@ -543,6 +545,15 @@ together, at a quiet hour.
       No indicator allows removals until an admin ticks **Field workers can record removals**
       on its page. Afterwards set `DEPLOYED_REF` in `tests/e2e/field-update-2-2.spec.js` to
       the deployed commit.
+- [x] **Below-0 guards and the Adjust preview** (DECISIONS §161, PR #27; code deployed
+      2026-12-04 03:20 UTC, `v1.0.0-20261204-0232`, main c727501). No admin action can take a
+      project's total below 0, and the Adjust preview follows the website's rules. The
+      field app stays 2.2.3. Rollback label `v1.0.0-20261204-0109` (b9b35ea).
+- [ ] **Apply `db/migrations/2026-12-06-goal-progress-needs-entry.sql`** in a quiet window
+      (snapshot first; `infra/DB_INIT.md`, "Applying a migration"). c727501 runs without it
+      (server.js does not require it) and b9b35ea runs on it unchanged. Until it is applied,
+      only a project with adjustments and no approved entry for its goal's indicator shows a
+      different goal bar in the admin than on the website; no adjustment existed at deploy.
 - [ ] **contact@ mailbox.** Julian confirms `contact@solomonriseandcare.org` exists in
       Google Workspace and receives mail; only then set `MAIL_FROM` and `MAIL_REPLY_TO`
       to it and apply `db/migrations/2026-12-02-team-inbox.sql` (it sets the team inbox
