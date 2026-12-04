@@ -118,3 +118,93 @@ test('a new indicator is saved or cancelled right in What workers report', async
     await admin.close();
   }
 });
+
+// DECISIONS §164 (picker minors from the reviews of PR #22 and #25).
+test('§164: a kept box outside What workers report stays shown; a box hidden and shown again comes back as it was', async ({ browser, baseURL }) => {
+  test.slow();
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const page = admin.page;
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const { id } = await createProject(page, { name: `Picker minors e2e ${Date.now()}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Honiara', startDate: today });
+    await page.goto(`/admin/projects/${id}`);
+    const [a, b, c] = await page.locator('[data-ind-check]').evaluateAll((els) => els.slice(0, 3).map((el) => el.value));
+    for (const m of [a, b, c]) await page.locator(`#ind-${m}`).check();
+    const row = page.locator('[data-ck-row]').first();
+
+    // (c) The row asks for a and b, not c. Unticking c in What workers report hides its
+    // box; ticking it again brings it back unticked, as it was (it used to come back
+    // ticked because the rest were, turning the list into "all").
+    await row.locator(`#ckInd-1-${c}`).uncheck();
+    await page.locator(`#ind-${c}`).uncheck();
+    await expect(row.locator(`#ckInd-1-${c}`)).toBeHidden();
+    await page.locator(`#ind-${c}`).check();
+    await expect(row.locator(`#ckInd-1-${c}`)).toBeVisible();
+    await expect(row.locator(`#ckInd-1-${c}`)).not.toBeChecked();
+    await page.locator('.proj-savebar button[type="submit"]').click();
+    await page.waitForURL((url) => url.pathname === `/admin/projects/${id}`);
+    await expect(page.locator('#form-errors')).toHaveCount(0);
+    const listOf = async () =>
+      (
+        await query(
+          `select r.id, array(select m.metric_definition_id::text from project_checkin_rule_metrics m where m.rule_id = r.id order by 1) as ids
+             from project_checkin_rules r where r.project_id = $1 and r.is_active`,
+          [id],
+        )
+      )[0];
+    const saved = await listOf();
+    expect(saved.ids).toEqual([a, b].sort());
+
+    // (b) b leaves What workers report another way (an older plan's numbers, say): the
+    // check-in's list still has it. The page draws its box, and the script keeps it shown
+    // and ticked, as without JavaScript, so an untouched Save leaves the check-in alone.
+    await query('delete from project_indicators where project_id = $1 and metric_definition_id = $2', [id, b]);
+    await page.goto(`/admin/projects/${id}`);
+    await expect(page.locator(`#ind-${b}`)).not.toBeChecked();
+    await expect(row.locator(`#ckInd-1-${b}`)).toBeVisible();
+    await expect(row.locator(`#ckInd-1-${b}`)).toBeChecked();
+    await page.locator('.proj-savebar button[type="submit"]').click();
+    await page.waitForURL((url) => url.pathname === `/admin/projects/${id}`);
+    await expect(page.locator('#form-errors')).toHaveCount(0);
+    expect(await listOf()).toEqual(saved);
+  } finally {
+    await admin.close();
+  }
+});
+
+test('§164 d: + Add a new indicator on the new-project page (no indicators yet) adds it to the check-in too', async ({ browser, baseURL }) => {
+  test.slow();
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const page = admin.page;
+  try {
+    await page.goto('/admin/projects/new');
+    const box = page.locator('[data-new-indicators]');
+    await box.locator('summary').click();
+    const label = `New page indicator ${Date.now()}`;
+    await page.locator('#newIndLabel-1').fill(label);
+    await page.locator('#newIndUnit-1').fill('things');
+    await box.getByRole('button', { name: 'Save indicator' }).click();
+    const row = page.locator('[data-ind-row]', { hasText: label });
+    await expect(row.locator('[data-ind-check]')).toBeChecked();
+    const newId = await row.locator('[data-ind-check]').getAttribute('value');
+    await expect(page.locator(`#ckInd-1-${newId}`)).toBeVisible();
+    await expect(page.locator(`#ckInd-1-${newId}`)).toBeChecked();
+    const today = new Date().toISOString().slice(0, 10);
+    await page.locator('#proj-name').fill(`New page indicator project ${Date.now()}`);
+    await page.locator('#proj-type').selectOption({ label: 'School / education' });
+    await page.locator('#proj-province').selectOption({ label: 'Guadalcanal' });
+    await page.locator('#proj-area').fill('Honiara');
+    await page.locator('input[name="status"][value="active"]').check();
+    await page.locator('#proj-start').fill(today);
+    await page.locator('#ckStart-1').fill(today);
+    await page.locator('.proj-savebar button[name="saveAs"][value="live"]').click();
+    await page.waitForURL((url) => /^\/admin\/projects\/\d+$/.test(url.pathname));
+    await expect(page.locator('#form-errors')).toHaveCount(0);
+    const id = Number(/(\d+)$/.exec(new URL(page.url()).pathname)[1]);
+    expect((await query('select metric_definition_id::text as m from project_indicators where project_id = $1', [id])).map((r) => r.m)).toEqual([newId]);
+    const rules = await query('select array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as ids from project_checkin_rules r where r.project_id = $1 and r.is_active', [id]);
+    expect(rules.map((r) => r.ids)).toEqual([[]]);
+  } finally {
+    await admin.close();
+  }
+});

@@ -705,4 +705,67 @@ describe('indicators for each check-in', () => {
     assert.deepEqual((await ownList(a2.id)).sort(), [att, served].sort());
     assert.deepEqual(await ownList(b2.id), [], 'the "all" check-in stays all, so it asks for the new indicator too');
   });
+
+  // DECISIONS §164 (picker minors from the reviews of PR #22 and #25).
+  test('§164 a: a retired indicator in an own list is left out of the comparison; the list never becomes "all"', async () => {
+    const att = await metric('attendance');
+    const [r] = await db('metric_definitions').insert({ key: `retired_ck_${process.pid}_${Date.now()}`, unit: 'things', value_type: 'integer', aggregation: 'sum', period: 'all_time' }).returning('id');
+    const retired = Number(r.id);
+    const inds = { indicatorsSent: '1', ind: [String(att)] };
+    const id = await addViaPage(people.admin, [], inds);
+    const { rule } = await createProjectRule(id, { name: 'Attendance and an old one', entryType: 'visit', schedule: 'monthly', metricIds: [att, retired] }, { user: people.adminUser });
+    await db('metric_definitions').where({ id: retired }).update({ retired_at: db.fn.now() });
+    // The page has no box for the retired one: it posts the list back as [attendance],
+    // every box it offered ticked. Before §164 that was "all".
+    const rows = (await savedRows(id)).map((r) => ({ ...r, inds: [att], indMode: 'auto', offer: [att] }));
+    assert.equal((await saveViaPage(people.admin, id, rows, inds)).status, 303);
+    const [kept] = await activeRules(id);
+    assert.equal(Number(kept.id), Number(rule.id), 'left exactly as saved (no new version)');
+    assert.deepEqual(await ownList(kept.id), [att, retired].sort((x, y) => x - y));
+  });
+
+  test('§164 b, c: a box the own list keeps outside What workers report is drawn, and a ticked one stops "all" dropping it', async () => {
+    const [att, served, employees] = [await metric('attendance'), await metric('people_served'), await metric('employees')];
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.admin, [{ name: 'Attendance and jobs', type: 'entry', every: 'month', startOn: start, inds: [att, employees] }], { indicatorsSent: '1', ind: [String(att), String(employees)] });
+    // Employees leaves What workers report; the check-in keeps it on its list.
+    const inds = { indicatorsSent: '1', ind: [String(att)] };
+    assert.equal((await saveViaPage(people.admin, id, (await savedRows(id)).map((r) => ({ ...r, inds: [att, employees], indMode: 'auto', offer: [att, employees] })), inds)).status, 303);
+    const [a] = await activeRules(id);
+    assert.deepEqual(await ownList(a.id), [att, employees].sort((x, y) => x - y));
+    // The page draws its box (no JavaScript) and marks it kept, so the script shows it too.
+    const shown = (await page(people.admin, `/admin/projects/${id}`).expect(200)).text;
+    assert.match(shown, new RegExp(`data-metric-id="${employees}" data-ck-ind-kept><input type="checkbox" id="ckInd-1-${employees}" name="ckInd-1" value="${employees}" checked`));
+    assert.doesNotMatch(shown, new RegExp(`data-metric-id="${att}"[^>]*data-ck-ind-kept`));
+    // People served joins What workers report and is ticked on the row (every box was).
+    // Every offered project indicator is ticked, but so is the kept one: a list, not "all".
+    const more = { indicatorsSent: '1', ind: [String(att), String(served)] };
+    const rows = (await savedRows(id)).map((r) => ({ ...r, inds: [att, employees, served], indMode: 'auto', offer: [att, served, employees] }));
+    assert.equal((await saveViaPage(people.admin, id, rows, more)).status, 303);
+    const [b] = await activeRules(id);
+    assert.deepEqual(await ownList(b.id), [att, served, employees].sort((x, y) => x - y));
+    // Unticking the kept one on the row: every offered box ticked and nothing else is "all".
+    const all = (await savedRows(id)).map((r) => ({ ...r, inds: [att, served], indMode: 'auto', offer: [att, served, employees] }));
+    assert.equal((await saveViaPage(people.admin, id, all, more)).status, 303);
+    const [c] = await activeRules(id);
+    assert.deepEqual(await ownList(c.id), []);
+  });
+
+  test('§164 d: without JavaScript, a project with no indicators adds one typed in + Add a new indicator; its check-in stays "all"', async () => {
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.admin, [{ name: 'Monthly update', type: 'entry', every: 'month', startOn: start, inds: [], indMode: 'auto' }], { indicatorsSent: '1' });
+    assert.deepEqual(await db('project_indicators').where({ project_id: id }).pluck('metric_definition_id'), []);
+    // The page draws every indicator's box on the row, ticked (no project indicators to
+    // narrow to), and offers them all.
+    const shown = (await page(people.admin, `/admin/projects/${id}`).expect(200)).text;
+    const boxes = [...shown.matchAll(/name="ckInd-1" value="(\d+)" checked/g)].map((m) => Number(m[1]));
+    assert.ok(boxes.length > 1);
+    const label = `No-JS first indicator ${Date.now()}`;
+    const rows = (await savedRows(id)).map((r) => ({ ...r, inds: boxes, indMode: 'auto', offer: boxes }));
+    const res = await saveViaPage(people.admin, id, rows, { indicatorsSent: '1', 'newIndLabel-1': label, 'newIndUnit-1': 'things' });
+    assert.equal(res.status, 303, res.text?.match(/<div class="notice notice--error[\s\S]*?<\/div>/)?.[0]);
+    assert.equal((await db('project_indicators').where({ project_id: id })).length, 1);
+    const [r] = await activeRules(id);
+    assert.deepEqual(await ownList(r.id), []);
+  });
 });

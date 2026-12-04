@@ -906,6 +906,12 @@ if (form) {
  * disabled (so it is not sent); "Tick indicators … first" shows when none is left. A
  * check-in whose offered boxes were all ticked ("all") gets a newly offered one ticked
  * too, so adding an indicator to the project asks for it everywhere by default.
+ * DECISIONS §164 (b, c): a box the server drew for the check-in's own list though it is
+ * not in What workers report (data-ck-ind-kept: an older plan's entry-type numbers)
+ * stays shown, as without JavaScript, so a Save leaves that check-in as it was. A box
+ * hidden and shown again (unticked, then ticked again in What workers report) comes back
+ * as it was (data-ck-ind-seen), instead of being ticked because the rest are: that
+ * turned a list that left it out into "all".
  * @param {HTMLFormElement} form the project form
  */
 function syncCheckinIndicators(form) {
@@ -917,9 +923,10 @@ function syncCheckinIndicators(form) {
     const offered = opts.filter((o) => !o.hidden).map((o) => o.querySelector('input'));
     const wasAll = offered.every((b) => b?.checked);
     for (const opt of opts) {
-      const on = ticked.has(opt.dataset.metricId);
+      const on = ticked.has(opt.dataset.metricId) || opt.hasAttribute('data-ck-ind-kept');
       const box = opt.querySelector('input');
-      if (on && opt.hidden && wasAll && box) box.checked = true;
+      if (on && opt.hidden && wasAll && box && !opt.hasAttribute('data-ck-ind-seen')) box.checked = true;
+      if (on) opt.setAttribute('data-ck-ind-seen', '');
       opt.hidden = !on;
       if (box) box.disabled = !on;
       if (on) shown += 1;

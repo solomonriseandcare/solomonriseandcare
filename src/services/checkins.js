@@ -2241,6 +2241,11 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     // What the check-in asks for now, as its picker shows it (projectCheckins): its own
     // list plus an older plan's entry-type numbers; nothing when it has no list.
     const had = rule && (rule.metricIds ?? []).length ? requiredMetricIds(rule, catalogNow).map(Number) : [];
+    // The ones the page can show: a retired indicator has no box (§156), so it is left out
+    // of every comparison with what the page posted. A list [A, retired R] posted back as
+    // [A] is "as saved", not a change that could turn it into "all" (DECISIONS §164, a).
+    // R stays stored on the rule, as §156 says, and is never asked for.
+    const hadLive = had.filter((m) => !retired.has(m));
     // The checkbox-only picker (ckIndMode=auto, 2026-12-03). A check-in with its own list,
     // saved with the same boxes ticked, is left exactly as saved, even when that list
     // covers every indicator (review of 78b854f, finding 1). Otherwise every indicator the
@@ -2248,23 +2253,26 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     // later is asked for too; fewer is that list. What it offered is what the page posted
     // in ckIndOffer (the boxes it showed), so an indicator created by this same Save, which
     // had no box yet, does not turn an "all" check-in into a list of the others (finding
-    // 2); a page without it falls back to the project's indicators.
+    // 2); a page without it falls back to the project's indicators. Not "all" while a box
+    // the check-in kept from its own list, though no longer in What workers report, is
+    // ticked: "all" would drop it, and the page shows it ticked (DECISIONS §164, c).
     if (row.indicators.auto) {
-      if (rule && checkinFormOf(rule) === 'entry' && had.length && sameIds(had, row.indicators.ids)) {
+      if (rule && checkinFormOf(rule) === 'entry' && hadLive.length && sameIds(hadLive, row.indicators.ids)) {
         row.indicatorIds = null;
         continue;
       }
       const posted = row.indicators.offered;
       const offered = (posted ?? [...onProject]).map(Number).filter((m) => onProject.has(m) && !retired.has(m));
       const ticked = new Set(row.indicators.ids.map(Number));
-      if (offered.every((m) => ticked.has(m))) row.indicators = { ...row.indicators, all: true };
+      const keptTicked = hadLive.filter((m) => ticked.has(m) && !offered.includes(m));
+      if (offered.every((m) => ticked.has(m)) && !keptTicked.length) row.indicators = { ...row.indicators, all: true };
     }
     if (row.indicators.all) {
       row.indicatorIds = [];
       continue;
     }
     // The list as it was: the rule is left exactly as saved (an older plan's type too).
-    if (rule && checkinFormOf(rule) === 'entry' && had.length && sameIds(had, row.indicators.ids)) {
+    if (rule && checkinFormOf(rule) === 'entry' && hadLive.length && sameIds(hadLive, row.indicators.ids)) {
       row.indicatorIds = null;
       continue;
     }
