@@ -1770,7 +1770,16 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       const mid = Number(out.id);
       if (!indicatorIds.includes(mid)) indicatorIds.push(mid);
       if (n.required) requiredIds.add(mid);
-      websiteIds.add(mid); // a new indicator starts on the website, like the column default
+      // A new indicator starts on the website, like the column default. A name that
+      // already exists gives that indicator back (reused): its switch on this page, if the
+      // page drew one, already says what to do; otherwise it keeps this project's saved
+      // choice, so an indicator kept Off while unticked does not go public (DECISIONS §164).
+      if (!out.reused || isNew) websiteIds.add(mid);
+      else if (!data.websiteRowIds.includes(mid)) {
+        const saved = await trx('project_indicators').where({ project_id: id, metric_definition_id: mid }).first('on_website');
+        const keptOff = await trx('project_indicator_website_off').where({ project_id: id, metric_definition_id: mid }).first('metric_definition_id');
+        if (saved ? saved.on_website : !keptOff) websiteIds.add(mid);
+      }
     }
 
     const columns = {

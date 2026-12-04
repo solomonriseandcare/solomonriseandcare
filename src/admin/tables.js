@@ -804,7 +804,8 @@ T.push({
     update: 'There is nothing to change in a row: delete it to show the indicator’s past figures again, or switch it on the project page.',
     delete: true,
   },
-  deleteHow: 'The indicator’s past figures show on the project’s public page again (when it is approved for the public site).',
+  deleteHow:
+    'The indicator’s past figures show on the project’s public page again (when it is approved for the public site). A change here does not count as a change to the project, so a project page already open elsewhere can put it back when it is saved.',
   columns: [
     ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
     ref('metric_definition_id', 'Indicator', 'metric_definitions', { required: true, fixed: true }),
