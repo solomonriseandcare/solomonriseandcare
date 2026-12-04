@@ -37,7 +37,7 @@ import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, requiredMark, 
 import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import { unitSuffix } from './entries.js';
-import { checkinHref, whatOf, linkedCheckin, linkedCheckins, linkFromRoute, photosAsked, postLinks, unlinkedHref } from './todo.js';
+import { checkinHref, whatOf, linkedCheckin, linkedCheckins, linkFromRoute, photosAsked, postLinks, unlinkedHref, isExtraPost } from './todo.js';
 import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords, numberParts } from './screens-projects.js';
 import {
   MAX_PHOTOS,
@@ -79,7 +79,10 @@ let open = null;
 /**
  * Add entry. The project's late and due check-ins come first, as big rows under "Due
  * now" (or "Coming up" when none is due yet), each opening its form linked to it; the
- * two choices Entry and Story stay below (call 23: the Photos choice is gone).
+ * two choices Entry and Story stay below (call 23: the Photos choice is gone). Those two
+ * make an extra entry, for no check-in, where nothing is required (field app 2.2.4,
+ * DECISIONS §162); a line under them says so. Every later check-in is on the project's
+ * screen (screens-projects.js nextCheckins).
  */
 export function openAddSheet(projectId) {
   const d = $('#add-sheet');
@@ -120,6 +123,7 @@ export function openAddSheet(projectId) {
       : null,
     // Entry, Story (field app 2.2.0).
     h('div', { class: 'choices' }, choice('entry', 'entry', 'choose-entry'), choice('story', 'heart', 'choose-story')),
+    h('p', { class: 'hint', data: { testid: 'add-extra-hint' }, text: t('add.extraHint') }),
     h('button', { type: 'button', class: 'sheet__close', data: { testid: 'add-close' }, on: { click: () => d.close() } }, t('nav.close')),
   );
   openSheet(d);
@@ -644,7 +648,13 @@ export async function renderForm(el, route) {
   // made before the project had indicators), so the worker can always give what To do
   // asked for; for a draft the 1.0 app left, those of each check-in it ticked. Those
   // (`forCheckin`) go again with the check-in's × (withoutCheckinNumbers).
-  const indicators = indicatorsFor(project);
+  // An extra entry (field app 2.2.4, DECISIONS §162): a new post for no check-in, or a
+  // Fix of one this phone sent for none. Nothing on it is required (every box optional;
+  // it still needs a number, a note or a photo); the server agrees (services/sync.js
+  // assertIndicatorsMet). A Fix of any other entry keeps the project's required marks:
+  // the phone does not know which check-ins it covers, and the server holds it to theirs.
+  const extra = entry ? extraFix(entry) : isExtraPost(project, draft, form);
+  const indicators = indicatorsFor(project).map((i) => (extra ? { ...i, required: false } : i));
   const checkin = entry ? null : linkedCheckin(project, draft, form);
   const photosNeeded = photosNeededFor(checkin, form);
   for (const c of form === 'entry' && !entry ? linkedCheckins(project, draft, form) : []) {
@@ -689,6 +699,7 @@ export async function renderForm(el, route) {
   }
   parts.push(h('p', { class: 'form__for', data: { testid: 'form-for' }, text: t('form.for', { project: project.name }) }));
   if (checkin) parts.push(checkinLine(checkin, draft, project, form, photosNeeded));
+  else if (!entry) parts.push(extraLine());
   parts.push(h('div', { id: 'form-problems', class: 'problems', role: 'alert', tabindex: '-1', data: { testid: 'form-problems' } }));
   parts.push(dateField(draft));
   if (form === 'entry') {
@@ -767,6 +778,34 @@ export async function renderForm(el, route) {
   if (!entry) locate();
 }
 
+/** A Fix of a post this phone sent for no check-in (no link, noAutoLink): an extra entry (§162). */
+function extraFix(entry) {
+  const sent = state.history.find((x) => String(x.id) === String(entry.id));
+  return sent?.payload?.noAutoLink === true && !(sent.payload.checkinIds ?? []).length;
+}
+
+/** The quiet line on a form for no check-in: "Extra entry: every box is optional." (§162). */
+const extraLine = () => h('p', { class: 'form__extra', data: { testid: 'form-extra' }, text: t('form.extra') });
+
+/**
+ * The form after its check-in's ×: an extra entry now, so no box is required any more
+ * (§162). Takes the required marks off the number boxes, and adds the extra line.
+ */
+function becomeExtra(line) {
+  if (open) {
+    open.indicators = (open.indicators ?? []).map((i) => ({ ...i, required: false }));
+    open.allIndicators = (open.allIndicators ?? []).map((i) => ({ ...i, required: false }));
+  }
+  for (const box of document.querySelectorAll('#main [data-testid="indicator"][data-required="1"]')) {
+    box.dataset.required = '0';
+    box.querySelector('[data-testid="indicator-input"]')?.removeAttribute('aria-required');
+    const mark = box.querySelector('label .req');
+    mark?.nextElementSibling?.classList.contains('sr-only') && mark.nextElementSibling.remove();
+    mark?.remove();
+  }
+  line.replaceWith(extraLine());
+}
+
 /** What the linked check-in asks for in photos ({count, name}), or null (a Story holds one). */
 function photosNeededFor(checkin, form) {
   const count = checkin ? photosAsked(checkin, form) : 0;
@@ -826,7 +865,7 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
             const hash = unlinkedHref(project.id, form);
             history.replaceState(history.state, '', hash);
             state.route = { ...state.route, checkinId: null, unlinked: true, hash };
-            line.remove();
+            becomeExtra(line);
             for (const mark of document.querySelectorAll('#main .photos-mark')) mark.remove();
             toast(t(left?.removed.length ? 'form.unlinkedNumbers' : 'form.unlinked', { name }));
             $('#title').focus();
@@ -941,9 +980,8 @@ async function savePost() {
   const kept = entry ? (d.existing ?? entry.photoIds ?? []) : [];
   const existing = kept.length;
   // The check-in this post is for, while the phone still lists it as open: one that
-  // left the list (another entry covered it) is dropped, and the server then links the
-  // post to the earliest due one of the same type instead, unless the worker took it
-  // off with the × (postLinks: noAutoLink).
+  // left the list (another entry covered it) is dropped, and the post goes as an extra
+  // entry, linked to none (postLinks: noAutoLink, §162).
   const checkin = entry ? null : linkedCheckin(p, d, form);
   const photosNeeded = photosNeededFor(checkin, form);
   const photoCount = d.photos.length + existing;

@@ -4,28 +4,36 @@
 // "different types of check-ins that happen at different intervals or maybe a one-time
 // check-in"), each with a name ("Monthly update", "Quarterly photos"), a type (Entry
 // or Story; field app 2.2.0 reads an older Photos check-in as an Entry one that asks
-// for photos) and how often it comes. To do shows one row per check-in: its
-// oldest late date, else its next one due in the next 14 days (so a weekly check-in
-// left for months is still one row). Pure: no DOM, no IndexedDB, no strings, so
-// `node --test` imports it.
+// for photos) and how often it comes. To do shows up to two rows per check-in: its
+// oldest late date (so a weekly check-in left for months is still one late row), and
+// its next date due in the next 7 days, also while an earlier one is late (field app
+// 2.2.4, DECISIONS §162, Julian 2026-12-04: "it should show stuff that is overdue and
+// also stuff coming up in the next week"). Before 2.2.4 a late date hid the check-in's
+// coming one, so a worker behind on a monthly update never saw it come due again, and
+// the window was 14 days. A project's screen lists every open date (projectSchedule),
+// the later ones too (the bootstrap's laterCheckins). Pure: no DOM, no IndexedDB, no
+// strings, so `node --test` imports it.
 
 // Who calls it: state.js derive() (localCoverage, todoItems), screens-projects.js
-// (projectTag, projectRows, checkinHref), screens-forms.js (the linking helpers),
+// (projectTag, projectRows, projectSchedule, checkinHref), screens-forms.js (the linking helpers),
 // screens-menu.js (needsYou, checkinHref), app.js (entryHashFor).
 //
 // Where the check-ins come from: the admin's plan (services/checkins.js) as the
-// bootstrap lists them per project: overdue, due, or upcoming within 14 days, each with
+// bootstrap lists them per project: `checkins`, overdue, due, or upcoming within 14
+// days, and (servers from 2.2.4 on) `laterCheckins`, the open ones after that, each with
 // id, ruleName, form, dueDate, state, photosRequired, metricIds, schedule and every.
 // "Late" is the server's state 'overdue' or a due date before the phone's today.
 // How a post covers a check-in: linked (the form was opened from that check-in's row),
 // or, with no link and no × (noAutoLink), the earliest open one of the same form at or
-// before its visit date whose photos it gives. The server applies the same rule
-// (services/sync.js autoLinkCheckin); localCoverage mirrors it so To do clears on the
-// phone at once, offline included, before the server has the post.
+// before its visit date whose photos and required numbers it gives. The server applies
+// the same rule (services/sync.js autoLinkCheckin); localCoverage mirrors it so To do
+// clears on the phone at once, offline included, before the server has the post. Field
+// app 2.2.4 sends every post that is for no check-in as an extra entry (noAutoLink,
+// postLinks), so only posts an older version queued are linked that way.
 import { MAX_PHOTOS, legacyForm, formOfEntryType } from './form-rules.js';
 
-/** Days ahead an upcoming update shows (brief §1.5). */
-export const UPCOMING_DAYS = 14;
+/** Days ahead an upcoming update shows in To do (brief §1.5; 14 before 2.2.4, §162). */
+export const UPCOMING_DAYS = 7;
 
 // Dates here are calendar days (YYYY-MM-DD). They are compared as strings and counted in
 // UTC milliseconds, so daylight saving and the phone's time zone never shift a day.
@@ -62,6 +70,20 @@ const photosOfPost = (payload) => new Set(payload?.photoIds ?? []).size;
  */
 const isPhotosUpdate = (payload) =>
   formOfPost(payload) === 'entry' && photosOfPost(payload) > 0 && !Object.values(payload?.metrics ?? {}).some((v) => v !== null && v !== undefined && v !== '');
+
+/**
+ * Every open check-in the phone has for a project: the window's (`checkins`) and,
+ * from servers that send them (2.2.4), the later ones (`laterCheckins`), once each.
+ */
+export function checkinsOf(project) {
+  const seen = new Set();
+  return [...(project?.checkins ?? []), ...(project?.laterCheckins ?? [])].filter((c) => {
+    const id = String(c?.id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
 
 /** The check-in's name as the admin wrote it (`ruleName`; `name` from servers before 2026-12-02). */
 export const nameOf = (c) => String(c?.ruleName ?? c?.name ?? '').trim();
@@ -106,7 +128,7 @@ export const unlinkedHref = (projectId, form) => `#p/${projectId}/${form}/unlink
 export function linkFromRoute(draft, project, form, route) {
   draft.checkinIds ??= [];
   if (route?.checkinId) {
-    const c = (project?.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
+    const c = checkinsOf(project).find((x) => String(x.id) === String(route.checkinId));
     if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) {
       draft.checkinIds = [c.id];
       delete draft.noAutoLink;
@@ -137,7 +159,7 @@ export function photosAsked(c, form) {
  */
 export function linkedCheckins(project, draft, form) {
   const ticked = new Set((draft?.checkinIds ?? []).map(String));
-  return (project?.checkins ?? []).filter((c) => ticked.has(String(c.id)) && answers(c, form));
+  return checkinsOf(project).filter((c) => ticked.has(String(c.id)) && answers(c, form));
 }
 
 /**
@@ -152,16 +174,18 @@ export function linkedCheckin(project, draft, form) {
 /**
  * What a new post says about its check-ins: {checkinIds, noAutoLink}.
  *   - linked (linkedCheckin): that one check-in;
- *   - after the form's × (`draft.noAutoLink`): none, and noAutoLink, so neither the
- *     server nor localCoverage links it to another (field app 2.1.1: the × says "Not
- *     for Monthly update", and the earliest due one is usually that very check-in);
+ *   - for no check-in (the Add entry sheet's Entry or Story, the form's ×, or a link to
+ *     a check-in the phone no longer lists): none, and noAutoLink, so neither the server
+ *     nor localCoverage links it to another. It is an extra entry (field app 2.2.4,
+ *     DECISIONS §162): nothing on it is required, so it must never quietly count for a
+ *     check-in. Before 2.2.4 only the × said noAutoLink (2.1.1) and a post for no
+ *     check-in took the earliest due one;
  *   - a draft the 1.0 app left that ticked check-ins (`draft.oldTicks`): every one of
  *     linkedCheckins the post meets, as a linked form asks (its type, and the photos it
  *     needs: `photoCount`), and noAutoLink, so it never counts for one the worker did
  *     not tick. The form checks only the one its line names (linkedCheckin); another
  *     tick the post does not meet, or that the phone no longer lists as open, is left
- *     out and stays on To do, never counted as sent without what it asks for;
- *   - otherwise none: the server links it to the earliest due one of its form.
+ *     out and stays on To do, never counted as sent without what it asks for.
  * @param {{photoCount?: number}} [opts]
  * @returns {{checkinIds: Array<number|string>, noAutoLink: boolean}}
  */
@@ -172,7 +196,13 @@ export function postLinks(project, draft, form, { photoCount = 0 } = {}) {
   }
   const c = linkedCheckin(project, draft, form);
   if (c) return { checkinIds: [c.id], noAutoLink: false };
-  return { checkinIds: [], noAutoLink: draft?.noAutoLink === true };
+  return { checkinIds: [], noAutoLink: true };
+}
+
+/** An extra entry: a new post's form for no check-in (postLinks), where nothing is required (§162). */
+export function isExtraPost(project, draft, form) {
+  if (draft?.oldTicks && draft.checkinIds?.length) return false;
+  return !linkedCheckin(project, draft, form);
 }
 
 /**
@@ -228,10 +258,23 @@ export function localCoverage({ projects = [], reports = [], history = [], lastS
     const next = (p?.checkins ?? [])
       .filter((c) => !covered.has(String(c.id)) && c.dueDate && c.dueDate <= until && formOf(c) === form && (Number(c.photosRequired) || 0) <= photos)
       .filter((c) => !photosOnly || !(c.metricIds ?? []).length)
+      .filter((c) => form === 'story' || photosOnly || givesRequired(p, c, x.payload))
       .sort(byDue)[0];
     if (next) covered.add(String(next.id));
   }
   return covered;
+}
+
+/**
+ * Whether a post gives every required number check-in c asks for: the project's
+ * required indicators within c's own list (indicatorIds, with its metricIds), or all of
+ * them when c has no list. The server links an unlinked post only then (services/sync.js
+ * firstMetCheckin, §162), as an extra entry is held to no number.
+ */
+function givesRequired(project, c, payload) {
+  const given = new Set(Object.entries(payload?.metrics ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k]) => String(k)));
+  const own = (c.indicatorIds ?? []).length ? new Set([...c.indicatorIds, ...(c.metricIds ?? [])].map(String)) : null;
+  return (project?.indicators ?? []).filter((i) => i.required === true).every((i) => (own && !own.has(String(i.metricId))) || given.has(String(i.metricId)));
 }
 
 /** What a check-in asks for, in two or three words: its name, else a strings key from how often it comes. */
@@ -253,32 +296,58 @@ const sameCheckin = (c) => `${formOf(c)}|${nameOf(c) || `${c.schedule ?? ''}:${c
 
 const isLate = (c, today) => c.state === 'overdue' || c.dueDate < today;
 
-/**
- * A project's open check-ins as To do shows them, one row per check-in: its oldest late
- * date, else its next one due within the window. Late first, then by date.
- * @returns {Array<{kind:'late'|'soon', projectId, checkinId, date:string, form:string, what:object, photosRequired:number}>}
- */
-export function projectRows(project, { today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
-  const until = addDays(today, upcomingDays);
-  const first = new Map();
-  const open = (project?.checkins ?? []).filter((c) => c.dueDate && !covered.has(String(c.id))).sort(byDue);
-  // Late ones always show; others only inside the window. Sorted by date first, so the
-  // first date seen for each check-in is its oldest late one, else its next one.
-  for (const c of open) {
-    if (!isLate(c, today) && c.dueDate > until) continue;
-    const key = sameCheckin(c);
-    if (!first.has(key)) first.set(key, c);
-  }
-  const rows = [...first.values()].map((c) => ({
-    kind: isLate(c, today) ? 'late' : 'soon',
+/** One check-in date as a row: late, soon (due within the window, today included) or later. */
+function rowOf(project, c, today, until) {
+  return {
+    kind: isLate(c, today) ? 'late' : c.dueDate <= until ? 'soon' : 'later',
     projectId: project.id,
     checkinId: c.id,
     date: c.dueDate,
     form: formOf(c),
     what: whatOf(c),
     photosRequired: Math.max(0, Number(c.photosRequired) || 0),
-  }));
-  return rows.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'late' ? -1 : 1) || a.date.localeCompare(b.date) || a.checkinId - b.checkinId);
+  };
+}
+
+const RANK = { late: 0, soon: 1, later: 2 };
+const byKindThenDate = (a, b) => RANK[a.kind] - RANK[b.kind] || a.date.localeCompare(b.date) || a.checkinId - b.checkinId;
+
+/**
+ * A project's open check-ins as To do shows them, up to two rows per check-in: its
+ * oldest late date, and its next date due within the window (today included), each
+ * when there is one (§162: a late date no longer hides the coming one). Late first,
+ * then by date.
+ * @returns {Array<{kind:'late'|'soon', projectId, checkinId, date:string, form:string, what:object, photosRequired:number}>}
+ */
+export function projectRows(project, { today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
+  const until = addDays(today, upcomingDays);
+  const late = new Map();
+  const soon = new Map();
+  const open = checkinsOf(project).filter((c) => c.dueDate && !covered.has(String(c.id))).sort(byDue);
+  // Sorted by date first, so the first late date seen for each check-in is its oldest
+  // one, and the first date in the window its next one.
+  for (const c of open) {
+    const key = sameCheckin(c);
+    if (isLate(c, today)) {
+      if (!late.has(key)) late.set(key, c);
+    } else if (c.dueDate <= until && !soon.has(key)) soon.set(key, c);
+  }
+  return [...late.values(), ...soon.values()].map((c) => rowOf(project, c, today, until)).sort(byKindThenDate);
+}
+
+/**
+ * A project's whole schedule as its screen lists it (§162, Julian 2026-12-04: "see all
+ * the scheduled check ins coming up when they click into a project"): every open
+ * check-in date the phone has, late ones, those due within the window and later ones,
+ * less what this phone already covers. Each opens its form linked to it.
+ * @returns {Array<{kind:'late'|'soon'|'later', projectId, checkinId, date:string, form:string, what:object, photosRequired:number}>}
+ */
+export function projectSchedule(project, { today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
+  const until = addDays(today, upcomingDays);
+  return checkinsOf(project)
+    .filter((c) => c.dueDate && !covered.has(String(c.id)))
+    .map((c) => rowOf(project, c, today, until))
+    .sort(byKindThenDate);
 }
 
 /**
@@ -288,7 +357,7 @@ export function projectRows(project, { today, covered = new Set(), upcomingDays 
 export function projectDue(project, { today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
   const row = projectRows(project, { today, covered, upcomingDays })[0];
   if (!row) return null;
-  return { kind: row.kind, checkin: (project.checkins ?? []).find((c) => c.id === row.checkinId) };
+  return { kind: row.kind, checkin: checkinsOf(project).find((c) => c.id === row.checkinId) };
 }
 
 /** The tag on a project row: {kind:'late'} | {kind:'due', date, today:boolean} | null. */
@@ -300,7 +369,7 @@ export function projectTag(project, opts) {
 }
 
 /**
- * The To do list (brief §1.5), in its order: fix, late, then due in the next 14 days.
+ * The To do list (brief §1.5), in its order: fix, late, then due in the next 7 days.
  * @param {{projects: object[], entries: object[], today: string, covered?: Set<string>, upcomingDays?: number}} input
  *   entries: merged display entries (entries.js); only own sent-back ones become rows
  * @returns {Array<{kind:'fix'|'late'|'soon', projectId, entryId?, checkinId?, date?, reason?, what?, form?, photosRequired?}>}

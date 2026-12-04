@@ -15,4 +15,9 @@
 // indicators shows only those (form-rules.js narrowToCheckins). Production since a3e1cad.
 // 2.2.3 (2026-12-03): "Removed / lost" (DECISIONS §160): an indicator that allows
 // removals sends a minus number while its switch is on (screens-forms.js indicatorField).
-export const APP_VERSION = '2.2.3';
+// Production since c727501.
+// 2.2.4 (2026-12-04): To do lists late check-ins and those due in the next 7 days, a
+// project's screen lists every open check-in, and a post for no check-in is an extra
+// entry with nothing required (DECISIONS §162; todo.js, screens-projects.js,
+// screens-forms.js).
+export const APP_VERSION = '2.2.4';

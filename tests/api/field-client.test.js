@@ -279,7 +279,7 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     { id: 4, name: 'D', checkins: [{ id: 41, dueDate: TODAY, state: 'due', name: 'Term report' }] },
   ];
   const entries = [{ id: 'x', projectId: 2, mine: true, status: 'sentBack', visitDate: '2026-11-28', reviewComment: 'Add the families.' }];
-  test('fix, then late, then upcoming within 14 days; one row per check-in, its oldest late date wins', () => {
+  test('fix, then late, then upcoming within 7 days (§162); one late row per check-in, its oldest late date wins', () => {
     const rows = todoItems({ projects, entries, today: TODAY });
     assert.deepEqual(rows.map((r) => [r.kind, r.projectId, r.checkinId ?? r.entryId]), [
       ['fix', 2, 'x'],
@@ -293,7 +293,7 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     assert.ok(needsYou(rows, TODAY));
     assert.ok(!needsYou(rows.filter((r) => r.kind === 'soon' && r.date !== TODAY), TODAY));
   });
-  test('tags: "Late", "Due 5 Dec", "Due today", none past 14 days', () => {
+  test('tags: "Late", "Due 5 Dec", "Due today", none past 7 days', () => {
     assert.deepEqual(projectTag(projects[0], { today: TODAY }), { kind: 'late', date: '2026-11-10' });
     assert.deepEqual(projectTag(projects[1], { today: TODAY }), { kind: 'due', date: '2026-12-05', today: false });
     assert.equal(projectTag(projects[2], { today: TODAY }), null);
@@ -329,15 +329,16 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
       projectRows(mixed, { today: TODAY }).map((r) => [r.kind, r.checkinId, r.form, r.what.text, r.photosRequired]),
       [
         ['late', 71, 'entry', 'Monthly update', 0],
+        // §162: the monthly one's date due today shows too, though an earlier one is late.
+        ['soon', 72, 'entry', 'Monthly update', 0],
         // 2.2.0: a Photos check-in (a cached bootstrap, or a server that still says so)
         // opens the Entry form, which asks for its photos.
         ['soon', 73, 'entry', 'Quarterly photos', 2],
-        ['soon', 74, 'story', 'Final story', 0],
       ],
-      'the monthly one shows once (its late date); one past 14 days waits',
+      'the monthly one: its late date and its date due now; one past 7 days waits',
     );
-    assert.deepEqual(todoItems({ projects: [mixed], today: TODAY }).map((r) => r.checkinId), [71, 73, 74]);
-    assert.equal(checkinHref(projectRows(mixed, { today: TODAY })[1]), '#p/7/entry/c/73');
+    assert.deepEqual(todoItems({ projects: [mixed], today: TODAY }).map((r) => r.checkinId), [71, 72, 73]);
+    assert.equal(checkinHref(projectRows(mixed, { today: TODAY })[2]), '#p/7/entry/c/73');
     assert.equal(formOf({ form: 'photos', entryType: 'visit' }), 'entry');
     assert.equal(formOf({ entryType: 'business_metrics' }), 'entry', 'older types count as Entry');
     assert.equal(formOf({ entryType: 'people_served' }), 'entry');
@@ -374,7 +375,7 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     assert.equal(formOfPost({ entryType: 'story' }), 'story');
     // Linked to the photos one: the Entry rows stay; that row goes.
     const linked = localCoverage({ projects: [mixed], today: TODAY, reports: [{ projectId: 7, createdAt: 'a', payload: { form: 'photos', checkinIds: [73] } }] });
-    assert.deepEqual(todoItems({ projects: [mixed], today: TODAY, covered: linked }).map((r) => r.checkinId), [71, 74]);
+    assert.deepEqual(todoItems({ projects: [mixed], today: TODAY, covered: linked }).map((r) => r.checkinId), [71, 72]);
   });
 });
 
@@ -440,11 +441,12 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     // A link to a check-in of another type is ignored, as before; a Photos check-in is
     // an Entry one in 2.2.0.
     assert.equal(todo.linkedCheckin(project, { checkinIds: [93] }, 'entry'), null);
-    assert.deepEqual(todo.postLinks(project, { checkinIds: [93] }, 'entry'), { checkinIds: [], noAutoLink: false });
+    // §162: a post for no check-in is an extra entry, never linked by the server either.
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [93] }, 'entry'), { checkinIds: [], noAutoLink: true });
     assert.equal(todo.linkedCheckin(project, { checkinIds: [92] }, 'entry').id, 92);
     // The × (draft.noAutoLink): no check-in, and it says so.
     assert.deepEqual(todo.postLinks(project, { checkinIds: [], noAutoLink: true }, 'entry'), { checkinIds: [], noAutoLink: true });
-    assert.deepEqual(todo.postLinks(project, { checkinIds: [] }, 'story'), { checkinIds: [], noAutoLink: false });
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [] }, 'story'), { checkinIds: [], noAutoLink: true });
   });
 
   test('a post sent after the × covers no check-in on the phone; one linked still covers its own', () => {
@@ -543,7 +545,7 @@ describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0
     // A draft without ticks links as any new one.
     const plain = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [] }, TODAY, project.checkins);
     assert.equal(plain.oldTicks, undefined);
-    assert.deepEqual(todo.postLinks(project, plain, 'entry'), { checkinIds: [], noAutoLink: false });
+    assert.deepEqual(todo.postLinks(project, plain, 'entry'), { checkinIds: [], noAutoLink: true }, 'an extra entry (§162)');
   });
 
   test('the × is kept by the form\'s address while the draft holds nothing (a reload, Back, the camera)', () => {
@@ -682,8 +684,9 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     assert.ok(!html.includes('screen-photos'));
     assert.match(html, /<input type="file" id="photo-camera" accept="image\/\*" capture="environment" data-testid="photo-camera" hidden>/);
     assert.match(html, /<input type="file" id="photo-input" accept="image\/\*" multiple data-testid="photo-input" hidden>/);
-    // The release now: 2.2.3, 2.2.2 (per-check-in indicators) plus "Removed / lost".
-    assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.3'/);
+    // The release now: 2.2.4, 2.2.3 plus To do's 7 days, the project's check-ins and
+    // extra entries (DECISIONS §162).
+    assert.match(readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8'), /APP_VERSION = '2\.2\.4'/);
     // A release changes sw.js's own bytes too (field decision 10): it names the version.
     const version = readFileSync(path.join(FIELD_DIR, 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
     assert.ok(sw.includes(`// Shell ${version}.`), `sw.js says "Shell ${version}."`);
@@ -692,6 +695,75 @@ describe('field app 2.2.0: no Photos form, its drafts and addresses, the 30-day 
     for (const id of ['photo-camera', 'photo-input', 'photo-input-one']) assert.ok(app.includes(`$('#${id}').addEventListener('change', onPhotoFiles)`), id);
     const forms = readFileSync(path.join(FIELD_DIR, 'screens-forms.js'), 'utf8');
     assert.match(forms, /camera: '#photo-camera', one: '#photo-input-one', many: '#photo-input'/);
+  });
+});
+
+// Field app 2.2.4 (DECISIONS §162, Julian 2026-12-04): "the field app to do list doesnt
+// seem to work it should show stuff that is overdue and also stuff coming up in the next
+// week". Before 2.2.4 a check-in's late date hid its coming one (so a worker behind on a
+// monthly update saw only last month's), To do looked 14 days ahead, a project showed
+// only To do's rows, and a post for no check-in was held to every required number and
+// then linked to the earliest due check-in anyway.
+describe('field app 2.2.4: To do\'s week, the whole schedule and extra entries (§162)', () => {
+  const weekly = (id, dueDate, state = 'upcoming') => ({ id, ruleName: 'Weekly visit', form: 'entry', entryType: 'visit', schedule: 'weekly', every: 1, dueDate, state, metricIds: [], indicatorIds: [] });
+  const project = {
+    id: 5,
+    name: 'W',
+    indicators: [{ metricId: 1, required: true }, { metricId: 2, required: false }],
+    checkins: [weekly(51, '2026-11-17', 'overdue'), weekly(52, '2026-11-24', 'overdue'), weekly(53, '2026-12-01', 'due'), weekly(54, '2026-12-08'), weekly(55, '2026-12-15')],
+    laterCheckins: [weekly(56, '2026-12-22'), { ...weekly(57, '2027-01-20'), ruleName: 'Quarterly report', schedule: 'quarterly' }],
+  };
+
+  test('To do: the oldest late date and the next one due within 7 days, both', () => {
+    assert.equal(todo.UPCOMING_DAYS, 7);
+    assert.deepEqual(todoItems({ projects: [project], today: TODAY }).map((r) => [r.kind, r.checkinId]), [['late', 51], ['soon', 53]]);
+    // Covered by a post still on the phone: the next ones move up.
+    const covered = new Set(['51', '53']);
+    assert.deepEqual(todoItems({ projects: [project], today: TODAY, covered }).map((r) => [r.kind, r.checkinId]), [['late', 52], ['soon', 54]]);
+    // Nothing late and nothing within the week: nothing to do (8 days ahead waits).
+    const quiet = { id: 6, checkins: [weekly(61, '2026-12-09')] };
+    assert.deepEqual(todoItems({ projects: [quiet], today: TODAY }), []);
+    assert.deepEqual(todoItems({ projects: [quiet], today: '2026-12-02' }).map((r) => [r.kind, r.date]), [['soon', '2026-12-09']]);
+    assert.ok(needsYou(todoItems({ projects: [project], today: TODAY }), TODAY));
+  });
+
+  test('a project\'s schedule lists every open date, the later ones too, each linked to its form', () => {
+    const rows = todo.projectSchedule(project, { today: TODAY });
+    assert.deepEqual(rows.map((r) => [r.kind, r.checkinId]), [
+      ['late', 51], ['late', 52], ['soon', 53], ['soon', 54], ['later', 55], ['later', 56], ['later', 57],
+    ]);
+    assert.equal(checkinHref(rows.at(-1)), '#p/5/entry/c/57');
+    assert.deepEqual(todo.projectSchedule(project, { today: TODAY, covered: new Set(['52', '56']) }).map((r) => r.checkinId), [51, 53, 54, 55, 57]);
+    // An older server sends no laterCheckins: the window's ones only.
+    assert.deepEqual(todo.projectSchedule({ ...project, laterCheckins: undefined }, { today: TODAY }).map((r) => r.checkinId), [51, 52, 53, 54, 55]);
+    assert.deepEqual(todo.checkinsOf({ checkins: [weekly(1, TODAY)], laterCheckins: [weekly(1, TODAY), weekly(2, TODAY)] }).map((c) => c.id), [1, 2], 'once each');
+  });
+
+  test('a form opened from a later check-in links it; one for no check-in is an extra entry', () => {
+    const later = todo.linkFromRoute({ checkinIds: [] }, project, 'entry', { checkinId: '57' });
+    assert.deepEqual(later.checkinIds, [57]);
+    assert.equal(todo.isExtraPost(project, later, 'entry'), false);
+    assert.deepEqual(todo.postLinks(project, later, 'entry'), { checkinIds: [57], noAutoLink: false });
+    const extra = todo.linkFromRoute({ checkinIds: [] }, project, 'entry', { checkinId: null });
+    assert.equal(todo.isExtraPost(project, extra, 'entry'), true);
+    assert.deepEqual(todo.postLinks(project, extra, 'entry'), { checkinIds: [], noAutoLink: true });
+    // On an extra entry nothing is required: the form clears the required flags.
+    const boxes = project.indicators.map((i) => ({ ...i, label: `#${i.metricId}`, required: false }));
+    assert.deepEqual(entryProblems({ visitDate: TODAY, today: TODAY, indicators: boxes, values: {}, note: 'Dropped off books.' }).problems, []);
+    assert.deepEqual(entryProblems({ visitDate: TODAY, today: TODAY, indicators: boxes, values: {}, note: '' }).problems.map((p) => p.key), ['form.empty'], 'still something');
+  });
+
+  test('a post a 2.2.3 phone queued without a link covers only a check-in whose required numbers it gives', () => {
+    const queued = (metrics) => ({ projectId: 5, createdAt: 'a', state: 'saved', payload: { form: 'entry', entryType: 'visit', visitDate: TODAY, checkinIds: [], metrics } });
+    assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [queued({ 2: 4 })] }).size, 0, 'the required number 1 is missing');
+    assert.deepEqual([...localCoverage({ projects: [project], today: TODAY, reports: [queued({ 1: 4 })] })], ['51']);
+    // A check-in with its own list asks only for those: 2 is not required, so any post does.
+    const own = { ...project, checkins: [{ ...weekly(58, '2026-11-30', 'overdue'), indicatorIds: [2], metricIds: [2] }] };
+    assert.deepEqual([...localCoverage({ projects: [own], today: TODAY, reports: [queued({ 2: 1 })] })], ['58']);
+    // An extra entry from 2.2.4 (noAutoLink) covers nothing.
+    const sent = queued({ 1: 4 });
+    sent.payload.noAutoLink = true;
+    assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [sent] }).size, 0);
   });
 });
 
