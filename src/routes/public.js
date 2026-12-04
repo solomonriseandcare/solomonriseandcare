@@ -852,8 +852,13 @@ async function loadBusinesses({ slug, projectId } = {}) {
       'lp.height as latest_height',
       'lp.alt_text as latest_alt',
       'lp.is_example as latest_is_example',
+      // The project's On website switch (DECISIONS §158) covers its business figures too.
+      db.raw(`${shownOnProjectSql('p.id', "(select id from metric_definitions where key = 'employees')")} as employees_shown`),
+      db.raw(`${shownOnProjectSql('p.id', "(select id from metric_definitions where key = 'self_sustaining_progress')")} as progress_shown`),
     );
   return rows.map((r) => {
+    if (!r.employees_shown) r.employees = null;
+    if (!r.progress_shown) r.self_sustaining_progress = null;
     const photo = r.photo_id
       ? { id: r.photo_id, width: r.photo_width, height: r.photo_height, alt: r.photo_alt, isExample: r.photo_is_example }
       : r.latest_id

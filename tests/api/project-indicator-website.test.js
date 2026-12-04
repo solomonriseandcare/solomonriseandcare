@@ -166,3 +166,38 @@ describe('the public project page', () => {
     assert.ok(!page.text.includes('345'), 'nor its number');
   });
 });
+
+// Review follow-ups after the deploy (DECISIONS §158).
+describe('follow-ups', () => {
+  test('a business page leaves out a figure its project switched off', async () => {
+    const employees = await db('metric_definitions').where({ key: 'employees' }).first('id');
+    assert.ok(employees, 'the seed has the employees indicator');
+    const slug = `web-biz-${randomBytes(4).toString('hex')}`;
+    const [type] = await db('project_types').orderBy('id').limit(1).select('id');
+    const focus = await db('focus_areas').orderBy('id').first('id');
+    const [p] = await db('projects')
+      .insert({ slug, name: `Business ${slug}`, project_type_id: type.id, focus_area_id: focus.id, province_id: refs.province.id, area_label: 'Auki', status: 'active', start_date: '2026-01-05', is_published: true })
+      .returning('id');
+    await db('business_profiles').insert({ project_id: p.id, slug, started_on: '2026-01-05', is_published: true });
+    const reportId = randomUUID();
+    await db('field_reports').insert({
+      id: reportId, project_id: p.id, entry_type: 'visit', submitted_by: ctx.fieldUser, device_created_at: new Date(), visit_date: '2026-03-10',
+      gps_status: 'skipped', status: 'approved', reviewed_by: ctx.reviewer, reviewed_at: new Date(), client_app_version: 'test',
+    });
+    await db('field_metric_values').insert({ report_id: reportId, metric_definition_id: employees.id, value: 4731 });
+
+    let page = await request.get(`/our-businesses/${slug}`).expect(200);
+    assert.ok(page.text.includes('4,731') || page.text.includes('4731'), 'shown while on');
+    await db('project_indicators').insert({ project_id: p.id, metric_definition_id: employees.id, sort_order: 10, on_website: false });
+    page = await request.get(`/our-businesses/${slug}`).expect(200);
+    assert.ok(!page.text.includes('4,731') && !page.text.includes('4731'), 'hidden once switched off');
+  });
+
+  test('the project page Save takes more than 300 fields; other forms still stop at 300', async () => {
+    const extra = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`pad${i}`, 'x']));
+    const res = await form('/admin/projects', body(extra));
+    assert.equal(res.status, 303, res.text?.slice(0, 300));
+    const other = await form('/admin/projects/bulk', extra);
+    assert.equal(other.status, 413);
+  });
+});

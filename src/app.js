@@ -518,7 +518,13 @@ export async function createApp() {
   // 8. Body parsers with small limits: the largest legitimate JSON is a field report;
   //    uploads go through multer on their own routes with their own limits (§15).
   //    extended:false: repeated fields still become arrays, but no nested-object syntax.
-  app.use(express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 }));
+  //    The admin project page is the one large form (every indicator, tag, team member and
+  //    check-in row with its own ticks), so its Save gets more room; parsing happens before
+  //    sign-in is checked, which is why the bigger limit is kept to that one path.
+  const smallForm = express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 });
+  const projectPageForm = express.urlencoded({ extended: false, limit: '256kb', parameterLimit: 3000 });
+  const PROJECT_PAGE_POST = /^\/admin\/projects(?:\/\d+)?\/?$/;
+  app.use((req, res, next) => (req.method === 'POST' && PROJECT_PAGE_POST.test(req.path) ? projectPageForm : smallForm)(req, res, next));
   app.use(express.json({ limit: '256kb' }));
   // Express 5 leaves req.body undefined when no parser matched (no body, text/plain, or
   // multipart on a route without multer), and a handler reading req.body.name would

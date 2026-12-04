@@ -8461,6 +8461,21 @@ every indicator the project tracks that is approved for the public site.
 - **Not changed:** organisation-wide totals (Our impact, Our work pillar results, the
   headline figures) still count every approved public indicator, and a project's goal
   progress still uses its goal indicator. Switching those too is a separate decision.
+- **Review follow-ups (build session's verification of 78b854f, fixed after the deploy):**
+  - The business page's two figures (people employed, self-sustaining progress) follow the
+    switch too: a business whose project has one switched off shows "Not reported yet" for it.
+  - The project page's Save gets its own form parser (`src/app.js`: 3000 fields, 256 kB, only
+    for POST `/admin/projects` and `/admin/projects/:id`); every other form keeps 300 fields and
+    64 kB. A project with many indicators and check-in rows could pass 300 and get a 413.
+  - Unticking an indicator deletes its row, so an "internal only" choice goes with it and its
+    past figures show again. Hiding instead would take real figures off the live site (a copy
+    of production data has public figures on real projects that no row lists), and keeping the
+    choice needs a column or table, i.e. a new migration. For now the row shows a warning while
+    it is unticked with On website off; a stored choice is a later migration if Julian wants it.
+  - `2026-12-05-project-indicator-website.sql`'s header says it "can run before or after the
+    deploy". The column change itself can, but the app that reads it refuses to start without it
+    (`missingColumns()`), so it must be applied **before** the code. The file is frozen (applied
+    on production 2026-12-04), so the correction lives here and in REDESIGN_HANDOVER §5 step 3.
 
 ## 159. Check-in indicators are just checkboxes; a new indicator saves inline (Julian, 2026-12-03)
 
