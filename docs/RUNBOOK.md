@@ -69,12 +69,13 @@ public uses (`https://solomonriseandcare.org` since the launch on 2026-12-03; al
 |---|---|---|---|---|---|---|---|
 | 2026-12-03 17:42 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-1703` (main 713445b; launch) | 11/11 on both | `true` | `"https"` | not recorded | Build session with Julian |
 | 2026-12-03 19:09 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-1903` (main adae1f7, field app 2.2.1) | 11/11 on both | `true` | `"https"` | not recorded | Build session with Julian |
+| 2026-12-03 22:27 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261203-2222` (main 0c4983a, How it counts on new indicators, DECISIONS §157; code only) | 11/11 on both | not checked | not checked | not recorded | Build session for Julian (AWS connector) |
+| 2026-12-04 00:30 | `https://solomonriseandcare.org` and the preview | `v1.0.0-20261204-0023` (main 256b745, adjustments and field removals, field app 2.2.3; migrations 2026-12-05-adjustments-removals.sql and 2026-12-05-project-indicator-website.sql applied first, snapshot `srca-prod-before-adjustments-20261203-2335`) | 11/11 on both | not checked | not checked | not recorded | Build session for Julian (AWS connector + console) |
 
-Production's field app is **2.2.2** (main a3e1cad, each check-in's own indicators, DECISIONS
-§156). The indicator adjustments release (DECISIONS §160) bumps it to **2.2.3** and has already
-set `DEPLOYED_REF` in `tests/e2e/field-update-2-2.spec.js` to `a3e1cad`, so the update and
-rollback tests start from the shell phones run. Once 2.2.3 is live, the next release that
-changes the field app sets `DEPLOYED_REF` to the commit that shipped 2.2.3.
+Production's field app is **2.2.3** (main 256b745, indicator adjustments and field removals,
+DECISIONS §160, deployed 2026-12-04 00:30 UTC). The next release that changes the field app first
+sets `DEPLOYED_REF` in `tests/e2e/field-update-2-2.spec.js` to `256b745`, so the update and
+rollback tests start from the shell phones run.
 
 ## Troubleshooting
 
@@ -518,7 +519,8 @@ together, at a quiet hour.
       (never the whole seed on production: `infra/DB_INIT.md`, "Applying a migration",
       step 7); Show example projects stays off until Julian wants the examples on the
       site.
-- [ ] **Indicator adjustments and field removals** (DECISIONS §160; field app 2.2.3). Record
+- [x] **Indicator adjustments and field removals** (DECISIONS §160; field app 2.2.3; done
+      2026-12-04 00:30 UTC, `v1.0.0-20261204-0023`). Record
       the state and snapshot, then apply `db/migrations/2026-12-05-adjustments-removals.sql`
       with `db-init --migrate` (`infra/README.md` step (k)0; `infra/DB_INIT.md`, "Applying a
       migration") **before** deploying: the new version refuses to start without
