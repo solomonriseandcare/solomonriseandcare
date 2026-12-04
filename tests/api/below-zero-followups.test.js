@@ -6,7 +6,9 @@
 //     example rule: an example entry the website hides no longer holds up a real
 //     project's total, and a change to such an entry can't take a shown figure below 0;
 //   - a refused correction to an approved adjustment quotes the total as it stands
-//     ("it has 1"), not the total without the adjustment ("it has −4").
+//     ("it has 1"), not the total without the adjustment ("it has −4");
+//   - only the CHECK rules a person can meet (§160/§161's sign rules) are 422s at warn
+//     level; any other CHECK violation (23514) is our own bug: a 500 logged at error.
 //
 // Set-up: one app and database for the file (schema.sql + seed.sql). Each test makes its
 // own indicator (approved, on the website) and live, published projects, as
@@ -24,6 +26,7 @@ const { request, db } = await createTestApp();
 const metrics = await import('../../src/services/metrics.js');
 const adjustments = await import('../../src/services/adjustments.js');
 const reports = await import('../../src/services/reports.js');
+const { errorHandler, EXPECTED_CHECKS } = await import('../../src/middleware/errors.js');
 
 let admin;
 let admin2;
@@ -204,5 +207,49 @@ describe('a refused correction to an adjustment', () => {
       code: 'below_zero',
       message: `That would take ${p.name} below 0 (it has 1).`,
     });
+  });
+});
+
+describe('CHECK violations (23514)', () => {
+  // The error handler on a fake request and response, with the log level it chose.
+  const answer = (err) => {
+    const levels = [];
+    const log = { warn: () => levels.push('warn'), info: () => levels.push('info'), error: () => levels.push('error') };
+    const res = { headersSent: false, statusCode: 0, body: null, status(x) { this.statusCode = x; return this; }, set() { return this; }, json(b) { this.body = b; return this; } };
+    errorHandler(err, { originalUrl: '/api/x', id: 'test', log, destroyed: false }, res, () => {});
+    return { status: res.statusCode, code: res.body.error.code, message: res.body.error.message, levels };
+  };
+  const pg = (constraint, message) => Object.assign(new Error(message), { code: '23514', severity: 'ERROR', constraint });
+
+  test('the named rules are 422 at warn level; the sign rule passes its own words on', () => {
+    assert.deepEqual([...EXPECTED_CHECKS].sort(), ['field_metric_values_sign_rules', 'metric_definitions_removals_only_when_added_up']);
+    assert.deepEqual(answer(pg('field_metric_values_sign_rules', 'insert into "field_metric_values" - An adjustment cannot be 0.')), {
+      status: 422, code: 'invalid_input', message: 'An adjustment cannot be 0.', levels: ['warn'],
+    });
+    assert.deepEqual(answer(pg('metric_definitions_removals_only_when_added_up', 'new row for relation "metric_definitions" violates check constraint')), {
+      status: 422, code: 'invalid_input', message: 'Some of the information is not valid.', levels: ['warn'],
+    });
+  });
+
+  test('any other CHECK (or one with no name) is a 500 logged at error, with nothing from the database passed on', () => {
+    for (const name of ['field_reports_self_approval_admin_only', 'projects_slug_format', undefined]) {
+      const out = answer(pg(name, 'new row for relation "projects" violates check constraint'));
+      assert.deepEqual([out.status, out.code, out.levels], [500, 'server_error', ['error']], String(name));
+      assert.doesNotMatch(out.message, /relation|constraint/);
+    }
+  });
+
+  test('a real request that meets the sign rule through Data → Tables still gets its form back (422)', async () => {
+    const m = await indicator();
+    const p = await makeProject();
+    const r = await entry(p.id, m.id, 10);
+    const res = await request
+      .post(`/admin/data/field_metric_values/${r},${m.id}`)
+      .set('Cookie', admin.cookie)
+      .set('X-CSRF-Token', admin.csrf)
+      .type('form')
+      .send({ value: '-1' });
+    assert.equal(res.status, 422);
+    assert.match(res.text, /Numbers cannot be below 0 for this indicator\./);
   });
 });
