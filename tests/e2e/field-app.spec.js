@@ -208,7 +208,18 @@ test('the field app: projects, Fix, required numbers offline, a photo-only Entry
     ruleIds.push(monthly.ruleId);
     const checkinId = monthly.checkinIds[0];
     await openMenuItem(page, 'home');
-    await page.getByTestId('sync-now').click();
+    // The next download brings it, in the bootstrap's laterCheckins (past the 14 days).
+    await expect
+      .poll(
+        async () => {
+          await waitForSyncIdle(page);
+          await page.getByTestId('sync-now').click();
+          const p = (await readStore(page, 'projects')).find((x) => String(x.id) === String(projectId));
+          return (p?.laterCheckins ?? []).some((c) => c.id === checkinId);
+        },
+        { timeout: 60_000, intervals: [1_000, 2_000], message: 'the phone downloads the check-in a month ahead' },
+      )
+      .toBe(true);
     await waitForSyncIdle(page);
     await openProject(page, projectId);
     const listed = page.locator(`#screen-project [data-testid="project-next-row"][data-checkin-id="${checkinId}"]`);
