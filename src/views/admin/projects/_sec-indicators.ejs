@@ -18,7 +18,11 @@
   "On website" (web=<metric id>, project_indicators.on_website; indWebSent=1 says the
   switches were sent): off = tracked internally only, never on the project's public
   page, its updates or update emails. Only indicators approved for the public site
-  (publicOk) can show at all; the others say so.
+  (publicOk) can show at all; the others say so. Every row has the switch, ticked or
+  not, and a hidden webRow=<metric id> saying the page drew it: an unticked indicator
+  switched off stays off (project_indicator_website_off, DECISIONS §164), so unticking
+  one that is Off keeps its past figures off the website and ticking it again brings
+  it back Off.
 %><%
   const e = (k) => errors[k];
   const used = new Set(values.indicatorIds.map(String));
@@ -41,13 +45,11 @@
         <label for="req-<%= i.id %>">Required<span class="visually-hidden">: <%= i.label %></span></label>
       </span>
       <span class="switch-row proj-ind__req">
+        <input type="hidden" name="webRow" value="<%= i.id %>">
         <input class="switch" type="checkbox" role="switch" id="web-<%= i.id %>" name="web" value="<%= i.id %>"<%= web.has(String(i.id)) ? ' checked' : '' %> data-ind-website<% if (!i.publicOk) { %> aria-describedby="web-note-<%= i.id %>"<% } %>>
         <label for="web-<%= i.id %>">On website<span class="visually-hidden">: <%= i.label %></span></label>
       </span>
       <% if (!i.publicOk) { %><span class="muted proj-ind__note" id="web-note-<%= i.id %>">Not approved for the public site yet</span><% } %>
-      <%# Shown by project-page.js while the row is unticked with On website off: an unticked
-          indicator is no longer listed on the project, so its past figures show again. %>
-      <span class="field__error proj-ind__note" id="web-warn-<%= i.id %>" role="status" data-ind-web-warn hidden>Unticked, its past figures show on the website again. Keep it ticked to keep it internal.</span>
     </div>
     <% } %>
   </div>

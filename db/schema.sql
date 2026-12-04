@@ -715,6 +715,20 @@ create table project_indicators (
 );
 create index ix_project_indicators_metric on project_indicators (metric_definition_id);
 
+-- Added (2026-12-07 migration, DECISIONS §164): an Off website choice for an indicator
+-- the project does not tick (it has no project_indicators row), so unticking an
+-- indicator that was Off website keeps its past figures off the project's public page,
+-- updates, update emails and map card, and ticking it again brings it back Off. While
+-- the indicator is ticked, project_indicators.on_website holds the choice and decides
+-- (services/public-safe.js shownOnProjectSql).
+create table project_indicator_website_off (
+  project_id            bigint not null references projects (id) on delete cascade,
+  metric_definition_id  bigint not null references metric_definitions (id) on delete cascade,
+  created_at            timestamptz not null default now(),
+  primary key (project_id, metric_definition_id)
+);
+create index ix_project_indicator_website_off_metric on project_indicator_website_off (metric_definition_id);
+
 -- One row per scheduled occurrence, generated up to 60 days ahead (§12). The state
 -- (upcoming, due, overdue, submitted, done, skipped) depends on today and on the
 -- entries covering it, so it lives in v_checkins, never here.

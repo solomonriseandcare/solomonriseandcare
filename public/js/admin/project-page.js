@@ -326,10 +326,7 @@ function initIndicators(form) {
     if (!check || !req) return;
     if (!check.checked) req.checked = false;
     req.disabled = !check.checked || check.disabled;
-    // Unticking drops the project's row, and with it an "internal only" choice (§158).
-    const web = row.querySelector('[data-ind-website]');
-    const warn = row.querySelector('[data-ind-web-warn]');
-    if (web && warn) warn.hidden = check.checked || web.checked || !check.defaultChecked;
+    // On website stays as it is: an unticked indicator keeps its choice (DECISIONS §164).
   };
   // Rebuilds the goal list from the ticked indicators. The option text comes from the
   // checkbox's data-label / data-unit (set by the server, escaped there) and is placed
@@ -346,7 +343,6 @@ function initIndicators(form) {
   };
   const wireRow = (row) => {
     syncRow(row);
-    row.querySelector('[data-ind-website]')?.addEventListener('change', () => syncRow(row));
     row.querySelector('[data-ind-check]')?.addEventListener('change', () => {
       syncRow(row);
       syncGoal();
@@ -421,6 +417,8 @@ function initIndicators(form) {
     };
     const req = sw('req', 'Required', required, 'indRequired');
     const web = sw('web', 'On website', true, 'indWebsite');
+    // The page drew this switch (webRow, as _sec-indicators.ejs; DECISIONS §164).
+    web.wrap.prepend(Object.assign(document.createElement('input'), { type: 'hidden', name: 'webRow', value: id }));
     row.append(check, label, req.wrap, web.wrap);
     if (!ind.publicOk) {
       web.input.setAttribute('aria-describedby', `web-note-${id}`);
