@@ -96,6 +96,14 @@ const LIBRARY_CODES = {
 // long for the column, 22003 number out of range, 22007 / 22008 bad date or time.
 const PG_CLIENT_ERRORS = new Set(['22P05', '22021', '22P02', '22001', '22003', '22007', '22008']);
 
+// The CHECK rules (23514) a request may meet in ordinary use, answered 422 (DECISIONS §160,
+// §161, §165): the sign rules on numbers (the trigger field_metric_values_sign_rules: a
+// minus number only on an adjustment or an indicator that allows removals, an adjustment
+// one non-zero number on a Sum indicator) and "removals only on an indicator that adds
+// up" (two admins saving one indicator at once can still meet it). The app checks each
+// first; these are the database's backstop. Every other CHECK is a 500.
+export const EXPECTED_CHECKS = Object.freeze(new Set(['field_metric_values_sign_rules', 'metric_definitions_removals_only_when_added_up']));
+
 /** JSON for the APIs, /.well-known and XHR callers; a rendered page for everyone else. */
 function wantsJson(req) {
   return req.originalUrl.startsWith('/api/') || req.originalUrl.startsWith('/.well-known/') || (req.xhr ?? false);
@@ -122,12 +130,14 @@ function classify(err) {
   if (typeof err?.code === 'string' && PG_CLIENT_ERRORS.has(err.code) && err.severity) {
     return { status: 400, code: 'invalid_input', message: DEFAULT_MESSAGES[400] };
   }
-  // A CHECK the database holds (23514 check_violation) refused the value: the request
-  // was not allowed, not a fault here, so a 422. Only the trigger
-  // field_metric_values_sign_rules writes its message for people ("Numbers cannot be
-  // below 0 for this indicator."); any other CHECK's text names tables, so it is not
-  // passed on (DECISIONS §161).
-  if (err?.code === '23514' && err.severity) {
+  // A CHECK the database holds (23514 check_violation) on one of the rules a person can
+  // run into (EXPECTED_CHECKS): the request was not allowed, not a fault here, so a 422.
+  // Only the trigger field_metric_values_sign_rules writes its message for people
+  // ("Numbers cannot be below 0 for this indicator."); another CHECK's text names
+  // tables, so it is not passed on (DECISIONS §161). Any other 23514 means our own code
+  // let a value through that the database refuses: it falls through to a 500, logged at
+  // error level, so it shows in the 5xx alarms instead of hiding in warn lines (§165).
+  if (err?.code === '23514' && err.severity && EXPECTED_CHECKS.has(err.constraint)) {
     const ours = err.constraint === 'field_metric_values_sign_rules' && typeof err.message === 'string';
     return { status: 422, code: 'invalid_input', message: ours ? err.message.replace(/^[\s\S]* - /, '') : DEFAULT_MESSAGES[422] };
   }

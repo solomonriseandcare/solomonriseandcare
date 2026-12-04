@@ -150,7 +150,7 @@ describe('MAJOR 1: no admin path takes a project below 0', () => {
     await assert.rejects(withdraw(base), {
       status: 422,
       code: 'below_zero',
-      message: `That would take ${p.name}’s ${m.label} below 0 (4 → −6 people). Withdraw or correct the removals and take-offs that rely on it first.`,
+      message: `That would take ${m.label} for ${p.name} below 0 (4 → −6 people). Withdraw or correct the removals and take-offs that rely on it first.`,
     });
     assert.equal(await statusOf(base), 'approved');
 
@@ -193,7 +193,7 @@ describe('MAJOR 1: no admin path takes a project below 0', () => {
     await assert.rejects(reports.approveEntry(big, { expectedVersion: 1 }, { user: admin.user }), {
       status: 422,
       code: 'below_zero',
-      message: `That would take ${p.name}’s ${m.label} below 0 (5 → −1 people). Send it back, or correct its number, before approving.`,
+      message: `That would take ${m.label} for ${p.name} below 0 (5 → −1 people). Send it back, or correct its number, before approving.`,
     });
     assert.equal(await statusOf(big), 'pending_review');
 
@@ -379,7 +379,7 @@ describe('minor fixes', () => {
     assert.equal((await reports.resolveConflict(r, rev.id, 'phone', { user: admin.user })).kept, 'phone');
   });
 
-  test('the database’s own sign rule (23514) is answered 422 with its words; another CHECK’s text is not passed on', () => {
+  test('the database’s own sign rule (23514) is answered 422 with its words; another CHECK is a 500 that passes nothing on', () => {
     const answer = (err) => {
       const res = { headersSent: false, statusCode: 0, body: null, status(s) { this.statusCode = s; return this; }, set() { return this; }, json(b) { this.body = b; return this; } };
       const quiet = { warn() {}, info() {}, error() {} };
@@ -392,7 +392,9 @@ describe('minor fixes', () => {
       'invalid_input',
       'Numbers cannot be below 0 for this indicator.',
     ]);
-    assert.deepEqual(answer(pg('projects_slug_format', 'new row for relation "projects" violates check constraint "projects_slug_format"')), [422, 'invalid_input', 'Some of the information is not valid.']);
+    // Only the named rules a person can meet are 422s (DECISIONS §165); any other CHECK is
+    // our own bug, so a 500 with the generic text.
+    assert.deepEqual(answer(pg('projects_slug_format', 'new row for relation "projects" violates check constraint "projects_slug_format"')), [500, 'server_error', 'Something went wrong on our side. Please try again.']);
   });
 
   test('a public update card shows a removal as “2 … Removed”, never a bare “-2”', async () => {

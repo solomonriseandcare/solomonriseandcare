@@ -156,6 +156,8 @@ describe('shape (§11.2)', () => {
       'area', 'checkins', 'coverThumbUrl', 'focus', 'focusName', 'id', 'isExample', 'kind', 'name', 'nextDue', 'pillar', 'pillarName', 'progress', 'publicLat', 'publicLon',
       // added by the redesign
       'address', 'exactLat', 'exactLon', 'indicators', 'olderEntries', 'photoIds',
+      // field app 2.2.4 (DECISIONS §162): the check-ins after the window
+      'laterCheckins',
     ].sort());
     assert.equal(s.exactLat, null);
     assert.equal(s.address, null);

@@ -24,7 +24,7 @@ import { S, tx, getAll, meta } from './idb.js';
 import { placesExpired, hasPlace, withoutPlace, withoutMapKey, hasGps, withoutGps } from './places.js';
 import { outboxFor, queueSummary } from './sync.js';
 import { mergeEntries, initialsOf } from './entries.js';
-import { localCoverage, todoItems } from './todo.js';
+import { localCoverage, todoItems, UPCOMING_DAYS } from './todo.js';
 import { indicatorsOf } from './form-rules.js';
 import { todayISO } from './ui.js';
 
@@ -99,9 +99,9 @@ function labelOf(id) {
 }
 
 /** Recompute what is derived from the stored data (entries, To do). */
-// upcomingDays is 14, as the server fixes it (src/services/sync.js FIELD_FIXED): the
-// bootstrap only lists check-ins up to 14 days ahead, so a longer window would show
-// nothing more.
+// To do looks 7 days ahead (todo.js UPCOMING_DAYS, field app 2.2.4, DECISIONS §162;
+// 14 before). The bootstrap's settings.upcomingDays (14) is the window of its
+// `checkins` list, which still covers it, so it is not read here.
 export function derive() {
   const mine = state.user?.id;
   state.entries = mergeEntries({
@@ -114,7 +114,7 @@ export function derive() {
   });
   const day = today();
   state.covered = localCoverage({ projects: state.projects, reports: state.outbox.reports, history: state.history, lastSyncAt: state.lastSyncAt, lastSyncedAt: state.lastSyncedAt, today: day });
-  state.todo = todoItems({ projects: state.projects, entries: state.entries, today: day, covered: state.covered, upcomingDays: 14 });
+  state.todo = todoItems({ projects: state.projects, entries: state.entries, today: day, covered: state.covered, upcomingDays: UPCOMING_DAYS });
 }
 
 // Read everything the screens need from IndexedDB into `state`. With nobody signed in
