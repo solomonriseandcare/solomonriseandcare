@@ -79,7 +79,7 @@ import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
 import { ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
-import { assertNotBelowZero, checkAdjustmentChange } from './adjustments.js';
+import { assertNotBelowZero, belowZeroNotice, belowZeroProblem, checkAdjustmentChange } from './adjustments.js';
 import { dateTimeFormat } from '../admin/format.js';
 
 // ---------------------------------------------------------------------------------
@@ -1546,7 +1546,11 @@ export async function staffEdit(id, input, opts = {}) {
     // counts nowhere yet; approving it checks its minus numbers.
     if (r.status === 'approved' && r.entry_type !== 'adjustment') {
       const asValues = (snap) => Object.entries(snap.metrics ?? {}).map(([mid, value]) => ({ metricId: Number(mid), value: Number(value), date: snap.visitDate }));
-      await assertNotBelowZero(trx, { projectId: r.project_id, reportId, before: asValues(before), after: asValues(after) });
+      // A refusal caused by the new date alone (the numbers of that indicator unchanged)
+      // shows under the date, not under the number (review of c727501, DECISIONS §165).
+      const sameNumber = (mid) => Number(before.metrics?.[mid]) === Number(after.metrics?.[mid]);
+      const field = (problem) => (before.visitDate !== after.visitDate && sameNumber(problem.metric.id) ? 'visitDate' : `metric-${problem.metric.id}`);
+      await assertNotBelowZero(trx, { projectId: r.project_id, reportId, before: asValues(before), after: asValues(after), field });
     }
 
     await keepOriginal(trx, r);
@@ -1677,6 +1681,20 @@ export async function resolveConflict(id, revisionId, keep, opts = {}) {
       }
     }
 
+    // An approved entry sent back to waiting stops counting; that may leave a project
+    // below 0, which is allowed here (DECISIONS §161) but said in the message (§165).
+    let belowZero = null;
+    if (r.status === 'approved') {
+      const counted = await trx('field_metric_values').where({ report_id: reportId }).select('metric_definition_id', 'value');
+      const problem = await belowZeroProblem(trx, {
+        projectId: r.project_id,
+        reportId,
+        before: counted.map((v) => ({ metricId: Number(v.metric_definition_id), value: Number(v.value), date: r.visit_date })),
+        after: [],
+      });
+      if (problem) belowZero = await belowZeroNotice(trx, r.project_id, problem);
+    }
+
     await trx('field_reports').where({ id: reportId }).update({ ...snapshotColumns(s), version, status: 'pending_review' });
     await trx('field_report_checkins').where({ report_id: reportId }).del();
     if (stillThere.length) await trx('field_report_checkins').insert(stillThere.map((cid) => ({ report_id: reportId, checkin_id: cid })));
@@ -1700,6 +1718,6 @@ export async function resolveConflict(id, revisionId, keep, opts = {}) {
       },
       trx,
     );
-    return { kept: 'phone', version };
+    return { kept: 'phone', version, belowZero };
   });
 }

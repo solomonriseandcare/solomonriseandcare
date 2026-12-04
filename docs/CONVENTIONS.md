@@ -73,7 +73,10 @@ decisions in your report instead.
 proxy (2 hops: the ALB, then Beanstalk's nginx; see the app.js comment) → HTTPS
 fallback → helmet (the §15 CSP plus `frame-src 'self'` for the §8.3 editor iframe) →
 compression → `brotliStatic` (`public/css`, `public/js`) → static `public/` → body parsers (urlencoded 64 kB, `extended:false`; JSON 256 kB) →
-`GET /api/health` → `GET /.well-known/assetlinks.json` → session → `loadUser` → `csrf` → `cmsLocals` → routes → 404 → error handler.
+`GET /api/health` → `GET /.well-known/assetlinks.json` → session → `loadUser` → backstop rate limit → the project page Save's body → `csrf` → `cmsLocals` → routes → 404 → error handler.
+The project page Save (POST `/admin/projects`, `/admin/projects/:id`) is the one form parsed late:
+its 3000-field / 256 kB parser (DECISIONS §158) runs only once `loadUser` has found an account
+with `projects.edit`; anyone else gets the 300-field / 64 kB form parser at that point.
 Under `/admin`, `adminShellLocals` (`src/admin/shell.js`: the sidebar's items, the current
 area and its tabs) runs before the role guard, so every admin page, including the
 guard's own 403, gets the full shell.
