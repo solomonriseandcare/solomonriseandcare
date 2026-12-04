@@ -30,7 +30,7 @@
 import config from '../config.js';
 import { can, hasRole } from './roles.js';
 import { HttpError } from './errors.js';
-import { getSessionUser, isFieldOnly, mfaRequired, touchLastSeen } from '../services/users.js';
+import { getSessionUser, isFieldOnly, isMfaExempt, mfaRequired, touchLastSeen } from '../services/users.js';
 import { SPAM_RULES } from '../services/spam.js';
 
 // Session idle limits (§4, §10.10, §15) live here, beside applySessionLifetime, and
@@ -314,6 +314,8 @@ export function requireRecentMfa(minutes = 15) {
     if (!req.user) return deny(req, res, next, 401);
     const at = Number(req.session?.mfaAt);
     if (at && Date.now() - at <= windowMs) return next();
+    // DECISIONS §166: an account on MFA_EXEMPT_EMAILS has no code to confirm.
+    if (isMfaExempt(req.user)) return next();
     if (isApi(req)) {
       return res.status(403).json({ error: { code: 'mfa_required', message: 'Please confirm your sign-in code again.' } });
     }

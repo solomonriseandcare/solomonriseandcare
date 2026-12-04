@@ -250,6 +250,18 @@ export function isFieldOnly(user) {
 }
 
 /**
+ * Is this account on MFA_EXEMPT_EMAILS (DECISIONS §166: the judges' demo login), so it
+ * signs in, and passes requireRecentMfa, with its password alone? Synchronous, because
+ * requireRecentMfa is. Never for an account that has set up a code app: like the field
+ * setting, the exemption is for an account that can't use codes, not to weaken one
+ * that does.
+ */
+export function isMfaExempt(user) {
+  if (!user || user.mfaEnabled || !user.email) return false;
+  return config.mfaExemptEmails.includes(normalizeEmail(user.email));
+}
+
+/**
  * Must this user pass MFA to sign in? Always for staff (§4); for field-only accounts
  * the admin may switch it off (require_mfa_for_field), for phones without an
  * authenticator app. Someone who already enrolled keeps being asked: the setting
@@ -257,6 +269,7 @@ export function isFieldOnly(user) {
  */
 export async function mfaRequired(user) {
   if (user.mfaEnabled) return true;
+  if (isMfaExempt(user)) return false;
   if (!isFieldOnly(user)) return true;
   return Boolean(await getSetting('require_mfa_for_field'));
 }

@@ -315,7 +315,7 @@ export async function getPerson(id) {
         db.raw("(count(*) filter (where status = 'needs_changes'))::int as sent_back"),
         db.raw("(count(*) filter (where status = 'pending_review'))::int as waiting"),
       ),
-    mfaRequired({ id: person.id, roles: person.shownRoles, mfaEnabled: person.mfaEnabled }),
+    mfaRequired({ id: person.id, email: person.email, roles: person.shownRoles, mfaEnabled: person.mfaEnabled }),
   ]);
   return {
     ...person,
