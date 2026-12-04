@@ -663,3 +663,43 @@ test('over the day\'s photo allowance the photo waits on the phone while the ent
   await expect.poll(() => outboxCounts(page), { timeout: 60_000, message: 'the held photo is sent' }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
   expect((await query("select count(*)::int as n from media m join field_reports r on r.id = m.report_id where r.submitted_by = $1 and m.kind = 'field_photo'", [busy.id]))[0].n).toBe(1);
 });
+
+// FP-4 on the phone: a Fix shows the photos staff already approved without their ×, and
+// counts them. The server never takes an approved photo off (services/sync.js
+// dropPhotosLeftOut), but until 2026-12-04 the phone dropped the list (entries.js
+// mergeEntries), so the worker could "remove" an approved Story photo, add another, and
+// the Story ended up with two.
+test('Fix keeps the photos staff approved: no ×, and a Story with one has no room for another (FP-4)', async ({ page }) => {
+  test.setTimeout(2 * 60_000);
+  const w = addAccount('fieldlock', { roles: ['field'], displayName: 'Test Field Lock' });
+  const projectId = testUser('field').projectIds[0];
+  await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [projectId, w.id]);
+  const storyId = randomUUID();
+  await query(
+    `insert into field_reports (id, project_id, entry_type, submitted_by, device_created_at, visit_date, note, gps_status, status, review_comment, client_app_version)
+     values ($1, $2, 'story', $3, now(), srca_today() - 5, 'Example story with an approved photo (test).', 'skipped', 'needs_changes', 'Please add her first name (test).', 'test')`,
+    [storyId, projectId, w.id],
+  );
+  const bytes = cameraPhoto(421).buffer;
+  const [photo] = await query(
+    `insert into media (kind, mime_type, width, height, byte_size, sha256, report_id, uploaded_by, review_status, created_at)
+     values ('field_photo', 'image/jpeg', 640, 480, $1, $2, $3, $4, 'approved', now() - interval '1 hour') returning id`,
+    [bytes.length, createHash('sha256').update(bytes).digest('hex'), storyId, w.id],
+  );
+  await query('insert into media_blobs (media_id, data, thumb) values ($1, $2, $2)', [photo.id, bytes]);
+
+  await signIn(page, 'fieldlock', { next: '/field/' });
+  await openFieldApp(page, { projects: 1 });
+  await openProject(page, projectId);
+  const card = page.locator(`#screen-project [data-testid="entry-card"][data-entry-id="${storyId}"]`);
+  await expect(card).toHaveAttribute('data-status', 'sentBack');
+  await card.getByTestId('fix').click();
+  const form = currentScreen(page);
+  await expect(form.getByTestId('existing-photo')).toHaveCount(1);
+  await expect(form.getByTestId('remove-existing-photo'), 'an approved photo has no ×').toHaveCount(0);
+  await expect(form.getByTestId('add-photo'), 'the Story\'s one photo is taken').toHaveCount(0);
+  await form.getByTestId('story-who').fill('Mere');
+  await form.getByTestId('send').click();
+  await expect.poll(async () => (await query('select version, status from field_reports where id = $1', [storyId]))[0], { timeout: 60_000 }).toEqual({ version: 2, status: 'pending_review' });
+  expect(await query('select id from media where report_id = $1 and deleted_at is null', [storyId])).toEqual([{ id: photo.id }]);
+});
