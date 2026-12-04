@@ -64,19 +64,40 @@ before(async () => {
   };
 });
 
+// A signed-out (or expired) Save too large for the small parser is not read; it gets the
+// CSRF "form expired" answer (403 csrf_failed), as it did before W1, never a 413 that
+// would suggest the project is too big (review of PR #31).
+const expiredPage = (res) => {
+  assert.equal(res.status, 403, res.text?.slice(0, 200));
+  assert.match(res.text, /This form has expired/);
+};
+
 describe('signed out', () => {
-  test('a 250 kB Save is refused by the small parser (413), not parsed', async () => {
+  test('a 250 kB Save is not parsed and gets the form-expired answer, not 413', async () => {
     const big = padding(2800);
-    const res = await post('/admin/projects', null, projectBody(big));
-    assert.equal(res.status, 413);
-    const resId = await post('/admin/projects/1', null, projectBody(big));
-    assert.equal(resId.status, 413);
+    const before = await db('projects').count({ n: '*' }).first();
+    expiredPage(await post('/admin/projects', null, projectBody(big)));
+    expiredPage(await post('/admin/projects/1', null, projectBody(big)));
+    // Express routes ignore case; so does the late parser.
+    expiredPage(await post('/ADMIN/Projects', null, projectBody(big)));
+    const json = await request.post('/admin/projects').set('X-Requested-With', 'XMLHttpRequest').type('form').send(projectBody(big));
+    assert.equal(json.status, 403);
+    assert.equal(json.body.error.code, 'csrf_failed');
+    const after = await db('projects').count({ n: '*' }).first();
+    assert.equal(Number(after.n), Number(before.n));
   });
 
-  test('a 400-field Save under 64 kB is refused for its field count (413) like any other form', async () => {
+  test('an expired session’s large Save gets the form-expired page, not 413', async () => {
+    const gone = await session(['admin']);
+    await db('session').whereRaw("sess->>'userId' = ?", [String(gone.id)]).del();
+    const res = await post('/admin/projects', gone, projectBody(padding(2800)));
+    expiredPage(res);
+    assert.doesNotMatch(res.text, /too large/i);
+  });
+
+  test('a 400-field Save under 64 kB gets the same answer', async () => {
     const fields = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`p${i}`, 'x']));
-    const res = await post('/admin/projects', null, projectBody(fields));
-    assert.equal(res.status, 413);
+    expiredPage(await post('/admin/projects', null, projectBody(fields)));
   });
 
   test('a small Save still gets the usual refusal (no project made)', async () => {

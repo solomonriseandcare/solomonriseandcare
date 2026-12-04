@@ -525,7 +525,8 @@ export async function createApp() {
   //    fields (W1, review of b9b35ea; DECISIONS §165).
   const smallForm = express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 });
   const projectPageForm = express.urlencoded({ extended: false, limit: '256kb', parameterLimit: 3000 });
-  const PROJECT_PAGE_POST = /^\/admin\/projects(?:\/\d+)?\/?$/;
+  // Case-insensitive, as Express's routing is.
+  const PROJECT_PAGE_POST = /^\/admin\/projects(?:\/\d+)?\/?$/i;
   const isProjectPageSave = (req) => req.method === 'POST' && PROJECT_PAGE_POST.test(req.path);
   app.use((req, res, next) => (isProjectPageSave(req) ? next() : smallForm(req, res, next)));
   app.use(express.json({ limit: '256kb' }));
@@ -646,6 +647,11 @@ export async function createApp() {
     if (!isProjectPageSave(req)) return next();
     const parser = can(req.user, 'projects.edit') ? projectPageForm : smallForm;
     parser(req, res, (err) => {
+      // Nobody signed in (often a session that ran out while the page was open): a body
+      // too large for the small parser is left unread and the request goes on to CSRF,
+      // which answers with its "form expired" page as it did before W1, rather than a 413
+      // that would suggest the project itself is too big (review of PR #31).
+      if (err && !req.user && (err.type === 'entity.too.large' || err.type === 'parameters.too.many')) return next();
       if (err) return next(err);
       stripNulFrom(req.body);
       next();
