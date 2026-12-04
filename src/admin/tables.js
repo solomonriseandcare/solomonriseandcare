@@ -787,6 +787,32 @@ T.push({
   ],
 });
 
+// DECISIONS §164: an Off website choice for an indicator the project does not tick.
+// Written by the project page (services/projects.js setProjectIndicators); here an
+// admin can add one or take one away. No column to change, so no update.
+T.push({
+  name: 'project_indicator_website_off',
+  label: 'Unticked indicators off the website',
+  one: 'unticked indicator off the website',
+  group: 'plans',
+  about: 'Indicators a project no longer ticks in What workers report but keeps off its public page: their past figures stay hidden there.',
+  key: ['project_id', 'metric_definition_id'],
+  title: ['project_id', 'metric_definition_id'],
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
+  actions: {
+    create: true,
+    update: 'There is nothing to change in a row: delete it to show the indicator’s past figures again, or switch it on the project page.',
+    delete: true,
+  },
+  deleteHow:
+    'The indicator’s past figures show on the project’s public page again (when it is approved for the public site). A change here does not count as a change to the project, so a project page already open elsewhere can put it back when it is saved.',
+  columns: [
+    ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
+    ref('metric_definition_id', 'Indicator', 'metric_definitions', { required: true, fixed: true }),
+    createdAt(),
+  ],
+});
+
 T.push({
   name: 'checkins',
   label: 'Check-ins',

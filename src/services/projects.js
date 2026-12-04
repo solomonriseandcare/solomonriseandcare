@@ -864,9 +864,13 @@ export const projectPageSchema = z
     indicatorIds: idList(60, 'Choose indicators from the list.').default([]),
     requiredIds: idList(60, 'Choose indicators from the list.').default([]),
     // "On website" switches (project_indicators.on_website). Read only when the form
-    // says it sent them (indWebSent), so an older page keeps what is saved.
+    // says it sent them (indWebSent), so an older page keeps what is saved. Every row
+    // of the list has a switch, ticked or not, so these follow the catalog (not the
+    // 60 ticked): webRow names the rows whose switch the page drew (DECISIONS §164), so
+    // an unticked indicator the page did not show is never read as switched off.
     indWebSent: flag.default(false),
-    websiteIds: idList(60, 'Choose indicators from the list.').default([]),
+    websiteIds: idList(500, 'Choose indicators from the list.').default([]),
+    websiteRowIds: idList(500, 'Choose indicators from the list.').default([]),
     newIndicators: z
       .array(
         z.object({
@@ -999,6 +1003,7 @@ export function parseProjectPageForm(body = {}) {
     requiredIds: list(b.req),
     indWebSent: b.indWebSent,
     websiteIds: list(b.web),
+    websiteRowIds: list(b.webRow),
     newIndicators,
     progressMode: b.progressMode || undefined,
     goalMetricId: b.goalMetricId,
@@ -1147,10 +1152,25 @@ async function projectIndicatorRows(conn, projectId) {
  * that are missing or retired are refused: someone removed one while the page was open.
  * onWebsite (project_indicators.on_website) is written only when every row gives it;
  * otherwise a new row gets the column default (shown) and a kept row keeps its value.
+ *
+ * Off website for an unticked indicator (DECISIONS §164): an indicator the project
+ * does not tick keeps an Off choice in project_indicator_website_off, so its past
+ * figures stay off the project's public page (public-safe.js shownOnProjectSql).
+ * - A ticked indicator's choice is its project_indicators row, so its remembered row
+ *   goes. Ticked again from a page without the switches (no `website`), it comes back
+ *   Off when it was remembered Off; with the switches the page showed the choice.
+ * - An unticked indicator whose switch the page drew (`website.rows`) is Off when the
+ *   switch was not sent (`website.on`). One the page did not draw keeps what it had:
+ *   Off if this Save unticks it while its row was Off, else its remembered choice.
+ * Retired indicators' remembered choices are left alone, like their links.
  * @param {Array<{metricId: number, required: boolean, onWebsite?: boolean}>} rows
- * @returns {Promise<{before: Array<{metricId, required, onWebsite}>, after: Array<{metricId, required, onWebsite?}>}>}
+ * @param {{rows: Set<number>, on: Set<number>}} [website] the switches the page drew
+ *   (webRow) and those it sent on (web); only from a page that sent them (indWebSent)
+ * @returns {Promise<{before: Array<{metricId, required, onWebsite}>, after: Array<{metricId, required, onWebsite?}>,
+ *   offBefore: number[], offAfter: number[]}>} offBefore/offAfter: the unticked
+ *   indicators remembered Off, sorted
  */
-export async function setProjectIndicators(trx, projectId, rows) {
+export async function setProjectIndicators(trx, projectId, rows, website = null) {
   const wanted = [];
   const seen = new Set();
   for (const r of rows) {
@@ -1165,6 +1185,7 @@ export async function setProjectIndicators(trx, projectId, rows) {
     }
   }
   const before = (await projectIndicatorRows(trx, projectId)).map((r) => ({ metricId: Number(r.metric_id), required: r.required, onWebsite: r.on_website }));
+  const offBefore = new Set((await trx('project_indicator_website_off').where({ project_id: projectId }).pluck('metric_definition_id')).map(Number));
   const withWebsite = wanted.length > 0 && wanted.every((w) => w.onWebsite !== undefined);
   const retiredIds = trx('metric_definitions').whereNotNull('retired_at').select('id');
   await trx('project_indicators')
@@ -1182,13 +1203,41 @@ export async function setProjectIndicators(trx, projectId, rows) {
           metric_definition_id: w.metricId,
           required: w.required,
           sort_order: Math.min(999, (i + 1) * 10),
-          ...(withWebsite ? { on_website: w.onWebsite } : {}),
+          // Without the switches a kept row keeps its value (merge below) and a newly
+          // ticked one is shown unless it was remembered Off.
+          on_website: withWebsite ? w.onWebsite : !offBefore.has(w.metricId),
         })),
       )
       .onConflict(['project_id', 'metric_definition_id'])
       .merge(withWebsite ? ['required', 'sort_order', 'on_website'] : ['required', 'sort_order']);
   }
-  return { before, after: wanted };
+
+  // The unticked indicators' choices (see above).
+  const wasOff = new Map(before.map((b) => [b.metricId, b.onWebsite === false]));
+  const offAfter = new Set();
+  for (const m of new Set([...offBefore, ...wasOff.keys(), ...(website?.rows ?? [])])) {
+    if (seen.has(m)) continue;
+    const off = website?.rows.has(m) ? !website.on.has(m) : wasOff.has(m) ? wasOff.get(m) : offBefore.has(m);
+    if (off) offAfter.add(m);
+  }
+  const dropped = [...offBefore].filter((m) => !offAfter.has(m));
+  // Only indicators that exist: one deleted while the page was open (or a made-up id)
+  // has nothing to hide.
+  let added = [...offAfter].filter((m) => !offBefore.has(m));
+  if (added.length) {
+    const exist = new Set((await trx('metric_definitions').whereIn('id', added).pluck('id')).map(Number));
+    added = added.filter((m) => exist.has(m));
+    for (const m of offAfter) if (!offBefore.has(m) && !exist.has(m)) offAfter.delete(m);
+  }
+  if (dropped.length) await trx('project_indicator_website_off').where({ project_id: projectId }).whereIn('metric_definition_id', dropped).del();
+  if (added.length) {
+    await trx('project_indicator_website_off')
+      .insert(added.map((m) => ({ project_id: projectId, metric_definition_id: m })))
+      .onConflict(['project_id', 'metric_definition_id'])
+      .ignore();
+  }
+  const sorted = (xs) => [...xs].sort((a, b) => a - b);
+  return { before, after: wanted, offBefore: sorted(offBefore), offAfter: sorted(offAfter) };
 }
 
 // "+ Add a new indicator" and "+ New tag" on the page use the Tags & indicators
@@ -1514,7 +1563,7 @@ export async function getProjectPage(projectId, { user } = {}) {
   // R18: a project in Recently deleted opens read-only for admins only; 404 for others.
   if (row.deleted_at && !can(user, 'projects.delete')) throw new HttpError(404, 'not_found', 'That project was not found.');
   const pins = await pinsModule();
-  const [refs, tags, linkedTags, indicators, chosen, team, candidates, goals, checkins, text, pin, waiting, followers, deletedBy] = await Promise.all([
+  const [refs, tags, linkedTags, indicators, chosen, team, candidates, goals, checkins, text, pin, waiting, followers, deletedBy, keptOff] = await Promise.all([
     referenceLists(),
     liveTags(db),
     db('project_tag_links').where({ project_id: id }).pluck('tag_id'),
@@ -1533,10 +1582,13 @@ export async function getProjectPage(projectId, { user } = {}) {
     waitingByProject([id]),
     countFollowers(id),
     row.deleted_by ? db('users').where({ id: row.deleted_by }).first('display_name', 'email') : null,
+    // Unticked indicators kept Off website (DECISIONS §164): their switch shows Off.
+    db('project_indicator_website_off').where({ project_id: id }).pluck('metric_definition_id'),
   ]);
   const roles = await rolesByUser(db, [...new Set([...team.map((t) => t.id), ...candidates.map((c) => c.id)])]);
   const onTeam = new Set(team.map((t) => Number(t.id)));
   const chosenBy = new Map(chosen.map((c) => [Number(c.metric_id), c]));
+  const offUnticked = new Set(keptOff.map(Number));
   const linked = new Set(linkedTags.map(Number));
   const coverId = text.working?.coverMediaId ?? null;
   const usedOrder = (i) => (chosenBy.has(i.id) ? Number(chosenBy.get(i.id).sort_order) : 100000);
@@ -1566,7 +1618,7 @@ export async function getProjectPage(projectId, { user } = {}) {
       .map((c) => ({ id: c.id, name: c.name, initials: initialsOf(c.name), roleLabel: roleLabelOf(roles.get(c.id), c.status === 'invited') })),
     // Used ones first in their saved order, then the rest alphabetically.
     indicators: indicators
-      .map((i) => ({ ...i, used: chosenBy.has(i.id), required: Boolean(chosenBy.get(i.id)?.required), onWebsite: chosenBy.has(i.id) ? chosenBy.get(i.id).on_website !== false : true }))
+      .map((i) => ({ ...i, used: chosenBy.has(i.id), required: Boolean(chosenBy.get(i.id)?.required), onWebsite: chosenBy.has(i.id) ? chosenBy.get(i.id).on_website !== false : !offUnticked.has(i.id) }))
       .sort((a, b) => usedOrder(a) - usedOrder(b) || a.label.localeCompare(b.label, 'en', { sensitivity: 'base' })),
     progress: goals.get(id) ?? null,
     checkins,
@@ -1718,7 +1770,16 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       const mid = Number(out.id);
       if (!indicatorIds.includes(mid)) indicatorIds.push(mid);
       if (n.required) requiredIds.add(mid);
-      websiteIds.add(mid); // a new indicator starts on the website, like the column default
+      // A new indicator starts on the website, like the column default. A name that
+      // already exists gives that indicator back (reused): its switch on this page, if the
+      // page drew one, already says what to do; otherwise it keeps this project's saved
+      // choice, so an indicator kept Off while unticked does not go public (DECISIONS §164).
+      if (!out.reused || isNew) websiteIds.add(mid);
+      else if (!data.websiteRowIds.includes(mid)) {
+        const saved = await trx('project_indicators').where({ project_id: id, metric_definition_id: mid }).first('on_website');
+        const keptOff = await trx('project_indicator_website_off').where({ project_id: id, metric_definition_id: mid }).first('metric_definition_id');
+        if (saved ? saved.on_website : !keptOff) websiteIds.add(mid);
+      }
     }
 
     const columns = {
@@ -1832,14 +1893,22 @@ export async function saveProjectPage(projectId, input, opts = {}) {
         trx,
         id,
         indicatorIds.map((m) => ({ metricId: m, required: requiredIds.has(m), ...(data.indWebSent ? { onWebsite: websiteIds.has(m) } : {}) })),
+        // The unticked rows' switches (DECISIONS §164), from a page that drew them.
+        data.indWebSent ? { rows: new Set(data.websiteRowIds), on: websiteIds } : null,
       );
       // A row whose on_website was not sent keeps its saved value, so compare it only
       // when the form sent the switches.
       const key = (rows) => rows.map((r) => `${r.metricId}:${r.required ? 1 : 0}${data.indWebSent ? `:${r.onWebsite === false ? 0 : 1}` : ''}`).join();
-      if (key(indicatorsOut.before) !== key(indicatorsOut.after)) {
+      const offChanged = indicatorsOut.offBefore.join() !== indicatorsOut.offAfter.join();
+      if (key(indicatorsOut.before) !== key(indicatorsOut.after) || offChanged) {
         changedBefore.indicators = indicatorsOut.before;
         changedAfter.indicators = indicatorsOut.after;
         if (before) changed.push('indicators');
+      }
+      // Unticked indicators kept Off website (DECISIONS §164), in the same audit row.
+      if (offChanged) {
+        changedBefore.offWebsiteUnticked = indicatorsOut.offBefore;
+        changedAfter.offWebsiteUnticked = indicatorsOut.offAfter;
       }
     }
     // A goal must count one of the project's own indicators (not retired), read back

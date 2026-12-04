@@ -148,6 +148,9 @@ async function missingColumns() {
     ['public_documents', 'period_year'],
     ['public_documents', 'sort_order'],
     ['metric_definitions', 'allows_removals'], // 2026-12-05-adjustments-removals.sql
+    // 2026-12-07-project-indicator-website-choice.sql: every public project page reads it
+    // (services/public-safe.js shownOnProjectSql, DECISIONS §164).
+    ['project_indicator_website_off', 'project_id'],
   ];
   const rows = await db('information_schema.columns').where('table_schema', 'public').select('table_name', 'column_name');
   const have = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));

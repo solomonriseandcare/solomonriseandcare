@@ -280,6 +280,7 @@ const CASES = {
   project_checkin_rules: () => ({ create: { project_id: fx.projA, name: 'Data rule', entry_type: 'visit', schedule: 'once' }, update: { name: 'Data rule, renamed' } }),
   project_checkin_rule_metrics: () => ({ create: { rule_id: fx.rule2, metric_definition_id: fx.metrics.attendance }, update: { metric_definition_id: fx.metrics.hours_worked } }),
   project_indicators: () => ({ create: { project_id: fx.projA, metric_definition_id: fx.metrics.attendance, required: true, sort_order: 10 }, update: { sort_order: 20 } }),
+  project_indicator_website_off: () => ({ create: { project_id: fx.projA, metric_definition_id: fx.metrics.attendance } }),
   checkins: () => ({ create: { rule_id: fx.rule, due_date: '2027-05-01' }, update: { skipped_reason: 'School holiday' } }),
   metric_definitions: () => ({
     create: { unit: 'trees', value_type: 'integer', aggregation: 'sum', period: 'all_time', version: { label: 'Trees planted', definition_text: 'Each tree planted.' } },

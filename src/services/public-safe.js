@@ -61,14 +61,19 @@ import { getSetting } from './settings.js';
 
 /**
  * SQL: the indicator is not switched to "internal only" on that project (What workers
- * report -> On website, project_indicators.on_website = false). An indicator the
- * project no longer lists has no row and stays shown, as before. Org-wide totals do
- * not use this: a project's internal indicator still counts toward them.
+ * report -> On website). A ticked indicator's choice is project_indicators.on_website;
+ * an unticked one is Off only when project_indicator_website_off has its row (DECISIONS
+ * §164: unticking an Off indicator keeps it off). When both exist (only the app before
+ * §164 can leave that, it never names the second table) the project_indicators row
+ * decides. An indicator with neither row, as every indicator before anyone switched
+ * one off, stays shown. Org-wide totals do not use this: a project's internal
+ * indicator still counts toward them.
  * `project` and `metric` are trusted column references written in code, never input.
  * @param {string} project @param {string} metric
  */
 export const shownOnProjectSql = (project, metric) =>
-  `not exists (select 1 from project_indicators pi_web where pi_web.project_id = ${project} and pi_web.metric_definition_id = ${metric} and not pi_web.on_website)`;
+  `coalesce((select pi_web.on_website from project_indicators pi_web where pi_web.project_id = ${project} and pi_web.metric_definition_id = ${metric}),` +
+  ` not exists (select 1 from project_indicator_website_off pi_off where pi_off.project_id = ${project} and pi_off.metric_definition_id = ${metric}))`;
 
 /**
  * Columns that must never be selected by this module (DX §6 "Staff-only"); the test
